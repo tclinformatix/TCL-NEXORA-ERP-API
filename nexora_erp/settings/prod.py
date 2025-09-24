@@ -24,6 +24,17 @@ DATABASES = {
     }
 }
 
+# Cache Configuration
+CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": f"redis://:{os.environ.get('REDIS_SERVER_PASSWORD')}@{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/2",
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+            }
+        }
+    }
+
 # Static files (CSS, JavaScript, Images)
 STATIC_URL = 'static/'
 # static root
@@ -40,3 +51,13 @@ DJANGORESIZED_DEFAULT_SCALE = 0.5
 DJANGORESIZED_DEFAULT_QUALITY = 75
 DJANGORESIZED_DEFAULT_KEEP_META = True
 DJANGORESIZED_DEFAULT_NORMALIZE_ROTATION = True
+
+# Additional Settings for Production for logging
+if not DEBUG:
+    # In production, don't log to console, only to files
+    for logger_config in LOGGING['loggers'].values():
+        if 'console' in logger_config.get('handlers', []):
+            logger_config['handlers'].remove('console')
+            
+# HRM Auth Configuration
+HRM_AUTH_URL = os.environ.get('HRM_PROD_AUTH_URL')

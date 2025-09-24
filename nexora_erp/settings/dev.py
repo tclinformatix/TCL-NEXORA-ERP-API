@@ -13,7 +13,6 @@ ALLOWED_HOSTS = ['*']
 WSGI_APPLICATION = 'nexora_erp.wsgi.application'
 
 # Database
-
 DATABASES = {
     'default': {
         'ENGINE': os.environ.get('DEV_DATABASE_ENGINE'),
@@ -24,6 +23,17 @@ DATABASES = {
         'PORT': os.environ.get('DEV_DATABASE_PORT'),
     }
 }
+
+# Cache Configuration
+CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": f"redis://:{os.environ.get('REDIS_SERVER_PASSWORD')}@{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/2",
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+            }
+        }
+    }
 
 # Static files (CSS, JavaScript, Images)
 STATIC_URL = 'static/'
@@ -42,3 +52,6 @@ DJANGORESIZED_DEFAULT_SCALE = 0.5
 DJANGORESIZED_DEFAULT_QUALITY = 75
 DJANGORESIZED_DEFAULT_KEEP_META = True
 DJANGORESIZED_DEFAULT_NORMALIZE_ROTATION = True
+
+# HRM Auth Configuration
+HRM_AUTH_URL = os.environ.get('HRM_DEV_AUTH_URL')
