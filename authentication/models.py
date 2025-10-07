@@ -1,4 +1,9 @@
-# authentication/models.py
+import uuid
+from django.db import models
+from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.utils.translation import gettext_lazy as _
+from django.utils import timezone
+
 """
 ERP Authentication Models
 
@@ -396,3 +401,79 @@ class ERPUser:
             bool: True if account is active and not blocked
         """
         return self.is_active and not self.is_blocked
+
+
+class CustomUserManager(BaseUserManager):
+    
+    def create_user(self, username, email=None, password=None, **extra_fields):
+        if not username:
+            raise ValueError(_('The Employee ID field must be set'))
+        
+        email = self.normalize_email(email) if email else None
+        user = self.model(username=username, email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, username, email=None, password=None, **extra_fields):
+        extra_fields.setdefault('is_staff', True)
+        extra_fields.setdefault('is_superuser', True)
+        extra_fields.setdefault('is_active', True)
+        extra_fields.setdefault('is_verified', True)
+
+        if extra_fields.get('is_staff') is not True:
+            raise ValueError(_('Superuser must have is_staff=True.'))
+        if extra_fields.get('is_superuser') is not True:
+            raise ValueError(_('Superuser must have is_superuser=True.'))
+
+        return self.create_user(username, email, password, **extra_fields)
+
+class ERPUserModel(AbstractBaseUser,PermissionsMixin):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    username = models.CharField(max_length=100, unique=True)
+    email = models.EmailField(_('email address'), blank=True, null=True)
+    
+    # Add related_name to avoid clashes with auth.User
+    groups = models.ManyToManyField(
+        'auth.Group',
+        verbose_name=_('groups'),
+        blank=True,
+        related_name='erpuser_set',
+        related_query_name='erpuser'
+    )
+    user_permissions = models.ManyToManyField(
+        'auth.Permission',
+        verbose_name=_('user permissions'),
+        blank=True,
+        related_name='erpuser_set',
+        related_query_name='erpuser'
+    )
+    
+    # Permissions and status fields
+    
+    # For HRM Users
+    is_admin = models.BooleanField(default=False) #Needed to define user if they are the admin of the system or not. Will get special permissions
+    is_blocked = models.BooleanField(default=False) #Needed to block the user from logging in to the system
+    is_verified = models.BooleanField(default=False) #Needed to verify the user if they are verified or not. Will be used for email verification
+
+    # For Developers
+    is_staff = models.BooleanField(default=False)
+    is_superuser = models.BooleanField(default=False) #Needed to login to admin panel of Django
+    
+    is_active = models.BooleanField(default=True)
+
+    # Timestamps
+    date_joined = models.DateTimeField(default=timezone.now)
+    last_login = models.DateTimeField(blank=True, null=True)
+    
+    objects = CustomUserManager()
+
+    USERNAME_FIELD = 'username'
+    REQUIRED_FIELDS = []
+
+    class Meta:
+        verbose_name = _('ERP User')
+        verbose_name_plural = _('ERP Users')
+
+    def __str__(self):
+        return f"{self.username}"

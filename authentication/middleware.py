@@ -122,10 +122,11 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
         
         # Step 1: Check if authentication should be skipped for this path
         if self._should_skip_auth(request.path):
-            # Set anonymous user for skipped paths
-            request.user = AnonymousUser()
-            
-            logger.debug(f"Skipping authentication for path: {request.path}")
+            logger.info(f"Skipping authentication for path: {request.path}")
+            return None
+        
+        if hasattr(request, 'user') and request.user.is_authenticated:
+            logger.debug(f"User already authenticated via session: {request.user.username}")
             return None
         
         # Step 2: Extract JWT token from Authorization header
