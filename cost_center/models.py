@@ -34,4 +34,4 @@ class CostCenter(models.Model):
         verbose_name_plural='Cost Centers / Projects'
         
     def __str__(self):
-        return f"Cost Center: Name:{self.cost_center_name} Type: {self.cost_center_type,''} Location {self.cost_center_location} Manager: {self.manager.employee_full_name}"
+        return f"Cost Center: Name:{self.cost_center_name} Type: {self.cost_center_type,''} Location {self.cost_center_location} Manager: {self.manager.employee_full_name if self.manager else ''} ID: {self.id}"
