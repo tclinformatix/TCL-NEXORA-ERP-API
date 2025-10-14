@@ -55,5 +55,7 @@ DJANGORESIZED_DEFAULT_NORMALIZE_ROTATION = True
 # HRM Auth Configuration
 HRM_DEV_AUTH_URL = os.environ.get('HRM_DEV_AUTH_URL')
 
+# HRM Service Configuration
+HRM_API_BASE_URL=os.environ.get('HRM_DEV_API_BASE_URL')
 # HRM Auth Configuration
 HRM_AUTH_URL = os.environ.get('HRM_DEV_AUTH_URL')

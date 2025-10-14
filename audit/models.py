@@ -264,3 +264,51 @@ class CRUDLog(models.Model):
             return f"Changed: {', '.join(changed_fields)}"
         else:
             return f"Changed {count} fields: {', '.join(changed_fields[:3])}, ..."
+
+class SyncAuditLog(models.Model):
+    """
+    Audit log for all sync operations
+    """
+    SYNC_TYPES = (
+        ('pull', 'Pull Sync'),
+        ('push', 'Push Sync (Webhook)'),
+    )
+    
+    SYNC_STATUS = (
+        ('success', 'Success'),
+        ('partial', 'Partial Success'),
+        ('failed', 'Failed'),
+    )
+    
+    ENTITY_TYPES = (
+        ('company', 'Company'),
+        ('location', 'Location'),
+        ('employee', 'Employee'),
+    )
+    
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    sync_type = models.CharField(max_length=10, choices=SYNC_TYPES)
+    entity_type = models.CharField(max_length=20, choices=ENTITY_TYPES)
+    sync_status = models.CharField(max_length=10, choices=SYNC_STATUS)
+    
+    records_processed = models.IntegerField(default=0)
+    records_created = models.IntegerField(default=0)
+    records_updated = models.IntegerField(default=0)
+    records_failed = models.IntegerField(default=0)
+    
+    error_message = models.TextField(blank=True, null=True)
+    error_details = models.JSONField(blank=True, null=True)  # Store detailed errors
+    
+    started_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(blank=True, null=True)
+    duration_seconds = models.FloatField(blank=True, null=True)
+    
+    triggered_by = models.CharField(max_length=50, blank=True)  # 'celery_schedule', 'webhook', 'manual'
+    
+    class Meta:
+        verbose_name = 'Sync Audit Log'
+        verbose_name_plural = 'Sync Audit Logs'
+        ordering = ['-started_at']
+    
+    def __str__(self):
+        return f"{self.sync_type} - {self.entity_type} - {self.sync_status} ({self.started_at})"

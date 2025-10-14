@@ -127,3 +127,136 @@ class CRUDLogAdmin(admin.ModelAdmin):
     
     # Show 50 items per page instead of default 100
     list_per_page = 50
+
+from django.contrib import admin
+from snapshot.models import (
+    CompanyModelSnapShot,
+    LocationModelSnapshot,
+    EmployeeModelSnapshot,
+)
+from audit.models import SyncAuditLog
+
+
+@admin.register(SyncAuditLog)
+class SyncAuditLogAdmin(admin.ModelAdmin):
+    list_display = [
+        'sync_type',
+        'entity_type',
+        'sync_status',
+        'records_processed',
+        'records_created',
+        'records_updated',
+        'records_failed',
+        'triggered_by',
+        'started_at',
+        'duration_seconds'
+    ]
+    list_filter = [
+        'sync_type',
+        'entity_type',
+        'sync_status',
+        'triggered_by',
+        'started_at'
+    ]
+    search_fields = ['error_message']
+    readonly_fields = [
+        'id',
+        'sync_type',
+        'entity_type',
+        'sync_status',
+        'records_processed',
+        'records_created',
+        'records_updated',
+        'records_failed',
+        'error_message',
+        'error_details',
+        'started_at',
+        'completed_at',
+        'duration_seconds',
+        'triggered_by'
+    ]
+    ordering = ['-started_at']
+    
+    def has_add_permission(self, request):
+        return False
+    
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CompanyModelSnapShot)
+class CompanySnapshotAdmin(admin.ModelAdmin):
+    list_display = [
+        'company_name',
+        'reference_id',
+        'company_type',
+        'company_status',
+        'health',
+        'last_synced_at'
+    ]
+    list_filter = ['health', 'company_type', 'company_status', 'reference_source']
+    search_fields = ['company_name', 'company_legal_name', 'reference_id']
+    readonly_fields = [
+        'id',
+        'reference_id',
+        'reference_source',
+        'last_synced_at',
+        'created_at'
+    ]
+    ordering = ['-last_synced_at']
+
+
+@admin.register(LocationModelSnapshot)
+class LocationSnapshotAdmin(admin.ModelAdmin):
+    list_display = [
+        'location_name',
+        'location_code',
+        'location_type',
+        'company_name',
+        'city',
+        'health',
+        'last_synced_at'
+    ]
+    list_filter = ['health', 'location_type', 'reference_source']
+    search_fields = [
+        'location_name',
+        'location_code',
+        'company_name',
+        'reference_id',
+        'city'
+    ]
+    readonly_fields = [
+        'id',
+        'reference_id',
+        'reference_source',
+        'last_synced_at',
+        'created_at'
+    ]
+    ordering = ['-last_synced_at']
+
+
+@admin.register(EmployeeModelSnapshot)
+class EmployeeSnapshotAdmin(admin.ModelAdmin):
+    list_display = [
+        'employee_id',
+        'employee_full_name',
+        'employee_status',
+        'company_name',
+        'health',
+        'last_synced_at'
+    ]
+    list_filter = ['health', 'employee_status']
+    search_fields = [
+        'employee_id',
+        'employee_full_name',
+        'employee_first_name',
+        'employee_last_name',
+        'company_name'
+    ]
+    readonly_fields = [
+        'employee_id',
+        'last_updated_at',
+        'last_synced_at',
+        'created_at'
+    ]
+    ordering = ['-last_synced_at']

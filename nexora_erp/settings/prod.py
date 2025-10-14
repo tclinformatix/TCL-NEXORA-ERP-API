@@ -58,6 +58,8 @@ if not DEBUG:
     for logger_config in LOGGING['loggers'].values():
         if 'console' in logger_config.get('handlers', []):
             logger_config['handlers'].remove('console')
-            
+
+# HRM Service Configuration
+HRM_API_BASE_URL=os.environ.get('HRM_PROD_API_BASE_URL')          
 # HRM Auth Configuration
 HRM_AUTH_URL = os.environ.get('HRM_PROD_AUTH_URL')
