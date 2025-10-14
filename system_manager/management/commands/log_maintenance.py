@@ -25,7 +25,7 @@ Options:
 """
 
 from django.core.management.base import BaseCommand
-from erp_logger.utils import (
+from system_manager.erp_logger.utils import (
     get_log_files_info,
     compress_old_logs,
     clean_old_compressed_logs,
