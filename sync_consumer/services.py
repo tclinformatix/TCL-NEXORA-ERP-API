@@ -57,7 +57,6 @@ class SyncService:
         try:
             # Fetch data from HRM
             response = self.client.get('sync_provider/companies/')
-            print(response)
             if not response:
                 raise Exception("Failed to fetch companies from HRM")
             
@@ -80,6 +79,12 @@ class SyncService:
                             'company_short_name': company_data.get('short_name', ''),
                             'company_type': company_data.get('company_type', ''),
                             'company_status': company_data.get('status', ''),
+                            'address_line1': company_data.get('address_line1', ''),
+                            'address_line2': company_data.get('address_line2', ''),
+                            'city': company_data.get('city', ''),
+                            'state_province': company_data.get('state_province', ''),
+                            'postal_code': company_data.get('postal_code', ''),
+                            'country': company_data.get('country', ''),
                             'health': 'active' if is_active else 'inactive'
                         }
                         

@@ -74,7 +74,6 @@ class HRMServiceClient:
         
         # For GET requests, body is empty string
         headers = self._get_auth_headers(body='')
-        print(f"Headers: {headers}")
         try:
             logger.debug(f"Making GET request to HRM: {endpoint}")
             response = requests.get(url, headers=headers)

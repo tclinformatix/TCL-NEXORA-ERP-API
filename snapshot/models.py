@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from django_countries.fields import CountryField
 
 # Create your models here.
 DATA_SOURCE=(
@@ -21,6 +22,14 @@ class CompanyModelSnapShot(models.Model):
     company_short_name = models.CharField(max_length=50, blank=True, null=True)
     company_type = models.CharField(max_length=30, blank=True, null=True)
     company_status = models.CharField(max_length=20, blank=True, null=True)
+    
+    # Address
+    address_line1 = models.CharField(max_length=255, blank=True)
+    address_line2 = models.CharField(max_length=255, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    state_province = models.CharField(max_length=100, blank=True)
+    postal_code = models.CharField(max_length=20, blank=True)
+    country = CountryField(blank=True, null=True)
     
     health=models.CharField(null=False,default='active',choices=HEALTH_CHOICES)
     

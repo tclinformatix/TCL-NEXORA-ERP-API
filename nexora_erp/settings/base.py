@@ -31,6 +31,8 @@ INSTALLED_APPS = [
     'authentication',
     'cost_center',
     'snapshot',
+    'accounting',
+    'business_company',
 ]
 
 AUTHENTICATION_BACKENDS = [
