@@ -1,14 +1,14 @@
 # NEXORA ERP Authentication System - Complete Documentation
 
 ## Table of Contents
-1. [System Overview](#system-overview)
-2. [Dual Authentication Architecture](#dual-authentication-architecture)
-3. [Component Documentation](#component-documentation)
-4. [Authentication Workflows](#authentication-workflows)
-5. [Permission System](#permission-system)
-6. [Multi-Tenancy & Data Isolation](#multi-tenancy--data-isolation)
-7. [Security Analysis](#security-analysis)
-8. [Integration Guide](#integration-guide)
+1. [System Overview](#1-system-overview)
+2. [Dual Authentication Architecture](#2-dual-authentication-architecture)
+3. [Component Documentation](#3-component-documentation)
+4. [Authentication Workflows](#4-authentication-workflows)
+5. [Permission System](#5-permission-system)
+6. [Multi-Tenancy & Data Isolation](#6-multi-tenancy--data-isolation)
+7. [Security Analysis](#7-security-analysis)
+8. [Integration Guide](#8-integration-guide)
 
 ---
 
