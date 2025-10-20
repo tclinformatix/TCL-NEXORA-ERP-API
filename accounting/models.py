@@ -8,6 +8,7 @@ import uuid
 # Create your models here.
 
 class Currency(models.Model):
+    company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.SET_NULL,related_name='currencies',null=True)
     code=models.CharField(max_length=10,unique=True,help_text="BDT, USD, INR etc")
     name=models.CharField(max_length=50)
     symbol=models.CharField(max_length=10)
@@ -16,14 +17,16 @@ class Currency(models.Model):
     class Meta:
         verbose_name='Currency'
         verbose_name_plural='Currencies'
+        unique_together = [['company','code']]
         indexes = [
-            models.Index(fields=['code']),
+            models.Index(fields=['code','company']),
         ]
     
     def __str__(self):
-        return f"{self.name} ({self.code})"
+        return f"Company: {self.company.company_name} {self.name} ({self.code})"
 class FxRate(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.SET_NULL,related_name='fx_rates',null=True)
     from_currency=models.ForeignKey(Currency,on_delete=models.CASCADE,related_name='fx_rates_from')
     to_currency=models.ForeignKey(Currency,on_delete=models.CASCADE,related_name='fx_rates_to')
     rate=models.DecimalField(max_digits=20,decimal_places=6)
@@ -37,7 +40,7 @@ class FxRate(models.Model):
             models.Index(fields=['to_currency']),
             models.Index(fields=['date']),
         ]
-        unique_together = ('from_currency', 'to_currency', 'date')
+        unique_together = ('company','from_currency', 'to_currency', 'date')
     
     def __str__(self):
         return f"1 {self.from_currency.code} = {self.rate} {self.to_currency.code} on {self.date}-ID:{self.id}"
