@@ -116,7 +116,7 @@ Manager: CustomUserManager
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    DUAL AUTHENTICATION SYSTEM                    │
+│                    DUAL AUTHENTICATION SYSTEM                   │
 └─────────────────────────────────────────────────────────────────┘
 
 HRM JWT AUTHENTICATION                  DJANGO SESSION AUTHENTICATION
@@ -165,8 +165,8 @@ Multi-request: Recreated each time
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                      HRMAuthClient                           │
-│              Service-to-Service Authentication               │
+│                      HRMAuthClient                          │
+│              Service-to-Service Authentication              │
 └─────────────────────────────────────────────────────────────┘
 
 Configuration (settings.py):
@@ -257,8 +257,8 @@ Performance:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│            HRMAuthenticationMiddleware                       │
-│              Automatic JWT Authentication                    │
+│            HRMAuthenticationMiddleware                      │
+│              Automatic JWT Authentication                   │
 └─────────────────────────────────────────────────────────────┘
 
 Position in Middleware Stack:
@@ -334,8 +334,8 @@ Security Features:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│              Permission Decorators                           │
-│         Function-Based View Access Control                   │
+│              Permission Decorators                          │
+│         Function-Based View Access Control                  │
 └─────────────────────────────────────────────────────────────┘
 
 Available Decorators:
@@ -435,8 +435,8 @@ All denials logged with:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│              DRF Permission Classes                          │
-│         For Django REST Framework Views                      │
+│              DRF Permission Classes                         │
+│         For Django REST Framework Views                     │
 └─────────────────────────────────────────────────────────────┘
 
 Class: IsAuthenticated
@@ -494,8 +494,8 @@ Note: Alias to DRF's AllowAny for consistency
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    BaseViewSet                               │
-│         Multi-Tenancy & Company-Based Filtering              │
+│                    BaseViewSet                              │
+│         Multi-Tenancy & Company-Based Filtering             │
 └─────────────────────────────────────────────────────────────┘
 
 Class: BaseViewSet(viewsets.ModelViewSet)
@@ -604,8 +604,8 @@ Usage:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    UserHandler                               │
-│           Unified User Type Management                       │
+│                    UserHandler                              │
+│           Unified User Type Management                      │
 └─────────────────────────────────────────────────────────────┘
 
 Constants:
@@ -707,7 +707,7 @@ HRM users are automatically scoped to their company:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                   HRM JWT AUTHENTICATION - COMPLETE FLOW                 │
+│                   HRM JWT AUTHENTICATION - COMPLETE FLOW                │
 └─────────────────────────────────────────────────────────────────────────┘
 
 PHASE 1: Initial Authentication (External - HRM System)
@@ -742,54 +742,54 @@ PHASE 2: ERP Request with JWT Token
      │ Header: Authorization: Bearer <JWT_TOKEN>
      ↓
 ┌─────────────────────────────────────────────────────────────┐
-│                    ERP Django Application                    │
-│                                                              │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │  HRMAuthenticationMiddleware.process_request()     │    │
-│  └────────────────────────────────────────────────────┘    │
-│       │                                                      │
+│                    ERP Django Application                   │
+│                                                             │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │  HRMAuthenticationMiddleware.process_request()     │     │
+│  └────────────────────────────────────────────────────┘     │
+│       │                                                     |
 │       │ 6. Check if path should skip auth                   │
 │       ├─ If /admin/, /health/, /static/ → Skip              │
-│       │                                                      │
+│       │                                                     │
 │       │ 7. Extract token from Authorization header          │
 │       ├─ Check format: "Bearer <token>"                     │
 │       ├─ Extract: token = header[7:].strip()                │
-│       │                                                      │
+│       │                                                     │
 │       │ 8. Validate token                                   │
-│       ↓                                                      │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │       HRMAuthClient.validate_token(token)           │    │
-│  └────────────────────────────────────────────────────┘    │
-│       │                                                      │
+│       ↓                                                     │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │       HRMAuthClient.validate_token(token)          │     │
+│  └────────────────────────────────────────────────────┘     │
+│       │                                                     │
 │       │ 9. Generate cache key                               │
 │       ├─ SHA256(token) → "erp_auth:{hash}"                  │
-│       │                                                      │
+│       │                                                     │
 │       │ 10. Check Redis/Django cache                        │
-│       ├─ Cache HIT → Return cached user_data (< 1ms) ────┐ │
-│       │                                                    │ │
+│       ├─ Cache HIT → Return cached user_data (< 1ms) ─────┐ │
+│       │                                                   │ │
 │       │ 11. Cache MISS → Validate with HRM                │ │
-│       ↓                                                    │ │
-│  ┌────────────────────────────────────────────────────┐  │ │
-│  │     Prepare HMAC-signed request to HRM              │  │ │
-│  │     1. timestamp = time.time()                      │  │ │
-│  │     2. body = json.dumps({"token": token})          │  │ │
-│  │     3. message = "SERVICE_NAME:timestamp:body"      │  │ │
-│  │     4. signature = HMAC-SHA256(secret, message)     │  │ │
-│  │     5. Headers:                                     │  │ │
-│  │        - X-Service-Name: ERP_SERVICE                │  │ │
-│  │        - X-Service-Signature: {signature}           │  │ │
-│  │        - X-Timestamp: {timestamp}                   │  │ │
-│  └────────────────────────────────────────────────────┘  │ │
-│       │                                                    │ │
-│       │ 12. POST to HRM_AUTH_URL                           │ │
-│       ↓                                                    │ │
-└───────┼────────────────────────────────────────────────────┼─┘
-        │                                                    │
-        ↓                                                    │
+│       ↓                                                   | |
+│  ┌────────────────────────────────────────────────────┐   │ │
+│  │     Prepare HMAC-signed request to HRM             │   │ │
+│  │     1. timestamp = time.time()                     │   │ │
+│  │     2. body = json.dumps({"token": token})         │   │ │
+│  │     3. message = "SERVICE_NAME:timestamp:body"     │   │ │
+│  │     4. signature = HMAC-SHA256(secret, message)    │   │ │
+│  │     5. Headers:                                    │   │ │
+│  │        - X-Service-Name: ERP_SERVICE               │   │ │
+│  │        - X-Service-Signature: {signature}          │   │ │
+│  │        - X-Timestamp: {timestamp}                  │   │ │
+│  └────────────────────────────────────────────────────┘   │ │
+│       │                                                   │ │
+│       │ 12. POST to HRM_AUTH_URL                          │ │
+│       ↓                                                   │ │
+└───────┼───────────────────────────────────────────────────│─┘
+        │                                                   │
+        ↓                                                   │
 ┌────────────────────────────────────────────────┐          │
-│          HRM Backend Validation Service         │          │
+│          HRM Backend Validation Service        │          │
 └────────────────────────────────────────────────┘          │
-        │                                                    │
+        │                                                   │
         │ 13. Verify HMAC signature                         │
         │ 14. Check timestamp (prevent replay)              │
         │ 15. Decode & validate JWT token                   │
@@ -798,62 +798,62 @@ PHASE 2: ERP Request with JWT Token
         │ 18. Check user is active, not blocked             │
         │ 19. Load permissions & groups                     │
         │ 20. Build response                                │
-        ↓                                                    │
+        ↓                                                   │
 ┌────────────────────────────────────────────────┐          │
-│  Response: {                                    │          │
-│    "valid": true,                               │          │
-│    "user_id": 123,                              │          │
-│    "username": "john.doe",                      │          │
-│    "email": "john@company.com",                 │          │
-│    "employee_id": "EMP001",                     │          │
-│    "company_reference_id": "COMP001",           │          │
-│    "is_admin": false,                           │          │
-│    "is_blocked": false,                         │          │
-│    "is_verified": true,                         │          │
-│    "is_active": true,                           │          │
-│    "is_staff": false,                           │          │
-│    "is_superuser": false,                       │          │
-│    "permissions": ["view_orders"],              │          │
-│    "groups": ["sales_team"]                     │          │
-│  }                                              │          │
+│  Response: {                                   │          │
+│    "valid": true,                              │          │
+│    "user_id": 123,                             │          │
+│    "username": "john.doe",                     │          │
+│    "email": "john@company.com",                │          │
+│    "employee_id": "EMP001",                    │          │
+│    "company_reference_id": "COMP001",          │          │
+│    "is_admin": false,                          │          │
+│    "is_blocked": false,                        │          │
+│    "is_verified": true,                        │          │
+│    "is_active": true,                          │          │
+│    "is_staff": false,                          │          │
+│    "is_superuser": false,                      │          │
+│    "permissions": ["view_orders"],             │          │
+│    "groups": ["sales_team"]                    │          │
+│  }                                             │          │
 └────────────────────────────────────────────────┘          │
-        │                                                    │
-        ↓                                                    │
-┌─────────────────────────────────────────────────────────────┐
-│                    ERP Django Application                    │
-│                                                              │
-│       21. Receive response from HRM                          │
-│       22. Cache result for AUTH_CACHE_TTL (300s)             │
-│       ├─────────────────────────────────────────────────────┤
+        │                                                   │
+        ↓                                                   │
+┌───────────────────────────────────────────────────────────│──┐
+│                    ERP Django Application                 |  │
+│                                                           |  │
+│       21. Receive response from HRM                       |  │
+│       22. Cache result for AUTH_CACHE_TTL (300s)          |  │
+│       ├───────────────────────────────────────────────────┤  |
 │       23. Create ERPUser instance                            │
 │       │    user = ERPUser(user_data)                         │
-│       │                                                       │
+│       │                                                      │
 │       24. Attach to request                                  │
 │       │    request.user = user                               │
-│       │    request.auth_method = 'hrm_jwt'                   │
-│       │                                                       │
+│       │    request.auth_method = 'hrm_jwt'                   |
+│       │                                                      │
 │       25. Log authentication success                         │
 │       │    Event: 'auth_success'                             │
 │       │    Data: username, user_id, employee_id, IP, etc.    │
-│       │                                                       │
+│       │                                                      |
 │       26. Continue to view                                   │
-│       ↓                                                       │
-│  ┌────────────────────────────────────────────────────┐     │
-│  │              View Execution (e.g., OrderViewSet)    │     │
-│  └────────────────────────────────────────────────────┘     │
-│       │                                                       │
+│       ↓                                                      │
+│  ┌────────────────────────────────────────────────────┐      │
+│  │              View Execution (e.g., OrderViewSet)   │      │
+│  └────────────────────────────────────────────────────┘      │
+│       │                                                      │
 │       │ 27. Permission checks                                │
 │       │     - IsAuthenticated: request.user.is_authenticated │
 │       │     - has_perm(): Check user.permissions list        │
-│       │                                                       │
+│       │                                                      │
 │       │ 28. Multi-tenancy filtering (BaseViewSet)            │
 │       │     - get_queryset()                                 │
 │       │     - UserHandler.get_HRM_user_company(user)         │
 │       │     - Filter: Order.objects.filter(company=company)  │
-│       │                                                       │
+│       │                                                      │
 │       │ 29. Execute view logic                               │
 │       │ 30. Return response                                  │
-│       ↓                                                       │
+│       ↓                                                      │
 └───────┼──────────────────────────────────────────────────────┘
         │
         ↓
@@ -898,7 +898,7 @@ Performance:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│              DJANGO SESSION AUTHENTICATION - COMPLETE FLOW               │
+│              DJANGO SESSION AUTHENTICATION - COMPLETE FLOW              │
 └─────────────────────────────────────────────────────────────────────────┘
 
 PHASE 1: Initial Login
@@ -909,7 +909,7 @@ PHASE 1: Initial Login
      │ 1. Navigate to /admin/
      ↓
 ┌─────────────────────────────────────────────────────────────┐
-│               Django Admin Login Page                        │
+│               Django Admin Login Page                       │
 └────┬────────────────────────────────────────────────────────┘
      │ 2. Enter credentials
      │    Username: admin_user
@@ -918,18 +918,18 @@ PHASE 1: Initial Login
      │ 3. POST /admin/login/
      ↓
 ┌─────────────────────────────────────────────────────────────┐
-│          Django Authentication Backend                       │
-│                                                              │
-│  4. Authenticate against ERPUserModel                        │
-│     - Query: ERPUserModel.objects.get(username='admin_user') │
-│     - Check password: user.check_password(password)          │
-│     - Verify is_staff=True (required for admin)              │
-│     - Verify is_active=True                                  │
-│                                                              │
-│  5. Create session                                           │
-│     - Generate session key                                   │
-│     - Store in django_session table                          │
-│     - Set session cookie                                     │
+│          Django Authentication Backend                      │
+│                                                             │
+│  4. Authenticate against ERPUserModel                       │
+│     - Query: ERPUserModel.objects.get(username='admin_user')│
+│     - Check password: user.check_password(password)         │
+│     - Verify is_staff=True (required for admin)             │
+│     - Verify is_active=True                                 │
+│                                                             │
+│  5. Create session                                          │
+│     - Generate session key                                  │
+│     - Store in django_session table                         │
+│     - Set session cookie                                    │
 └────┬────────────────────────────────────────────────────────┘
      │ 6. Redirect to /admin/ (logged in)
      ↓
@@ -948,33 +948,33 @@ PHASE 2: Authenticated Request
      │ Cookie: sessionid=abc123...
      ↓
 ┌─────────────────────────────────────────────────────────────┐
-│                    Django Middleware Stack                   │
-│                                                              │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │  1. SessionMiddleware                               │    │
-│  │     - Load session from cookie                      │    │
-│  │     - Get user_id from session                      │    │
-│  └────────────────────────────────────────────────────┘    │
-│                           ↓                                  │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │  2. AuthenticationMiddleware                        │    │
-│  │     - Load ERPUserModel from database               │    │
-│  │     - Query: ERPUserModel.objects.get(pk=user_id)   │    │
-│  │     - Set: request.user = user_instance             │    │
-│  └────────────────────────────────────────────────────┘    │
-│                           ↓                                  │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │  3. HRMAuthenticationMiddleware                     │    │
-│  │     - Check: request.user.is_authenticated          │    │
-│  │     - Already authenticated → Skip JWT validation   │    │
-│  │     - Return None (continue)                        │    │
-│  └────────────────────────────────────────────────────┘    │
-│                           ↓                                  │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │  4. View Execution                                  │    │
-│  │     - request.user = ERPUserModel instance          │    │
-│  │     - Type: Database-backed Django user             │    │
-│  └────────────────────────────────────────────────────┘    │
+│                    Django Middleware Stack                  │
+│                                                             │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │  1. SessionMiddleware                              │     │
+│  │     - Load session from cookie                     │     │
+│  │     - Get user_id from session                     │     │
+│  └────────────────────────────────────────────────────┘     │
+│                           ↓                                 │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │  2. AuthenticationMiddleware                       │     │
+│  │     - Load ERPUserModel from database              │     │
+│  │     - Query: ERPUserModel.objects.get(pk=user_id)  │     │
+│  │     - Set: request.user = user_instance            │     │
+│  └────────────────────────────────────────────────────┘     │
+│                           ↓                                 │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │  3. HRMAuthenticationMiddleware                    │     │
+│  │     - Check: request.user.is_authenticated         │     │
+│  │     - Already authenticated → Skip JWT validation  │     │
+│  │     - Return None (continue)                       │     │
+│  └────────────────────────────────────────────────────┘     │
+│                           ↓                                 │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │  4. View Execution                                 │     │
+│  │     - request.user = ERPUserModel instance         │     │
+│  │     - Type: Database-backed Django user            │     │
+│  └────────────────────────────────────────────────────┘     │
 └─────────────────────────────────────────────────────────────┘
 
 User Object (ERPUserModel):
@@ -990,19 +990,19 @@ PHASE 3: Multi-Tenancy Behavior
 Django auth users are NOT restricted by company:
 
 ┌─────────────────────────────────────────────────┐
-│  BaseViewSet.get_queryset()                      │
+│  BaseViewSet.get_queryset()                     │
 └────┬────────────────────────────────────────────┘
      │ Check user type
      ↓
 ┌─────────────────────────────────────────────────┐
-│  UserHandler.get_user_type(user)                 │
-│  Returns: 'DJANGO_AUTH'                          │
+│  UserHandler.get_user_type(user)                │
+│  Returns: 'DJANGO_AUTH'                         │
 └────┬────────────────────────────────────────────┘
      │ Not HRM user
      ↓
 ┌─────────────────────────────────────────────────┐
-│  Return FULL queryset (no company filtering)     │
-│  Order.objects.all()  ← ALL companies visible    │
+│  Return FULL queryset (no company filtering)    │
+│  Order.objects.all()  ← ALL companies visible   │
 └─────────────────────────────────────────────────┘
 
 Django auth users (staff/developers) can see ALL data across ALL companies.
@@ -1013,7 +1013,7 @@ This is intentional for administrative purposes.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    PERMISSION CHECK WORKFLOW                             │
+│                    PERMISSION CHECK WORKFLOW                            │
 └─────────────────────────────────────────────────────────────────────────┘
 
 SCENARIO 1: Function-Based View with Decorator
@@ -1042,16 +1042,16 @@ Flow:
      ↓
 ┌──────────────────────────────────────────────────────────┐
 │  STEP 2: Permission Check                                │
-│  ├─ Check: request.user.has_perm('view_financial_reports│
-│  │   ↓                                                    │
-│  │  ┌────────────────────────────────────────────┐      │
-│  │  │  ERPUser.has_perm() method                  │      │
-│  │  │  1. If is_superuser → return True           │      │
-│  │  │  2. Check: 'view_financial_reports' in      │      │
-│  │  │            self.permissions list             │      │
-│  │  │  3. Return True/False                        │      │
-│  │  └────────────────────────────────────────────┘      │
-│  │                                                        │
+│  ├─ Check: request.user.has_perm('view_financial_reports │
+│  │   ↓                                                   │
+│  │  ┌────────────────────────────────────────────┐       │
+│  │  │  ERPUser.has_perm() method                 │       │
+│  │  │  1. If is_superuser → return True          │       │
+│  │  │  2. Check: 'view_financial_reports' in     │       │
+│  │  │            self.permissions list           │       │
+│  │  │  3. Return True/False                      │       │
+│  │  └────────────────────────────────────────────┘       │
+│  │                                                       │
 │  ├─ User permissions: ['view_orders', 'create_orders']   │
 │  ├─ Required: 'view_financial_reports'                   │
 │  ├─ Match: NO                                            │
@@ -1065,14 +1065,14 @@ Flow:
 │  └─ Data: username, user_id, required_permission, etc.   │
 └────┬─────────────────────────────────────────────────────┘
      ↓
-┌──────────────────────────────────────────────────────────┐
-│  STEP 4: Return Error Response                           │
-│  ├─ Status: 403 Forbidden                                │
-│  └─ Body: {                                              │
-│       "error": "Permission required: view_financial_reports"
-│       "code": "PERMISSION_DENIED"                         │
-│     }                                                     │
-└──────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│  STEP 4: Return Error Response                              │
+│  ├─ Status: 403 Forbidden                                   │
+│  └─ Body: {                                                 │
+│       "error": "Permission required: view_financial_reports"|
+│       "code": "PERMISSION_DENIED"                           │
+│     }                                                       │
+└─────────────────────────────────────────────────────────────┘
 
 
 SCENARIO 2: DRF ViewSet with Permission Class
@@ -1101,25 +1101,25 @@ Flow:
 └────┬─────────────────────────────────────────────────────┘
      ↓
 ┌──────────────────────────────────────────────────────────┐
-│  STEP 2: Get Queryset (BaseViewSet.get_queryset)        │
+│  STEP 2: Get Queryset (BaseViewSet.get_queryset)         │
 │  ├─ Base: Order.objects.all()                            │
 │  ├─ Check: User type                                     │
-│  │   ↓                                                    │
-│  │  ┌────────────────────────────────────────────┐      │
-│  │  │  UserHandler.is_HRM_USER(user)              │      │
-│  │  │  Returns: True                              │      │
-│  │  └────────────────────────────────────────────┘      │
-│  │   ↓                                                    │
-│  │  ┌────────────────────────────────────────────┐      │
-│  │  │  UserHandler.get_HRM_user_company(user)     │      │
-│  │  │  1. Get: user.company_reference_id          │      │
-│  │  │     = 'COMP001'                             │      │
-│  │  │  2. Query: CompanyModelSnapShot.objects     │      │
-│  │  │     .get(reference_id='COMP001',            │      │
-│  │  │          reference_source='hrm')            │      │
-│  │  │  3. Return: Company instance                │      │
-│  │  └────────────────────────────────────────────┘      │
-│  │                                                        │
+│  │   ↓                                                   │
+│  │  ┌────────────────────────────────────────────┐       │
+│  │  │  UserHandler.is_HRM_USER(user)             │       │
+│  │  │  Returns: True                             │       │
+│  │  └────────────────────────────────────────────┘       │
+│  │   ↓                                                   │
+│  │  ┌────────────────────────────────────────────┐       │
+│  │  │  UserHandler.get_HRM_user_company(user)    │       │
+│  │  │  1. Get: user.company_reference_id         │       │
+│  │  │     = 'COMP001'                            │       │
+│  │  │  2. Query: CompanyModelSnapShot.objects    │       │
+│  │  │     .get(reference_id='COMP001',           │       │
+│  │  │          reference_source='hrm')           │       │
+│  │  │  3. Return: Company instance               │       │
+│  │  └────────────────────────────────────────────┘       │
+│  │                                                       │
 │  ├─ Filter: queryset.filter(company=user_company)        │
 │  └─ Result: Only orders for COMP001                      │
 └────┬─────────────────────────────────────────────────────┘
@@ -1233,7 +1233,7 @@ Permission Storage Comparison:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                      PERMISSION METHODS                                  │
+│                      PERMISSION METHODS                                 │
 └─────────────────────────────────────────────────────────────────────────┘
 
 ERPUser Permission Methods (models.py lines 182-363):
@@ -1320,7 +1320,7 @@ This matches Django's standard superuser behavior.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                  DECORATOR-BASED ACCESS CONTROL                          │
+│                  DECORATOR-BASED ACCESS CONTROL                         │
 └─────────────────────────────────────────────────────────────────────────┘
 
 Usage Patterns:
@@ -1441,7 +1441,7 @@ Status 403 (Forbidden):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│              MULTI-TENANCY & DATA ISOLATION SYSTEM                       │
+│              MULTI-TENANCY & DATA ISOLATION SYSTEM                      │
 └─────────────────────────────────────────────────────────────────────────┘
 
 Concept:
@@ -1573,7 +1573,7 @@ Security Guarantees:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                         SECURITY FEATURES                                │
+│                         SECURITY FEATURES                               │
 └─────────────────────────────────────────────────────────────────────────┘
 
 1. Service-to-Service Authentication
@@ -1771,7 +1771,7 @@ Review Regularly:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    SECURITY RISKS & MITIGATIONS                          │
+│                    SECURITY RISKS & MITIGATIONS                         │
 └─────────────────────────────────────────────────────────────────────────┘
 
 Risk 1: Token Revocation Delay
