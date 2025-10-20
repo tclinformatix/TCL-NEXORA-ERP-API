@@ -2213,24 +2213,23 @@ class CustomOrderViewSet(BaseViewSet):
 # -----------------
 
 # HRM service endpoint for token validation
-HRM_AUTH_URL = env('HRM_AUTH_URL')
-# Example: "https://hrm.example.com/api/auth/validate-service-token/"
+HRM_API_BASE_URL=os.environ.get('HRM_DEV_API_BASE_URL')
+HRM_AUTH_URL = os.environ.get('HRM_DEV_AUTH_URL')
 
 # Service identification for HRM
-SERVICE_NAME = "ERP_SERVICE"
+SERVICE_NAME = os.environ.get('SERVICE_NAME')
 
 # Shared secret for HMAC signatures (KEEP SECURE!)
-SERVICE_AUTH_SECRET = env('SERVICE_AUTH_SECRET')
-# Generate with: openssl rand -hex 32
+SERVICE_AUTH_SECRET = os.environ.get('SERVICE_AUTH_SECRET')
 
 # Optional Settings (with defaults)
 # ----------------------------------
 
 # Request timeout for HRM service calls (seconds)
-AUTH_REQUEST_TIMEOUT = 10
+AUTH_REQUEST_TIMEOUT = int(os.environ.get('AUTH_REQUEST_TIMEOUT'))
 
 # Cache TTL for token validation (seconds)
-AUTH_CACHE_TTL = 300  # 5 minutes
+AUTH_CACHE_TTL = int(os.environ.get('AUTH_CACHE_TTL'))
 
 # Middleware Configuration
 # ------------------------
@@ -2241,77 +2240,198 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-
-    # Add these TWO middlewares for dual auth
-    'authentication.middleware.HRMAuthenticationMiddleware',  # JWT auth
-    'authentication.middleware.AuthenticationExceptionMiddleware',  # Error handling
-
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    
+    # Logging middleware
+    'system_manager.erp_logger.middleware.ERPLoggerMiddleware',
+    # Authentication middleware
+    'authentication.middleware.HRMAuthenticationMiddleware',
+    'authentication.middleware.AuthenticationExceptionMiddleware',
 ]
 
 # Cache Configuration
 # -------------------
-
-# Redis cache (recommended for production)
 CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-        'LOCATION': 'redis://127.0.0.1:6379/1',
-        'OPTIONS': {
-            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-        },
-        'KEY_PREFIX': 'erp',
-        'TIMEOUT': 300,
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": f"redis://:{os.environ.get('REDIS_SERVER_PASSWORD')}@{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/2",
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+            }
+        }
     }
-}
 
-# Or Django's built-in cache (development)
-# CACHES = {
-#     'default': {
-#         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-#         'LOCATION': 'erp-auth-cache',
-#     }
-# }
 
-# Logging Configuration
-# ---------------------
+# Logging configuration
+LOGS_DIR = BASE_DIR/'logs'
+LOGS_DIR.mkdir(exist_ok=True)
 
+# Set directory permissions for web server access (Linux/Unix systems)
+try:
+    os.chmod(LOGS_DIR, 0o755)  # rwxr-xr-x permissions
+except (OSError, AttributeError):
+    # Handle Windows or permission errors gracefully
+    pass
+
+# Django Logging Configuration Dictionary
+# This follows Django's standard logging configuration format
 LOGGING = {
+    # Configuration version - always set to 1 for current Django versions
     'version': 1,
+    
+    # Don't disable existing loggers - allows third-party packages to log
     'disable_existing_loggers': False,
+    
+    # ==========================================================================
+    # LOG MESSAGE FORMATTERS
+    # ==========================================================================
+    # Formatters define how log messages appear in output files and console
+    
     'formatters': {
-        'verbose': {
-            'format': '{levelname} {asctime} {module} {message}',
+        # Detailed formatter for production file logs
+        # Provides comprehensive information for troubleshooting and analysis
+        'detailed': {
+            'format': '{asctime} | {levelname:8} | {name} | {message}',
+            'style': '{',  # Use new-style string formatting
+            'datefmt': '%Y-%m-%d %H:%M:%S',
+        },
+        
+        # Simple formatter for console output during development
+        # Reduces clutter while providing essential information
+        'simple': {
+            'format': '{asctime} | {levelname} | {message}',
             'style': '{',
+            'datefmt': '%Y-%m-%d %H:%M:%S',
+        },
+        
+        # JSON-compatible formatter for log aggregation systems
+        # Includes file path and line number for debugging
+        'json': {
+            'format': '{asctime} | {levelname} | {name} | {message} | {pathname}:{lineno}',
+            'style': '{',
+            'datefmt': '%Y-%m-%d %H:%M:%S',
         },
     },
+    
+    # ==========================================================================
+    # LOG OUTPUT HANDLERS
+    # ==========================================================================
+    # Handlers determine where log messages are sent (files, console, etc.)
+    
     'handlers': {
+        # Console handler for development and debugging
+        # Shows log messages in terminal/command prompt
         'console': {
-            'class': 'logging.StreamHandler',
-            'formatter': 'verbose',
+            'level': 'INFO',  # Only show INFO level and above in console
+            'class': 'logging.StreamHandler',  # Standard output stream
+            'formatter': 'simple',  # Use simple format for readability
         },
-        'file': {
+        
+        # HTTP request/response logs with automatic rotation
+        # Captures all web traffic for performance and usage analysis
+        'requests_file': {
+            'level': 'INFO',  # Log all requests (INFO level and above)
             'class': 'logging.handlers.RotatingFileHandler',
-            'filename': 'logs/erp_auth.log',
-            'maxBytes': 10485760,  # 10MB
-            'backupCount': 10,
-            'formatter': 'verbose',
+            'filename': LOGS_DIR / 'requests.log',
+            'maxBytes': 10 * 1024 * 1024,  # 10MB maximum file size
+            'backupCount': 10,  # Keep 10 backup files (100MB total retention)
+            'formatter': 'detailed',  # Use detailed format for analysis
+            'encoding': 'utf-8',  # Support international characters
+        },
+        
+        # Error and exception logs with extended retention
+        # Critical for debugging and system monitoring
+        'errors_file': {
+            'level': 'WARNING',  # Log warnings, errors, and critical messages
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': LOGS_DIR / 'errors.log',
+            'maxBytes': 5 * 1024 * 1024,  # 5MB maximum file size
+            'backupCount': 20,  # Keep 20 backup files (errors are important!)
+            'formatter': 'detailed',  # Detailed format for debugging
+            'encoding': 'utf-8',
+        },
+        
+        # Authentication and security event logs
+        # Essential for compliance and security monitoring
+        'auth_file': {
+            'level': 'INFO',  # Log all authentication events
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': LOGS_DIR / 'auth.log',
+            'maxBytes': 5 * 1024 * 1024,  # 5MB maximum file size
+            'backupCount': 15,  # Keep 15 backup files for audit trail
+            'formatter': 'detailed',  # Detailed format for security analysis
+            'encoding': 'utf-8',
+        },
+        
+        # General application logs for system events
+        # Catches miscellaneous application events and system messages
+        'general_file': {
+            'level': 'INFO',  # Log general information and above
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': LOGS_DIR / 'general.log',
+            'maxBytes': 10 * 1024 * 1024,  # 10MB maximum file size
+            'backupCount': 5,  # Keep 5 backup files (moderate retention)
+            'formatter': 'detailed',  # Detailed format for analysis
+            'encoding': 'utf-8',
         },
     },
+    
+    # ==========================================================================
+    # SPECIALIZED LOGGERS
+    # ==========================================================================
+    # Loggers categorize and route different types of log messages
+    
     'loggers': {
-        'erp.auth': {
-            'handlers': ['console', 'file'],
-            'level': 'INFO',
-            'propagate': False,
+        # HTTP request/response logger
+        # Used by ERPLoggerMiddleware for all web traffic logging
+        'erp.requests': {
+            'handlers': ['requests_file', 'console'],  # File + console output
+            'level': 'INFO',  # Log INFO level and above
+            'propagate': False,  # Don't pass to parent loggers (avoid duplicates)
         },
-        'authentication': {
-            'handlers': ['console', 'file'],
-            'level': 'INFO',
-            'propagate': False,
+        
+        # Error and exception logger  
+        # Used for unhandled exceptions and application errors
+        'erp.errors': {
+            'handlers': ['errors_file', 'console'],  # File + console output
+            'level': 'WARNING',  # Log WARNING level and above
+            'propagate': False,  # Independent error handling
+        },
+        
+        # Authentication and security event logger
+        # Used for login/logout events and security monitoring
+        'erp.auth': {
+            'handlers': ['auth_file', 'console'],  # File + console output
+            'level': 'INFO',  # Log all auth events
+            'propagate': False,  # Separate from general logging
+        },
+        
+        # Django's default logger for framework messages
+        # Handles Django internal logging (database, cache, etc.)
+        'django': {
+            'handlers': ['general_file', 'console'],  # File + console output
+            'level': 'INFO',  # Framework information and above
+            'propagate': False,  # Don't duplicate Django's internal logging
+        },
+        
+        # Root logger - catches any unrouted log messages
+        # Fallback for any logging not handled by specific loggers
+        '': {
+            'handlers': ['general_file', 'console'],  # Default output
+            'level': 'INFO',  # General information level
         },
     },
 }
+
+# Maximum log message length (prevents memory issues with very long messages)
+LOGGING_MAX_MESSAGE_LENGTH = 8192  # 8KB maximum per log message
+
+# Log file permissions (Unix/Linux systems)
+LOGGING_FILE_PERMISSIONS = 0o644  # rw-r--r-- (readable by owner and group)
+
+# Timezone for log timestamps (should match Django's TIME_ZONE setting)
+LOGGING_TIMEZONE = 'Asia/Dhaka'  # Use UTC for consistency across servers
 
 # Auth User Model
 # ---------------

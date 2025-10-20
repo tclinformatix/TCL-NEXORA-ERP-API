@@ -275,7 +275,7 @@ LOGGING_MAX_MESSAGE_LENGTH = 8192  # 8KB maximum per log message
 LOGGING_FILE_PERMISSIONS = 0o644  # rw-r--r-- (readable by owner and group)
 
 # Timezone for log timestamps (should match Django's TIME_ZONE setting)
-LOGGING_TIMEZONE = 'UTC'  # Use UTC for consistency across servers
+LOGGING_TIMEZONE = 'Asia/Dhaka'  # Use UTC for consistency across servers
 
 
 SERVICE_NAME = os.environ.get('SERVICE_NAME')
