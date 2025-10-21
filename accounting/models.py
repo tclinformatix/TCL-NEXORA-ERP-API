@@ -9,7 +9,7 @@ import uuid
 
 class Currency(models.Model):
     company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.SET_NULL,related_name='currencies',null=True)
-    code=models.CharField(max_length=10,unique=True,help_text="BDT, USD, INR etc")
+    code=models.CharField(max_length=10,help_text="BDT, USD, INR etc")
     name=models.CharField(max_length=50)
     symbol=models.CharField(max_length=10)
     precision=models.PositiveSmallIntegerField(default=2,help_text="Number of decimal places")
@@ -17,13 +17,13 @@ class Currency(models.Model):
     class Meta:
         verbose_name='Currency'
         verbose_name_plural='Currencies'
-        unique_together = [['company','code']]
+        unique_together = ('company','code')
         indexes = [
             models.Index(fields=['code','company']),
         ]
     
     def __str__(self):
-        return f"Company: {self.company.company_name} {self.name} ({self.code})"
+        return f"Company: {self.company.company_name if self.company else ''} {self.name} ({self.code})"
 class FxRate(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.SET_NULL,related_name='fx_rates',null=True)

@@ -72,6 +72,61 @@ TEMPLATES = [
     },
 ]
 
+# Django REST Framework Configuration
+REST_FRAMEWORK = {
+    # Authentication classes (in order of precedence)
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        # Your HRM JWT authentication (for API clients)
+        'authentication.drf_auth.HRMJWTAuthentication',
+        
+        # Django session auth (for browsable API and admin)
+        'rest_framework.authentication.SessionAuthentication',
+    ),
+    
+    # Default permission (can be overridden per view)
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
+    ),
+    
+    # Pagination
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 20,
+    
+    # Filtering
+    'DEFAULT_FILTER_BACKENDS': (
+        'django_filters.rest_framework.DjangoFilterBackend',
+        'rest_framework.filters.SearchFilter',
+        'rest_framework.filters.OrderingFilter',
+    ),
+    
+    # Renderer classes
+    'DEFAULT_RENDERER_CLASSES': (
+        'rest_framework.renderers.JSONRenderer',
+        'rest_framework.renderers.BrowsableAPIRenderer',  # For development
+    ),
+    
+    # Parser classes
+    'DEFAULT_PARSER_CLASSES': (
+        'rest_framework.parsers.JSONParser',
+        'rest_framework.parsers.FormParser',
+        'rest_framework.parsers.MultiPartParser',
+    ),
+    
+    # Exception handling
+    'EXCEPTION_HANDLER': 'rest_framework.views.exception_handler',
+    
+    # Throttling (optional - for rate limiting)
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle'
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '100/hour',
+        'user': '1000/hour'
+    }
+}
+
+
 AUTH_USER_MODEL = 'authentication.ERPUserModel'
 
 # Password validation

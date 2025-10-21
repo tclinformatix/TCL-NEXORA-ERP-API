@@ -1,12 +1,16 @@
 from rest_framework import viewsets, status
+from rest_framework.views import csrf_exempt
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
+from django.db import DatabaseError, IntegrityError
 
 from authentication.base_viewset import BaseViewSet
 from authentication.permissions import (
     IsAuthenticated,AllowAny
 )
 
+from ..utils.funcs import CurrencyUtils
 from ..models import Currency
 from ..serializers import CurrencySerializer
 from authentication.user_handler import UserHandler
@@ -17,28 +21,61 @@ logger = logging.getLogger(__name__)
 
 
 class CurrencyViewSet(BaseViewSet):
-    
-        
-    queryset = Currency.objects.all().select_related('company')
-    serializer_class = CurrencySerializer
-    permission_classes = [IsAuthenticated]
-    
-    # Company field for multi-tenancy filtering
-    company_field = 'company'
 
+    permission_classes = [IsAuthenticated]
+    serializer_class = CurrencySerializer
+    queryset = Currency.objects.all().select_related('company')
     
-    def get_serializer_class(self):
-        """
-        Use different serializers for different actions
-        """
-        if self.action == 'summary':
-            return CurrencySerializer
-        return super().get_serializer_class()
-    
+    @property
+    def currency_utils(self):
+        return CurrencyUtils(self.request)
+
     def list(self, request, *args, **kwargs):
-        
-        queryset = self.filter_queryset(self.get_queryset())
-        serializer=self.get_serializer(queryset, many=True)
-        return Response(serializer.data)
-    
-        
+        try:
+            all_currencies = self.currency_utils.get_all_currencies()
+            return Response(all_currencies, status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            logger.error(f"Database error in list currencies: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while fetching currencies"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in list currencies: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['POST'],url_path='create-currency', permission_classes=[IsAuthenticated])
+    def create_currency(self, request, *args, **kwargs):
+        """
+        Create a new currency entry
+        """
+        try:
+            created_currency = self.currency_utils.create_currency(request)
+            return Response(created_currency, status=status.HTTP_201_CREATED)
+        except ValidationError as e:
+            logger.warning(f"Validation error in create currency: {str(e)}")
+            return Response(
+                {"error": "Validation failed", "details": e.detail},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except IntegrityError as e:
+            logger.error(f"Integrity error in create currency: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Currency already exists or database constraint violated"},
+                status=status.HTTP_409_CONFLICT
+            )
+        except DatabaseError as e:
+            logger.error(f"Database error in create currency: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while creating currency"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in create currency: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )

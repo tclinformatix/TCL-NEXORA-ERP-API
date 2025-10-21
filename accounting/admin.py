@@ -12,12 +12,13 @@ from .models import *
 
 @admin.register(Currency)
 class CurrencyAdmin(admin.ModelAdmin):
-    list_display = ['code', 'name', 'symbol', 'precision']
+    list_display = ['company__company_name','code', 'name', 'symbol', 'precision']
     search_fields = ['code', 'currency_name']
+    list_filter = ['company']
     
     fieldsets = (
         ('Currency Details', {
-            'fields': ('code', 'name', 'symbol', 'precision')
+            'fields': ('company','code', 'name', 'symbol', 'precision')
         }),
     )
 
