@@ -79,3 +79,61 @@ class CurrencyViewSet(BaseViewSet):
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
+    @action(detail=False,methods=['PUT'],url_path='update-currency/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
+    def update_currency(self, request, pk=None):
+        try:
+            updated_currency = self.currency_utils.update_currency(request, pk)
+            return Response(updated_currency, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            logger.error(f"Validation error in update currency: {str(e)}")
+            return Response(
+                {"error": "Validation failed", "details": e.detail},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except IntegrityError as e:
+            logger.error(f"Integrity error in update currency: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database constraint violated"},
+                status=status.HTTP_409_CONFLICT
+            )
+        except DatabaseError as e:
+            logger.error(f"Database error in update currency: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while updating currency"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in update currency: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=False,methods=['DELETE'],url_path='delete-currency/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
+    def delete_currency(self, request, pk=None):
+        try:
+            self.currency_utils.delete_currency(request, pk)
+            return Response(
+                {"message": f"Currency with ID {pk} deleted successfully"},
+                status=status.HTTP_200_OK
+            )
+        except Currency.DoesNotExist:
+            logger.warning(f"Currency with ID {pk} does not exist.")
+            return Response(
+                {"error": f"Currency with ID {pk} does not exist."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            logger.error(f"Database error in delete currency: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while deleting currency"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in delete currency: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
