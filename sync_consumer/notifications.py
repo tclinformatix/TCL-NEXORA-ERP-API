@@ -2,9 +2,9 @@ from django.contrib import messages
 from django.contrib.admin.models import LogEntry, ADDITION, CHANGE
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.auth import get_user_model
-from django.core.mail import send_mail
 from django.conf import settings
 from audit.models import SyncAuditLog
+from system_manager.services.email.email_service import AutomatedEmailService
 
 User = get_user_model()
 
@@ -40,12 +40,12 @@ class NotificationService:
         """
         if hasattr(settings, 'SYNC_NOTIFICATION_EMAIL') and settings.SYNC_NOTIFICATION_EMAIL:
             try:
-                send_mail(
+                email_service = AutomatedEmailService()
+                email_service.send_email(
+                    to_emails=[settings.SYNC_NOTIFICATION_EMAIL],
                     subject=f"[ERP Sync] {subject}",
-                    message=message,
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=[settings.SYNC_NOTIFICATION_EMAIL],
-                    fail_silently=True,
+                    text_content=message,
+                    purpose='default'
                 )
             except Exception as e:
                 print(f"Failed to send email notification: {str(e)}")

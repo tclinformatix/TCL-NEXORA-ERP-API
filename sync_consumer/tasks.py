@@ -1,10 +1,8 @@
 from celery import shared_task
-from django.utils import timezone
-from django.conf import settings
 from .services import SyncService
 from .utils import HRMServiceClient
 from .notifications import NotificationService
-
+    
 @shared_task(bind=True, max_retries=3)
 def sync_companies_task(self):
     """
