@@ -137,3 +137,27 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @action(detail=False,methods=['GET'],url_path='get-currency-history/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
+    def get_currency_history(self, request, pk=None):
+        try:
+            history = self.currency_utils.get_currency_history(request=request,pk=pk)
+            return Response(history, status=status.HTTP_200_OK)
+        except Currency.DoesNotExist:
+            logger.warning(f"Currency with ID {pk} does not exist.")
+            return Response(
+                {"error": f"Currency with ID {pk} does not exist."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            logger.error(f"Database error in get currency history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while fetching currency history"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in get currency history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
