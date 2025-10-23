@@ -2,11 +2,14 @@ from authentication.user_handler import UserHandler
 from rest_framework.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError,transaction
 import logging
-from audit.mixins import AuditLogMixin
+
 
 from ..models import Currency
 from ..serializers import CurrencySerializer
 from audit.models import CRUDLog
+from audit.mixins import AuditLogMixin
+from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +19,18 @@ class CurrencyUtils:
 
     queryset = Currency.objects.all().select_related('company')
     audit_logger = AuditLogMixin()
+    
+    def utility_informations(self):
+        informations={}
+        try:
+            companies=CompanyModelSnapShot.objects.all()
+            informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
+            return informations
+        except CompanyModelSnapShot.DoesNotExist:
+            logger.error(f"Error getting companies",exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Error getting companies: {str(e)}",exc_info=True)
 
     def get_user_company(self):
         try:

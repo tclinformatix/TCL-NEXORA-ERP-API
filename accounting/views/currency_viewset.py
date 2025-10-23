@@ -47,6 +47,7 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+              
     @action(detail=False, methods=['POST'],url_path='create-currency', permission_classes=[IsAuthenticated])
     def create_currency(self, request, *args, **kwargs):
         """
