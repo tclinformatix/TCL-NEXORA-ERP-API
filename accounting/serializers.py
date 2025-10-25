@@ -51,11 +51,26 @@ class FxRateSerializer(serializers.ModelSerializer):
         read_only_fields = ['id']
     
     def validate(self, attrs):
-        """Ensure from_currency and to_currency are different"""
-        if attrs.get('from_currency') == attrs.get('to_currency'):
+        """Enhanced validation for FX Rate"""
+        from_currency = attrs.get('from_currency')
+        to_currency = attrs.get('to_currency')
+        
+        # 1. Ensure from_currency and to_currency are different
+        if from_currency == to_currency:
             raise serializers.ValidationError(
                 "From currency and to currency must be different"
             )
+        
+        # 2. Ensure both currencies belong to the same company
+        if from_currency.company != to_currency.company:
+            raise serializers.ValidationError(
+                "Both currencies must belong to the same company"
+            )
+        
+        # 3. Auto-set company from currencies
+        if 'company' not in attrs and from_currency.company:
+            attrs['company'] = from_currency.company
+        
         return attrs
 
 class FiscalPeriodSerializer(serializers.ModelSerializer):

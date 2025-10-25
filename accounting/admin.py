@@ -24,7 +24,7 @@ class CurrencyAdmin(admin.ModelAdmin):
 
 @admin.register(FxRate)
 class FxRateAdmin(admin.ModelAdmin):
-    list_display = ['from_currency', 'to_currency', 'rate', 'date']
+    list_display = ['id','from_currency', 'to_currency', 'rate', 'date']
     list_filter = ['from_currency', 'to_currency', 'date']
     search_fields = ['from_currency__code', 'to_currency__code']
     

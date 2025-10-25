@@ -23,14 +23,14 @@ class Currency(models.Model):
         ]
     
     def __str__(self):
-        return f"Curreny - ID: {self.id} - Code: {self.code} - Currency Name: {self.name} for {self.company.company_name or 'Unknown'}"
+        return f"Currency - ID: {self.id} - Code: {self.code} - Currency Name: {self.name} for {self.company.company_name or 'Unknown'}"
 class FxRate(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.SET_NULL,related_name='fx_rates',null=True)
     from_currency=models.ForeignKey(Currency,on_delete=models.CASCADE,related_name='fx_rates_from')
     to_currency=models.ForeignKey(Currency,on_delete=models.CASCADE,related_name='fx_rates_to')
     rate=models.DecimalField(max_digits=20,decimal_places=6)
-    date=models.DateField()
+    date=models.DateField(auto_now_add=True)
     
     class Meta:
         verbose_name='Foreign Exchange Rate'
