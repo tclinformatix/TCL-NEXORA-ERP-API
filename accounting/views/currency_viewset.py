@@ -1,5 +1,4 @@
-from rest_framework import viewsets, status
-from rest_framework.views import csrf_exempt
+from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
@@ -7,14 +6,12 @@ from django.db import DatabaseError, IntegrityError
 
 from authentication.base_viewset import BaseViewSet
 from authentication.permissions import (
-    IsAuthenticated,AllowAny
+    IsAuthenticated
 )
 
-from ..utils.funcs import CurrencyUtils
+from ..utils.currency_funcs import CurrencyUtils
 from ..models import Currency
 from ..serializers import CurrencySerializer
-from authentication.user_handler import UserHandler
-from django.db.models import Sum, Count, Q
 import logging
 
 logger = logging.getLogger(__name__)
