@@ -24,7 +24,7 @@ DATABASES = {
     }
 }
 
-# Cache Configuration
+# Cache Configuration to run on GitHub Actions
 CACHES = {
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",
@@ -35,7 +35,7 @@ CACHES = {
         }
     }
 
-# Celery Configuration
+# Celery Configuration to run on GitHub Actions
 CELERY_BROKER_URL = f"redis://{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/2"
 CELERY_RESULT_BACKEND = f"redis://{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/2"
 CELERY_ACCEPT_CONTENT = ['json']

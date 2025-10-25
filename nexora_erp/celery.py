@@ -6,8 +6,10 @@ load_dotenv()
 production_environment = ''
 if os.environ.get('PROJECT_ENVIRONMENT') == 'development':
     production_environment = 'dev'
-else:
+elif os.environ.get('PROJECT_ENVIRONMENT') == 'production':
     production_environment = 'prod'
+else:
+    production_environment = 'test'
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', f'nexora_erp.settings.{production_environment}')
 
@@ -22,6 +24,7 @@ if os.environ.get('PROJECT_ENVIRONMENT')=='production':
 elif os.environ.get('PROJECT_ENVIRONMENT')=='development':
     broker_url = f"redis://:{redis_password}@{vps_ip}:{redis_port}/2"
 else:
+    # test environment to run on GitHub Actions
     broker_url = f"redis://{vps_ip}:{redis_port}/2"
     
 app.conf.broker_url = broker_url
