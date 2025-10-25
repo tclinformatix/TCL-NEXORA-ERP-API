@@ -29,19 +29,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
     
-    def test_list_fiscal_years_with_filters(self):
-        """Test GET /api/fiscal-years/ - With filters"""
-        self.authenticate()
-        
-        # Filter by is_active
-        response = self.client.get(self.base_url, {'is_active': 'true'})
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        
-        # Filter by company
-        response = self.client.get(self.base_url, {'company': self.company_01.id})
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-    
-    
     def test_create_fiscal_year_success(self):
         """Test POST /api/accounting/fiscal-year/create-fiscal-year/ - Success"""
         self.authenticate()
@@ -201,9 +188,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         non_existent_pk = "550e8400-e29b-41d4-a716-446655440000"
         
         response = self.client.get(f"{self.base_url}get-fiscal-year-history/{non_existent_pk}/")
-        
-        # Currently returns 500 due to ValidationError not being caught
-        # TODO: Fix viewset to return 404
         self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
         self.assertIn('error', response.data)
     

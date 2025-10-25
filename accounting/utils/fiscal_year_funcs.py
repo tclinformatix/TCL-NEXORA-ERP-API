@@ -10,6 +10,7 @@ from audit.models import CRUDLog
 from audit.mixins import AuditLogMixin
 from snapshot.models import CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotSerializer
+from audit.utils import _format_field_name,_format_change_display
 
 
 logger = logging.getLogger(__name__)
@@ -258,35 +259,3 @@ class FiscalYearUtils:
         except Exception as e:
             logger.error(f"Unexpected error fetching fiscal year history: {str(e)}", exc_info=True)
             raise
-
-def _format_field_name(field_name):
-    """
-    Convert field name to human-readable format
-    
-    Examples:
-        'currency_code' -> 'Currency Code'
-        'is_active' -> 'Is Active'
-        'precision' -> 'Precision'
-    """
-    return field_name.replace('_', ' ').title()
-
-
-def _format_change_display(field_name, old_value, new_value):
-    """
-    Create human-readable change description
-    
-    Examples:
-        field='precision', old=2, new=3 -> "Changed precision from 2 to 3"
-        field='is_active', old=True, new=False -> "Changed is active from True to False"
-    """
-    readable_field = _format_field_name(field_name)
-    
-    # Handle special cases
-    if old_value == 'N/A':
-        return f"Set {readable_field} to {new_value}"
-    elif new_value == 'N/A':
-        return f"Removed {readable_field} (was {old_value})"
-    elif str(old_value) == str(new_value):
-        return f"No change to {readable_field}"
-    else:
-        return f"Changed {readable_field} from {old_value} to {new_value}"

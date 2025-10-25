@@ -8,8 +8,6 @@ from authentication.base_viewset import BaseViewSet
 from authentication.permissions import (
     IsAuthenticated
 )
-from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework.filters import OrderingFilter 
 from ..utils.fiscal_year_funcs import FiscalYearUtils
 from ..models import FiscalYear
 from ..serializers import FiscalYearSerializer
@@ -23,19 +21,6 @@ class FiscalYearViewSet(BaseViewSet):
     permission_classes = [IsAuthenticated]
     serializer_class = FiscalYearSerializer
     queryset = FiscalYear.objects.all().select_related('company')
-
-    filter_backends = [DjangoFilterBackend, OrderingFilter]
-    
-    filterset_fields = {
-        'is_active': ['exact'],
-        'is_closed': ['exact'],
-        'start_date': ['gte', 'lte', 'exact'],
-        'end_date': ['gte', 'lte', 'exact'],
-        'company': ['exact'],
-    }
-    
-    ordering_fields = ['start_date', 'end_date', 'is_active']
-    ordering = ['-start_date']
     
     @property
     def fiscal_year_utils(self):
