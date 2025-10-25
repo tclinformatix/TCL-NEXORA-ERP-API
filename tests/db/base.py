@@ -1,0 +1,75 @@
+from rest_framework.test import APITestCase
+from accounting.models import FiscalYear
+from snapshot.models import CompanyModelSnapShot
+from unittest.mock import patch
+from datetime import date
+
+class TestBaseDatabase(APITestCase):
+
+    def setUp(self):
+        super().setUp()
+        
+        # Mock HRM authentication for each test
+        self.patcher = patch('authentication.client.HRMAuthClient.validate_token')
+        self.mock_validate_token = self.patcher.start()
+        
+        # Create test companies
+        self.company_01 = CompanyModelSnapShot.objects.create(
+            reference_id="1",
+            company_name="Tanvir Constructions Ltd",
+        )
+        
+        self.company_02 = CompanyModelSnapShot.objects.create(
+            reference_id="2",
+            company_name="ABC Industries Ltd",
+        )
+        
+        # Create test fiscal years
+        self.fiscal_year_01 = FiscalYear.objects.create(
+            company=self.company_01,
+            start_date=date(2024, 7, 1),
+            end_date=date(2025, 6, 30),
+            is_active=True,
+            is_closed=False
+        )
+        
+        self.fiscal_year_02 = FiscalYear.objects.create(
+            company=self.company_01,
+            start_date=date(2023, 7, 1),
+            end_date=date(2024, 6, 30),
+            is_active=False,
+            is_closed=True
+        )
+        
+        self.fiscal_year_03 = FiscalYear.objects.create(
+            company=self.company_02,
+            start_date=date(2024, 7, 1),
+            end_date=date(2025, 6, 30),
+            is_active=True,
+            is_closed=False
+        )
+        
+        # Mock user data returned by HRM
+        self.mock_user_data = {
+            'user_id': 123,
+            'username': 'test_user',
+            'email': 'test@example.com',
+            'company_id': 1,
+            'company_name': 'Tanvir Constructions Ltd',
+        }
+        
+        # Configure mock to return user data
+        self.mock_validate_token.return_value = self.mock_user_data
+        
+        # Test token and base URL
+        self.test_token = "test_jwt_token_123"
+    
+    def authenticate(self):
+        """Add authentication header to client"""
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {self.test_token}')
+    
+    def tearDown(self):
+        """Clean up"""
+        self.patcher.stop()
+        self.client.credentials()
+        super().tearDown()
