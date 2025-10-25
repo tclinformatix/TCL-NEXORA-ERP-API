@@ -13,8 +13,8 @@ jobs:
         image: postgres:15
         env:
           POSTGRES_DB: test_db
-          POSTGRES_USER: test_user
-          POSTGRES_PASSWORD: test_password
+          POSTGRES_USER: ${{ secrets.TEST_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.TEST_PASSWORD }}
         ports:
           - 5432:5432
         options: >-
@@ -29,6 +29,13 @@ jobs:
       SECRET_KEY: ${{ secrets.SECRET_KEY }}
       AUTH_REQUEST_TIMEOUT: ${{ secrets.AUTH_REQUEST_TIMEOUT }}
       DEBUG: False
+
+      DEV_DATABASE_ENGINE: django.db.backends.postgresql
+      DEV_DATABASE_NAME: test_db
+      DEV_DATABASE_USER: ${{ secrets.TEST_USER }}
+      DEV_DATABASE_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+      DEV_DATABASE_HOST: 127.0.0.1
+      DEV_DATABASE_PORT: 5432
     
     steps:
       - name: Checkout code
