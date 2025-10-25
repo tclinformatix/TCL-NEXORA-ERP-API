@@ -19,8 +19,11 @@ redis_port = os.environ.get('REDIS_SERVER_PORT')
 
 if os.environ.get('PROJECT_ENVIRONMENT')=='production':
     broker_url = f"redis://:{redis_password}@{vps_ip}:{redis_port}/2"
-else:
+elif os.environ.get('PROJECT_ENVIRONMENT')=='development':
     broker_url = f"redis://:{redis_password}@{vps_ip}:{redis_port}/2"
+else:
+    broker_url = f"redis://{vps_ip}:{redis_port}/2"
+    
 app.conf.broker_url = broker_url
 app.conf.result_backend = broker_url
 
