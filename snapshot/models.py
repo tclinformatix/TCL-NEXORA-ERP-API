@@ -45,7 +45,7 @@ class CompanyModelSnapShot(models.Model):
         ]
     
     def __str__(self):
-        return f"{self.company_name or 'Unknown'} (ID: {self.reference_id}) | {self.health}"
+        return f"{self.company_name or 'Unknown'} (Ref. ID: {self.reference_id}) | {self.health}"
 
     
 class LocationModelSnapshot(models.Model):

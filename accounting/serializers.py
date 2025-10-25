@@ -1,0 +1,302 @@
+from rest_framework import serializers
+from .models import (
+    Currency, FxRate, FiscalYear, FiscalPeriod,
+    CompanyAccountingConfig, Account, AccountTemplate, TemplateAccount
+)
+from django.db import transaction
+from django.utils import timezone
+
+class CurrencySerializer(serializers.ModelSerializer):
+    """Serializer for Currency model"""
+    
+    class Meta:
+        model = Currency
+        fields = ['id','company','code', 'name', 'symbol', 'precision']
+        read_only_fields = ['id']
+    
+    def validate_code(self, value):
+        """Ensure currency code is uppercase"""
+        return value.upper()
+    
+    def validate_company(self, value):
+        """Validate unique currency code within company"""
+        """Ensure company is provided and exists"""
+        if not value:
+            raise serializers.ValidationError("Company is required")
+        return value
+    
+    def validate(self, attrs):
+        '''Validate unique currency code within company'''
+        
+        company = attrs.get('company') or self.instance.company
+        code = attrs.get('code') or self.instance.code
+        
+        if Currency.objects.filter(company=company, code=code).exclude(id=getattr(self.instance, 'id', None)).exists():
+            raise serializers.ValidationError(
+                f"Currency with code '{code}' already exists for this company."
+            )
+        return attrs
+
+class FxRateSerializer(serializers.ModelSerializer):
+    """Serializer for Foreign Exchange Rate"""
+    from_currency_code = serializers.CharField(source='from_currency.code', read_only=True)
+    to_currency_code = serializers.CharField(source='to_currency.code', read_only=True)
+    
+    class Meta:
+        model = FxRate
+        fields = [
+            'id', 'from_currency', 'to_currency', 'from_currency_code',
+            'to_currency_code', 'rate', 'date'
+        ]
+        read_only_fields = ['id']
+    
+    def validate(self, attrs):
+        """Ensure from_currency and to_currency are different"""
+        if attrs.get('from_currency') == attrs.get('to_currency'):
+            raise serializers.ValidationError(
+                "From currency and to currency must be different"
+            )
+        return attrs
+
+class FiscalPeriodSerializer(serializers.ModelSerializer):
+    """Serializer for Fiscal Period"""
+    
+    class Meta:
+        model = FiscalPeriod
+        fields = [
+            'id', 'fiscal_year', 'name', 'start_date', 
+            'end_date', 'status'
+        ]
+        read_only_fields = ['id']
+    
+    def validate(self, attrs):
+        """Validate date ranges"""
+        if attrs.get('start_date') and attrs.get('end_date'):
+            if attrs['start_date'] >= attrs['end_date']:
+                raise serializers.ValidationError(
+                    "Start date must be before end date"
+                )
+        return attrs
+
+class FiscalYearSerializer(serializers.ModelSerializer):
+    """Serializer for Fiscal Year with nested periods"""
+    fiscal_periods = FiscalPeriodSerializer(many=True, read_only=True)
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+    
+    class Meta:
+        model = FiscalYear
+        fields = [
+            'id', 'company', 'company_name', 'start_date', 
+            'end_date', 'is_active', 'is_closed', 'fiscal_periods'
+        ]
+        read_only_fields = ['id']
+    
+    def validate(self, attrs):
+        """Validate fiscal year"""
+        if attrs.get('start_date') and attrs.get('end_date'):
+            if attrs['start_date'] >= attrs['end_date']:
+                raise serializers.ValidationError(
+                    "Start date must be before end date"
+                )
+        
+        # Prevent closing active fiscal year
+        if attrs.get('is_closed') and attrs.get('is_active'):
+            raise serializers.ValidationError(
+                "Cannot set fiscal year as both active and closed"
+            )
+        
+        return attrs
+
+class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
+    """Serializer for Company Accounting Configuration"""
+    currency_code = serializers.CharField(source='currency.code', read_only=True)
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+    
+    class Meta:
+        model = CompanyAccountingConfig
+        fields = [
+            'company', 'company_name', 'code_format', 'spacing_strategy',
+            'max_hierarchy_depth', 'allow_transactions_on_header',
+            'enforce_parent_type_match', 'fiscal_year_start_month',
+            'fiscal_year_start_day', 'currency', 'currency_code',
+            'enable_multi_currency', 'industry_template',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['company', 'created_at', 'updated_at']
+
+class AccountListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for account lists"""
+    parent_code = serializers.CharField(source='parent.code', read_only=True)
+    parent_name = serializers.CharField(source='parent.name', read_only=True)
+    full_path = serializers.CharField(read_only=True)
+    level = serializers.IntegerField(source='get_level', read_only=True)
+    
+    class Meta:
+        model = Account
+        fields = [
+            'id', 'code', 'name', 'account_type', 'parent', 
+            'parent_code', 'parent_name', 'is_active', 'is_header',
+            'full_path', 'level'
+        ]
+
+class AccountDetailSerializer(serializers.ModelSerializer):
+    """Detailed serializer for account with all relations"""
+    parent_details = AccountListSerializer(source='parent', read_only=True)
+    children = AccountListSerializer(many=True, read_only=True)
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+    full_path = serializers.CharField(read_only=True)
+    level = serializers.IntegerField(source='get_level', read_only=True)
+    can_delete = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = Account
+        fields = [
+            'id', 'company', 'company_name', 'code', 'name', 
+            'account_type', 'parent', 'parent_details', 'children',
+            'description', 'is_active', 'is_header', 'full_path',
+            'level', 'can_delete', 'created_at', 'updated_at',
+            'created_by_user_type', 'created_by_user_display_name',
+            'updated_by_user_type', 'updated_by_user_display_name'
+        ]
+        read_only_fields = [
+            'id', 'company', 'created_at', 'updated_at',
+            'created_by_user_type', 'created_by_user_display_name',
+            'updated_by_user_type', 'updated_by_user_display_name'
+        ]
+    
+    def get_can_delete(self, obj):
+        """Check if account can be deleted"""
+        can_delete, message = obj.can_be_deleted()
+        return {'allowed': can_delete, 'message': message}
+    
+class AccountCreateUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating accounts"""
+    
+    class Meta:
+        model = Account
+        fields = [
+            'code', 'name', 'account_type', 'parent',
+            'description', 'is_active', 'is_header'
+        ]
+    
+    def validate(self, attrs):
+        """Custom validation"""
+        # Get company from context
+        company = self.context.get('company')
+        if not company:
+            raise serializers.ValidationError("Company context is required")
+        
+        # If parent is provided, ensure it belongs to same company
+        parent = attrs.get('parent')
+        if parent and parent.company != company:
+            raise serializers.ValidationError(
+                "Parent account must belong to the same company"
+            )
+        
+        # Validate account type matching with parent (if enforced)
+        if parent:
+            config = CompanyAccountingConfig.objects.filter(company=company).first()
+            if config and config.enforce_parent_type_match:
+                if parent.account_type != attrs.get('account_type'):
+                    raise serializers.ValidationError(
+                        "Account type must match parent account type"
+                    )
+        
+        return attrs
+
+
+class TemplateAccountSerializer(serializers.ModelSerializer):
+    """Serializer for Template Account"""
+    children = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = TemplateAccount
+        fields = [
+            'id', 'template', 'code', 'name', 'account_type',
+            'parent', 'description', 'is_header', 'sort_order', 'children'
+        ]
+        read_only_fields = ['id']
+    
+    def get_children(self, obj):
+        """Get nested children recursively"""
+        children = obj.children.all()
+        return TemplateAccountSerializer(children, many=True).data
+
+
+class AccountTemplateSerializer(serializers.ModelSerializer):
+    """Serializer for Account Template"""
+    template_accounts = TemplateAccountSerializer(many=True, read_only=True)
+    industry_display = serializers.CharField(source='get_industry_display', read_only=True)
+    account_count = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = AccountTemplate
+        fields = [
+            'id', 'name', 'industry', 'industry_display',
+            'description', 'is_active', 'created_at',
+            'template_accounts', 'account_count'
+        ]
+        read_only_fields = ['id', 'created_at']
+    
+    def get_account_count(self, obj):
+        """Count template accounts"""
+        return obj.template_accounts.count()
+
+
+class AccountTemplateListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for template listing"""
+    industry_display = serializers.CharField(source='get_industry_display', read_only=True)
+    account_count = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = AccountTemplate
+        fields = [
+            'id', 'name', 'industry', 'industry_display',
+            'description', 'is_active', 'account_count'
+        ]
+    
+    def get_account_count(self, obj):
+        return obj.template_accounts.count()
+
+
+class ApplyTemplateSerializer(serializers.Serializer):
+    """Serializer for template application validation"""
+    template_id = serializers.IntegerField()
+    overwrite_existing = serializers.BooleanField(default=False)
+    
+    def validate_template_id(self, value):
+        """Validate template exists and is active"""
+        try:
+            template = AccountTemplate.objects.get(id=value, is_active=True)
+        except AccountTemplate.DoesNotExist:
+            raise serializers.ValidationError("Template not found or inactive")
+        return value
+
+
+class CloneAccountSerializer(serializers.Serializer):
+    """Serializer for account cloning"""
+    target_company_id = serializers.UUIDField()
+    clone_children = serializers.BooleanField(default=True)
+    
+    def validate_target_company_id(self, value):
+        """Validate target company exists"""
+        from snapshot.models import CompanyModelSnapShot
+        try:
+            CompanyModelSnapShot.objects.get(id=value)
+        except CompanyModelSnapShot.DoesNotExist:
+            raise serializers.ValidationError("Target company not found")
+        return value
+
+
+class AccountHierarchySerializer(serializers.ModelSerializer):
+    """Serializer for hierarchical account tree representation"""
+    children = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = Account
+        fields = ['id', 'code', 'name', 'account_type', 'is_header', 'children']
+    
+    def get_children(self, obj):
+        """Recursively get children"""
+        children = obj.children.filter(is_active=True)
+        return AccountHierarchySerializer(children, many=True).data

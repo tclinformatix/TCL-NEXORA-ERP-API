@@ -1,0 +1,292 @@
+from authentication.user_handler import UserHandler
+from rest_framework.exceptions import ValidationError
+from django.db import DatabaseError, IntegrityError,transaction
+import logging
+
+
+from ..models import Currency
+from ..serializers import CurrencySerializer
+from audit.models import CRUDLog
+from audit.mixins import AuditLogMixin
+from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotSerializer
+
+logger = logging.getLogger(__name__)
+
+class CurrencyUtils:
+    def __init__(self, request):
+        self.request = request
+
+    queryset = Currency.objects.all().select_related('company')
+    audit_logger = AuditLogMixin()
+    
+    def utility_informations(self):
+        informations={}
+        try:
+            companies=CompanyModelSnapShot.objects.all()
+            informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
+            return informations
+        except CompanyModelSnapShot.DoesNotExist:
+            logger.error(f"Error getting companies",exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Error getting companies: {str(e)}",exc_info=True)
+
+    def get_user_company(self):
+        try:
+            user = self.request.user
+
+            if getattr(user, 'is_superuser', False):
+                return None  # Superusers have access to all companies
+
+            if UserHandler.is_HRM_USER(user):
+                return UserHandler.get_HRM_user_company(user)
+
+            return None  # For other user types, no specific company
+        except Exception as e:
+            logger.error(f"Error getting user company: {str(e)}", exc_info=True)
+            raise
+
+    def get_all_currencies(self):
+        try:
+            user_company = self.get_user_company()
+            if user_company:
+                queryset = self.queryset.filter(company=user_company)
+            else:
+                queryset = self.queryset
+
+            serializer = CurrencySerializer(queryset, many=True)
+            return serializer.data
+        except DatabaseError as e:
+            logger.error(f"Database error fetching currencies: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching currencies: {str(e)}", exc_info=True)
+            raise
+
+    def create_currency(self, request):
+        try:
+            serializer = CurrencySerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            instance=serializer.save()
+            logger.info(f"Currency created with ID: {instance.id}")
+            
+            self.audit_logger.log_action(
+                request=request,
+                action='CREATE',
+                instance=instance,
+            )
+            return serializer.data
+        except ValidationError as e:
+            logger.warning(f"Validation error creating currency: {str(e)}")
+            raise
+        except IntegrityError as e:
+            logger.error(f"Integrity error creating currency: {str(e)}", exc_info=True)
+            raise
+        except DatabaseError as e:
+            logger.error(f"Database error creating currency: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error creating currency: {str(e)}", exc_info=True)
+            raise
+    
+    def update_currency(self, request, pk):
+        try:
+            instance = self.queryset.get(pk=pk)
+            old_data=CurrencySerializer(instance).data
+            
+            serializer = CurrencySerializer(instance, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            updated_instance = serializer.save()
+            new_data=CurrencySerializer(updated_instance).data
+            
+            logger.info(f"Currency updated with ID: {updated_instance.id}")
+            
+            changes=self.audit_logger._get_changes(old_data=old_data, new_data=new_data)
+            
+            self.audit_logger.log_action(
+                request=request,
+                action='UPDATE',
+                instance=updated_instance,
+                changes=changes,
+            )
+            return serializer.data
+        except Currency.DoesNotExist:
+            logger.warning(f"Currency with ID {pk} does not exist.")
+            raise ValidationError(f"Currency with ID {pk} does not exist.")
+        except ValidationError as e:
+            logger.warning(f"Validation error updating currency: {str(e)}")
+            raise
+        except IntegrityError as e:
+            logger.error(f"Integrity error updating currency: {str(e)}", exc_info=True)
+            raise
+        except DatabaseError as e:
+            logger.error(f"Database error updating currency: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error updating currency: {str(e)}", exc_info=True)
+            raise
+    
+    def delete_currency(self, request, pk):
+        with transaction.atomic():
+            try:
+                instance = self.queryset.get(pk=pk)
+                self.audit_logger.log_action(
+                    request=request,
+                    action='DELETE',
+                    instance=instance,
+                    changes=CurrencySerializer(instance).data,
+                )
+                instance.delete()
+                logger.info(f"Currency deleted with ID: {pk}")
+            except Currency.DoesNotExist:
+                logger.warning(f"Currency with ID {pk} does not exist.")
+                raise ValidationError(f"Currency with ID {pk} does not exist.")
+            except DatabaseError as e:
+                logger.error(f"Database error deleting currency: {str(e)}", exc_info=True)
+                raise
+            except Exception as e:
+                logger.error(f"Unexpected error deleting currency: {str(e)}", exc_info=True)
+                raise
+    
+    def get_currency_history(self,request,pk):
+        try:
+            currency=Currency.objects.get(pk=pk)
+            
+            history_queryset = CRUDLog.objects.for_object(currency).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "id":str(currency.pk),
+                    "code":currency.code,
+                    "name":currency.name,
+                    "total_changes":0,
+                    "message":"No history available for this currency",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":log_entry.timestamp.isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()} currency {currency.code}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        # Create human-readable field display
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Currency created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Currency deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "currency_id": str(currency.pk),
+                "currency_code": currency.code,
+                "currency_name": currency.name,
+                "currency_symbol": currency.symbol,
+                "currency_precision": currency.precision,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Currency {currency.code}")
+            
+            return response_data
+        
+        except Currency.DoesNotExist:
+            logger.warning(f"Currency with ID {pk} does not exist.")
+            raise ValidationError(f"Currency with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching currency history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching currency history: {str(e)}", exc_info=True)
+            raise
+
+def _format_field_name(field_name):
+    """
+    Convert field name to human-readable format
+    
+    Examples:
+        'currency_code' -> 'Currency Code'
+        'is_active' -> 'Is Active'
+        'precision' -> 'Precision'
+    """
+    return field_name.replace('_', ' ').title()
+
+
+def _format_change_display(field_name, old_value, new_value):
+    """
+    Create human-readable change description
+    
+    Examples:
+        field='precision', old=2, new=3 -> "Changed precision from 2 to 3"
+        field='is_active', old=True, new=False -> "Changed is active from True to False"
+    """
+    readable_field = _format_field_name(field_name)
+    
+    # Handle special cases
+    if old_value == 'N/A':
+        return f"Set {readable_field} to {new_value}"
+    elif new_value == 'N/A':
+        return f"Removed {readable_field} (was {old_value})"
+    elif str(old_value) == str(new_value):
+        return f"No change to {readable_field}"
+    else:
+        return f"Changed {readable_field} from {old_value} to {new_value}"

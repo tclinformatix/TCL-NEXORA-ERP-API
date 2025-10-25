@@ -16,7 +16,8 @@ class AuditLogMixin:
     Uses Generic Foreign Keys to track any object and any user type.
     """
 
-    def log_action(self, request, action, instance, changes=None, operation=None, additional_context=None):
+    def log_action(self, request, action, instance, 
+                   changes=None, operation=None, additional_context=None):
         """
         Log CRUD action to audit trail using Generic Foreign Keys
 

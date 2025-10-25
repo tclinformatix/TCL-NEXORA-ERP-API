@@ -20,10 +20,9 @@ def health_check(request):
         'service': 'erp-service'
     })
 
-# User profile (requires authentication)
 @api_view(['GET'])
 @require_auth
-def user_profile(request):
+def user_profile(request, *args, **kwargs):
     """Get current user profile"""
     return Response({
         'user_id': request.user.id,

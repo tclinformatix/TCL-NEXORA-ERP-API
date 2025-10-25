@@ -85,7 +85,7 @@ def require_auth(view_func):
     """
     
     @wraps(view_func)
-    def wrapper(request, *args, **kwargs):
+    def wrapper(*args, **kwargs):
         """
         Wrapper function that performs authentication check
         
@@ -98,31 +98,22 @@ def require_auth(view_func):
             HttpResponse: View response if authenticated, error response if not
         """
         
-        # Check if user is authenticated
-        if not request.user.is_authenticated:
-            # Determine specific error message if available
-            error_msg = "Authentication required"
-            
-            if hasattr(request, 'auth_error'):
-                error_msg = request.auth_error.message
-                
-            # Log authentication failure
-            logger.warning(f"Access denied - authentication required for {request.path}", extra={
-                'event_type': 'access_denied_auth',
-                'path': request.path,
-                'method': request.method,
-                'ip': request.META.get('REMOTE_ADDR', 'unknown'),
-                'user_agent': request.META.get('HTTP_USER_AGENT', '')[:100]
-            })
-            
+        # Get request object - could be first arg or in kwargs
+        request = args[0] if args else kwargs.get('request')
+        
+        if not request or not hasattr(request, 'user'):
             return JsonResponse({
-                'error': error_msg,
+                'error': 'Invalid request',
+                'code': 'INVALID_REQUEST'
+            }, status=400)
+
+        if not request.user.is_authenticated:
+            return JsonResponse({
+                'error': 'Authentication required',
                 'code': 'AUTHENTICATION_REQUIRED'
             }, status=401)
-        
-        # User is authenticated - proceed to view
-        return view_func(request, *args, **kwargs)
-    
+
+        return view_func(*args, **kwargs)    
     return wrapper
 
 

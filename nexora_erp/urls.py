@@ -22,4 +22,5 @@ urlpatterns = [
     path('api/auth/', include('authentication.urls')),
     path('api/audit/', include('audit.urls')),
     path('api/sync_consumer/', include('sync_consumer.urls')),
+    path('api/accounting/', include('accounting.urls')),
 ]

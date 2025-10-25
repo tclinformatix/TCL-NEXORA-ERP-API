@@ -8,7 +8,8 @@ import uuid
 # Create your models here.
 
 class Currency(models.Model):
-    code=models.CharField(max_length=10,unique=True,help_text="BDT, USD, INR etc")
+    company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.SET_NULL,related_name='currencies',null=True)
+    code=models.CharField(max_length=10,help_text="BDT, USD, INR etc")
     name=models.CharField(max_length=50)
     symbol=models.CharField(max_length=10)
     precision=models.PositiveSmallIntegerField(default=2,help_text="Number of decimal places")
@@ -16,14 +17,16 @@ class Currency(models.Model):
     class Meta:
         verbose_name='Currency'
         verbose_name_plural='Currencies'
+        unique_together = ('company','code')
         indexes = [
-            models.Index(fields=['code']),
+            models.Index(fields=['code','company']),
         ]
     
     def __str__(self):
-        return f"{self.name} ({self.code})"
+        return f"Curreny - ID: {self.id} - Code: {self.code} - Currency Name: {self.name} for {self.company.company_name or 'Unknown'}"
 class FxRate(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.SET_NULL,related_name='fx_rates',null=True)
     from_currency=models.ForeignKey(Currency,on_delete=models.CASCADE,related_name='fx_rates_from')
     to_currency=models.ForeignKey(Currency,on_delete=models.CASCADE,related_name='fx_rates_to')
     rate=models.DecimalField(max_digits=20,decimal_places=6)
@@ -37,10 +40,10 @@ class FxRate(models.Model):
             models.Index(fields=['to_currency']),
             models.Index(fields=['date']),
         ]
-        unique_together = ('from_currency', 'to_currency', 'date')
+        unique_together = ('company','from_currency', 'to_currency', 'date')
     
     def __str__(self):
-        return f"1 {self.from_currency.code} = {self.rate} {self.to_currency.code} on {self.date}-ID:{self.id}"
+        return f"FX Rate - ID: {self.id} - {self.from_currency.code} to {self.to_currency.code} at Rate:{self.rate} on {self.date} for {self.company.company_name or 'Unknown'}"
 class FiscalYear(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.DO_NOTHING,related_name='fiscal_years')
@@ -59,7 +62,7 @@ class FiscalYear(models.Model):
         ]
     
     def __str__(self):
-        return f"FY {self.start_date} - {self.end_date} for {self.company.company_name or 'Unknown'}-ID:{self.id}"
+        return f"Fiscal Year - ID: {self.id} - {self.start_date} to {self.end_date} for {self.company.company_name or 'Unknown'} -> Active: {self.is_active} Closed: {self.is_closed}"
 
 class FiscalPeriod(models.Model):
     STATUS_CHOICES = [
@@ -85,7 +88,7 @@ class FiscalPeriod(models.Model):
         ]
     
     def __str__(self):
-        return f"{self.name} ({self.start_date} - {self.end_date}) for FY {self.fiscal_year.start_date} - {self.fiscal_year.end_date}-ID:{self.id} -> Status: {self.status}"
+        return f"Fiscal Period - ID: {self.id} - {self.name} ({self.start_date} to {self.end_date}) Status: {self.status} for Fiscal Year ID: {self.fiscal_year.id}"
 
 
 class CompanyAccountingConfig(models.Model):
@@ -177,7 +180,7 @@ class CompanyAccountingConfig(models.Model):
         verbose_name_plural = "Accounting Configurations"
 
     def __str__(self):
-        return f"Config for {self.company.company_name or 'Unknown'}"
+        return f"Company Accounting Config for {self.company.company_name or 'Unknown'}"
     
     def get_spacing_value(self, level):
         """Get intelligent spacing based on hierarchy level"""
@@ -332,7 +335,7 @@ class Account(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.code} - {self.name}"
+        return f"Account - ID: {self.id} - Code: {self.code} - Name: {self.name} - Path: {self.get_full_path()} for {self.company.company_name or 'Unknown'}"
     
     def get_config(self):
         """Get company's accounting configuration"""
@@ -536,7 +539,7 @@ class AccountTemplate(models.Model):
         ordering = ['industry', 'name']
     
     def __str__(self):
-        return f"{self.get_industry_display()} - {self.name}"
+        return f"Account Template - ID: {self.id} - {self.name} for {self.industry}"
     
     def apply_to_company(self, company):
         """Apply this template to a company"""
@@ -581,7 +584,7 @@ class TemplateAccount(models.Model):
         unique_together = [['template', 'code']]
     
     def __str__(self):
-        return f"{self.code} - {self.name}"
+        return f"Template Account - ID: {self.id} - Code: {self.code} - Name: {self.name} in Template: {self.template.name}"
     
     def create_account_for_company(self, company, parent_account=None):
         """Create actual account from this template for a company"""
