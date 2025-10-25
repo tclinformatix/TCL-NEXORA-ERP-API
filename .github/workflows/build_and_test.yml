@@ -7,6 +7,12 @@ on:
 jobs:
   build_and_test:
     runs-on: ubuntu-latest
+
+    env:
+      DJANGO_SETTINGS_MODULE: nexora_erp.settings.dev
+      AUTH_CACHE_TTL: ${{ secrets.AUTH_CACHE_TTL }}
+      SECRET_KEY: ${{ secrets.SECRET_KEY }}
+    
     steps:
       - name: Checkout code
         uses: actions/checkout@v3
