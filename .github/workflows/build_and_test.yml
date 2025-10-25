@@ -12,6 +12,7 @@ jobs:
       DJANGO_SETTINGS_MODULE: nexora_erp.settings.dev
       AUTH_CACHE_TTL: ${{ secrets.AUTH_CACHE_TTL }}
       SECRET_KEY: ${{ secrets.SECRET_KEY }}
+      AUTH_REQUEST_TIMEOUT: ${{ secrets.AUTH_REQUEST_TIMEOUT }}
     
     steps:
       - name: Checkout code
