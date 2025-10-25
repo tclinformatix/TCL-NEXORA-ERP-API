@@ -19,13 +19,7 @@ redis_password = os.environ.get('REDIS_SERVER_PASSWORD')
 vps_ip = os.environ.get('VPS_SERVER_IP')
 redis_port = os.environ.get('REDIS_SERVER_PORT')
 
-if os.environ.get('PROJECT_ENVIRONMENT')=='production':
-    broker_url = f"redis://:{redis_password}@{vps_ip}:{redis_port}/2"
-elif os.environ.get('PROJECT_ENVIRONMENT')=='development':
-    broker_url = f"redis://:{redis_password}@{vps_ip}:{redis_port}/2"
-else:
-    # test environment to run on GitHub Actions
-    broker_url = f"redis://{vps_ip}:{redis_port}/2"
+broker_url = f"redis://:{redis_password}@{vps_ip}:{redis_port}/2"
     
 app.conf.broker_url = broker_url
 app.conf.result_backend = broker_url
