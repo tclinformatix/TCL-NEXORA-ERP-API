@@ -30,9 +30,10 @@ class FxRateAdmin(admin.ModelAdmin):
     
     fieldsets = (
         ('Foreign Exchange Rate Details', {
-            'fields': ('from_currency', 'to_currency', 'rate', 'date')
+            'fields': ('from_currency', 'to_currency', 'rate')
         }),
     )
+    readonly_fields=['date']
 
 
 @admin.register(CompanyAccountingConfig)
