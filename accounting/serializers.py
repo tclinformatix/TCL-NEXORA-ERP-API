@@ -5,7 +5,8 @@ from .models import (
 )
 from django.db import transaction
 from django.utils import timezone
-
+import logging
+logger=logging.getLogger(__name__)
 class CurrencySerializer(serializers.ModelSerializer):
     """Serializer for Currency model"""
     
@@ -46,32 +47,55 @@ class FxRateSerializer(serializers.ModelSerializer):
         model = FxRate
         fields = [
             'id', 'from_currency', 'to_currency', 'from_currency_code',
-            'to_currency_code', 'rate', 'date'
+            'to_currency_code', 'rate', 'date', 'company'
         ]
-        read_only_fields = ['id']
+        read_only_fields = ['id', 'company']  # Make company read-only to prevent changes
     
     def validate(self, attrs):
         """Enhanced validation for FX Rate"""
-        from_currency = attrs.get('from_currency')
-        to_currency = attrs.get('to_currency')
+        # Get currencies from attrs or from existing instance
+        from_currency = attrs.get('from_currency', getattr(self.instance, 'from_currency', None))
+        to_currency = attrs.get('to_currency', getattr(self.instance, 'to_currency', None))
+        
+        # Skip validation if currencies are not available (shouldn't happen in normal flow)
+        if not from_currency or not to_currency:
+            logger.warning("Currencies not available for validation")
+            return attrs
         
         # 1. Ensure from_currency and to_currency are different
-        if from_currency == to_currency:
+        if from_currency.id == to_currency.id:
             raise serializers.ValidationError(
                 "From currency and to currency must be different"
             )
         
         # 2. Ensure both currencies belong to the same company
-        if from_currency.company != to_currency.company:
+        if from_currency.company_id != to_currency.company_id:
             raise serializers.ValidationError(
                 "Both currencies must belong to the same company"
             )
         
-        # 3. Auto-set company from currencies
-        if 'company' not in attrs and from_currency.company:
+        # 3. Auto-set company from currencies (only for create)
+        if not self.instance and 'company' not in attrs:
             attrs['company'] = from_currency.company
         
+        logger.info(f"✓ Validation passed - From: {from_currency.code}, To: {to_currency.code}")
         return attrs
+    
+    def validate_from_currency(self, value):
+        """Prevent changing from_currency on update"""
+        if self.instance and self.instance.from_currency != value:
+            raise serializers.ValidationError(
+                "Cannot change from_currency on existing FxRate. Create a new record instead."
+            )
+        return value
+    
+    def validate_to_currency(self, value):
+        """Prevent changing to_currency on update"""
+        if self.instance and self.instance.to_currency != value:
+            raise serializers.ValidationError(
+                "Cannot change to_currency on existing FxRate. Create a new record instead."
+            )
+        return value
 
 class FiscalPeriodSerializer(serializers.ModelSerializer):
     """Serializer for Fiscal Period"""

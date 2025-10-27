@@ -36,13 +36,13 @@ class FxRateViewset(viewsets.ViewSet):
         except IntegrityError as e:
             logger.error(f"Integrity error in create FxRate: {str(e)}", exc_info=True)
             return Response(
-                {"error": "Currency already exists or database constraint violated"},
+                {"error": "Foreign Exchange rate already exists or database constraint violated"},
                 status=status.HTTP_409_CONFLICT
             )
         except DatabaseError as e:
             logger.error(f"Database error in create FxRate: {str(e)}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while creating currency"},
+                {"error": "Database error occurred while creating Foreign Exchange Rate"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
@@ -51,4 +51,35 @@ class FxRateViewset(viewsets.ViewSet):
                 {'error':"An unexpected error occured"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+    
+    @action(detail=False,methods=['PUT'],url_path='update-fxrate/(?P<pk>[^/.]+)',permission_classes=[IsAuthenticated])
+    def update_fxrate(self,request,pk):
+        try:
+            updated_fxrate=self.fx_rate_funcs.update_fx_rate(pk=pk)
+            return Response(updated_fxrate,status=status.HTTP_200_OK)
+        except ValidationError as e:
+            logger.error(f"Validation error in update FxRate: {str(e)}")
+            return Response(
+                {"error": "Validation failed", "details": e.detail},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except IntegrityError as e:
+            logger.error(f"Integrity error in update FxRate: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database constraint violated"},
+                status=status.HTTP_409_CONFLICT
+            )
+        except DatabaseError as e:
+            logger.error(f"Database error in update FxRate: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while updating Foreign Exchange Rate"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in update FxRate: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+            
+    

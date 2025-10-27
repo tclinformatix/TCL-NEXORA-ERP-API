@@ -30,16 +30,52 @@ class FxRateUtils:
             )
             return serializer.data
         except ValidationError as e:
-            logger.warning(f"Validation error creating currency: {str(e)}")
+            logger.warning(f"Validation error creating FxRate: {str(e)}")
             raise
         except IntegrityError as e:
-            logger.error(f"Integrity error creating currency: {str(e)}", exc_info=True)
+            logger.error(f"Integrity error creating FxRate: {str(e)}", exc_info=True)
             raise
         except DatabaseError as e:
-            logger.error(f"Database error creating currency: {str(e)}", exc_info=True)
+            logger.error(f"Database error creating FxRate: {str(e)}", exc_info=True)
             raise
         except Exception as e:
-            logger.error(f"Unexpected error creating currency: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error creating FxRate: {str(e)}", exc_info=True)
             raise
     
+    def update_fx_rate(self,pk):
+        try:
+            instance=self.queryset.get(pk=pk)
+            old_data=FxRateSerializer(instance).data
+            
+            serializer=FxRateSerializer(instance,data=self.request.data,partial=True)
+            serializer.is_valid(raise_exception=True)
+            updated_instance=serializer.save()
+            new_data=FxRateSerializer(updated_instance).data
+            
+            logger.info(f"FxRate updated with ID: {updated_instance.id}")
+            
+            changes=self.audit_logger._get_changes(old_data=old_data,new_data=new_data)
+            
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=updated_instance,
+                changes=changes
+            )
+            return serializer.data
+        except FxRate.DoesNotExist:
+            logger.warning(f"FxRate with ID {pk} does not exist.")
+            raise ValidationError(f"FxRate with ID {pk} does not exist.")
+        except ValidationError as e:
+            logger.warning(f"Validation error updating FxRate: {str(e)}")
+            raise
+        except IntegrityError as e:
+            logger.error(f"Integrity error updating FxRate: {str(e)}", exc_info=True)
+            raise
+        except DatabaseError as e:
+            logger.error(f"Database error updating FxRate: {str(e)}", exc_info=True)
+            raise    
+        except Exception as e:
+            logger.error(f"Unexpected error updating FxRate: {str(e)}", exc_info=True)
+            raise
     
