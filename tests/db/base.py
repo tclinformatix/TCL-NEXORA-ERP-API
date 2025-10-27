@@ -1,5 +1,5 @@
 from rest_framework.test import APITestCase
-from accounting.models import FiscalYear
+from accounting.models import FiscalYear,FiscalPeriod
 from snapshot.models import CompanyModelSnapShot
 from unittest.mock import patch
 from datetime import date
@@ -47,6 +47,14 @@ class TestBaseDatabase(APITestCase):
             end_date=date(2025, 6, 30),
             is_active=True,
             is_closed=False
+        )
+
+        self.fiscal_period_01 = FiscalPeriod.objects.create(
+            fiscal_year = self.fiscal_year_01,
+            name = 'Test Fiscal Period 01',
+            start_date = "2025-01-01",
+            end_date = "2025-12-31",
+            status="OPEN"
         )
         
         # Mock user data returned by HRM

@@ -20,6 +20,14 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsInstance(response.data, list)
         self.assertGreaterEqual(len(response.data), 3)
+
+    def test_fiscal_years_utility(self):
+
+        self.authenticate()
+        url = f"{self.base_url}utils/"
+        response = self.client.get(url)
+        print(response)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
     
     def test_list_fiscal_years_unauthenticated(self):
         """Test GET /api/fiscal-years/ - No authentication"""
@@ -223,3 +231,10 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         )
         self.assertIn('error', response.data)
     
+    def test_get_fiscal_year_model_history(self):
+
+        self.authenticate()
+        response = self.client.get(f"{self.base_url}get-fiscal-year-model-history/")
+        self.assertEqual(response.data.get('model_name'),'Fiscal Year')
+
+        self.assertEqual(response.data.get('model_type'),'fiscalyear')

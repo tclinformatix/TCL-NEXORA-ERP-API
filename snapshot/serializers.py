@@ -5,3 +5,9 @@ class CompanyModelSnapshotSerializer(serializers.ModelSerializer):
     class Meta:
         model=CompanyModelSnapShot
         fields='__all__'
+
+    #to serialize country
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['country'] = str(instance.country) if instance.country else None
+        return data

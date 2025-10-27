@@ -6,8 +6,6 @@ from ..models import FiscalPeriod,FiscalYear
 from ..serializers import FiscalPeriodSerializer,FiscalYearSerializer
 from audit.models import CRUDLog
 from audit.mixins import AuditLogMixin
-from snapshot.models import CompanyModelSnapShot
-from snapshot.serializers import CompanyModelSnapshotSerializer
 from audit.utils import _format_field_name,_format_change_display
 
 
@@ -25,7 +23,7 @@ class FiscalPeriodUtils:
         informations={}
         try:
             fiscal_years = FiscalYear.objects.all().select_related('company')
-            informations['fiscal_years']= FiscalYearSerializer(fiscal_years).data
+            informations['fiscal_years']= FiscalYearSerializer(fiscal_years,many=True).data
             return informations
         except FiscalYear.DoesNotExist:
             logger.error(f"Error getting fiscal years",exc_info=True)
