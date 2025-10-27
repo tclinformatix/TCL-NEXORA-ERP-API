@@ -12,6 +12,7 @@ from ..utils.fiscal_year_funcs import FiscalYearUtils
 from ..models import FiscalYear
 from ..serializers import FiscalYearSerializer
 import logging
+from audit.utils import get_model_class_history
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +153,24 @@ class FiscalYearViewSet(BaseViewSet):
             )
         except Exception as e:
             logger.error(f"Unexpected error in get fiscal year history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-fiscal-year-model-history', permission_classes=[IsAuthenticated])
+    def get_fiscal_year_model_history(self,request):
+        try:
+            fiscal_year_model_history = get_model_class_history(FiscalYear)
+            return Response(fiscal_year_model_history,status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            logger.error(f"Database error in get fiscal year model history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while fetching fiscal year model history"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in get fiscal year model history: {str(e)}", exc_info=True)
             return Response(
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

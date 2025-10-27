@@ -190,4 +190,36 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         response = self.client.get(f"{self.base_url}get-fiscal-year-history/{non_existent_pk}/")
         self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
         self.assertIn('error', response.data)
+
+    def test_get_fiscal_year_history_unauthorized(self):
+        """Test GET /api/accounting/fiscal-year/get-fiscal-year-history/{pk}/ for all cases"""
+        
+        pk = self.fiscal_year_01.id
+        response = self.client.get(f"{self.base_url}get-fiscal-year-history/{pk}/")
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED
+        )
+    
+    def test_get_fiscal_year_history_authorized(self):
+        
+        self.authenticate()
+        pk = self.fiscal_year_01.id
+        response = self.client.get(f"{self.base_url}get-fiscal-year-history/{pk}/")
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertIsInstance(response.data, (list, dict))
+
+    def test_get_fiscal_year_history_non_existance(self):
+
+        self.authenticate()
+        non_existent_pk = "550e8400-e29b-41d4-a716-446655440000"
+        response = self.client.get(f"{self.base_url}get-fiscal-year-history/{non_existent_pk}/")
+        self.assertIn(
+            response.status_code,
+            [status.HTTP_404_NOT_FOUND, status.HTTP_500_INTERNAL_SERVER_ERROR]
+        )
+        self.assertIn('error', response.data)
     

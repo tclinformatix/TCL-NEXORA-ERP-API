@@ -2,7 +2,7 @@ name: Build and Test
 
 on:
   push:
-    branches: [ sakib2186 ]
+    branches: [ sakib2186, farhan ]
 
 jobs:
   build_and_test:

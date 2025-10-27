@@ -22,6 +22,18 @@ class CurrencyAdmin(admin.ModelAdmin):
         }),
     )
 
+@admin.register(FiscalYear)
+class FiscalYearAdmin(admin.ModelAdmin):
+    list_display = ['id','company__company_name','start_date', 'end_date', 'is_active', 'is_closed']
+    search_fields = ['start_date', 'end_date']
+    list_filter = ['company']
+    
+    fieldsets = (
+        ('Fiscal Year Details', {
+            'fields': ('company','start_date', 'end_date')
+        }),
+    )
+
 @admin.register(FxRate)
 class FxRateAdmin(admin.ModelAdmin):
     list_display = ['from_currency', 'to_currency', 'rate', 'date']

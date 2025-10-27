@@ -1,6 +1,6 @@
 from django.contrib.contenttypes.models import ContentType
-from django.contrib.auth import get_user_model
 from .models import CRUDLog
+from collections import defaultdict
 
 class UserTypeHandler:
     """
@@ -320,3 +320,152 @@ def _format_change_display(field_name, old_value, new_value):
         return f"No change to {readable_field}"
     else:
         return f"Changed {readable_field} from {old_value} to {new_value}"
+    
+def get_model_class_history(model_class, start_date=None, end_date=None):
+    """
+    Get audit history for ALL instances of a model organized hierarchically
+    by Year > Month > Date > Time
+    
+    Args:
+        model_class: Django model class (e.g., FiscalYear, CompanyModelSnapShot)
+        start_date: Optional start date filter
+        end_date: Optional end date filter
+        
+    Returns:
+        Dictionary organized by year > month > date with all changes for that model
+        
+    Example Output:
+        {
+            "model_name": "Fiscal Year",
+            "total_changes": 50,
+            "total_instances_affected": 10,
+            "history": {
+                "2025": {
+                    "September": {
+                        "19": [
+                            {
+                                "time": "14:30:45",
+                                "timestamp": "2025-09-19T14:30:45",
+                                "action": "CREATE",
+                                "object_display": "FY 2024-2025",
+                                "object_id": "123",
+                                "performed_by": "John Doe (EMP001)",
+                                "changes_made": [...],
+                                "summary": "Created FY 2024-2025"
+                            },
+                            {
+                                "time": "15:45:20",
+                                "action": "UPDATE",
+                                "object_display": "FY 2023-2024",
+                                "performed_by": "Jane Smith (EMP002)",
+                                "summary": "Updated Is Active"
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    """
+    
+    # Get all logs for this model type
+    queryset = CRUDLog.objects.for_model(model_class)
+    
+    # Apply date filters if provided
+    if start_date:
+        queryset = queryset.filter(timestamp__gte=start_date)
+    if end_date:
+        queryset = queryset.filter(timestamp__lte=end_date)
+    
+    queryset = queryset.order_by('-timestamp')
+    
+    if not queryset.exists():
+        return {
+            "model_name": model_class._meta.verbose_name.title(),
+            "model_type": model_class._meta.model_name,
+            "total_changes": 0,
+            "total_instances_affected": 0,
+            "history": {},
+            "message": "No history available for this model"
+        }
+    
+    # Organize by year > month > date
+    hierarchical_history = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    
+    # Track unique instances
+    affected_instances = set()
+    
+    for log_entry in queryset:
+        timestamp = log_entry.timestamp
+        
+        # Track affected instance
+        affected_instances.add(log_entry.object_id)
+        
+        # Extract date components
+        year = str(timestamp.year)
+        month = timestamp.strftime("%B")  # Full month name (e.g., "September")
+        day = str(timestamp.day).zfill(2)  # Zero-padded day (e.g., "09")
+        time_str = timestamp.strftime("%H:%M:%S")
+        
+        # Format changes
+        changes_made = []
+        if log_entry.changes:
+            for field_name, change_data in log_entry.changes.items():
+                old_value = change_data.get('old', 'N/A')
+                new_value = change_data.get('new', 'N/A')
+                
+                change_item = {
+                    "field": field_name,
+                    "field_name": _format_field_name(field_name),
+                    "old_value": str(old_value),
+                    "new_value": str(new_value),
+                    "display": _format_change_display(field_name, old_value, new_value)
+                }
+                changes_made.append(change_item)
+        
+        # Create entry
+        entry = {
+            "id": str(log_entry.id),
+            "object_id": log_entry.object_id,
+            "object_display": log_entry.object_display_name,
+            "time": time_str,
+            "timestamp": timestamp.isoformat(),
+            "action": log_entry.action,
+            "action_display": log_entry.get_action_display(),
+            "performed_by": log_entry.user_display_name,
+            "user_type": log_entry.get_user_type_display_verbose(),
+            "ip_address": log_entry.ip_address or "Unknown",
+            "changes_made": changes_made,
+            "changes_count": len(changes_made),
+            "operation": log_entry.operation,
+        }
+        
+        # Create summary
+        if log_entry.action == 'CREATE':
+            entry["summary"] = f"Created {log_entry.object_display_name}"
+        elif log_entry.action == 'DELETE':
+            entry["summary"] = f"Deleted {log_entry.object_display_name}"
+        elif log_entry.action == 'UPDATE':
+            if changes_made:
+                changed_fields = [c['field_name'] for c in changes_made]
+                if len(changed_fields) == 1:
+                    entry["summary"] = f"Updated {changed_fields[0]} for {log_entry.object_display_name}"
+                else:
+                    entry["summary"] = f"Updated {len(changed_fields)} fields for {log_entry.object_display_name}"
+            else:
+                entry["summary"] = f"Updated {log_entry.object_display_name}"
+        else:
+            entry["summary"] = f"{log_entry.get_action_display()} {log_entry.object_display_name}"
+        
+        # Add to hierarchical structure
+        hierarchical_history[year][month][day].append(entry)
+    
+    # Build response
+    response = {
+        "model_name": model_class._meta.verbose_name.title(),
+        "model_type": model_class._meta.model_name,
+        "total_changes": queryset.count(),
+        "total_instances_affected": len(affected_instances),
+        "history": dict(hierarchical_history),
+    }
+    
+    return response
