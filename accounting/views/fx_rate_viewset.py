@@ -81,5 +81,31 @@ class FxRateViewset(viewsets.ViewSet):
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-            
+    
+    @action(detail=True,methods=['DELETE'],url_path='delete-fxrate',permission_classes=[IsAuthenticated])
+    def delete_fxrate(self,request,pk=None):
+        try:
+            self.fx_rate_funcs.delete_currency(request=request,pk=pk)
+            return Response(
+                {"message":f"Foreign Exchange rate with ID:{pk} deleted successfully."},
+                status=status.HTTP_200_OK
+            )
+        except ValidationError as e:
+            logger.error(f"Validation error in delete FxRate: {str(e)}", exc_info=True)
+            return Response(
+                {'error':f"Foreign Exchange Rate with ID:{pk} not found"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DatabaseError as e:
+            logger.error(f"Database error in delete FxRate: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while deleting Foreign Exchange Rate"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in delete FxRate: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error Foreign Exchange Rate"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )             
     

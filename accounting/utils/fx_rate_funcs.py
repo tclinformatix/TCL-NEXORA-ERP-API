@@ -79,3 +79,25 @@ class FxRateUtils:
             logger.error(f"Unexpected error updating FxRate: {str(e)}", exc_info=True)
             raise
     
+    def delete_currency(self, request, pk):
+        with transaction.atomic():
+            try:
+                instance = self.queryset.get(pk=pk)
+                self.audit_logger.log_action(
+                    request=request,
+                    action='DELETE',
+                    instance=instance,
+                    changes=FxRateSerializer(instance).data,
+                )
+                instance.delete()
+                logger.info(f"FxRate deleted with ID: {pk}")
+            except FxRate.DoesNotExist:
+                logger.warning(f"FxRate with ID {pk} does not exist.")
+                raise ValidationError(f"FxRate with ID {pk} does not exist.")
+            except DatabaseError as e:
+                logger.error(f"Database error deleting FxRate: {str(e)}", exc_info=True)
+                raise
+            except Exception as e:
+                logger.error(f"Unexpected error deleting FxRate: {str(e)}", exc_info=True)
+                raise
+    
