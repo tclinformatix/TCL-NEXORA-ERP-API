@@ -2,7 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views.currency_viewset import CurrencyViewSet
 from .views.fx_rate_viewset import FxRateViewset
-from .utils.utility_views import AccountingUtilityViewset
+from .utility_funcs.utility_views import AccountingUtilityViewset
 
 router=DefaultRouter()
 

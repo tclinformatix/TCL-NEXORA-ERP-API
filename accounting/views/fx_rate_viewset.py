@@ -4,8 +4,9 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError
 
-from ..utils.fx_rate_funcs import FxRateUtils
-from ..utils.utils import AccountingUtils
+from ..models import FxRate
+from ..utility_funcs.fx_rate_funcs import FxRateUtils
+from ..utility_funcs.utils import AccountingUtils
 from authentication.permissions import (
     IsAuthenticated
 )
@@ -21,6 +22,48 @@ class FxRateViewset(viewsets.ViewSet):
     @property
     def accounting_utils(self):
         return AccountingUtils(self.request)
+    
+    @action(detail=False,methods=['GET'],url_path='get-fxrates',permission_classes=[IsAuthenticated])
+    def get_fx_rates(self,request):
+        try:
+            all_fxRates=self.fx_rate_funcs.get_fxRates()
+            return Response(
+                data=all_fxRates,status=status.HTTP_200_OK
+            )
+        except DatabaseError as e:
+            logger.error(f"Database error fetching FxRates: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while fetching FxRates"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error fetching FxRates: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True,methods=['GET'],url_path='get-fxrate',permission_classes=[IsAuthenticated])
+    def get_fxrate(self,request,pk):
+        try:
+            fxrate_obj=FxRate.objects.get(pk=pk)
+            data=self.fx_rate_funcs.get_particular_fxRates(fxrate_obj)
+            return Response(
+                data,status=status.HTTP_200_OK
+            )
+        except FxRate.DoesNotExist:
+            logger.error(
+                f"FxRate with {pk} does not exists.",exc_info=True
+            )
+            return Response(
+                {'error':f"Foreign Exchange Rate {pk} does not exist."},status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            return Response(
+                {'error':"An unexpected error occured."},status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+        
     
     @action(detail=False,methods=['POST'],url_path='create-fxrate',permission_classes=[IsAuthenticated])
     def create_fxrate(self,request):
@@ -85,7 +128,7 @@ class FxRateViewset(viewsets.ViewSet):
     @action(detail=True,methods=['DELETE'],url_path='delete-fxrate',permission_classes=[IsAuthenticated])
     def delete_fxrate(self,request,pk=None):
         try:
-            self.fx_rate_funcs.delete_currency(request=request,pk=pk)
+            self.fx_rate_funcs.delete_fxRate(request=request,pk=pk)
             return Response(
                 {"message":f"Foreign Exchange rate with ID:{pk} deleted successfully."},
                 status=status.HTTP_200_OK
@@ -107,5 +150,5 @@ class FxRateViewset(viewsets.ViewSet):
             return Response(
                 {"error": "An unexpected error Foreign Exchange Rate"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )             
+            )
     

@@ -9,7 +9,7 @@ from authentication.permissions import (
     IsAuthenticated
 )
 
-from ..utils.currency_funcs import CurrencyUtils
+from ..utility_funcs.currency_funcs import CurrencyUtils
 from ..models import Currency
 from ..serializers import CurrencySerializer
 import logging

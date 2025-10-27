@@ -79,7 +79,7 @@ class FxRateUtils:
             logger.error(f"Unexpected error updating FxRate: {str(e)}", exc_info=True)
             raise
     
-    def delete_currency(self, request, pk):
+    def delete_fxRate(self, request, pk):
         with transaction.atomic():
             try:
                 instance = self.queryset.get(pk=pk)
@@ -100,4 +100,30 @@ class FxRateUtils:
             except Exception as e:
                 logger.error(f"Unexpected error deleting FxRate: {str(e)}", exc_info=True)
                 raise
+    
+    def get_fxRates(self):
+        try:
+            accounting_utils=AccountingUtils(self.request)
+            user_company = accounting_utils.get_user_company()
+            if user_company:
+                queryset = self.queryset.filter(company=user_company)
+            else:
+                queryset = self.queryset
+
+            serializer = FxRateSerializer(queryset, many=True)
+            return serializer.data
+        except DatabaseError as e:
+            logger.error(f"Database error fetching FxRates: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching FxRates: {str(e)}", exc_info=True)
+            raise
+    
+    def get_particular_fxRates(self,obj):
+        try:
+            instance_data=FxRateSerializer(obj).data
+            return instance_data
+        except Exception as e:
+            logger.error(f"Error fetching FxRate {obj}",exc_info=True)
+            
     
