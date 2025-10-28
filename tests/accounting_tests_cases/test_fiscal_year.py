@@ -14,7 +14,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_list_fiscal_years_success(self):
 
-        self.authenticate()  
         url = self.base_url
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -23,7 +22,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
 
     def test_fiscal_years_utility(self):
 
-        self.authenticate()
         url = f"{self.base_url}utils/"
         response = self.client.get(url)
         print(response)
@@ -33,13 +31,13 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         """Test GET /api/fiscal-years/ - No authentication"""
         # Don't authenticate
         
+        self.logout()
         response = self.client.get(self.base_url)
         
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
     
     def test_create_fiscal_year_success(self):
         """Test POST /api/accounting/fiscal-year/create-fiscal-year/ - Success"""
-        self.authenticate()
         
         initial_count = FiscalYear.objects.count()
         
@@ -65,6 +63,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     def test_create_fiscal_year_unauthenticated(self):
         """Test POST /api/fiscal-years/create-fiscal-year/ - No authentication"""
 
+        self.logout()
         response = self.client.post(f"{self.base_url}create-fiscal-year/")
         
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
@@ -72,7 +71,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_update_fiscal_year_success(self):
         """Test PUT /api/fiscal-years/update-fiscal-year/{pk}/ - Success"""
-        self.authenticate()
         
         pk = self.fiscal_year_01.id
         update_data = {'is_active': False}
@@ -89,6 +87,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         """Test PUT /api/fiscal-years/update-fiscal-year/{pk}/ - No authentication"""
         # Don't authenticate
         
+        self.logout()
         pk = self.fiscal_year_01.id
         update_data = {'is_active': False}
         
@@ -102,7 +101,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_update_fiscal_year_validation_error(self):
         """Test PUT /api/fiscal-years/update-fiscal-year/{pk}/ - Validation error"""
-        self.authenticate()
         
         pk = self.fiscal_year_01.id
         
@@ -121,8 +119,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_delete_fiscal_year_success(self):
         """Test DELETE /api/fiscal-years/delete-fiscal-year/{pk}/ - Success"""
-        self.authenticate()
-        
+    
         pk = self.fiscal_year_02.id
         
         response = self.client.delete(f"{self.base_url}delete-fiscal-year/{pk}/")
@@ -134,6 +131,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         """Test DELETE /api/fiscal-years/delete-fiscal-year/{pk}/ - No authentication"""
         # Don't authenticate
         
+        self.logout()
         pk = self.fiscal_year_02.id
         
         response = self.client.delete(f"{self.base_url}delete-fiscal-year/{pk}/")
@@ -142,7 +140,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_delete_fiscal_year_not_found(self):
         """Test DELETE - Not found returns 500 (should be 404)"""
-        self.authenticate()
         
         non_existent_pk = "550e8400-e29b-41d4-a716-446655440000"
         
@@ -155,7 +152,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_delete_fiscal_year_database_error(self):
         """Test DELETE /api/fiscal-years/delete-fiscal-year/{pk}/ - Database error"""
-        self.authenticate()
         
         pk = self.fiscal_year_02.id
         
@@ -170,7 +166,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_get_fiscal_year_history_success(self):
         """Test GET /api/fiscal-years/get-fiscal-year-history/{pk}/ - Success"""
-        self.authenticate()
         
         pk = self.fiscal_year_01.id
         
@@ -183,6 +178,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         """Test GET /api/fiscal-years/get-fiscal-year-history/{pk}/ - No authentication"""
         # Don't authenticate
         
+        self.logout()
         pk = self.fiscal_year_01.id
         
         response = self.client.get(f"{self.base_url}get-fiscal-year-history/{pk}/")
@@ -191,7 +187,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_get_fiscal_year_history_not_found(self):
         """Test GET history - Not found returns 500 (should be 404)"""
-        self.authenticate()
         
         non_existent_pk = "550e8400-e29b-41d4-a716-446655440000"
         
@@ -202,6 +197,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     def test_get_fiscal_year_history_unauthorized(self):
         """Test GET /api/accounting/fiscal-year/get-fiscal-year-history/{pk}/ for all cases"""
         
+        self.logout()
         pk = self.fiscal_year_01.id
         response = self.client.get(f"{self.base_url}get-fiscal-year-history/{pk}/")
         self.assertEqual(
@@ -211,7 +207,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_get_fiscal_year_history_authorized(self):
         
-        self.authenticate()
         pk = self.fiscal_year_01.id
         response = self.client.get(f"{self.base_url}get-fiscal-year-history/{pk}/")
         self.assertEqual(
@@ -222,7 +217,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
 
     def test_get_fiscal_year_history_non_existance(self):
 
-        self.authenticate()
         non_existent_pk = "550e8400-e29b-41d4-a716-446655440000"
         response = self.client.get(f"{self.base_url}get-fiscal-year-history/{non_existent_pk}/")
         self.assertIn(
@@ -233,7 +227,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     
     def test_get_fiscal_year_model_history(self):
 
-        self.authenticate()
         response = self.client.get(f"{self.base_url}get-fiscal-year-model-history/")
         self.assertEqual(response.data.get('model_name'),'Fiscal Year')
 

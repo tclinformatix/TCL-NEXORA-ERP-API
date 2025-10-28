@@ -157,7 +157,8 @@ class FiscalPeriodUtils:
             if not history_queryset.exists():
                 return{
                     "id":str(fiscal_period.pk),
-                    "fiscal_year":fiscal_period.fiscal_year,
+                    "fiscal_year_start_date":fiscal_period.fiscal_year.start_date,
+                    "fiscal_year_end_date":fiscal_period.fiscal_year.end_date,
                     "name":fiscal_period.name,
                     "start_date":fiscal_period.start_date,
                     "end_date":fiscal_period.end_date,

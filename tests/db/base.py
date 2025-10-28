@@ -71,10 +71,14 @@ class TestBaseDatabase(APITestCase):
         
         # Test token and base URL
         self.test_token = "test_jwt_token_123"
+        self.authenticate()
     
     def authenticate(self):
         """Add authentication header to client"""
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {self.test_token}')
+
+    def logout(self):
+        self.client.credentials()
     
     def tearDown(self):
         """Clean up"""

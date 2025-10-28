@@ -2,7 +2,7 @@ name: Build and Test
 
 on:
   push:
-    branches: [ sakib2186, farhan ]
+    branches: [ staging, production ]
 
 jobs:
   build_and_test:
