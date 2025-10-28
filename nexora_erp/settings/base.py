@@ -27,12 +27,14 @@ INSTALLED_APPS = [
     'system_manager',
     'rest_framework',
     'rest_framework.authtoken',
+    'django_celery_beat',
     'audit',
     'authentication',
     'cost_center',
     'snapshot',
     'accounting',
     'business_company',
+    'sync_consumer',
 ]
 
 AUTHENTICATION_BACKENDS = [
@@ -156,6 +158,9 @@ TIME_ZONE = 'Asia/Dhaka'
 USE_I18N = True
 
 USE_TZ = True
+
+# Celery Configuration
+CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 
 # Default primary key field type
