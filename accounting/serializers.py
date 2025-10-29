@@ -161,7 +161,40 @@ class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
             'enable_multi_currency', 'industry_template',
             'created_at', 'updated_at'
         ]
-        read_only_fields = ['company', 'created_at', 'updated_at']
+        read_only_fields = ['created_at', 'updated_at']
+    
+    def validate_currency(self, value):
+        """Validate currency belongs to the company"""
+        # Get company from initial data or instance
+        company_id = self.initial_data.get('company')
+        if not company_id and self.instance:
+            company_id = self.instance.company_id
+        
+        if value and company_id:
+            if str(value.company_id) != str(company_id):
+                raise serializers.ValidationError(
+                    f"Currency must belong to the same company. "
+                    f"This currency belongs to '{value.company.company_name}'."
+                )
+        
+        return value
+    
+    def validate(self, attrs):
+        """Additional validation if needed"""
+        currency = attrs.get('currency')
+        company = attrs.get('company')
+        
+        # For updates, get company from instance if not in attrs
+        if not company and self.instance:
+            company = self.instance.company
+        
+        if currency and company:
+            if currency.company != company:
+                raise serializers.ValidationError({
+                    'currency': f"Currency must belong to company '{company.company_name}'."
+                })
+        
+        return attrs
 
 class AccountListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for account lists"""
