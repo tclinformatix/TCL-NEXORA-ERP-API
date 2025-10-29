@@ -51,6 +51,7 @@ class FxRateAdmin(admin.ModelAdmin):
 @admin.register(CompanyAccountingConfig)
 class CompanyAccountingConfigAdmin(admin.ModelAdmin):
     list_display = [
+        'pk',
         'company_display',
         'code_format',
         'spacing_strategy',
