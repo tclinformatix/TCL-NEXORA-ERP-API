@@ -5,8 +5,8 @@ import logging
 from accounting.models import Account, CompanyAccountingConfig
 from audit.mixins import AuditLogMixin
 from audit.utils import UserTypeHandler
-from .utils import AccountingUtils
-from ..serializers import (
+from ...utility_funcs.utils import AccountingUtils
+from ...serializers import (
     AccountListSerializer,
     AccountDetailSerializer,
     AccountCreateUpdateSerializer,

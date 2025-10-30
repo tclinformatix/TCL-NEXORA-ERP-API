@@ -9,7 +9,7 @@ def update_daily_fx_rates():
     """
     Celery task to update FX rates daily for all companies
     """
-    from accounting.utility_funcs.currency_converter import update_all_companies_fx_rates
+    from accounting.configuration.utility_funcs.currency_converter import update_all_companies_fx_rates
     
     logger.info("Starting daily FX rate update")
     
@@ -45,7 +45,7 @@ def update_company_fx_rates(company_id: int, rate_date: str = None):
         company_id: Company ID
         rate_date: Date string in 'YYYY-MM-DD' format (optional)
     """
-    from accounting.utility_funcs.currency_converter import update_fx_rates_for_company
+    from accounting.configuration.utility_funcs.currency_converter import update_fx_rates_for_company
     from datetime import datetime
     
     if rate_date:

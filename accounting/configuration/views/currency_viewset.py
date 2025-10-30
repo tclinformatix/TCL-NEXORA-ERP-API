@@ -10,8 +10,8 @@ from authentication.permissions import (
 )
 
 from ..utility_funcs.currency_funcs import CurrencyUtils
-from ..models import Currency
-from ..serializers import CurrencySerializer
+from ...models import Currency
+from ...serializers import CurrencySerializer
 import logging
 
 logger = logging.getLogger(__name__)

@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError
 
-from ..models import Account
+from ...models import Account
 from ..utility_funcs.account_funcs import AccountUtils
 from authentication.permissions import IsAuthenticated
 import logging

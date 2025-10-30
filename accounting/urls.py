@@ -1,12 +1,12 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views.currency_viewset import CurrencyViewSet
-from .views.fx_rate_viewset import FxRateViewset
+from .configuration.views.currency_viewset import CurrencyViewSet
+from .configuration.views.fx_rate_viewset import FxRateViewset
 from .utility_funcs.utility_views import AccountingUtilityViewset
-from .views.fiscal_year_viewset import FiscalYearViewSet
-from .views.fiscal_period_viewset import FiscalPeriodViewSet
-from .views.accounting_configuration_viewset import CompanyAccountingConfigViewSet
-from .views.account_viewset import AccountViewSet
+from .configuration.views.fiscal_year_viewset import FiscalYearViewSet
+from .configuration.views.fiscal_period_viewset import FiscalPeriodViewSet
+from .configuration.views.accounting_configuration_viewset import CompanyAccountingConfigViewSet
+from .accounts.views.account_viewset import AccountViewSet
 from .utility_funcs.utility_views import AccountingUtilityViewset
 
 router=DefaultRouter()

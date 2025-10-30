@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError
 
-from ..models import CompanyAccountingConfig
+from ...models import CompanyAccountingConfig
 from ..utility_funcs.accounting_config_funcs import CompanyAccountingConfigUtils
 from authentication.permissions import IsAuthenticated
 import logging
