@@ -130,6 +130,7 @@ class AccountAdmin(admin.ModelAdmin):
     list_display = [
         'hierarchical_display',
         'code',
+        'pk',
         'account_type',
         'is_header',
         'is_active',

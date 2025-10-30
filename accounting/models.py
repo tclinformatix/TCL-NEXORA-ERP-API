@@ -241,6 +241,7 @@ class Account(models.Model):
             regex=r'^[0-9]+$',
             message='Account code must contain only numbers'
         )],
+        unique=True,
         help_text='Auto-generated hierarchical code. Leave blank for auto-generation.'
     )
     
