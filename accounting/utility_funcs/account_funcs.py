@@ -244,3 +244,133 @@ class AccountUtils:
         except Exception as e:
             logger.error(f"Error fetching account descendants: {str(e)}", exc_info=True)
             raise
+    
+    def get_account_tree(self):
+        """Get complete chart of accounts tree structure for user's company"""
+        try:
+            user_company = self.accounting_utils.get_user_company()
+            if not user_company:
+                raise ValidationError("User company context is required")
+            
+            # Get all accounts for the company
+            all_accounts = self.get_queryset().filter(company=user_company).order_by('code')
+            
+            # Build tree structure
+            tree = self._build_tree(all_accounts)
+            
+            return tree
+        except Exception as e:
+            logger.error(f"Error fetching account tree: {str(e)}", exc_info=True)
+            raise
+
+    def _build_tree(self, accounts):
+        """Helper method to build hierarchical tree from flat account list"""
+        # Create a dictionary for quick lookup
+        account_dict = {}
+        for account in accounts:
+            account_dict[account.id] = {
+                'id': account.id,
+                'code': account.code,
+                'name': account.name,
+                'account_type': account.account_type,
+                'is_active': account.is_active,
+                'is_header': account.is_header,
+                'full_path': account.get_full_path(),
+                'level': account.get_level(),
+                'parent_id': account.parent_id,
+                'children': []
+            }
+        
+        # Build tree by linking children to parents
+        root_accounts = []
+        for account in accounts:
+            account_node = account_dict[account.id]
+            
+            if account.parent_id:
+                # Add to parent's children
+                parent_node = account_dict.get(account.parent_id)
+                if parent_node:
+                    parent_node['children'].append(account_node)
+            else:
+                # Root level account
+                root_accounts.append(account_node)
+        
+        return root_accounts
+
+    def get_account_tree_detailed(self):
+        """Get complete chart of accounts tree with detailed information"""
+        try:
+            user_company = self.accounting_utils.get_user_company()
+            if not user_company:
+                raise ValidationError("User company context is required")
+            
+            # Get all accounts for the company
+            all_accounts = self.get_queryset().filter(company=user_company).order_by('code')
+            
+            # Build detailed tree structure
+            tree = self._build_detailed_tree(all_accounts)
+            
+            # Get statistics
+            stats = {
+                'total_accounts': all_accounts.count(),
+                'active_accounts': all_accounts.filter(is_active=True).count(),
+                'header_accounts': all_accounts.filter(is_header=True).count(),
+                'accounts_by_type': {}
+            }
+            
+            # Count by account type
+            for account_type in all_accounts.values_list('account_type', flat=True).distinct():
+                stats['accounts_by_type'][account_type] = all_accounts.filter(
+                    account_type=account_type
+                ).count()
+            
+            return {
+                'company': {
+                    'id': str(user_company.id),
+                    'name': user_company.company_name
+                },
+                'statistics': stats,
+                'tree': tree
+            }
+        except Exception as e:
+            logger.error(f"Error fetching detailed account tree: {str(e)}", exc_info=True)
+            raise
+
+    def _build_detailed_tree(self, accounts):
+        """Helper method to build detailed hierarchical tree"""
+        # Create a dictionary for quick lookup with full details
+        account_dict = {}
+        for account in accounts:
+            account_dict[account.id] = {
+                'id': account.id,
+                'code': account.code,
+                'name': account.name,
+                'account_type': account.account_type,
+                'description': account.description,
+                'is_active': account.is_active,
+                'is_header': account.is_header,
+                'full_path': account.get_full_path(),
+                'level': account.get_level(),
+                'parent_id': account.parent_id,
+                'parent_code': account.parent.code if account.parent else None,
+                'parent_name': account.parent.name if account.parent else None,
+                'created_at': account.created_at.isoformat() if account.created_at else None,
+                'updated_at': account.updated_at.isoformat() if account.updated_at else None,
+                'children': []
+            }
+        
+        # Build tree by linking children to parents
+        root_accounts = []
+        for account in accounts:
+            account_node = account_dict[account.id]
+            
+            if account.parent_id:
+                # Add to parent's children
+                parent_node = account_dict.get(account.parent_id)
+                if parent_node:
+                    parent_node['children'].append(account_node)
+            else:
+                # Root level account
+                root_accounts.append(account_node)
+        
+        return root_accounts

@@ -196,3 +196,53 @@ class AccountViewSet(viewsets.ViewSet):
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
+    @action(detail=False, methods=['GET'], url_path='get-tree', permission_classes=[IsAuthenticated])
+    def get_account_tree(self, request):
+        """Get complete chart of accounts tree structure"""
+        try:
+            tree_data = self.account_utils.get_account_tree()
+            return Response(
+                {
+                    'success': True,
+                    'tree': tree_data
+                },
+                status=status.HTTP_200_OK
+            )
+        except ValidationError as e:
+            logger.error(f"Validation error in get tree: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in get tree: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-tree-detailed', permission_classes=[IsAuthenticated])
+    def get_account_tree_detailed(self, request):
+        """Get complete chart of accounts tree with detailed information and statistics"""
+        try:
+            detailed_tree = self.account_utils.get_account_tree_detailed()
+            return Response(
+                {
+                    'success': True,
+                    'data': detailed_tree
+                },
+                status=status.HTTP_200_OK
+            )
+        except ValidationError as e:
+            logger.error(f"Validation error in get detailed tree: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in get detailed tree: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
