@@ -208,7 +208,7 @@ class AccountListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'code', 'name', 'account_type', 'parent', 
             'parent_code', 'parent_name', 'is_active', 'is_header',
-            'full_path', 'level'
+            'full_path', 'level','normal_balance'
         ]
 
 class AccountDetailSerializer(serializers.ModelSerializer):
@@ -224,7 +224,7 @@ class AccountDetailSerializer(serializers.ModelSerializer):
         model = Account
         fields = [
             'id', 'company', 'company_name', 'code', 'name', 
-            'account_type', 'parent', 'parent_details', 'children',
+            'account_type','normal_balance', 'parent', 'parent_details', 'children',
             'description', 'is_active', 'is_header', 'full_path',
             'level', 'can_delete', 'created_at', 'updated_at',
             'created_by_user_type', 'created_by_user_display_name',
@@ -247,8 +247,8 @@ class AccountCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Account
         fields = [
-            'code', 'name', 'account_type', 'parent',
-            'description', 'is_active', 'is_header'
+            'code', 'name', 'account_type', 'parent','normal_balance',
+            'description', 'is_active', 'is_header',
         ]
     
     def validate(self, attrs):

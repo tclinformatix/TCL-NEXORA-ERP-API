@@ -252,6 +252,8 @@ class Account(models.Model):
         choices=ACCOUNT_TYPES
     )
     
+    normal_balance=models.CharField(max_length=10,choices=[('DEBIT','Debit'), ('CREDIT','Credit'),('','')],default='')
+    
     parent = models.ForeignKey(
         'self',
         on_delete=models.PROTECT,
@@ -336,7 +338,7 @@ class Account(models.Model):
         ]
 
     def __str__(self):
-        return f"Account - ID: {self.id} - Code: {self.code} - Name: {self.name} - Path: {self.get_full_path()} for {self.company.company_name or 'Unknown'}"
+        return f"Account - ID: {self.id} - Code: {self.code} - Name: {self.name} - Path: {self.get_full_path()} - Normal Balance: {self.normal_balance} for {self.company.company_name or 'Unknown'}"
     
     def get_config(self):
         """Get company's accounting configuration"""
