@@ -4,9 +4,9 @@ import logging
 
 from accounting.models import Account, CompanyAccountingConfig
 from audit.mixins import AuditLogMixin
-from .utils import AccountingUtils
+from ...utility_funcs.utils import AccountingUtils
 from snapshot.models import CompanyModelSnapShot
-from ..serializers import CompanyAccountingConfigSerializer
+from ...serializers import CompanyAccountingConfigSerializer
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 from datetime import date, datetime
-from accounting.utility_funcs.currency_converter import update_all_companies_fx_rates, update_fx_rates_for_company
+from accounting.configuration.utility_funcs.currency_converter import update_all_companies_fx_rates, update_fx_rates_for_company
 
 
 class Command(BaseCommand):

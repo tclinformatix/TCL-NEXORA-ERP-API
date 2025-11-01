@@ -241,6 +241,7 @@ class Account(models.Model):
             regex=r'^[0-9]+$',
             message='Account code must contain only numbers'
         )],
+        unique=True,
         help_text='Auto-generated hierarchical code. Leave blank for auto-generation.'
     )
     
@@ -250,6 +251,8 @@ class Account(models.Model):
         max_length=20,
         choices=ACCOUNT_TYPES
     )
+    
+    normal_balance=models.CharField(max_length=10,choices=[('DEBIT','Debit'), ('CREDIT','Credit'),('','')],default='')
     
     parent = models.ForeignKey(
         'self',
@@ -335,7 +338,7 @@ class Account(models.Model):
         ]
 
     def __str__(self):
-        return f"Account - ID: {self.id} - Code: {self.code} - Name: {self.name} - Path: {self.get_full_path()} for {self.company.company_name or 'Unknown'}"
+        return f"Account - ID: {self.id} - Code: {self.code} - Name: {self.name} - Path: {self.get_full_path()} - Normal Balance: {self.normal_balance} for {self.company.company_name or 'Unknown'}"
     
     def get_config(self):
         """Get company's accounting configuration"""

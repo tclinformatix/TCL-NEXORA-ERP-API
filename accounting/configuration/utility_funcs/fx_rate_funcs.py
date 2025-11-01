@@ -5,8 +5,8 @@ from django.forms import ValidationError
 
 from accounting.models import FxRate
 from audit.mixins import AuditLogMixin
-from .utils import AccountingUtils
-from ..serializers import FxRateSerializer
+from ...utility_funcs.utils import AccountingUtils
+from ...serializers import FxRateSerializer
 
 logger=logging.getLogger(__name__)
 class FxRateUtils:
