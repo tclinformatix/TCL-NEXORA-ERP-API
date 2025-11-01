@@ -104,7 +104,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         
         pk = self.fiscal_year_01.id
         
-        with patch('accounting.utils.fiscal_year_funcs.FiscalYearUtils.update_fiscal_year') as mock:
+        with patch('accounting.configuration.utility_funcs.fiscal_year_funcs.FiscalYearUtils.update_fiscal_year') as mock:
             mock.side_effect = ValidationError({'date': 'Invalid date range'})
             
             response = self.client.put(
@@ -155,7 +155,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         
         pk = self.fiscal_year_02.id
         
-        with patch('accounting.utils.fiscal_year_funcs.FiscalYearUtils.delete_fiscal_year') as mock:
+        with patch('accounting.configuration.utility_funcs.fiscal_year_funcs.FiscalYearUtils.delete_fiscal_year') as mock:
             mock.side_effect = DatabaseError("Connection failed")
             
             response = self.client.delete(f"{self.base_url}delete-fiscal-year/{pk}/")
