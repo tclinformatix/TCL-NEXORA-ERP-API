@@ -3,7 +3,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
 from django.forms import ValidationError
-from snapshot.models import CompanyModelSnapShot
+from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
 import uuid
 # Create your models here.
 
@@ -106,11 +106,48 @@ class CompanyAccountingConfig(models.Model):
         ('INTELLIGENT', 'Intelligent (Auto-adjust based on level)'),
     ]
     
+    COA_TYPE_CHOICES = [
+        ('SINGLE', 'Single COA'),
+        ('MULTIPLE', 'Multiple COA'),
+    ]
+    
+    COA_ENTITY_TYPE_CHOICES = [
+        ('LOCATION', 'Location/Branch'),
+        ('SISTER_CONCERN', 'Sister Concern'),
+        ('PROJECT', 'Project'),
+        ('DEPARTMENT', 'Department'),
+        ('COST_CENTER', 'Cost Center'),
+    ]
+    
     company = models.OneToOneField(
         CompanyModelSnapShot,
         on_delete=models.CASCADE,
         related_name='accounting_config',
         primary_key=True
+    )
+    
+    # COA Setup Type
+    coa_type = models.CharField(
+        max_length=20,
+        choices=COA_TYPE_CHOICES,
+        default='SINGLE',
+        help_text='Single or Multiple COA setup'
+    )
+    
+    # Multiple COA Entity Type
+    coa_entity_type = models.CharField(
+        max_length=20,
+        choices=COA_ENTITY_TYPE_CHOICES,
+        blank=True,
+        null=True,
+        help_text='Type of entity used for Multiple COA (Location, Sister Concern, etc.)'
+    )
+    
+    # Multiple COA Settings
+    sync_depth = models.PositiveIntegerField(
+        default=2,
+        validators=[MinValueValidator(0), MaxValueValidator(10)],
+        help_text='Hierarchy depth to sync with mother COA (0 = no sync, only for multiple COA)'
     )
     
     # Code Generation Settings
@@ -158,7 +195,12 @@ class CompanyAccountingConfig(models.Model):
         help_text='Day when fiscal year starts (1-31)'
     )
     
-    currency=models.OneToOneField(Currency,on_delete=models.SET_NULL,null=True,related_name='company_configurations')
+    currency = models.OneToOneField(
+        Currency,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='company_configurations'
+    )
     
     enable_multi_currency = models.BooleanField(
         default=False,
@@ -180,14 +222,30 @@ class CompanyAccountingConfig(models.Model):
         verbose_name_plural = "Accounting Configurations"
 
     def __str__(self):
-        return f"Company Accounting Config for {self.company.company_name or 'Unknown'}"
+        return f"Company Accounting Config for {self.company.company_name or 'Unknown'} - {self.coa_type}"
+    
+    def clean(self):
+        """Validate configuration"""
+        # Validate COA type settings
+        if self.coa_type == 'MULTIPLE':
+            if not self.coa_entity_type:
+                raise ValidationError(
+                    "COA Entity Type is required for Multiple COA setup"
+                )
+        
+        if self.coa_type == 'SINGLE':
+            if self.coa_entity_type:
+                raise ValidationError(
+                    "COA Entity Type should not be set for Single COA setup"
+                )
+            if self.sync_depth > 0:
+                raise ValidationError(
+                    "Sync depth is only applicable for Multiple COA setup"
+                )
     
     def get_spacing_value(self, level):
         """Get intelligent spacing based on hierarchy level"""
         if self.spacing_strategy == 'INTELLIGENT':
-            # Level 0 (root): 1000 spacing
-            # Level 1: 100 spacing
-            # Level 2+: 10 spacing
             spacing_map = {
                 0: 1000,
                 1: 100,
@@ -202,7 +260,7 @@ class CompanyAccountingConfig(models.Model):
         return 100
 
 class Account(models.Model):
-    """Chart of Accounts model with hierarchical structure"""
+    """Chart of Accounts model with hierarchical structure supporting single and multiple COA"""
     
     USER_TYPE_CHOICES = (
         ('DJANGO_AUTH', 'Django Auth User'),
@@ -227,6 +285,15 @@ class Account(models.Model):
         'REVENUE': '4',
         'EXPENSE': '5',
     }
+    
+    # Entity type prefixes for reference_id
+    ENTITY_TYPE_PREFIXES = {
+        'LOCATION': 'L',
+        'SISTER_CONCERN': 'SC',
+        'PROJECT': 'P',
+        'DEPARTMENT': 'D',
+        'COST_CENTER': 'CC',
+    }
 
     company = models.ForeignKey(
         CompanyModelSnapShot,
@@ -234,15 +301,71 @@ class Account(models.Model):
         related_name='accounts'
     )
     
-    code = models.CharField(
+    # Generic Foreign Key for COA Entity (can be Location, Sister Concern, Project, etc.)
+    coa_entity_type = models.CharField(
         max_length=20,
         blank=True,
+        default='',
+        help_text='Type of entity this COA belongs to (LOCATION, SISTER_CONCERN, PROJECT, etc.)'
+    )
+    
+    coa_entity_content_type = models.ForeignKey(
+        ContentType,
+        on_delete=models.CASCADE,
+        related_name='coa_accounts',
+        null=True,
+        blank=True,
+        help_text='Content type of the COA entity'
+    )
+    
+    coa_entity_id = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='ID of the COA entity'
+    )
+    
+    coa_entity = GenericForeignKey('coa_entity_content_type', 'coa_entity_id')
+    
+    # Cached entity name for performance
+    coa_entity_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Cached name of the COA entity'
+    )
+    
+    # Reference ID with entity type prefix (e.g., "L1", "SC2", "P5")
+    reference_id = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        help_text='Composite identifier with entity type prefix (e.g., L1, SC2, P5). Empty for mother COA'
+    )
+    
+    # Mother Account Reference (for synced accounts in multiple COA)
+    mother_account = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='child_coa_accounts',
+        help_text='Reference to mother COA account (for synced accounts)'
+    )
+    
+    is_synced_from_mother = models.BooleanField(
+        default=False,
+        help_text='Whether this account is synced from mother COA'
+    )
+    
+    code = models.CharField(
+        max_length=30,
+        blank=True,
         validators=[RegexValidator(
-            regex=r'^[0-9]+$',
-            message='Account code must contain only numbers'
+            regex=r'^[A-Z0-9]+$',
+            message='Account code must contain only uppercase letters and numbers'
         )],
-        unique=True,
-        help_text='Auto-generated hierarchical code. Leave blank for auto-generation.'
+        help_text='Auto-generated hierarchical code with reference_id prefix'
     )
     
     name = models.CharField(max_length=200)
@@ -252,7 +375,11 @@ class Account(models.Model):
         choices=ACCOUNT_TYPES
     )
     
-    normal_balance=models.CharField(max_length=10,choices=[('DEBIT','Debit'), ('CREDIT','Credit'),('','')],default='')
+    normal_balance = models.CharField(
+        max_length=10,
+        choices=[('DEBIT', 'Debit'), ('CREDIT', 'Credit'), ('', '')],
+        default=''
+    )
     
     parent = models.ForeignKey(
         'self',
@@ -279,9 +406,9 @@ class Account(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
-    # Generic Foreign Key for the created_by_user (can be ERPUserModel or EmployeeModelSnapshot)
+    # Generic Foreign Key for created_by_user
     created_by_user_type = models.CharField(
-        max_length=20, 
+        max_length=20,
         choices=USER_TYPE_CHOICES,
         help_text="Type of user who performed the action"
     )
@@ -289,24 +416,24 @@ class Account(models.Model):
         ContentType,
         on_delete=models.CASCADE,
         related_name='account_created_by_users',
-        help_text="Content type of the user model",null=True, blank=True
+        null=True,
+        blank=True
     )
     created_by_user_id = models.CharField(
         max_length=255,
-        help_text="ID of the user who performed the action",null=True, blank=True
+        null=True,
+        blank=True
     )
     created_by_user = GenericForeignKey('created_by_user_content_type', 'created_by_user_id')
-    
-    # User display information (cached for performance and data integrity)
     created_by_user_display_name = models.CharField(
         max_length=255,
-        help_text="Display name of user at time of action",null=True, blank=True
+        null=True,
+        blank=True
     )
     
-    
-    # Generic Foreign Key for the updated_by_user (can be ERPUserModel or EmployeeModelSnapshot)
+    # Generic Foreign Key for updated_by_user
     updated_by_user_type = models.CharField(
-        max_length=20, 
+        max_length=20,
         choices=USER_TYPE_CHOICES,
         help_text="Type of user who performed the action"
     )
@@ -314,31 +441,44 @@ class Account(models.Model):
         ContentType,
         on_delete=models.CASCADE,
         related_name='account_updated_by_users',
-        help_text="Content type of the user model",null=True, blank=True
+        null=True,
+        blank=True
     )
     updated_by_user_id = models.CharField(
         max_length=255,
-        help_text="ID of the user who performed the action",null=True, blank=True
+        null=True,
+        blank=True
     )
     updated_by_user = GenericForeignKey('updated_by_user_content_type', 'updated_by_user_id')
-    
-    # User display information (cached for performance and data integrity)
     updated_by_user_display_name = models.CharField(
         max_length=255,
-        help_text="Display name of user at time of action",null=True, blank=True
+        null=True,
+        blank=True
     )
 
     class Meta:
         ordering = ['company', 'code']
-        unique_together = [['company', 'code']]
+        unique_together = [
+            ['company', 'code'],
+        ]
         indexes = [
             models.Index(fields=['company', 'code']),
             models.Index(fields=['company', 'account_type']),
             models.Index(fields=['company', 'parent']),
+            models.Index(fields=['company', 'coa_entity_type', 'coa_entity_id']),
+            models.Index(fields=['company', 'reference_id']),
+            models.Index(fields=['mother_account']),
         ]
 
     def __str__(self):
-        return f"Account - ID: {self.id} - Code: {self.code} - Name: {self.name} - Path: {self.get_full_path()} - Normal Balance: {self.normal_balance} for {self.company.company_name or 'Unknown'}"
+        coa_identifier = self._get_coa_identifier()
+        return f"Account - Code: {self.code} - Name: {self.name} - {coa_identifier} - Path: {self.get_full_path()} for {self.company.company_name or 'Unknown'}"
+    
+    def _get_coa_identifier(self):
+        """Get COA identifier string"""
+        if self.coa_entity_type and self.coa_entity_name:
+            return f"{self.coa_entity_type}: {self.coa_entity_name}"
+        return "Mother COA"
     
     def get_config(self):
         """Get company's accounting configuration"""
@@ -346,61 +486,89 @@ class Account(models.Model):
             company=self.company
         )
         return config
+    
+    def is_mother_coa(self):
+        """Check if this account belongs to mother COA"""
+        return not self.coa_entity_type and not self.reference_id
+    
+    def generate_reference_id(self, entity_type, entity_number):
+        """
+        Generate reference ID with entity type prefix
+        Examples: L1, L2 (Location), SC1, SC2 (Sister Concern), P1, P2 (Project)
+        """
+        prefix = self.ENTITY_TYPE_PREFIXES.get(entity_type, 'X')
+        return f"{prefix}{entity_number}"
+    
+    def get_reference_prefix(self):
+        """Get the reference ID prefix for code generation"""
+        if self.reference_id:
+            return self.reference_id
+        return ''
 
     def generate_code(self):
-        """Generate hierarchical account code automatically with intelligent spacing"""
+        """Generate hierarchical account code with reference_id prefix"""
         config = self.get_config()
+        prefix = self.get_reference_prefix()
         
         if self.parent:
-            # Get current hierarchy level
+            # Child account: find siblings and increment
             current_level = self.get_level()
             
-            # Child account: find siblings and increment
             siblings = Account.objects.filter(
                 company=self.company,
-                parent=self.parent
+                parent=self.parent,
+                coa_entity_type=self.coa_entity_type,
+                coa_entity_id=self.coa_entity_id,
+                reference_id=self.reference_id
             ).exclude(pk=self.pk).order_by('-code')
             
             parent_code = self.parent.code
-            parent_code_int = int(parent_code)
+            # Remove prefix to get numeric part
+            parent_code_numeric = parent_code.replace(prefix, '')
+            parent_code_int = int(parent_code_numeric)
             
             # Get spacing based on level
             spacing = config.get_spacing_value(current_level)
             
             if siblings.exists():
                 last_sibling_code = siblings.first().code
-                last_code_int = int(last_sibling_code)
+                last_code_numeric = last_sibling_code.replace(prefix, '')
+                last_code_int = int(last_code_numeric)
                 new_code_int = last_code_int + spacing
-                new_code = str(new_code_int)
+                new_code = f"{prefix}{new_code_int}"
             else:
-                # First child: use parent spacing
+                # First child
                 parent_level = current_level - 1
                 parent_spacing = config.get_spacing_value(parent_level)
                 new_code_int = parent_code_int + (parent_spacing // 10)
-                new_code = str(new_code_int)
+                new_code = f"{prefix}{new_code_int}"
             
             return new_code
         else:
-            # Root account: use type prefix
-            prefix = self.ACCOUNT_TYPE_PREFIXES.get(self.account_type, '9')
+            # Root account: use type prefix with reference_id
+            type_prefix = self.ACCOUNT_TYPE_PREFIXES.get(self.account_type, '9')
             spacing = config.get_spacing_value(0)
             
-            # Find the last root account of this type for this company
+            # Find the last root account of this type for this COA
             last_account = Account.objects.filter(
                 company=self.company,
                 account_type=self.account_type,
-                parent__isnull=True
+                parent__isnull=True,
+                coa_entity_type=self.coa_entity_type,
+                coa_entity_id=self.coa_entity_id,
+                reference_id=self.reference_id
             ).exclude(pk=self.pk).order_by('-code').first()
             
             if last_account:
                 try:
-                    last_code = int(last_account.code)
-                    new_code = str(last_code + spacing)
+                    last_code_numeric = last_account.code.replace(prefix, '')
+                    last_code = int(last_code_numeric)
+                    new_code = f"{prefix}{last_code + spacing}"
                 except ValueError:
-                    new_code = f"{prefix}000"
+                    new_code = f"{prefix}{type_prefix}000"
             else:
-                # First account of this type
-                new_code = f"{prefix}000"
+                # First account of this type in this COA
+                new_code = f"{prefix}{type_prefix}000"
             
             return new_code
 
@@ -408,9 +576,46 @@ class Account(models.Model):
         """Validate account data with configuration rules"""
         config = self.get_config()
         
-        # Ensure parent account belongs to same company
-        if self.parent and self.parent.company != self.company:
-            raise ValidationError("Parent account must belong to the same company")
+        # Validate COA type configuration
+        if config.coa_type == 'SINGLE':
+            if self.coa_entity_type or self.coa_entity_id or self.reference_id:
+                raise ValidationError(
+                    "COA entity and reference ID should not be set for Single COA setup"
+                )
+        
+        if config.coa_type == 'MULTIPLE':
+            # Mother COA validation
+            if self.is_mother_coa() and (self.coa_entity_type or self.coa_entity_id or self.reference_id):
+                raise ValidationError(
+                    "Mother COA accounts should not have entity type, entity ID, or reference ID"
+                )
+            
+            # Child COA validation
+            if not self.is_mother_coa():
+                if not self.coa_entity_type or not self.coa_entity_id or not self.reference_id:
+                    raise ValidationError(
+                        "COA entity type, entity ID, and reference ID are required for non-mother COA accounts"
+                    )
+                
+                # Validate entity type matches config
+                if self.coa_entity_type != config.coa_entity_type:
+                    raise ValidationError(
+                        f"COA entity type must be {config.coa_entity_type} as per company configuration"
+                    )
+        
+        # Ensure parent account belongs to same company and same COA
+        if self.parent:
+            if self.parent.company != self.company:
+                raise ValidationError("Parent account must belong to the same company")
+            
+            if self.parent.coa_entity_type != self.coa_entity_type:
+                raise ValidationError("Parent account must belong to the same COA entity type")
+            
+            if self.parent.coa_entity_id != self.coa_entity_id:
+                raise ValidationError("Parent account must belong to the same COA entity")
+            
+            if self.parent.reference_id != self.reference_id:
+                raise ValidationError("Parent account must have the same reference_id")
         
         # Ensure parent account is of same type (if enforced)
         if config.enforce_parent_type_match:
@@ -428,26 +633,13 @@ class Account(models.Model):
                 f"Maximum hierarchy depth of {config.max_hierarchy_depth} levels exceeded"
             )
         
-        # Validate hierarchical code structure if code is provided
-        if self.code and self.parent and self.code != self.generate_code():
-            # Check if child code is numerically greater than parent code
-            try:
-                parent_code_int = int(self.parent.code)
-                child_code_int = int(self.code)
-                
-                # Child code must be greater than parent code for hierarchy
-                if child_code_int <= parent_code_int:
-                    raise ValidationError(
-                        f"Child account code ({self.code}) must be greater than parent code ({self.parent.code})"
-                    )
-            except ValueError:
-                # If codes aren't pure numbers, skip validation
-                pass
-        
-        # Business rule: Header accounts validation
-        if self.is_header and not config.allow_transactions_on_header:
-            # This validation can be extended when transaction model is integrated
-            pass
+        # Validate mother account reference
+        if self.mother_account:
+            if not self.mother_account.is_mother_coa():
+                raise ValidationError("Mother account reference must point to a mother COA account")
+            
+            if self.mother_account.company != self.company:
+                raise ValidationError("Mother account must belong to the same company")
 
     def save(self, *args, **kwargs):
         # Auto-generate code if not provided
@@ -493,32 +685,39 @@ class Account(models.Model):
         if self.has_children:
             return False, "Cannot delete account with child accounts"
         
-        # Additional checks can be added here (e.g., has transactions)
-        # if self.transactions.exists():
-        #     return False, "Cannot delete account with transactions"
+        # Cannot delete if it's a mother account with synced child COA accounts
+        if self.child_coa_accounts.exists():
+            return False, "Cannot delete mother account that has synced child COA accounts"
         
         return True, "Account can be deleted"
     
-    def clone_to_company(self, target_company, clone_children=True):
-        """Clone this account (and optionally its children) to another company"""
-        # Create copy of this account
-        cloned = Account.objects.create(
-            company=target_company,
-            name=self.name,
-            account_type=self.account_type,
-            description=self.description,
-            is_header=self.is_header,
-            parent=None  # Will be set if cloning hierarchy
-        )
+    def sync_from_mother_coa(self, mother_account, entity_type, entity_content_type, entity_id, entity_name, entity_number):
+        """Sync this account structure from a mother COA account"""
+        config = self.get_config()
         
-        # Clone children recursively
-        if clone_children:
-            for child in self.children.all():
-                child_clone = child.clone_to_company(target_company, clone_children=True)
-                child_clone.parent = cloned
-                child_clone.save()
+        # Validate sync depth
+        if mother_account.get_level() >= config.sync_depth:
+            return None
         
-        return cloned
+        # Generate reference ID
+        reference_id = self.generate_reference_id(entity_type, entity_number)
+        
+        # Update fields from mother account
+        self.name = mother_account.name
+        self.account_type = mother_account.account_type
+        self.normal_balance = mother_account.normal_balance
+        self.description = mother_account.description
+        self.is_header = mother_account.is_header
+        self.mother_account = mother_account
+        self.is_synced_from_mother = True
+        self.coa_entity_type = entity_type
+        self.coa_entity_content_type = entity_content_type
+        self.coa_entity_id = entity_id
+        self.coa_entity_name = entity_name
+        self.reference_id = reference_id
+        
+        self.save()
+        return self
 
 class AccountTemplate(models.Model):
     """Pre-built account templates for different industries"""
@@ -610,3 +809,39 @@ class TemplateAccount(models.Model):
             child_template.create_account_for_company(company, parent_account=account)
         
         return account
+
+
+# class Journal(models.Model):
+    
+#     CATEGORY_CHOICES=[
+#         ('GENERAL', 'General'),
+#         ('SALES', 'Sales'),
+#         ('PURCHASE', 'Purchase'),
+#         ('CASH', 'Cash'),
+#         ('BANK', 'Bank'),
+#         ('PAYROLL', 'Payroll'),
+#     ]
+    
+#     id=models.UUIDField(default=uuid.uuid4,primary_key=True)
+#     company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.PROTECT)
+#     code=models.CharField(max_length=10,unique=True)
+#     name=models.CharField(max_length=100)
+#     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='GENERAL')
+#     allow_manual = models.BooleanField(default=True)
+#     sequence_prefix = models.CharField(max_length=10, default='GEN')
+#     default_currency=models.ForeignKey(Currency,on_delete=models.PROTECT)
+    
+#     class Meta:
+#         verbose_name='Journal'
+#         verbose_name_plural='Journals'
+#         indexes = [
+#             models.Index(fields=['company', 'code']),
+#             models.Index(fields=['company', 'category']),
+#             models.Index(fields=['company', 'name']),
+#         ]
+    
+#     def __str__(self):
+#         return f"Journal- ID: {self.id} | Code: {self.code} | Name: {self.name} | Category: {self.category} for Company: {self.company}"
+    
+
+
