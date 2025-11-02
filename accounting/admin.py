@@ -746,7 +746,7 @@ class AccountAdmin(admin.ModelAdmin):
                 '<span style="color: #dc3545; font-weight: bold;">CR</span>'
             )
         return format_html('<span style="color: #6c757d;">-</span>')
-    normal_balance_badge.short_description = 'Balance'
+    normal_balance_badge.short_description = 'Debit/Credit'
     normal_balance_badge.admin_order_field = 'normal_balance'
     
     def full_path_display(self, obj):

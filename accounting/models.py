@@ -1,10 +1,12 @@
-from django.db import models
+from django.db import models,transaction
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
 from django.forms import ValidationError
+
+from cost_center.models import CostCenter
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
-import uuid
+import uuid,re
 # Create your models here.
 
 class Currency(models.Model):
@@ -811,37 +813,221 @@ class TemplateAccount(models.Model):
         return account
 
 
-# class Journal(models.Model):
-    
-#     CATEGORY_CHOICES=[
-#         ('GENERAL', 'General'),
-#         ('SALES', 'Sales'),
-#         ('PURCHASE', 'Purchase'),
-#         ('CASH', 'Cash'),
-#         ('BANK', 'Bank'),
-#         ('PAYROLL', 'Payroll'),
-#     ]
-    
-#     id=models.UUIDField(default=uuid.uuid4,primary_key=True)
-#     company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.PROTECT)
-#     code=models.CharField(max_length=10,unique=True)
-#     name=models.CharField(max_length=100)
-#     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='GENERAL')
-#     allow_manual = models.BooleanField(default=True)
-#     sequence_prefix = models.CharField(max_length=10, default='GEN')
-#     default_currency=models.ForeignKey(Currency,on_delete=models.PROTECT)
-    
-#     class Meta:
-#         verbose_name='Journal'
-#         verbose_name_plural='Journals'
-#         indexes = [
-#             models.Index(fields=['company', 'code']),
-#             models.Index(fields=['company', 'category']),
-#             models.Index(fields=['company', 'name']),
-#         ]
-    
-#     def __str__(self):
-#         return f"Journal- ID: {self.id} | Code: {self.code} | Name: {self.name} | Category: {self.category} for Company: {self.company}"
-    
+class Journal(models.Model):
+    CATEGORY_CHOICES = [
+        ('GENERAL', 'General'),
+        ('SALES', 'Sales'),
+        ('PURCHASE', 'Purchase'),
+        ('CASH', 'Cash'),
+        ('BANK', 'Bank'),
+        ('PAYROLL', 'Payroll'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='journals')
+
+    # Code + name
+    code = models.CharField(max_length=10, unique=True, blank=True, null=True)
+    name = models.CharField(max_length=100)
+
+    # Behavior
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='GENERAL')
+    allow_manual = models.BooleanField(default=True)
+
+    # Numbering
+    sequence_prefix = models.CharField(max_length=10, blank=True, default='GEN')
+
+    # Currency
+    default_currency = models.ForeignKey('Currency', on_delete=models.PROTECT)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['company', 'code']),
+            models.Index(fields=['company', 'category']),
+            models.Index(fields=['company', 'name']),
+        ]
+        verbose_name = 'Journal'
+        verbose_name_plural = 'Journals'
+
+    def __str__(self):
+        return f"{self.company_id}:{self.code or 'AUTO'} - {self.name}"
+
+    # ---- auto code/prefix helpers ----
+    def _suggest_code(self) -> str:
+        parts = re.findall(r"[A-Za-z0-9]+", (self.name or "").upper())
+        if not parts:
+            base = "JRNL"
+        elif len(parts) == 1:
+            base = parts[0][:4]
+        else:
+            base = "".join(p[0] for p in parts)[:4] or parts[0][:3]
+        base = base[:8]  # safety
+        candidate, i = base, 1
+        while Journal.objects.filter(code=candidate).exclude(pk=self.pk).exists():
+            candidate = f"{base[:7]}{i}"
+            i += 1
+        return candidate
+
+    def _auto_prefix(self) -> str:
+        txt = re.sub(r"[^A-Za-z0-9]", "", (self.name or "").upper())
+        if len(txt) < 3: txt = (txt + "XXX")[:3]
+        return txt[:3]
+
+    def save(self, *args, **kwargs):
+        # prefix
+        if not self.sequence_prefix:
+            self.sequence_prefix = self._auto_prefix()
+        # code
+        if not self.code:
+            with transaction.atomic():
+                self.code = self._suggest_code()
+        super().save(*args, **kwargs)
+        # ensure sequence row
+        JournalSequence.objects.get_or_create(journal=self)
 
 
+class JournalSequence(models.Model):
+    RESET_CHOICES = [('YEAR', 'Yearly'), ('NEVER', 'Never')]
+
+    journal = models.OneToOneField(Journal, on_delete=models.CASCADE, related_name='sequence')
+    reset = models.CharField(max_length=10, choices=RESET_CHOICES, default='YEAR')
+    current_no = models.PositiveIntegerField(default=0)
+    last_reset_year = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f"Seq {self.journal.code}: {self.current_no}"
+
+    @classmethod
+    def next_doc_no(cls, journal: Journal, tx_year: int) -> str:
+        from django.db import transaction
+        with transaction.atomic():
+            seq = cls.objects.select_for_update().get(journal=journal)
+            if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
+                seq.current_no = 0
+                seq.last_reset_year = tx_year
+            seq.current_no += 1
+            seq.save(update_fields=['current_no', 'last_reset_year'])
+            return f"{journal.sequence_prefix}-{tx_year}-{seq.current_no:06d}"
+
+class JournalEntry(models.Model):
+    
+    STATUS = [('DRAFT','Draft'), ('POSTED','Posted'), ('REVERSED','Reversed')]
+    USER_TYPE_CHOICES = (
+        ('DJANGO_AUTH', 'Django Auth User'),
+        ('HRM_USER', 'HRM User'),
+    )
+    
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.PROTECT,related_name='journal_entries')
+    journal = models.ForeignKey(Journal, on_delete=models.PROTECT, related_name='entries')
+    
+    # Date & period
+    date = models.DateField()
+    period = models.ForeignKey(FiscalPeriod, on_delete=models.PROTECT)
+    
+    # Numbering & status
+    doc_no = models.CharField(max_length=30, blank=True, null=True)
+    status = models.CharField(max_length=10, choices=STATUS, default='DRAFT')
+    reference = models.CharField(max_length=255, blank=True, null=True)
+    narration = models.TextField(blank=True, null=True)
+    
+    # Currency
+    currency = models.ForeignKey(Currency, on_delete=models.PROTECT)
+
+    # Idempotency & Audit
+    external_id = models.CharField(max_length=120, blank=True, null=True, unique=True)
+    posted_by_user_type=models.CharField(
+        max_length=20,
+        choices=USER_TYPE_CHOICES,
+        help_text="Type of user who posted the Journal"
+    )
+    posted_by_user_content_type=models.ForeignKey(
+        ContentType,on_delete=models.DO_NOTHING,
+        related_name='journal_posted_by',help_text="Content type of the User model"
+    )
+    posted_by_user_id=models.CharField(
+        max_length=255,help_text="ID of the Poster"
+    )
+    posted_by=GenericForeignKey('posted_by_user_content_type','posted_by_user_id')
+    posted_by_user_display_name=models.CharField(
+        max_length=255,help_text="Display name of the user who posted"
+    )
+    reversal_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='reversals')
+
+    # ---- COA context (must match Accounts used on lines) ----
+    # MOTHER COA -> all blank; entity COA -> fill these 3 fields
+    coa_entity_type = models.CharField(max_length=20, blank=True, default='')
+    coa_entity_id = models.CharField(max_length=255, blank=True, default='')
+    reference_id = models.CharField(max_length=20, blank=True, default='')
+    
+    class Meta:
+        verbose_name="Journal Entry"
+        verbose_name_plural="Journal Entries"
+        
+        indexes=[
+            models.Index(fields=['company', 'journal', 'date']),
+            models.Index(fields=['company', 'doc_no']),
+            models.Index(fields=['company', 'external_id']),
+            models.Index(fields=['company', 'coa_entity_type', 'coa_entity_id']),
+        ]
+        ordering=['-date','-doc_no']
+    
+    def __str__(self):
+        return f"Journal Entry: {self.doc_no} | Status: {self.status} | of {self.company.company_name}"
+    
+    def is_mother_coa(self) -> bool:
+        return not self.coa_entity_type and not self.coa_entity_id and not self.reference_id
+
+
+class JournalLine(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    entry=models.ForeignKey(JournalEntry,on_delete=models.CASCADE,related_name='lines')
+    line_no=models.PositiveIntegerField()
+    
+    account=models.ForeignKey(Account,on_delete=models.PROTECT)
+    
+    # Analysis tags
+    cost_center=models.ForeignKey(CostCenter,null=False,blank=False,on_delete=models.PROTECT)
+
+    description=models.TextField(null=True)
+    
+    # Amounts in base currency (company currency) for the TB/GL
+    debit = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    credit = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    
+    class Meta:
+        verbose_name="Journal Line"
+        verbose_name_plural="Journal Lines"
+
+        unique_together=[
+            ('entry','line_no')
+        ]
+        indexes=[
+            models.Index(fields=['entry', 'line_no']),
+            models.Index(fields=['account']),
+            models.Index(fields=['cost_center']),
+        ]
+        ordering = ['line_no']
+    
+    def __str__(self):
+        return f"{self.line_no}: {self.account.code} Dr{self.debit} Cr{self.credit} | Cost center: {self.cost_center.cost_center_name}"
+
+    # Basic intrinsic validations (service will still enforce stronger rules)
+    def clean(self):
+        # no line can be both debit and credit
+        if (self.debit and self.credit) and (self.debit > 0 and self.credit > 0):
+            raise ValidationError("A line cannot have both debit and credit > 0.")
+
+        # COA context consistency: the account must belong to same COA as entry
+        e = self.entry
+        a = self.account
+        if e.is_mother_coa():
+            # entry uses mother COA, account must be mother COA
+            if a.coa_entity_type or a.coa_entity_id or a.reference_id:
+                raise ValidationError("Mother-COA entry cannot use an entity COA account.")
+        else:
+            # entry uses entity COA, account must match the same entity context
+            if (a.coa_entity_type != e.coa_entity_type or
+                a.coa_entity_id != e.coa_entity_id or
+                a.reference_id != e.reference_id):
+                raise ValidationError("Entry COA context and Account COA context must match.")
