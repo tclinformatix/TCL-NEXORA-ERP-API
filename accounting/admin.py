@@ -5,6 +5,28 @@ from django.db.models import Count
 from django.utils.safestring import mark_safe
 from .models import *
 
+from django.contrib import admin
+from django.utils.html import format_html
+from django.db.models import Count
+from django.urls import reverse
+from django.utils.safestring import mark_safe
+from django.http import HttpResponse, JsonResponse
+import csv
+from datetime import datetime
+from io import BytesIO
+
+# For PDF export
+try:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter, A4, landscape
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import inch
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+    REPORTLAB_AVAILABLE = True
+except ImportError:
+    REPORTLAB_AVAILABLE = False
+
 @admin.register(Currency)
 class CurrencyAdmin(admin.ModelAdmin):
     list_display = ['id','company__company_name','code', 'name', 'symbol', 'precision']
@@ -75,6 +97,8 @@ class CompanyAccountingConfigAdmin(admin.ModelAdmin):
         'configuration_summary'
     ]
     
+    actions = ['export_as_csv', 'export_as_json', 'export_as_pdf']
+    
     fieldsets = (
         ('Company Information', {
             'fields': ('company',)
@@ -138,11 +162,11 @@ class CompanyAccountingConfigAdmin(admin.ModelAdmin):
     
     def coa_type_badge(self, obj):
         """Display COA type with colored badge"""
-        colors = {
+        colors_map = {
             'SINGLE': '#28a745',
             'MULTIPLE': '#007bff',
         }
-        color = colors.get(obj.coa_type, '#6c757d')
+        color = colors_map.get(obj.coa_type, '#6c757d')
         return format_html(
             '<span style="background-color: {}; color: white; padding: 3px 10px; '
             'border-radius: 3px; font-weight: bold;">{}</span>',
@@ -157,14 +181,14 @@ class CompanyAccountingConfigAdmin(admin.ModelAdmin):
         if not obj.coa_entity_type:
             return format_html('<span style="color: #6c757d;">-</span>')
         
-        colors = {
+        colors_map = {
             'LOCATION': '#17a2b8',
             'SISTER_CONCERN': '#fd7e14',
             'PROJECT': '#6610f2',
             'DEPARTMENT': '#e83e8c',
             'COST_CENTER': '#20c997',
         }
-        color = colors.get(obj.coa_entity_type, '#6c757d')
+        color = colors_map.get(obj.coa_entity_type, '#6c757d')
         return format_html(
             '<span style="background-color: {}; color: white; padding: 3px 10px; '
             'border-radius: 3px;">{}</span>',
@@ -329,6 +353,150 @@ class CompanyAccountingConfigAdmin(admin.ModelAdmin):
         '''
         return mark_safe(html)
     configuration_summary.short_description = 'Configuration Summary'
+    
+    def export_as_csv(self, request, queryset):
+        """Export selected configurations as CSV"""
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename=accounting_configs_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        
+        writer = csv.writer(response)
+        writer.writerow([
+            'Company', 'COA Type', 'COA Entity Type', 'Sync Depth',
+            'Code Format', 'Spacing Strategy', 'Max Hierarchy Depth',
+            'Allow Transactions on Header', 'Enforce Parent Type Match',
+            'Fiscal Year Start', 'Currency', 'Multi-Currency Enabled',
+            'Industry Template', 'Created At', 'Updated At'
+        ])
+        
+        for obj in queryset:
+            row = [
+                obj.company.company_name if obj.company else '',
+                obj.get_coa_type_display(),
+                obj.get_coa_entity_type_display() if obj.coa_entity_type else '',
+                obj.sync_depth,
+                obj.get_code_format_display(),
+                obj.get_spacing_strategy_display(),
+                obj.max_hierarchy_depth,
+                'Yes' if obj.allow_transactions_on_header else 'No',
+                'Yes' if obj.enforce_parent_type_match else 'No',
+                f"{obj.fiscal_year_start_month}/{obj.fiscal_year_start_day}",
+                obj.currency.code if obj.currency else '',
+                'Yes' if obj.enable_multi_currency else 'No',
+                obj.industry_template,
+                obj.created_at.strftime('%Y-%m-%d %H:%M:%S') if obj.created_at else '',
+                obj.updated_at.strftime('%Y-%m-%d %H:%M:%S') if obj.updated_at else ''
+            ]
+            writer.writerow(row)
+        
+        return response
+    export_as_csv.short_description = "Export selected as CSV"
+    
+    def export_as_json(self, request, queryset):
+        """Export selected configurations as JSON"""
+        data = []
+        for obj in queryset:
+            data.append({
+                'company': obj.company.company_name if obj.company else None,
+                'company_id': str(obj.company.id) if obj.company else None,
+                'coa_type': obj.coa_type,
+                'coa_type_display': obj.get_coa_type_display(),
+                'coa_entity_type': obj.coa_entity_type,
+                'coa_entity_type_display': obj.get_coa_entity_type_display() if obj.coa_entity_type else None,
+                'sync_depth': obj.sync_depth,
+                'code_format': obj.code_format,
+                'code_format_display': obj.get_code_format_display(),
+                'spacing_strategy': obj.spacing_strategy,
+                'spacing_strategy_display': obj.get_spacing_strategy_display(),
+                'max_hierarchy_depth': obj.max_hierarchy_depth,
+                'allow_transactions_on_header': obj.allow_transactions_on_header,
+                'enforce_parent_type_match': obj.enforce_parent_type_match,
+                'fiscal_year_start_month': obj.fiscal_year_start_month,
+                'fiscal_year_start_day': obj.fiscal_year_start_day,
+                'currency': obj.currency.code if obj.currency else None,
+                'enable_multi_currency': obj.enable_multi_currency,
+                'industry_template': obj.industry_template,
+                'created_at': obj.created_at.isoformat() if obj.created_at else None,
+                'updated_at': obj.updated_at.isoformat() if obj.updated_at else None,
+            })
+        
+        response = JsonResponse(data, safe=False, json_dumps_params={'indent': 2})
+        response['Content-Disposition'] = f'attachment; filename=accounting_configs_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
+        
+        return response
+    export_as_json.short_description = "Export selected as JSON"
+    
+    def export_as_pdf(self, request, queryset):
+        """Export selected configurations as PDF"""
+        if not REPORTLAB_AVAILABLE:
+            self.message_user(request, "ReportLab is not installed. Please install it to export PDF.", level='error')
+            return
+        
+        response = HttpResponse(content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename=accounting_configs_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf'
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=landscape(A4))
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Heading1'],
+            fontSize=20,
+            textColor=colors.HexColor('#1f497d'),
+            spaceAfter=30,
+            alignment=TA_CENTER
+        )
+        
+        # Title
+        elements.append(Paragraph("Accounting Configurations", title_style))
+        elements.append(Spacer(1, 12))
+        
+        # Table data
+        data = [[
+            'Company', 'COA Type', 'Entity Type', 'Sync Depth',
+            'Code Format', 'Max Depth', 'Currency'
+        ]]
+        
+        for obj in queryset:
+            data.append([
+                Paragraph(obj.company.company_name if obj.company else '-', styles['Normal']),
+                obj.get_coa_type_display(),
+                obj.get_coa_entity_type_display() if obj.coa_entity_type else '-',
+                str(obj.sync_depth),
+                obj.get_code_format_display(),
+                str(obj.max_hierarchy_depth),
+                obj.currency.code if obj.currency else '-'
+            ])
+        
+        # Create table
+        table = Table(data, repeatRows=1)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1f497d')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 10),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black),
+            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 1), (-1, -1), 8),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.lightgrey]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ]))
+        
+        elements.append(table)
+        
+        # Build PDF
+        doc.build(elements)
+        pdf = buffer.getvalue()
+        buffer.close()
+        response.write(pdf)
+        
+        return response
+    export_as_pdf.short_description = "Export selected as PDF"
 
 
 @admin.register(Account)
@@ -369,6 +537,12 @@ class AccountAdmin(admin.ModelAdmin):
     ]
     
     autocomplete_fields = ['parent', 'mother_account']
+    
+    actions = [
+        'activate_accounts', 'deactivate_accounts',
+        'export_as_csv', 'export_as_json', 'export_as_pdf',
+        'export_coa_tree_csv', 'export_coa_tree_pdf'
+    ]
     
     fieldsets = (
         ('Account Information', {
@@ -437,7 +611,7 @@ class AccountAdmin(admin.ModelAdmin):
     def code_display(self, obj):
         """Display account code with styling"""
         return format_html(
-            '<code style="background: #5654e8; padding: 2px 6px; '
+            '<code style="background: #5f5fd9; padding: 2px 6px; '
             'border-radius: 3px; font-weight: bold;">{}</code>',
             obj.code
         )
@@ -461,14 +635,14 @@ class AccountAdmin(admin.ModelAdmin):
     
     def account_type_badge(self, obj):
         """Display account type with colored badge"""
-        colors = {
+        colors_map = {
             'ASSET': '#28a745',
             'LIABILITY': '#dc3545',
             'EQUITY': '#6610f2',
             'REVENUE': '#007bff',
             'EXPENSE': '#fd7e14',
         }
-        color = colors.get(obj.account_type, '#6c757d')
+        color = colors_map.get(obj.account_type, '#6c757d')
         return format_html(
             '<span style="background-color: {}; color: white; padding: 3px 8px; '
             'border-radius: 3px; font-size: 11px; font-weight: bold;">{}</span>',
@@ -486,14 +660,14 @@ class AccountAdmin(admin.ModelAdmin):
                 'border-radius: 3px; font-size: 11px;">🏢 Mother COA</span>'
             )
         
-        colors = {
+        colors_map = {
             'LOCATION': '#17a2b8',
             'SISTER_CONCERN': '#fd7e14',
             'PROJECT': '#6610f2',
             'DEPARTMENT': '#e83e8c',
             'COST_CENTER': '#20c997',
         }
-        color = colors.get(obj.coa_entity_type, '#6c757d')
+        color = colors_map.get(obj.coa_entity_type, '#6c757d')
         
         return format_html(
             '<span style="background-color: {}; color: white; padding: 3px 8px; '
@@ -774,8 +948,6 @@ class AccountAdmin(admin.ModelAdmin):
     audit_trail_panel.short_description = 'Audit Trail'
     
     # Custom actions
-    actions = ['activate_accounts', 'deactivate_accounts', 'export_coa_structure']
-    
     def activate_accounts(self, request, queryset):
         """Activate selected accounts"""
         updated = queryset.update(is_active=True)
@@ -794,14 +966,283 @@ class AccountAdmin(admin.ModelAdmin):
         )
     deactivate_accounts.short_description = 'Deactivate selected accounts'
     
-    def export_coa_structure(self, request, queryset):
-        """Export COA structure (placeholder for future implementation)"""
-        self.message_user(
-            request,
-            'Export functionality will be implemented soon.',
-            level='warning'
+    def export_as_csv(self, request, queryset):
+        """Export selected accounts as CSV"""
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename=accounts_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        
+        writer = csv.writer(response)
+        writer.writerow([
+            'Code', 'Name', 'Account Type', 'Normal Balance', 'Parent Code',
+            'Parent Name', 'Full Path', 'Level', 'Is Header', 'Is Active',
+            'COA Entity Type', 'COA Entity Name', 'Reference ID',
+            'Is Mother COA', 'Is Synced', 'Description', 'Company',
+            'Created At', 'Updated At'
+        ])
+        
+        for obj in queryset:
+            row = [
+                obj.code,
+                obj.name,
+                obj.get_account_type_display(),
+                obj.normal_balance,
+                obj.parent.code if obj.parent else '',
+                obj.parent.name if obj.parent else '',
+                obj.get_full_path(),
+                obj.get_level(),
+                'Yes' if obj.is_header else 'No',
+                'Yes' if obj.is_active else 'No',
+                obj.coa_entity_type,
+                obj.coa_entity_name,
+                obj.reference_id,
+                'Yes' if obj.is_mother_coa() else 'No',
+                'Yes' if obj.is_synced_from_mother else 'No',
+                obj.description,
+                obj.company.company_name if obj.company else '',
+                obj.created_at.strftime('%Y-%m-%d %H:%M:%S') if obj.created_at else '',
+                obj.updated_at.strftime('%Y-%m-%d %H:%M:%S') if obj.updated_at else ''
+            ]
+            writer.writerow(row)
+        
+        return response
+    export_as_csv.short_description = "Export selected as CSV"
+    
+    def export_as_json(self, request, queryset):
+        """Export selected accounts as JSON"""
+        data = []
+        for obj in queryset:
+            data.append({
+                'id': obj.id,
+                'code': obj.code,
+                'name': obj.name,
+                'account_type': obj.account_type,
+                'account_type_display': obj.get_account_type_display(),
+                'normal_balance': obj.normal_balance,
+                'parent_code': obj.parent.code if obj.parent else None,
+                'parent_name': obj.parent.name if obj.parent else None,
+                'full_path': obj.get_full_path(),
+                'level': obj.get_level(),
+                'is_header': obj.is_header,
+                'is_active': obj.is_active,
+                'coa_entity_type': obj.coa_entity_type,
+                'coa_entity_name': obj.coa_entity_name,
+                'reference_id': obj.reference_id,
+                'is_mother_coa': obj.is_mother_coa(),
+                'is_synced_from_mother': obj.is_synced_from_mother,
+                'description': obj.description,
+                'company': obj.company.company_name if obj.company else None,
+                'company_id': str(obj.company.id) if obj.company else None,
+                'created_at': obj.created_at.isoformat() if obj.created_at else None,
+                'updated_at': obj.updated_at.isoformat() if obj.updated_at else None,
+            })
+        
+        response = JsonResponse(data, safe=False, json_dumps_params={'indent': 2})
+        response['Content-Disposition'] = f'attachment; filename=accounts_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
+        
+        return response
+    export_as_json.short_description = "Export selected as JSON"
+    
+    def export_as_pdf(self, request, queryset):
+        """Export selected accounts as PDF"""
+        if not REPORTLAB_AVAILABLE:
+            self.message_user(request, "ReportLab is not installed. Please install it to export PDF.", level='error')
+            return
+        
+        response = HttpResponse(content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename=accounts_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf'
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), topMargin=0.5*inch, bottomMargin=0.5*inch)
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Heading1'],
+            fontSize=20,
+            textColor=colors.HexColor('#1f497d'),
+            spaceAfter=20,
+            alignment=TA_CENTER
         )
-    export_coa_structure.short_description = 'Export COA structure'
+        
+        # Title
+        elements.append(Paragraph("Chart of Accounts", title_style))
+        elements.append(Spacer(1, 12))
+        
+        # Table data
+        data = [[
+            'Code', 'Name', 'Type', 'Parent', 'Level',
+            'Header', 'Active', 'COA'
+        ]]
+        
+        for obj in queryset:
+            data.append([
+                obj.code,
+                Paragraph(obj.name[:30], styles['Normal']),
+                obj.get_account_type_display()[:3],
+                obj.parent.code if obj.parent else '-',
+                str(obj.get_level()),
+                'Y' if obj.is_header else 'N',
+                'Y' if obj.is_active else 'N',
+                obj.reference_id or 'Mother'
+            ])
+        
+        # Create table
+        table = Table(data, repeatRows=1, colWidths=[1*inch, 2.5*inch, 0.7*inch, 1*inch, 0.6*inch, 0.6*inch, 0.6*inch, 1*inch])
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1f497d')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 9),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 1), (-1, -1), 7),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.lightgrey]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ]))
+        
+        elements.append(table)
+        
+        # Build PDF
+        doc.build(elements)
+        pdf = buffer.getvalue()
+        buffer.close()
+        response.write(pdf)
+        
+        return response
+    export_as_pdf.short_description = "Export selected as PDF"
+    
+    def export_coa_tree_csv(self, request, queryset):
+        """Export Chart of Accounts tree structure as CSV"""
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename=coa_tree_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        
+        writer = csv.writer(response)
+        writer.writerow([
+            'Level', 'Code', 'Name', 'Account Type', 'Normal Balance',
+            'Is Header', 'Is Active', 'Full Path', 'COA Entity', 'Reference ID'
+        ])
+        
+        # Get root accounts from queryset
+        root_accounts = queryset.filter(parent__isnull=True).order_by('code')
+        
+        def write_account_tree(account, writer):
+            """Recursively write account and its children"""
+            level = account.get_level()
+            indent = '  ' * level
+            
+            row = [
+                level,
+                account.code,
+                f"{indent}{account.name}",
+                account.get_account_type_display(),
+                account.normal_balance,
+                'Yes' if account.is_header else 'No',
+                'Yes' if account.is_active else 'No',
+                account.get_full_path(),
+                account.coa_entity_name or 'Mother COA',
+                account.reference_id or '-'
+            ]
+            writer.writerow(row)
+            
+            # Write children
+            for child in account.children.all().order_by('code'):
+                write_account_tree(child, writer)
+        
+        for root_account in root_accounts:
+            write_account_tree(root_account, writer)
+        
+        return response
+    export_coa_tree_csv.short_description = "Export COA Tree as CSV"
+    
+    def export_coa_tree_pdf(self, request, queryset):
+        """Export Chart of Accounts tree structure as PDF"""
+        if not REPORTLAB_AVAILABLE:
+            self.message_user(request, "ReportLab is not installed. Please install it to export PDF.", level='error')
+            return
+        
+        response = HttpResponse(content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename=coa_tree_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf'
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), topMargin=0.5*inch, bottomMargin=0.5*inch)
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Heading1'],
+            fontSize=20,
+            textColor=colors.HexColor('#1f497d'),
+            spaceAfter=20,
+            alignment=TA_CENTER
+        )
+        
+        # Title
+        elements.append(Paragraph("Chart of Accounts - Tree Structure", title_style))
+        elements.append(Spacer(1, 12))
+        
+        # Get root accounts from queryset
+        root_accounts = queryset.filter(parent__isnull=True).order_by('code')
+        
+        # Table data
+        data = [['Code', 'Account Name (Hierarchical)', 'Type', 'Balance', 'Status']]
+        
+        def add_account_to_table(account, data):
+            """Recursively add account and its children to table"""
+            level = account.get_level()
+            indent = '  ' * level
+            icon = '📁 ' if account.is_header else '📄 '
+            
+            status = '✓' if account.is_active else '✗'
+            
+            data.append([
+                account.code,
+                Paragraph(f"{indent}{icon}{account.name}", styles['Normal']),
+                account.get_account_type_display()[:4],
+                account.normal_balance[:2] if account.normal_balance else '-',
+                status
+            ])
+            
+            # Add children
+            for child in account.children.all().order_by('code'):
+                add_account_to_table(child, data)
+        
+        for root_account in root_accounts:
+            add_account_to_table(root_account, data)
+        
+        # Create table
+        table = Table(data, repeatRows=1, colWidths=[1.2*inch, 4*inch, 0.8*inch, 0.8*inch, 0.6*inch])
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1f497d')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 9),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 1), (-1, -1), 7),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.lightgrey]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ]))
+        
+        elements.append(table)
+        
+        # Build PDF
+        doc.build(elements)
+        pdf = buffer.getvalue()
+        buffer.close()
+        response.write(pdf)
+        
+        return response
+    export_coa_tree_pdf.short_description = "Export COA Tree as PDF"
 
 
 @admin.register(AccountTemplate)
