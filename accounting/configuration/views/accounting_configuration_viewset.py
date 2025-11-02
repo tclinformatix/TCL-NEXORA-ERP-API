@@ -94,8 +94,8 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=True, methods=['PUT'], url_path='update-config', permission_classes=[IsAuthenticated])
-    def update_config(self, request, pk=None):
+    @action(detail=False, methods=['PUT'], url_path='update-config/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
+    def update_config(self, request, pk):
         """Update existing accounting configuration"""
         try:
             updated_config = self.config_utils.update_config(pk=pk)
@@ -137,8 +137,8 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
         except ValidationError as e:
             logger.error(f"Validation error in delete config: {str(e)}", exc_info=True)
             return Response(
-                {'error': f"Accounting configuration with ID:{pk} not found"},
-                status=status.HTTP_404_NOT_FOUND
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
             logger.error(f"Database error in delete config: {str(e)}", exc_info=True)

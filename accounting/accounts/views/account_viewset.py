@@ -4,9 +4,13 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError
 
-from ...models import Account
-from ..utility_funcs.account_funcs import AccountUtils
 from authentication.permissions import IsAuthenticated
+
+from ..utility_funcs.account_funcs import AccountUtils
+from ..utility_funcs.coa_sync_funcs import COASyncUtils
+from ...models import Account
+from ...utility_funcs.utils import AccountingUtils
+
 import logging
 
 logger = logging.getLogger(__name__)
@@ -18,11 +22,42 @@ class AccountViewSet(viewsets.ViewSet):
     def account_utils(self):
         return AccountUtils(self.request)
     
+    @property
+    def accounting_utils(self):
+        return AccountingUtils(self.request)
+    
     @action(detail=False, methods=['GET'], url_path='get-accounts', permission_classes=[IsAuthenticated])
     def get_accounts(self, request):
-        """Get all accounts for user's company"""
+        """
+        Get all accounts for user's company with optional filters
+        Query params: account_type, is_active, is_header, coa_entity_type, 
+                     is_mother_coa, parent_id, reference_id
+        """
         try:
-            all_accounts = self.account_utils.get_accounts()
+            # Extract filters from query params
+            filters = {}
+            if request.query_params.get('account_type'):
+                filters['account_type'] = request.query_params.get('account_type')
+            
+            if request.query_params.get('is_active') is not None:
+                filters['is_active'] = request.query_params.get('is_active') == 'true'
+            
+            if request.query_params.get('is_header') is not None:
+                filters['is_header'] = request.query_params.get('is_header') == 'true'
+            
+            if request.query_params.get('coa_entity_type'):
+                filters['coa_entity_type'] = request.query_params.get('coa_entity_type')
+            
+            if request.query_params.get('is_mother_coa') == 'true':
+                filters['is_mother_coa'] = True
+            
+            if request.query_params.get('parent_id'):
+                filters['parent_id'] = request.query_params.get('parent_id')
+            
+            if request.query_params.get('reference_id'):
+                filters['reference_id'] = request.query_params.get('reference_id')
+            
+            all_accounts = self.account_utils.get_accounts(filters=filters)
             return Response(
                 data=all_accounts,
                 status=status.HTTP_200_OK
@@ -94,8 +129,8 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=True, methods=['PUT'], url_path='update-account', permission_classes=[IsAuthenticated])
-    def update_account(self, request, pk=None):
+    @action(detail=False, methods=['PUT'], url_path='update-account/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
+    def update_account(self, request, pk):
         """Update existing account"""
         try:
             updated_account = self.account_utils.update_account(pk=pk)
@@ -199,9 +234,26 @@ class AccountViewSet(viewsets.ViewSet):
     
     @action(detail=False, methods=['GET'], url_path='get-tree', permission_classes=[IsAuthenticated])
     def get_account_tree(self, request):
-        """Get complete chart of accounts tree structure"""
+        """
+        Get complete chart of accounts tree structure
+        Query params: coa_entity_type, is_mother_coa, reference_id, account_type
+        """
         try:
-            tree_data = self.account_utils.get_account_tree()
+            # Extract filters from query params
+            filters = {}
+            if request.query_params.get('coa_entity_type'):
+                filters['coa_entity_type'] = request.query_params.get('coa_entity_type')
+            
+            if request.query_params.get('is_mother_coa') == 'true':
+                filters['is_mother_coa'] = True
+            
+            if request.query_params.get('reference_id'):
+                filters['reference_id'] = request.query_params.get('reference_id')
+            
+            if request.query_params.get('account_type'):
+                filters['account_type'] = request.query_params.get('account_type')
+            
+            tree_data = self.account_utils.get_account_tree(filters=filters)
             return Response(
                 {
                     'success': True,
@@ -221,12 +273,26 @@ class AccountViewSet(viewsets.ViewSet):
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+    
     @action(detail=False, methods=['GET'], url_path='get-tree-detailed', permission_classes=[IsAuthenticated])
     def get_account_tree_detailed(self, request):
-        """Get complete chart of accounts tree with detailed information and statistics"""
+        """
+        Get complete chart of accounts tree with detailed information and statistics
+        Query params: coa_entity_type, is_mother_coa, reference_id
+        """
         try:
-            detailed_tree = self.account_utils.get_account_tree_detailed()
+            # Extract filters from query params
+            filters = {}
+            if request.query_params.get('coa_entity_type'):
+                filters['coa_entity_type'] = request.query_params.get('coa_entity_type')
+            
+            if request.query_params.get('is_mother_coa') == 'true':
+                filters['is_mother_coa'] = True
+            
+            if request.query_params.get('reference_id'):
+                filters['reference_id'] = request.query_params.get('reference_id')
+            
+            detailed_tree = self.account_utils.get_account_tree_detailed(filters=filters)
             return Response(
                 {
                     'success': True,
@@ -246,3 +312,275 @@ class AccountViewSet(viewsets.ViewSet):
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
+    @action(detail=False, methods=['GET'], url_path='get-mother-coa', permission_classes=[IsAuthenticated])
+    def get_mother_coa_accounts(self, request):
+        """Get all mother COA accounts"""
+        try:
+            mother_accounts = self.account_utils.get_mother_coa_accounts()
+            return Response(
+                {
+                    'success': True,
+                    'accounts': mother_accounts,
+                    'total': len(mother_accounts)
+                },
+                status=status.HTTP_200_OK
+            )
+        except ValidationError as e:
+            logger.error(f"Validation error in get mother COA: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in get mother COA: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=False, methods=['GET'], url_path='get-coa-by-entity', permission_classes=[IsAuthenticated])
+    def get_coa_by_entity(self, request):
+        """
+        Get all accounts for a specific entity
+        Query params: entity_type, entity_id (required)
+        """
+        try:
+            entity_type = request.query_params.get('entity_type')
+            entity_id = request.query_params.get('entity_id')
+            
+            if not entity_type or not entity_id:
+                return Response(
+                    {'error': 'entity_type and entity_id are required'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            entity_accounts = self.account_utils.get_coa_by_entity(entity_type, entity_id)
+            return Response(
+                {
+                    'success': True,
+                    'entity_type': entity_type,
+                    'entity_id': entity_id,
+                    'accounts': entity_accounts,
+                    'total': len(entity_accounts)
+                },
+                status=status.HTTP_200_OK
+            )
+        except ValidationError as e:
+            logger.error(f"Validation error in get entity COA: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error in get entity COA: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(
+        detail=False,
+        methods=['POST'],
+        url_path='create-coa-for-entity',
+        permission_classes=[IsAuthenticated]
+    )
+    def create_coa_for_entity(self, request):
+        """
+        Create Chart of Accounts for a new entity (Location/Sister Concern/Project)
+        
+        Payload:
+        {
+            "entity_type": "LOCATION",
+            "entity_id": "uuid-or-id",
+            "entity_number": 1
+        }
+        """
+        try:
+            entity_type = request.data.get('entity_type')
+            entity_id = request.data.get('entity_id')
+            entity_number = request.data.get('entity_number')
+            
+            if not all([entity_type, entity_id, entity_number]):
+                return Response(
+                    {'error': 'entity_type, entity_id, and entity_number are required'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Get the entity instance based on type
+            entity_instance = self._get_entity_instance(entity_type, entity_id)
+            
+            if not entity_instance:
+                return Response(
+                    {'error': f'{entity_type} with ID {entity_id} not found'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            # Get user tracking data
+            user = request.user
+            user_type = getattr(user, 'user_type', 'DJANGO_AUTH')
+            display_name = getattr(user, 'get_full_name', lambda: user.username)() if hasattr(user, 'get_full_name') else user.username
+            
+            user_company = self.accounting_utils.get_user_company()
+            
+            coa_sync = COASyncUtils(request)
+            result = coa_sync.create_coa_for_new_entity(
+                company=user_company,
+                entity_type=entity_type,
+                entity_instance=entity_instance,
+                entity_number=entity_number,
+                created_by_user_type=user_type,
+                created_by_user_display_name=display_name
+            )
+            
+            return Response(result, status=status.HTTP_201_CREATED)
+            
+        except ValidationError as e:
+            logger.error(f"Validation error creating COA: {str(e)}")
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Error creating COA for entity: {str(e)}", exc_info=True)
+            return Response(
+                {'error': 'An unexpected error occurred'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(
+        detail=False,
+        methods=['POST'],
+        url_path='resync-coa-for-entity',
+        permission_classes=[IsAuthenticated]
+    )
+    def resync_coa_for_entity(self, request):
+        """
+        Re-sync COA for an existing entity
+        
+        Payload:
+        {
+            "entity_type": "LOCATION",
+            "entity_id": "uuid-or-id",
+            "entity_number": 1,
+            "force_recreate": false
+        }
+        """
+        try:
+            entity_type = request.data.get('entity_type')
+            entity_id = request.data.get('entity_id')
+            entity_number = request.data.get('entity_number')
+            force_recreate = request.data.get('force_recreate', False)
+            
+            if not all([entity_type, entity_id, entity_number]):
+                return Response(
+                    {'error': 'entity_type, entity_id, and entity_number are required'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            user_company = self.accounting_utils.get_user_company()
+            entity_instance = self._get_entity_instance(entity_type, entity_id)
+            
+            if not entity_instance:
+                return Response(
+                    {'error': f'{entity_type} with ID {entity_id} not found'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            # Get user tracking data
+            user = request.user
+            user_type = getattr(user, 'user_type', 'DJANGO_AUTH')
+            display_name = getattr(user, 'get_full_name', lambda: user.username)() if hasattr(user, 'get_full_name') else user.username
+            
+            coa_sync = COASyncUtils(request)
+            result = coa_sync.resync_coa_for_entity(
+                company=user_company,
+                entity_type=entity_type,
+                entity_instance=entity_instance,
+                entity_number=entity_number,
+                force_recreate=force_recreate,
+                updated_by_user_type=user_type,
+                updated_by_user_display_name=display_name
+            )
+            
+            return Response(result, status=status.HTTP_200_OK)
+            
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Error resyncing COA: {str(e)}", exc_info=True)
+            return Response(
+                {'error': 'An unexpected error occurred'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(
+        detail=False,
+        methods=['GET'],
+        url_path='coa-sync-status',
+        permission_classes=[IsAuthenticated]
+    )
+    def get_coa_sync_status(self, request):
+        """
+        Get COA sync status for an entity
+        
+        Query params: entity_type, entity_id
+        """
+        try:
+            entity_type = request.query_params.get('entity_type')
+            entity_id = request.query_params.get('entity_id')
+            
+            if not all([entity_type, entity_id]):
+                return Response(
+                    {'error': 'entity_type and entity_id are required'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            user_company = self.accounting_utils.get_user_company()
+            
+            coa_sync = COASyncUtils(request)
+            status_info = coa_sync.get_coa_sync_status(
+                company=user_company,
+                entity_type=entity_type,
+                entity_id=entity_id
+            )
+            
+            return Response(status_info, status=status.HTTP_200_OK)
+            
+        except Exception as e:
+            logger.error(f"Error getting sync status: {str(e)}", exc_info=True)
+            return Response(
+                {'error': 'An unexpected error occurred'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    def _get_entity_instance(self, entity_type, entity_id):
+        """Helper method to get entity instance based on type"""
+        # You need to implement this based on your models
+        # This is a placeholder
+        entity_model_map = {
+            'LOCATION': 'LocationModelSnapshot',
+            'SISTER_CONCERN': 'SisterConcernModelSnapshot',
+            'PROJECT': 'ProjectModelSnapshot',
+            'DEPARTMENT': 'DepartmentModelSnapshot',
+            'COST_CENTER': 'CostCenterModelSnapshot',
+        }
+        
+        model_name = entity_model_map.get(entity_type)
+        if not model_name:
+            return None
+        
+        try:
+            # Import your models here
+            # Adjust based on your project structure
+            # from your_app.models import LocationModelSnapshot, etc.
+            
+            # For now returning None - you need to implement actual model fetching
+            return None
+            
+        except Exception as e:
+            logger.error(f"Error getting entity instance: {str(e)}")
+            return None
