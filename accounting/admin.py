@@ -1,14 +1,31 @@
 from django.contrib import admin
 from django.utils.html import format_html
 from django.urls import reverse
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from django.db.models import Count, Q
-from django.http import HttpResponse
-from django.contrib.contenttypes.models import ContentType
-import csv
-import json
+from django.db.models import Count
+from django.utils.safestring import mark_safe
 from .models import *
+
+from django.contrib import admin
+from django.utils.html import format_html
+from django.db.models import Count
+from django.urls import reverse
+from django.utils.safestring import mark_safe
+from django.http import HttpResponse, JsonResponse
+import csv
+from datetime import datetime
+from io import BytesIO
+
+# For PDF export
+try:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter, A4, landscape
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import inch
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+    REPORTLAB_AVAILABLE = True
+except ImportError:
+    REPORTLAB_AVAILABLE = False
 
 @admin.register(Currency)
 class CurrencyAdmin(admin.ModelAdmin):
@@ -50,410 +67,1182 @@ class FxRateAdmin(admin.ModelAdmin):
 
 @admin.register(CompanyAccountingConfig)
 class CompanyAccountingConfigAdmin(admin.ModelAdmin):
+    """Admin interface for Company Accounting Configuration"""
+    
     list_display = [
-        'pk',
-        'company_display',
-        'code_format',
-        'spacing_strategy',
-        'max_hierarchy_depth',
-        'currency_display',
-        'industry_template'
+        'company_name', 'coa_type_badge', 'coa_entity_type_badge',
+        'code_format', 'spacing_strategy', 'sync_depth',
+        'max_hierarchy_depth', 'currency_display',
+        'multi_currency_badge', 'updated_at'
     ]
     
     list_filter = [
+        'coa_type',
+        'coa_entity_type',
         'code_format',
         'spacing_strategy',
         'enable_multi_currency',
+        'allow_transactions_on_header',
+        'enforce_parent_type_match',
+    ]
+    
+    search_fields = [
+        'company__company_name',
         'industry_template'
     ]
     
-    search_fields = ['company__company_name', 'company__company_code']
+    readonly_fields = [
+        'created_at', 'updated_at',
+        'account_statistics',
+        'configuration_summary'
+    ]
     
-    readonly_fields = ['created_at', 'updated_at']
+    actions = ['export_as_csv', 'export_as_json', 'export_as_pdf']
     
     fieldsets = (
-        ('Company', {
+        ('Company Information', {
             'fields': ('company',)
+        }),
+        ('COA Configuration', {
+            'fields': (
+                'coa_type',
+                'coa_entity_type',
+                'sync_depth',
+            ),
+            'description': 'Configure single or multiple Chart of Accounts setup'
         }),
         ('Code Generation Settings', {
             'fields': (
                 'code_format',
                 'spacing_strategy',
-                'max_hierarchy_depth'
+                'max_hierarchy_depth',
             )
         }),
         ('Account Rules', {
             'fields': (
                 'allow_transactions_on_header',
-                'enforce_parent_type_match'
+                'enforce_parent_type_match',
             )
         }),
-        ('Fiscal Year', {
+        ('Fiscal Year Settings', {
             'fields': (
                 'fiscal_year_start_month',
-                'fiscal_year_start_day'
+                'fiscal_year_start_day',
             )
         }),
         ('Currency Settings', {
             'fields': (
                 'currency',
-                'enable_multi_currency'
+                'enable_multi_currency',
             )
         }),
-        ('Template', {
-            'fields': ('industry_template',)
+        ('Template & Other Settings', {
+            'fields': ('industry_template',),
+            'classes': ('collapse',)
         }),
-        ('Timestamps', {
-            'fields': ('created_at', 'updated_at'),
+        ('Statistics & Information', {
+            'fields': (
+                'account_statistics',
+                'configuration_summary',
+                'created_at',
+                'updated_at'
+            ),
             'classes': ('collapse',)
         }),
     )
     
-    def company_display(self, obj):
-        """Display company name"""
-        return obj.company.company_name or 'Unknown'
+    def company_name(self, obj):
+        """Display company name with link"""
+        return format_html(
+            '<strong>{}</strong>',
+            obj.company.company_name if obj.company else '-'
+        )
+    company_name.short_description = 'Company'
+    company_name.admin_order_field = 'company__company_name'
     
-    company_display.short_description = 'Company'
-    company_display.admin_order_field = 'company__company_name'
+    def coa_type_badge(self, obj):
+        """Display COA type with colored badge"""
+        colors_map = {
+            'SINGLE': '#28a745',
+            'MULTIPLE': '#007bff',
+        }
+        color = colors_map.get(obj.coa_type, '#6c757d')
+        return format_html(
+            '<span style="background-color: {}; color: white; padding: 3px 10px; '
+            'border-radius: 3px; font-weight: bold;">{}</span>',
+            color,
+            obj.get_coa_type_display()
+        )
+    coa_type_badge.short_description = 'COA Type'
+    coa_type_badge.admin_order_field = 'coa_type'
+    
+    def coa_entity_type_badge(self, obj):
+        """Display COA entity type with badge"""
+        if not obj.coa_entity_type:
+            return format_html('<span style="color: #6c757d;">-</span>')
+        
+        colors_map = {
+            'LOCATION': '#17a2b8',
+            'SISTER_CONCERN': '#fd7e14',
+            'PROJECT': '#6610f2',
+            'DEPARTMENT': '#e83e8c',
+            'COST_CENTER': '#20c997',
+        }
+        color = colors_map.get(obj.coa_entity_type, '#6c757d')
+        return format_html(
+            '<span style="background-color: {}; color: white; padding: 3px 10px; '
+            'border-radius: 3px;">{}</span>',
+            color,
+            obj.get_coa_entity_type_display()
+        )
+    coa_entity_type_badge.short_description = 'Entity Type'
+    coa_entity_type_badge.admin_order_field = 'coa_entity_type'
     
     def currency_display(self, obj):
         """Display currency information"""
         if obj.currency:
-            return f"{obj.currency.code}"
-        return "Not set"
-    
+            return format_html(
+                '{} ({})',
+                obj.currency.code,
+                obj.currency.symbol
+            )
+        return '-'
     currency_display.short_description = 'Currency'
+    
+    def multi_currency_badge(self, obj):
+        """Display multi-currency status"""
+        if obj.enable_multi_currency:
+            return format_html(
+                '<span style="color: #28a745;">✓ Enabled</span>'
+            )
+        return format_html(
+            '<span style="color: #dc3545;">✗ Disabled</span>'
+        )
+    multi_currency_badge.short_description = 'Multi-Currency'
+    multi_currency_badge.admin_order_field = 'enable_multi_currency'
+    
+    def account_statistics(self, obj):
+        """Display account statistics for this company"""
+        accounts = Account.objects.filter(company=obj.company)
+        
+        total = accounts.count()
+        active = accounts.filter(is_active=True).count()
+        inactive = accounts.filter(is_active=False).count()
+        headers = accounts.filter(is_header=True).count()
+        mother_coa = accounts.filter(
+            coa_entity_type='',
+            coa_entity_id=''
+        ).count()
+        
+        # Count by account type
+        type_counts = {}
+        for acc_type, acc_type_display in Account.ACCOUNT_TYPES:
+            count = accounts.filter(account_type=acc_type).count()
+            type_counts[acc_type_display] = count
+        
+        # Count by COA entity
+        entity_counts = accounts.values('coa_entity_type', 'coa_entity_name').annotate(
+            count=Count('id')
+        ).order_by('-count')[:5]
+        
+        html = f'''
+        <div style="background: #f8f9fa; padding: 15px; border-radius: 5px;">
+            <h3 style="margin-top: 0;">Account Statistics</h3>
+            
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 15px;">
+                <div style="background: white; padding: 10px; border-radius: 3px;">
+                    <strong>Total Accounts:</strong> {total}
+                </div>
+                <div style="background: white; padding: 10px; border-radius: 3px;">
+                    <strong>Mother COA Accounts:</strong> {mother_coa}
+                </div>
+                <div style="background: white; padding: 10px; border-radius: 3px;">
+                    <strong>Active:</strong> <span style="color: #28a745;">{active}</span>
+                </div>
+                <div style="background: white; padding: 10px; border-radius: 3px;">
+                    <strong>Inactive:</strong> <span style="color: #dc3545;">{inactive}</span>
+                </div>
+                <div style="background: white; padding: 10px; border-radius: 3px;">
+                    <strong>Header Accounts:</strong> {headers}
+                </div>
+                <div style="background: white; padding: 10px; border-radius: 3px;">
+                    <strong>Detail Accounts:</strong> {total - headers}
+                </div>
+            </div>
+            
+            <h4>By Account Type:</h4>
+            <div style="background: white; padding: 10px; border-radius: 3px; margin-bottom: 15px;">
+        '''
+        
+        for type_name, count in type_counts.items():
+            percentage = (count / total * 100) if total > 0 else 0
+            html += f'''
+                <div style="margin: 5px 0;">
+                    <strong>{type_name}:</strong> {count} 
+                    <span style="color: #6c757d;">({percentage:.1f}%)</span>
+                </div>
+            '''
+        
+        html += '</div>'
+        
+        if entity_counts:
+            html += '''
+                <h4>Top COA Entities:</h4>
+                <div style="background: white; padding: 10px; border-radius: 3px;">
+            '''
+            for entity in entity_counts:
+                entity_type = entity['coa_entity_type'] or 'Mother COA'
+                entity_name = entity['coa_entity_name'] or 'Main'
+                count = entity['count']
+                html += f'''
+                    <div style="margin: 5px 0;">
+                        <strong>{entity_type} - {entity_name}:</strong> {count} accounts
+                    </div>
+                '''
+            html += '</div>'
+        
+        html += '</div>'
+        return mark_safe(html)
+    account_statistics.short_description = 'Account Statistics'
+    
+    def configuration_summary(self, obj):
+        """Display configuration summary"""
+        html = f'''
+        <div style="background: #e7f3ff; padding: 15px; border-radius: 5px; border-left: 4px solid #007bff;">
+            <h3 style="margin-top: 0; color: #007bff;">Configuration Summary</h3>
+            
+            <table style="width: 100%; border-collapse: collapse;">
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">COA Setup:</td>
+                    <td style="padding: 8px;">{obj.get_coa_type_display()}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Entity Type:</td>
+                    <td style="padding: 8px;">{obj.get_coa_entity_type_display() if obj.coa_entity_type else '-'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Sync Depth:</td>
+                    <td style="padding: 8px;">{obj.sync_depth} levels</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Code Format:</td>
+                    <td style="padding: 8px;">{obj.get_code_format_display()}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Spacing Strategy:</td>
+                    <td style="padding: 8px;">{obj.get_spacing_strategy_display()}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Max Depth:</td>
+                    <td style="padding: 8px;">{obj.max_hierarchy_depth} levels</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Header Transactions:</td>
+                    <td style="padding: 8px;">{'Allowed' if obj.allow_transactions_on_header else 'Not Allowed'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Parent Type Match:</td>
+                    <td style="padding: 8px;">{'Enforced' if obj.enforce_parent_type_match else 'Not Enforced'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Fiscal Year Start:</td>
+                    <td style="padding: 8px;">{obj.fiscal_year_start_month}/{obj.fiscal_year_start_day}</td>
+                </tr>
+            </table>
+        </div>
+        '''
+        return mark_safe(html)
+    configuration_summary.short_description = 'Configuration Summary'
+    
+    def export_as_csv(self, request, queryset):
+        """Export selected configurations as CSV"""
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename=accounting_configs_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        
+        writer = csv.writer(response)
+        writer.writerow([
+            'Company', 'COA Type', 'COA Entity Type', 'Sync Depth',
+            'Code Format', 'Spacing Strategy', 'Max Hierarchy Depth',
+            'Allow Transactions on Header', 'Enforce Parent Type Match',
+            'Fiscal Year Start', 'Currency', 'Multi-Currency Enabled',
+            'Industry Template', 'Created At', 'Updated At'
+        ])
+        
+        for obj in queryset:
+            row = [
+                obj.company.company_name if obj.company else '',
+                obj.get_coa_type_display(),
+                obj.get_coa_entity_type_display() if obj.coa_entity_type else '',
+                obj.sync_depth,
+                obj.get_code_format_display(),
+                obj.get_spacing_strategy_display(),
+                obj.max_hierarchy_depth,
+                'Yes' if obj.allow_transactions_on_header else 'No',
+                'Yes' if obj.enforce_parent_type_match else 'No',
+                f"{obj.fiscal_year_start_month}/{obj.fiscal_year_start_day}",
+                obj.currency.code if obj.currency else '',
+                'Yes' if obj.enable_multi_currency else 'No',
+                obj.industry_template,
+                obj.created_at.strftime('%Y-%m-%d %H:%M:%S') if obj.created_at else '',
+                obj.updated_at.strftime('%Y-%m-%d %H:%M:%S') if obj.updated_at else ''
+            ]
+            writer.writerow(row)
+        
+        return response
+    export_as_csv.short_description = "Export selected as CSV"
+    
+    def export_as_json(self, request, queryset):
+        """Export selected configurations as JSON"""
+        data = []
+        for obj in queryset:
+            data.append({
+                'company': obj.company.company_name if obj.company else None,
+                'company_id': str(obj.company.id) if obj.company else None,
+                'coa_type': obj.coa_type,
+                'coa_type_display': obj.get_coa_type_display(),
+                'coa_entity_type': obj.coa_entity_type,
+                'coa_entity_type_display': obj.get_coa_entity_type_display() if obj.coa_entity_type else None,
+                'sync_depth': obj.sync_depth,
+                'code_format': obj.code_format,
+                'code_format_display': obj.get_code_format_display(),
+                'spacing_strategy': obj.spacing_strategy,
+                'spacing_strategy_display': obj.get_spacing_strategy_display(),
+                'max_hierarchy_depth': obj.max_hierarchy_depth,
+                'allow_transactions_on_header': obj.allow_transactions_on_header,
+                'enforce_parent_type_match': obj.enforce_parent_type_match,
+                'fiscal_year_start_month': obj.fiscal_year_start_month,
+                'fiscal_year_start_day': obj.fiscal_year_start_day,
+                'currency': obj.currency.code if obj.currency else None,
+                'enable_multi_currency': obj.enable_multi_currency,
+                'industry_template': obj.industry_template,
+                'created_at': obj.created_at.isoformat() if obj.created_at else None,
+                'updated_at': obj.updated_at.isoformat() if obj.updated_at else None,
+            })
+        
+        response = JsonResponse(data, safe=False, json_dumps_params={'indent': 2})
+        response['Content-Disposition'] = f'attachment; filename=accounting_configs_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
+        
+        return response
+    export_as_json.short_description = "Export selected as JSON"
+    
+    def export_as_pdf(self, request, queryset):
+        """Export selected configurations as PDF"""
+        if not REPORTLAB_AVAILABLE:
+            self.message_user(request, "ReportLab is not installed. Please install it to export PDF.", level='error')
+            return
+        
+        response = HttpResponse(content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename=accounting_configs_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf'
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=landscape(A4))
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Heading1'],
+            fontSize=20,
+            textColor=colors.HexColor('#1f497d'),
+            spaceAfter=30,
+            alignment=TA_CENTER
+        )
+        
+        # Title
+        elements.append(Paragraph("Accounting Configurations", title_style))
+        elements.append(Spacer(1, 12))
+        
+        # Table data
+        data = [[
+            'Company', 'COA Type', 'Entity Type', 'Sync Depth',
+            'Code Format', 'Max Depth', 'Currency'
+        ]]
+        
+        for obj in queryset:
+            data.append([
+                Paragraph(obj.company.company_name if obj.company else '-', styles['Normal']),
+                obj.get_coa_type_display(),
+                obj.get_coa_entity_type_display() if obj.coa_entity_type else '-',
+                str(obj.sync_depth),
+                obj.get_code_format_display(),
+                str(obj.max_hierarchy_depth),
+                obj.currency.code if obj.currency else '-'
+            ])
+        
+        # Create table
+        table = Table(data, repeatRows=1)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1f497d')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 10),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 1, colors.black),
+            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 1), (-1, -1), 8),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.lightgrey]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ]))
+        
+        elements.append(table)
+        
+        # Build PDF
+        doc.build(elements)
+        pdf = buffer.getvalue()
+        buffer.close()
+        response.write(pdf)
+        
+        return response
+    export_as_pdf.short_description = "Export selected as PDF"
 
 
 @admin.register(Account)
 class AccountAdmin(admin.ModelAdmin):
+    """Admin interface for Account model with comprehensive visualization"""
+    
     list_display = [
-        'hierarchical_display',
-        'code',
-        'pk',
-        'account_type',
-        'is_header',
-        'is_active',
-        'company_display',
-        'level_indicator',
-        'children_count'
+        'code_display', 'name_with_hierarchy', 'account_type_badge',
+        'coa_identifier_badge', 'parent_display', 'level_indicator',
+        'status_badge', 'header_badge', 'synced_badge',
+        'normal_balance_badge'
     ]
     
     list_filter = [
-        'company',
         'account_type',
         'is_active',
         'is_header',
-        'created_at'
+        'is_synced_from_mother',
+        'coa_entity_type',
+        'company',
+        'normal_balance',
     ]
     
-    search_fields = ['code', 'name', 'description']
+    search_fields = [
+        'code', 'name', 'description',
+        'company__company_name',
+        'coa_entity_name',
+        'reference_id'
+    ]
     
     readonly_fields = [
-        'created_at',
-        'updated_at',
-        'created_by_display',
-        'updated_by_display',
-        'hierarchy_path',
-        'hierarchy_level',
-        'can_delete_info'
+        'id', 'code', 'created_at', 'updated_at',
+        'hierarchy_visualization',
+        'account_details_panel',
+        'children_accounts_panel',
+        'audit_trail_panel',
+        'full_path_display'
+    ]
+    
+    autocomplete_fields = ['parent', 'mother_account']
+    
+    actions = [
+        'activate_accounts', 'deactivate_accounts',
+        'export_as_csv', 'export_as_json', 'export_as_pdf',
+        'export_coa_tree_csv', 'export_coa_tree_pdf'
     ]
     
     fieldsets = (
-        ('Basic Information', {
-            'fields': ('company', 'code', 'name', 'account_type')
+        ('Account Information', {
+            'fields': (
+                'company',
+                'code',
+                'name',
+                'account_type',
+                'normal_balance',
+                'description',
+            )
         }),
         ('Hierarchy', {
-            'fields': ('parent', 'is_header', 'hierarchy_path', 'hierarchy_level')
+            'fields': (
+                'parent',
+                'is_header',
+                'full_path_display',
+            )
         }),
-        ('Details', {
-            'fields': ('description', 'is_active')
-        }),
-        ('Audit Trail', {
-            'fields': ('created_by_display', 'created_at', 'updated_by_display', 'updated_at'),
+        ('COA Configuration', {
+            'fields': (
+                'coa_entity_type',
+                'coa_entity_content_type',
+                'coa_entity_id',
+                'coa_entity_name',
+                'reference_id',
+            ),
             'classes': ('collapse',)
         }),
-        ('Deletion Check', {
-            'fields': ('can_delete_info',),
+        ('Mother COA Sync', {
+            'fields': (
+                'mother_account',
+                'is_synced_from_mother',
+            ),
             'classes': ('collapse',)
-        })
+        }),
+        ('Status', {
+            'fields': ('is_active',)
+        }),
+        ('Visualizations', {
+            'fields': (
+                'hierarchy_visualization',
+                'account_details_panel',
+                'children_accounts_panel',
+            ),
+            'classes': ('collapse',)
+        }),
+        ('Audit Information', {
+            'fields': (
+                'audit_trail_panel',
+                'created_at',
+                'updated_at',
+            ),
+            'classes': ('collapse',)
+        }),
     )
-    
-    actions = [
-        'activate_accounts',
-        'deactivate_accounts',
-        'export_accounts_csv',
-        'export_accounts_json',
-        'clone_to_company'
-    ]
-    
-    def company_display(self, obj):
-        """Display company name"""
-        return obj.company.company_name or 'Unknown'
-    
-    company_display.short_description = 'Company'
-    company_display.admin_order_field = 'company__company_name'
-    
-    def hierarchical_display(self, obj):
-        """Display account name with indentation based on hierarchy level"""
-        level = obj.get_level()
-        indent = '&nbsp;&nbsp;&nbsp;&nbsp;' * level
-        
-        # Icons based on type and status
-        if obj.is_header:
-            icon = '📁'
-        else:
-            icon_map = {
-                'ASSET': '💰',
-                'LIABILITY': '📊',
-                'EQUITY': '⚖️',
-                'REVENUE': '💵',
-                'EXPENSE': '💸'
-            }
-            icon = icon_map.get(obj.account_type, '📄')
-        
-        # Styling for inactive accounts
-        if not obj.is_active:
-            return format_html(
-                '{}{} <span style="color: #999; text-decoration: line-through;">{}</span>',
-                format_html(indent),
-                icon,
-                obj.name
-            )
-        
-        # Styling for header accounts
-        style = 'font-weight: bold;' if obj.is_header else ''
-        
-        return format_html(
-            '{}{} <span style="{}">{}</span>',
-            format_html(indent),
-            icon,
-            style,
-            obj.name
-        )
-    
-    hierarchical_display.short_description = 'Account Name'
-    hierarchical_display.admin_order_field = 'code'
-    
-    def level_indicator(self, obj):
-        """Show hierarchy level"""
-        level = obj.get_level()
-        return format_html(
-            '<span style="background: #4542ed; padding: 2px 6px; border-radius: 3px;">L{}</span>',
-            level
-        )
-    
-    level_indicator.short_description = 'Level'
-    
-    def children_count(self, obj):
-        """Show count of direct children"""
-        count = obj.children.count()
-        if count > 0:
-            return format_html(
-                '<span style="color: #007bff;">👥 {}</span>',
-                count
-            )
-        return '-'
-    
-    children_count.short_description = 'Children'
-    
-    def hierarchy_path(self, obj):
-        """Display the full hierarchical path"""
-        return obj.get_full_path()
-    
-    hierarchy_path.short_description = 'Full Path'
-    
-    def hierarchy_level(self, obj):
-        """Display hierarchy level"""
-        return f"Level {obj.get_level()}"
-    
-    hierarchy_level.short_description = 'Hierarchy Level'
-    
-    def created_by_display(self, obj):
-        """Display created by user information"""
-        if hasattr(obj, 'created_by_user_display_name') and obj.created_by_user_display_name:
-            user_type = obj.get_created_by_user_type_display() if hasattr(obj, 'get_created_by_user_type_display') else obj.created_by_user_type
-            return format_html(
-                '<span title="{}">{}</span>',
-                user_type,
-                obj.created_by_user_display_name
-            )
-        return '-'
-    
-    created_by_display.short_description = 'Created By'
-    
-    def updated_by_display(self, obj):
-        """Display updated by user information"""
-        if hasattr(obj, 'updated_by_user_display_name') and obj.updated_by_user_display_name:
-            user_type = obj.get_updated_by_user_type_display() if hasattr(obj, 'get_updated_by_user_type_display') else obj.updated_by_user_type
-            return format_html(
-                '<span title="{}">{}</span>',
-                user_type,
-                obj.updated_by_user_display_name
-            )
-        return '-'
-    
-    updated_by_display.short_description = 'Updated By'
-    
-    def can_delete_info(self, obj):
-        """Show if account can be deleted and why"""
-        if obj.pk:
-            can_delete, reason = obj.can_be_deleted()
-            if can_delete:
-                return format_html('<span style="color: green;">✓ {}</span>', reason)
-            else:
-                return format_html('<span style="color: red;">✗ {}</span>', reason)
-        return '-'
-    
-    can_delete_info.short_description = 'Deletion Status'
     
     def get_queryset(self, request):
         """Optimize queryset with select_related"""
         qs = super().get_queryset(request)
         return qs.select_related(
-            'company', 
-            'parent',
-            'created_by_user_content_type',
-            'updated_by_user_content_type'
+            'company', 'parent', 'mother_account',
+            'coa_entity_content_type'
+        ).prefetch_related('children')
+    
+    def code_display(self, obj):
+        """Display account code with styling"""
+        return format_html(
+            '<code style="background: #5f5fd9; padding: 2px 6px; '
+            'border-radius: 3px; font-weight: bold;">{}</code>',
+            obj.code
         )
+    code_display.short_description = 'Code'
+    code_display.admin_order_field = 'code'
     
-    def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        """Filter parent accounts by same company and account type"""
-        if db_field.name == "parent":
-            kwargs["queryset"] = Account.objects.filter(
-                is_active=True
-            ).order_by('code')
-        return super().formfield_for_foreignkey(db_field, request, **kwargs)
-    
-    def save_model(self, request, obj, form, change):
-        """Track who created/updated the account"""
-        # Get the user's content type and ID
-        if hasattr(request.user, 'erp_user'):
-            user_content_type = ContentType.objects.get_for_model(request.user.erp_user.__class__)
-            user_id = str(request.user.erp_user.id)
-            user_display_name = getattr(request.user.erp_user, 'full_name', str(request.user))
-            user_type = 'DJANGO_AUTH'
-        elif hasattr(request.user, 'employee'):
-            user_content_type = ContentType.objects.get_for_model(request.user.employee.__class__)
-            user_id = str(request.user.employee.id)
-            user_display_name = getattr(request.user.employee, 'full_name', str(request.user))
-            user_type = 'HRM_USER'
-        else:
-            # Fallback to Django auth user
-            user_content_type = ContentType.objects.get_for_model(request.user.__class__)
-            user_id = str(request.user.id)
-            user_display_name = request.user.username
-            user_type = 'DJANGO_AUTH'
+    def name_with_hierarchy(self, obj):
+        """Display name with indentation based on hierarchy level"""
+        level = obj.get_level()
+        indent = '&nbsp;&nbsp;&nbsp;&nbsp;' * level
+        icon = '📁' if obj.is_header else '📄'
         
-        if not change:
-            # Creating new account
-            obj.created_by_user_content_type = user_content_type
-            obj.created_by_user_id = user_id
-            obj.created_by_user_type = user_type
-            obj.created_by_user_display_name = user_display_name
+        return format_html(
+            '{}{} <strong>{}</strong>',
+            mark_safe(indent),
+            icon,
+            obj.name
+        )
+    name_with_hierarchy.short_description = 'Account Name'
+    name_with_hierarchy.admin_order_field = 'name'
+    
+    def account_type_badge(self, obj):
+        """Display account type with colored badge"""
+        colors_map = {
+            'ASSET': '#28a745',
+            'LIABILITY': '#dc3545',
+            'EQUITY': '#6610f2',
+            'REVENUE': '#007bff',
+            'EXPENSE': '#fd7e14',
+        }
+        color = colors_map.get(obj.account_type, '#6c757d')
+        return format_html(
+            '<span style="background-color: {}; color: white; padding: 3px 8px; '
+            'border-radius: 3px; font-size: 11px; font-weight: bold;">{}</span>',
+            color,
+            obj.get_account_type_display()
+        )
+    account_type_badge.short_description = 'Type'
+    account_type_badge.admin_order_field = 'account_type'
+    
+    def coa_identifier_badge(self, obj):
+        """Display COA identifier"""
+        if obj.is_mother_coa():
+            return format_html(
+                '<span style="background-color: #6610f2; color: white; padding: 3px 8px; '
+                'border-radius: 3px; font-size: 11px;">🏢 Mother COA</span>'
+            )
+        
+        colors_map = {
+            'LOCATION': '#17a2b8',
+            'SISTER_CONCERN': '#fd7e14',
+            'PROJECT': '#6610f2',
+            'DEPARTMENT': '#e83e8c',
+            'COST_CENTER': '#20c997',
+        }
+        color = colors_map.get(obj.coa_entity_type, '#6c757d')
+        
+        return format_html(
+            '<span style="background-color: {}; color: white; padding: 3px 8px; '
+            'border-radius: 3px; font-size: 11px;">{} {}</span>',
+            color,
+            obj.reference_id,
+            obj.coa_entity_name or obj.coa_entity_type
+        )
+    coa_identifier_badge.short_description = 'COA'
+    
+    def parent_display(self, obj):
+        """Display parent account with link"""
+        if obj.parent:
+            url = reverse('admin:accounting_account_change', args=[obj.parent.pk])
+            return format_html(
+                '<a href="{}">{}</a>',
+                url,
+                f"{obj.parent.code} - {obj.parent.name}"
+            )
+        return format_html('<span style="color: #6c757d;">Root</span>')
+    parent_display.short_description = 'Parent'
+    
+    def level_indicator(self, obj):
+        """Display hierarchy level"""
+        level = obj.get_level()
+        bars = '▓' * (level + 1)
+        return format_html(
+            '<span style="color: #007bff;" title="Level {}">{}  L{}</span>',
+            level,
+            bars,
+            level
+        )
+    level_indicator.short_description = 'Level'
+    
+    def status_badge(self, obj):
+        """Display active/inactive status"""
+        if obj.is_active:
+            return format_html(
+                '<span style="color: #28a745; font-weight: bold;">● Active</span>'
+            )
+        return format_html(
+            '<span style="color: #dc3545; font-weight: bold;">● Inactive</span>'
+        )
+    status_badge.short_description = 'Status'
+    status_badge.admin_order_field = 'is_active'
+    
+    def header_badge(self, obj):
+        """Display header account indicator"""
+        if obj.is_header:
+            return format_html(
+                '<span style="background-color: #6c757d; color: white; padding: 2px 6px; '
+                'border-radius: 3px; font-size: 10px;">HEADER</span>'
+            )
+        return format_html('<span style="color: #6c757d;">-</span>')
+    header_badge.short_description = 'Header'
+    header_badge.admin_order_field = 'is_header'
+    
+    def synced_badge(self, obj):
+        """Display sync status"""
+        if obj.is_synced_from_mother:
+            return format_html(
+                '<span style="color: #007bff;" title="Synced from mother COA">🔄 Synced</span>'
+            )
+        return format_html('<span style="color: #6c757d;">-</span>')
+    synced_badge.short_description = 'Sync'
+    synced_badge.admin_order_field = 'is_synced_from_mother'
+    
+    def normal_balance_badge(self, obj):
+        """Display normal balance"""
+        if obj.normal_balance == 'DEBIT':
+            return format_html(
+                '<span style="color: #28a745; font-weight: bold;">DR</span>'
+            )
+        elif obj.normal_balance == 'CREDIT':
+            return format_html(
+                '<span style="color: #dc3545; font-weight: bold;">CR</span>'
+            )
+        return format_html('<span style="color: #6c757d;">-</span>')
+    normal_balance_badge.short_description = 'Debit/Credit'
+    normal_balance_badge.admin_order_field = 'normal_balance'
+    
+    def full_path_display(self, obj):
+        """Display full hierarchical path"""
+        return format_html(
+            '<div style="background: #f8f9fa; padding: 10px; border-radius: 3px; '
+            'font-family: monospace;">{}</div>',
+            obj.get_full_path()
+        )
+    full_path_display.short_description = 'Full Path'
+    
+    def hierarchy_visualization(self, obj):
+        """Display hierarchy tree visualization"""
+        html = '<div style="background: #f8f9fa; padding: 15px; border-radius: 5px;">'
+        html += '<h3 style="margin-top: 0;">Hierarchy Visualization</h3>'
+        
+        # Show ancestors
+        ancestors = []
+        current = obj.parent
+        while current:
+            ancestors.insert(0, current)
+            current = current.parent
+        
+        if ancestors:
+            html += '<h4>Ancestors:</h4><div style="background: white; padding: 10px; border-radius: 3px; margin-bottom: 10px;">'
+            for i, ancestor in enumerate(ancestors):
+                indent = '&nbsp;&nbsp;' * i
+                url = reverse('admin:accounting_account_change', args=[ancestor.pk])
+                html += f'{indent}↳ <a href="{url}">{ancestor.code} - {ancestor.name}</a><br/>'
+            html += '</div>'
+        
+        # Show current account
+        html += '<div style="background: #007bff; color: white; padding: 10px; border-radius: 3px; margin: 10px 0;">'
+        html += f'<strong>Current: {obj.code} - {obj.name}</strong> (Level {obj.get_level()})'
+        html += '</div>'
+        
+        # Show children
+        children = obj.children.all()
+        if children:
+            html += f'<h4>Children ({children.count()}):</h4>'
+            html += '<div style="background: white; padding: 10px; border-radius: 3px;">'
+            for child in children:
+                url = reverse('admin:accounting_account_change', args=[child.pk])
+                icon = '📁' if child.is_header else '📄'
+                html += f'{icon} <a href="{url}">{child.code} - {child.name}</a><br/>'
+            html += '</div>'
+        
+        html += '</div>'
+        return mark_safe(html)
+    hierarchy_visualization.short_description = 'Hierarchy'
+    
+    def account_details_panel(self, obj):
+        """Display detailed account information panel"""
+        config = obj.get_config()
+        can_delete, delete_message = obj.can_be_deleted()
+        
+        html = f'''
+        <div style="background: #fff3cd; padding: 15px; border-radius: 5px; border-left: 4px solid #ffc107;">
+            <h3 style="margin-top: 0; color: #856404;">Account Details</h3>
             
-            # Set updated_by same as created_by for new records
-            obj.updated_by_user_content_type = user_content_type
-            obj.updated_by_user_id = user_id
-            obj.updated_by_user_type = user_type
-            obj.updated_by_user_display_name = user_display_name
-        else:
-            # Updating existing account
-            obj.updated_by_user_content_type = user_content_type
-            obj.updated_by_user_id = user_id
-            obj.updated_by_user_type = user_type
-            obj.updated_by_user_display_name = user_display_name
+            <table style="width: 100%; border-collapse: collapse;">
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold; width: 30%;">Company:</td>
+                    <td style="padding: 8px;">{obj.company.company_name}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Account Code:</td>
+                    <td style="padding: 8px;"><code>{obj.code}</code></td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Full Path:</td>
+                    <td style="padding: 8px;">{obj.get_full_path()}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Hierarchy Level:</td>
+                    <td style="padding: 8px;">Level {obj.get_level()}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Has Children:</td>
+                    <td style="padding: 8px;">{'Yes' if obj.has_children else 'No'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Can Be Deleted:</td>
+                    <td style="padding: 8px;">
+                        {'<span style="color: #28a745;">Yes</span>' if can_delete else f'<span style="color: #dc3545;">No</span> - {delete_message}'}
+                    </td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">COA Type:</td>
+                    <td style="padding: 8px;">{config.get_coa_type_display()}</td>
+                </tr>
+        '''
         
-        super().save_model(request, obj, form, change)
+        if obj.mother_account:
+            html += f'''
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Mother Account:</td>
+                    <td style="padding: 8px;">
+                        <a href="{reverse('admin:accounting_account_change', args=[obj.mother_account.pk])}">
+                            {obj.mother_account.code} - {obj.mother_account.name}
+                        </a>
+                    </td>
+                </tr>
+            '''
+        
+        html += '''
+            </table>
+        </div>
+        '''
+        return mark_safe(html)
+    account_details_panel.short_description = 'Details'
     
-    # Custom Actions
+    def children_accounts_panel(self, obj):
+        """Display children accounts panel"""
+        children = obj.children.all().order_by('code')
+        descendants = obj.get_descendants()
+        
+        html = f'''
+        <div style="background: #d1ecf1; padding: 15px; border-radius: 5px; border-left: 4px solid #17a2b8;">
+            <h3 style="margin-top: 0; color: #0c5460;">Child Accounts</h3>
+            
+            <div style="margin-bottom: 15px;">
+                <strong>Direct Children:</strong> {children.count()} | 
+                <strong>Total Descendants:</strong> {len(descendants)}
+            </div>
+        '''
+        
+        if children:
+            html += '<table style="width: 100%; background: white; border-collapse: collapse;">'
+            html += '''
+                <thead>
+                    <tr style="background: #17a2b8; color: white;">
+                        <th style="padding: 8px; text-align: left;">Code</th>
+                        <th style="padding: 8px; text-align: left;">Name</th>
+                        <th style="padding: 8px; text-align: left;">Type</th>
+                        <th style="padding: 8px; text-align: center;">Header</th>
+                        <th style="padding: 8px; text-align: center;">Active</th>
+                    </tr>
+                </thead>
+                <tbody>
+            '''
+            
+            for child in children:
+                url = reverse('admin:accounting_account_change', args=[child.pk])
+                status_color = '#28a745' if child.is_active else '#dc3545'
+                html += f'''
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 8px;"><a href="{url}"><code>{child.code}</code></a></td>
+                        <td style="padding: 8px;">{child.name}</td>
+                        <td style="padding: 8px;">{child.get_account_type_display()}</td>
+                        <td style="padding: 8px; text-align: center;">{'✓' if child.is_header else '-'}</td>
+                        <td style="padding: 8px; text-align: center;">
+                            <span style="color: {status_color};">●</span>
+                        </td>
+                    </tr>
+                '''
+            
+            html += '</tbody></table>'
+        else:
+            html += '<p style="color: #6c757d; font-style: italic;">No child accounts</p>'
+        
+        html += '</div>'
+        return mark_safe(html)
+    children_accounts_panel.short_description = 'Children'
+    
+    def audit_trail_panel(self, obj):
+        """Display audit trail information"""
+        html = f'''
+        <div style="background: #f8d7da; padding: 15px; border-radius: 5px; border-left: 4px solid #dc3545;">
+            <h3 style="margin-top: 0; color: #721c24;">Audit Trail</h3>
+            
+            <table style="width: 100%; border-collapse: collapse;">
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold; width: 30%;">Created By:</td>
+                    <td style="padding: 8px;">
+                        {obj.created_by_user_display_name or '-'} 
+                        <span style="color: #6c757d;">({obj.get_created_by_user_type_display()})</span>
+                    </td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Created At:</td>
+                    <td style="padding: 8px;">{obj.created_at.strftime('%Y-%m-%d %H:%M:%S') if obj.created_at else '-'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Updated By:</td>
+                    <td style="padding: 8px;">
+                        {obj.updated_by_user_display_name or '-'}
+                        <span style="color: #6c757d;">({obj.get_updated_by_user_type_display()})</span>
+                    </td>
+                </tr>
+                <tr style="border-bottom: 1px solid #dee2e6;">
+                    <td style="padding: 8px; font-weight: bold;">Updated At:</td>
+                    <td style="padding: 8px;">{obj.updated_at.strftime('%Y-%m-%d %H:%M:%S') if obj.updated_at else '-'}</td>
+                </tr>
+            </table>
+        </div>
+        '''
+        return mark_safe(html)
+    audit_trail_panel.short_description = 'Audit Trail'
+    
+    # Custom actions
     def activate_accounts(self, request, queryset):
         """Activate selected accounts"""
         updated = queryset.update(is_active=True)
         self.message_user(
             request,
-            f'{updated} account(s) activated successfully.',
-            messages.SUCCESS
+            f'{updated} account(s) were successfully activated.'
         )
-    
-    activate_accounts.short_description = "✓ Activate selected accounts"
+    activate_accounts.short_description = 'Activate selected accounts'
     
     def deactivate_accounts(self, request, queryset):
         """Deactivate selected accounts"""
         updated = queryset.update(is_active=False)
         self.message_user(
             request,
-            f'{updated} account(s) deactivated successfully.',
-            messages.SUCCESS
+            f'{updated} account(s) were successfully deactivated.'
         )
+    deactivate_accounts.short_description = 'Deactivate selected accounts'
     
-    deactivate_accounts.short_description = "✗ Deactivate selected accounts"
-    
-    def export_accounts_csv(self, request, queryset):
-        """Export selected accounts to CSV"""
+    def export_as_csv(self, request, queryset):
+        """Export selected accounts as CSV"""
         response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = 'attachment; filename="accounts_export.csv"'
+        response['Content-Disposition'] = f'attachment; filename=accounts_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
         
         writer = csv.writer(response)
         writer.writerow([
-            'Code', 'Name', 'Type', 'Parent Code', 
-            'Is Header', 'Is Active', 'Description', 'Company'
+            'Code', 'Name', 'Account Type', 'Normal Balance', 'Parent Code',
+            'Parent Name', 'Full Path', 'Level', 'Is Header', 'Is Active',
+            'COA Entity Type', 'COA Entity Name', 'Reference ID',
+            'Is Mother COA', 'Is Synced', 'Description', 'Company',
+            'Created At', 'Updated At'
         ])
         
-        for account in queryset.order_by('code'):
-            writer.writerow([
-                account.code,
-                account.name,
-                account.account_type,
-                account.parent.code if account.parent else '',
-                account.is_header,
-                account.is_active,
-                account.description,
-                account.company.company_name or account.company.company_code
-            ])
+        for obj in queryset:
+            row = [
+                obj.code,
+                obj.name,
+                obj.get_account_type_display(),
+                obj.normal_balance,
+                obj.parent.code if obj.parent else '',
+                obj.parent.name if obj.parent else '',
+                obj.get_full_path(),
+                obj.get_level(),
+                'Yes' if obj.is_header else 'No',
+                'Yes' if obj.is_active else 'No',
+                obj.coa_entity_type,
+                obj.coa_entity_name,
+                obj.reference_id,
+                'Yes' if obj.is_mother_coa() else 'No',
+                'Yes' if obj.is_synced_from_mother else 'No',
+                obj.description,
+                obj.company.company_name if obj.company else '',
+                obj.created_at.strftime('%Y-%m-%d %H:%M:%S') if obj.created_at else '',
+                obj.updated_at.strftime('%Y-%m-%d %H:%M:%S') if obj.updated_at else ''
+            ]
+            writer.writerow(row)
         
         return response
+    export_as_csv.short_description = "Export selected as CSV"
     
-    export_accounts_csv.short_description = "📥 Export to CSV"
-    
-    def export_accounts_json(self, request, queryset):
-        """Export selected accounts to JSON"""
-        accounts_data = []
-        
-        for account in queryset.order_by('code'):
-            accounts_data.append({
-                'code': account.code,
-                'name': account.name,
-                'type': account.account_type,
-                'parent_code': account.parent.code if account.parent else None,
-                'is_header': account.is_header,
-                'is_active': account.is_active,
-                'description': account.description,
-                'company': account.company.company_name,
-                'full_path': account.get_full_path()
+    def export_as_json(self, request, queryset):
+        """Export selected accounts as JSON"""
+        data = []
+        for obj in queryset:
+            data.append({
+                'id': obj.id,
+                'code': obj.code,
+                'name': obj.name,
+                'account_type': obj.account_type,
+                'account_type_display': obj.get_account_type_display(),
+                'normal_balance': obj.normal_balance,
+                'parent_code': obj.parent.code if obj.parent else None,
+                'parent_name': obj.parent.name if obj.parent else None,
+                'full_path': obj.get_full_path(),
+                'level': obj.get_level(),
+                'is_header': obj.is_header,
+                'is_active': obj.is_active,
+                'coa_entity_type': obj.coa_entity_type,
+                'coa_entity_name': obj.coa_entity_name,
+                'reference_id': obj.reference_id,
+                'is_mother_coa': obj.is_mother_coa(),
+                'is_synced_from_mother': obj.is_synced_from_mother,
+                'description': obj.description,
+                'company': obj.company.company_name if obj.company else None,
+                'company_id': str(obj.company.id) if obj.company else None,
+                'created_at': obj.created_at.isoformat() if obj.created_at else None,
+                'updated_at': obj.updated_at.isoformat() if obj.updated_at else None,
             })
         
-        response = HttpResponse(
-            json.dumps(accounts_data, indent=2),
-            content_type='application/json'
-        )
-        response['Content-Disposition'] = 'attachment; filename="accounts_export.json"'
+        response = JsonResponse(data, safe=False, json_dumps_params={'indent': 2})
+        response['Content-Disposition'] = f'attachment; filename=accounts_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
         
         return response
+    export_as_json.short_description = "Export selected as JSON"
     
-    export_accounts_json.short_description = "📥 Export to JSON"
-    
-    def clone_to_company(self, request, queryset):
-        """Clone selected accounts to another company"""
-        # This would open an intermediate page to select target company
-        # For now, show a message
-        self.message_user(
-            request,
-            'Clone functionality: Select target company in a future update',
-            messages.INFO
+    def export_as_pdf(self, request, queryset):
+        """Export selected accounts as PDF"""
+        if not REPORTLAB_AVAILABLE:
+            self.message_user(request, "ReportLab is not installed. Please install it to export PDF.", level='error')
+            return
+        
+        response = HttpResponse(content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename=accounts_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf'
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), topMargin=0.5*inch, bottomMargin=0.5*inch)
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Heading1'],
+            fontSize=20,
+            textColor=colors.HexColor('#1f497d'),
+            spaceAfter=20,
+            alignment=TA_CENTER
         )
+        
+        # Title
+        elements.append(Paragraph("Chart of Accounts", title_style))
+        elements.append(Spacer(1, 12))
+        
+        # Table data
+        data = [[
+            'Code', 'Name', 'Type', 'Parent', 'Level',
+            'Header', 'Active', 'COA'
+        ]]
+        
+        for obj in queryset:
+            data.append([
+                obj.code,
+                Paragraph(obj.name[:30], styles['Normal']),
+                obj.get_account_type_display()[:3],
+                obj.parent.code if obj.parent else '-',
+                str(obj.get_level()),
+                'Y' if obj.is_header else 'N',
+                'Y' if obj.is_active else 'N',
+                obj.reference_id or 'Mother'
+            ])
+        
+        # Create table
+        table = Table(data, repeatRows=1, colWidths=[1*inch, 2.5*inch, 0.7*inch, 1*inch, 0.6*inch, 0.6*inch, 0.6*inch, 1*inch])
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1f497d')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 9),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 1), (-1, -1), 7),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.lightgrey]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ]))
+        
+        elements.append(table)
+        
+        # Build PDF
+        doc.build(elements)
+        pdf = buffer.getvalue()
+        buffer.close()
+        response.write(pdf)
+        
+        return response
+    export_as_pdf.short_description = "Export selected as PDF"
     
-    clone_to_company.short_description = "📋 Clone to another company"
+    def export_coa_tree_csv(self, request, queryset):
+        """Export Chart of Accounts tree structure as CSV"""
+        response = HttpResponse(content_type='text/csv')
+        response['Content-Disposition'] = f'attachment; filename=coa_tree_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        
+        writer = csv.writer(response)
+        writer.writerow([
+            'Level', 'Code', 'Name', 'Account Type', 'Normal Balance',
+            'Is Header', 'Is Active', 'Full Path', 'COA Entity', 'Reference ID'
+        ])
+        
+        # Get root accounts from queryset
+        root_accounts = queryset.filter(parent__isnull=True).order_by('code')
+        
+        def write_account_tree(account, writer):
+            """Recursively write account and its children"""
+            level = account.get_level()
+            indent = '  ' * level
+            
+            row = [
+                level,
+                account.code,
+                f"{indent}{account.name}",
+                account.get_account_type_display(),
+                account.normal_balance,
+                'Yes' if account.is_header else 'No',
+                'Yes' if account.is_active else 'No',
+                account.get_full_path(),
+                account.coa_entity_name or 'Mother COA',
+                account.reference_id or '-'
+            ]
+            writer.writerow(row)
+            
+            # Write children
+            for child in account.children.all().order_by('code'):
+                write_account_tree(child, writer)
+        
+        for root_account in root_accounts:
+            write_account_tree(root_account, writer)
+        
+        return response
+    export_coa_tree_csv.short_description = "Export COA Tree as CSV"
+    
+    def export_coa_tree_pdf(self, request, queryset):
+        """Export Chart of Accounts tree structure as PDF"""
+        if not REPORTLAB_AVAILABLE:
+            self.message_user(request, "ReportLab is not installed. Please install it to export PDF.", level='error')
+            return
+        
+        response = HttpResponse(content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename=coa_tree_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf'
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), topMargin=0.5*inch, bottomMargin=0.5*inch)
+        elements = []
+        
+        # Styles
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Heading1'],
+            fontSize=20,
+            textColor=colors.HexColor('#1f497d'),
+            spaceAfter=20,
+            alignment=TA_CENTER
+        )
+        
+        # Title
+        elements.append(Paragraph("Chart of Accounts - Tree Structure", title_style))
+        elements.append(Spacer(1, 12))
+        
+        # Get root accounts from queryset
+        root_accounts = queryset.filter(parent__isnull=True).order_by('code')
+        
+        # Table data
+        data = [['Code', 'Account Name (Hierarchical)', 'Type', 'Balance', 'Status']]
+        
+        def add_account_to_table(account, data):
+            """Recursively add account and its children to table"""
+            level = account.get_level()
+            indent = '  ' * level
+            icon = '📁 ' if account.is_header else '📄 '
+            
+            status = '✓' if account.is_active else '✗'
+            
+            data.append([
+                account.code,
+                Paragraph(f"{indent}{icon}{account.name}", styles['Normal']),
+                account.get_account_type_display()[:4],
+                account.normal_balance[:2] if account.normal_balance else '-',
+                status
+            ])
+            
+            # Add children
+            for child in account.children.all().order_by('code'):
+                add_account_to_table(child, data)
+        
+        for root_account in root_accounts:
+            add_account_to_table(root_account, data)
+        
+        # Create table
+        table = Table(data, repeatRows=1, colWidths=[1.2*inch, 4*inch, 0.8*inch, 0.8*inch, 0.6*inch])
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1f497d')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 9),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
+            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 1), (-1, -1), 7),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.lightgrey]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ]))
+        
+        elements.append(table)
+        
+        # Build PDF
+        doc.build(elements)
+        pdf = buffer.getvalue()
+        buffer.close()
+        response.write(pdf)
+        
+        return response
+    export_coa_tree_pdf.short_description = "Export COA Tree as PDF"
 
 
 @admin.register(AccountTemplate)

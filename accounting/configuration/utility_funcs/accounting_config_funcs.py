@@ -6,7 +6,7 @@ from accounting.models import Account, CompanyAccountingConfig
 from audit.mixins import AuditLogMixin
 from ...utility_funcs.utils import AccountingUtils
 from snapshot.models import CompanyModelSnapShot
-from ...serializers import CompanyAccountingConfigSerializer
+from ...serializers import CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +17,36 @@ class CompanyAccountingConfigUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
+    
+    def _get_user_tracking_data(self):
+        """Helper method to get user tracking information"""
+        user = self.request.user
+        
+        # Determine user type based on user model
+        if hasattr(user, 'user_type'):
+            user_type = user.user_type
+        elif hasattr(user, 'is_staff') and user.is_staff:
+            user_type = 'DJANGO_AUTH'
+        else:
+            user_type = 'DJANGO_AUTH'
+        
+        # Get display name
+        if hasattr(user, 'get_full_name') and user.get_full_name():
+            display_name = user.get_full_name()
+        elif hasattr(user, 'first_name') and hasattr(user, 'last_name'):
+            full_name = f"{user.first_name} {user.last_name}".strip()
+            display_name = full_name if full_name else user.username
+        elif hasattr(user, 'username'):
+            display_name = user.username
+        elif hasattr(user, 'email'):
+            display_name = user.email
+        else:
+            display_name = str(user)
+        
+        return {
+            'user_type': user_type,
+            'display_name': display_name
+        }
     
     def get_queryset(self):
         """Get queryset with proper filtering"""
@@ -51,11 +81,12 @@ class CompanyAccountingConfigUtils:
     def create_config(self):
         """Create new accounting config - one per company validation"""
         try:
-            data = self.request.data.copy()  # Make a mutable copy
+            data = self.request.data.copy()
             company_id = data.get('company')
             
             # Check if company exists
             try:
+                from snapshot.models import CompanyModelSnapShot
                 company = CompanyModelSnapShot.objects.get(id=company_id)
             except CompanyModelSnapShot.DoesNotExist:
                 raise ValidationError(
@@ -69,9 +100,9 @@ class CompanyAccountingConfigUtils:
                     f"Each company can have only one accounting configuration."
                 )
             
-            # Keep company_id in data, don't replace with object
-            serializer = CompanyAccountingConfigSerializer(data=data)
+            serializer = CompanyAccountingConfigCreateUpdateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
+            
             instance = serializer.save()
             
             logger.info(f"CompanyAccountingConfig created for company {instance.company.id}")
@@ -80,7 +111,7 @@ class CompanyAccountingConfigUtils:
                 action='CREATE',
                 instance=instance
             )
-            return serializer.data
+            return CompanyAccountingConfigSerializer(instance).data
         except ValidationError as e:
             logger.warning(f"Validation error creating config: {str(e)}")
             raise
@@ -100,16 +131,18 @@ class CompanyAccountingConfigUtils:
             instance = self.get_queryset().get(pk=pk)
             old_data = CompanyAccountingConfigSerializer(instance).data
             
-            serializer = CompanyAccountingConfigSerializer(
+            serializer = CompanyAccountingConfigCreateUpdateSerializer(
                 instance, 
                 data=self.request.data, 
                 partial=True
             )
             serializer.is_valid(raise_exception=True)
+            
             updated_instance = serializer.save()
+            
             new_data = CompanyAccountingConfigSerializer(updated_instance).data
             
-            logger.info(f"CompanyAccountingConfig updated with ID: {updated_instance.pk}")
+            logger.info(f"CompanyAccountingConfig updated with ID: {updated_instance.company_id}")
             
             changes = self.audit_logger._get_changes(old_data=old_data, new_data=new_data)
             self.audit_logger.log_action(
@@ -118,7 +151,7 @@ class CompanyAccountingConfigUtils:
                 instance=updated_instance,
                 changes=changes
             )
-            return serializer.data
+            return new_data
         except CompanyAccountingConfig.DoesNotExist:
             logger.warning(f"Config with ID {pk} does not exist.")
             raise ValidationError(f"Accounting configuration with ID {pk} does not exist.")
@@ -140,6 +173,14 @@ class CompanyAccountingConfigUtils:
         with transaction.atomic():
             try:
                 instance = self.get_queryset().get(pk=pk)
+                
+                # Check if there are accounts associated
+                account_count = Account.objects.filter(company=instance.company).count()
+                if account_count > 0:
+                    raise ValidationError(
+                        f"Cannot delete configuration. There are {account_count} accounts "
+                        f"associated with this company. Please delete all accounts first."
+                    )
                 
                 self.audit_logger.log_action(
                     request=self.request,

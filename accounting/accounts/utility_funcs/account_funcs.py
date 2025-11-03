@@ -22,18 +22,78 @@ class AccountUtils:
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
     
+    def _get_user_tracking_data(self):
+        """Helper method to get user tracking information"""
+        user = self.request.user
+        
+        # Determine user type based on user model
+        if hasattr(user, 'user_type'):
+            user_type = user.user_type
+        elif hasattr(user, 'is_staff') and user.is_staff:
+            user_type = 'DJANGO_AUTH'
+        else:
+            user_type = 'DJANGO_AUTH'
+        
+        # Get display name
+        if hasattr(user, 'get_full_name') and user.get_full_name():
+            display_name = user.get_full_name()
+        elif hasattr(user, 'first_name') and hasattr(user, 'last_name'):
+            full_name = f"{user.first_name} {user.last_name}".strip()
+            display_name = full_name if full_name else user.username
+        elif hasattr(user, 'username'):
+            display_name = user.username
+        elif hasattr(user, 'email'):
+            display_name = user.email
+        else:
+            display_name = str(user)
+        
+        return {
+            'user_type': user_type,
+            'display_name': display_name
+        }
+    
     def get_queryset(self):
         """Get queryset with proper relations"""
-        return Account.objects.all().select_related('company', 'parent')
+        return Account.objects.all().select_related(
+            'company', 'parent', 'mother_account',
+            'coa_entity_content_type'
+        )
     
-    def get_accounts(self):
-        """Get all accounts for user's company"""
+    def get_accounts(self, filters=None):
+        """Get all accounts for user's company with optional filters"""
         try:
             user_company = self.accounting_utils.get_user_company()
             if user_company:
                 queryset = self.get_queryset().filter(company=user_company)
             else:
                 queryset = self.get_queryset()
+            
+            # Apply additional filters
+            if filters:
+                if filters.get('account_type'):
+                    queryset = queryset.filter(account_type=filters['account_type'])
+                
+                if filters.get('is_active') is not None:
+                    queryset = queryset.filter(is_active=filters['is_active'])
+                
+                if filters.get('is_header') is not None:
+                    queryset = queryset.filter(is_header=filters['is_header'])
+                
+                if filters.get('coa_entity_type'):
+                    queryset = queryset.filter(coa_entity_type=filters['coa_entity_type'])
+                
+                if filters.get('is_mother_coa'):
+                    queryset = queryset.filter(
+                        coa_entity_type='',
+                        coa_entity_id='',
+                        reference_id=''
+                    )
+                
+                if filters.get('parent_id'):
+                    queryset = queryset.filter(parent_id=filters['parent_id'])
+                
+                if filters.get('reference_id'):
+                    queryset = queryset.filter(reference_id=filters['reference_id'])
             
             serializer = AccountListSerializer(queryset, many=True)
             return serializer.data
@@ -59,35 +119,34 @@ class AccountUtils:
             if not user_company:
                 raise ValidationError("User company context is required")
             
-            data = self.request.data
+            data = self.request.data.copy()
+            
+            # Handle COA entity
+            coa_entity_type = data.get('coa_entity_type', '')
+            coa_entity_id = data.get('coa_entity_id', '')
+            
             serializer = AccountCreateUpdateSerializer(
                 data=data, 
-                context={'company': user_company}
+                context={'company': user_company, 'request': self.request}
             )
             serializer.is_valid(raise_exception=True)
             
-            # Get user from request
-            user=self.audit_logger._get_user_from_request(request=self.request)
+            # Get user tracking data
+            user_data = self._get_user_tracking_data()
             
-            # prepare user data
-            user_data=UserTypeHandler.prepare_user_data(user=user)
+            # Prepare save kwargs
+            save_kwargs = {
+                'company': user_company,
+                'created_by_user_type': user_data['user_type'],
+                'created_by_user_display_name': user_data['display_name'],
+                'updated_by_user_type': user_data['user_type'],
+                'updated_by_user_display_name': user_data['display_name']
+            }
             
-            from django.utils import timezone
-            # Set company before saving
-            instance = serializer.save(
-                company=user_company,
-                created_by_user_type=user_data['user_type'],
-                created_by_user_content_type=user_data['user_content_type'],
-                created_by_user_id=user_data['user_id'],
-                updated_by_user_type=user_data['user_type'],
-                updated_by_user_content_type=user_data['user_content_type'],
-                updated_by_user_id=user_data['user_id'],
-                created_by_user_display_name=user_data['user_display_name'],
-                created_at=timezone.now(),
-                updated_at=timezone.now()                                              
-            )
+            # Set company and user tracking fields before saving
+            instance = serializer.save(**save_kwargs)
             
-            logger.info(f"Account created with ID {instance.id}")
+            logger.info(f"Account created with ID {instance.id} - Code: {instance.code}")
             self.audit_logger.log_action(
                 request=self.request,
                 action='CREATE',
@@ -118,26 +177,19 @@ class AccountUtils:
                 instance,
                 data=self.request.data,
                 partial=True,
-                context={'company': user_company}
+                context={'company': user_company, 'request': self.request}
             )
             serializer.is_valid(raise_exception=True)
-            from django.utils import timezone
             
-            # Get user from request
-            user=self.audit_logger._get_user_from_request(request=self.request)
+            # Get user tracking data
+            user_data = self._get_user_tracking_data()
             
-            # prepare user data
-            user_data=UserTypeHandler.prepare_user_data(user=user)
-            
-            print(f"Updated by: {user_data['user_id']}")
-            
+            # Update with user tracking fields
             updated_instance = serializer.save(
                 updated_by_user_type=user_data['user_type'],
-                updated_by_user_content_type=user_data['user_content_type'],
-                updated_by_user_id=user_data['user_id'],
-                updated_by_user_display_name=user_data['user_display_name'],
-                updated_at=timezone.now()
+                updated_by_user_display_name=user_data['display_name']
             )
+            
             new_data = AccountDetailSerializer(updated_instance).data
             
             logger.info(f"Account updated with ID: {updated_instance.id}")
@@ -149,6 +201,11 @@ class AccountUtils:
                 instance=updated_instance,
                 changes=changes
             )
+            
+            # If mother account updated, update synced children
+            if updated_instance.is_mother_coa() and updated_instance.child_coa_accounts.exists():
+                self._update_synced_children(updated_instance, user_data)
+            
             return new_data
         except Account.DoesNotExist:
             logger.warning(f"Account with ID {pk} does not exist.")
@@ -165,6 +222,29 @@ class AccountUtils:
         except Exception as e:
             logger.error(f"Unexpected error updating account: {str(e)}", exc_info=True)
             raise
+    
+    def _update_synced_children(self, mother_account, user_data):
+        """Update all synced child accounts when mother account is updated"""
+        try:
+            synced_accounts = mother_account.child_coa_accounts.filter(
+                is_synced_from_mother=True
+            )
+            
+            for synced_account in synced_accounts:
+                synced_account.name = mother_account.name
+                synced_account.account_type = mother_account.account_type
+                synced_account.normal_balance = mother_account.normal_balance
+                synced_account.is_active = mother_account.is_active
+                synced_account.is_header = mother_account.is_header
+                synced_account.updated_by_user_type = user_data['user_type']
+                synced_account.updated_by_user_display_name = user_data['display_name']
+                synced_account.save()
+                
+                logger.info(
+                    f"Updated synced account {synced_account.code} from mother {mother_account.code}"
+                )
+        except Exception as e:
+            logger.error(f"Error updating synced children: {str(e)}", exc_info=True)
     
     def delete_account(self, pk):
         """Delete account with safety checks"""
@@ -213,6 +293,10 @@ class AccountUtils:
                 'full_path': instance.get_full_path(),
                 'level': instance.get_level(),
                 'account_type': instance.account_type,
+                'is_mother_coa': instance.is_mother_coa(),
+                'coa_entity_type': instance.coa_entity_type,
+                'coa_entity_name': instance.coa_entity_name,
+                'reference_id': instance.reference_id,
             }
             
             return hierarchy_data
@@ -245,15 +329,35 @@ class AccountUtils:
             logger.error(f"Error fetching account descendants: {str(e)}", exc_info=True)
             raise
     
-    def get_account_tree(self):
-        """Get complete chart of accounts tree structure for user's company"""
+    def get_account_tree(self, filters=None):
+        """Get complete chart of accounts tree structure"""
         try:
             user_company = self.accounting_utils.get_user_company()
             if not user_company:
                 raise ValidationError("User company context is required")
             
             # Get all accounts for the company
-            all_accounts = self.get_queryset().filter(company=user_company).order_by('code')
+            queryset = self.get_queryset().filter(company=user_company)
+            
+            # Apply filters
+            if filters:
+                if filters.get('coa_entity_type'):
+                    queryset = queryset.filter(coa_entity_type=filters['coa_entity_type'])
+                
+                if filters.get('is_mother_coa'):
+                    queryset = queryset.filter(
+                        coa_entity_type='',
+                        coa_entity_id='',
+                        reference_id=''
+                    )
+                
+                if filters.get('reference_id'):
+                    queryset = queryset.filter(reference_id=filters['reference_id'])
+                
+                if filters.get('account_type'):
+                    queryset = queryset.filter(account_type=filters['account_type'])
+            
+            all_accounts = queryset.order_by('code')
             
             # Build tree structure
             tree = self._build_tree(all_accounts)
@@ -262,7 +366,52 @@ class AccountUtils:
         except Exception as e:
             logger.error(f"Error fetching account tree: {str(e)}", exc_info=True)
             raise
-
+    
+    def get_account_tree_detailed(self, filters=None):
+        """Get complete chart of accounts tree with detailed information"""
+        try:
+            user_company = self.accounting_utils.get_user_company()
+            if not user_company:
+                raise ValidationError("User company context is required")
+            
+            # Get all accounts for the company
+            queryset = self.get_queryset().filter(company=user_company)
+            
+            # Apply filters
+            if filters:
+                if filters.get('coa_entity_type'):
+                    queryset = queryset.filter(coa_entity_type=filters['coa_entity_type'])
+                
+                if filters.get('is_mother_coa'):
+                    queryset = queryset.filter(
+                        coa_entity_type='',
+                        coa_entity_id='',
+                        reference_id=''
+                    )
+                
+                if filters.get('reference_id'):
+                    queryset = queryset.filter(reference_id=filters['reference_id'])
+            
+            all_accounts = queryset.order_by('code')
+            
+            # Build detailed tree structure
+            tree = self._build_detailed_tree(all_accounts)
+            
+            # Get statistics
+            stats = self._get_account_statistics(all_accounts)
+            
+            return {
+                'company': {
+                    'id': str(user_company.id),
+                    'name': user_company.company_name
+                },
+                'statistics': stats,
+                'tree': tree
+            }
+        except Exception as e:
+            logger.error(f"Error fetching detailed account tree: {str(e)}", exc_info=True)
+            raise
+    
     def _build_tree(self, accounts):
         """Helper method to build hierarchical tree from flat account list"""
         # Create a dictionary for quick lookup
@@ -278,6 +427,10 @@ class AccountUtils:
                 'full_path': account.get_full_path(),
                 'level': account.get_level(),
                 'parent_id': account.parent_id,
+                'coa_entity_type': account.coa_entity_type,
+                'coa_entity_name': account.coa_entity_name,
+                'reference_id': account.reference_id,
+                'is_mother_coa': account.is_mother_coa(),
                 'children': []
             }
         
@@ -296,46 +449,7 @@ class AccountUtils:
                 root_accounts.append(account_node)
         
         return root_accounts
-
-    def get_account_tree_detailed(self):
-        """Get complete chart of accounts tree with detailed information"""
-        try:
-            user_company = self.accounting_utils.get_user_company()
-            if not user_company:
-                raise ValidationError("User company context is required")
-            
-            # Get all accounts for the company
-            all_accounts = self.get_queryset().filter(company=user_company).order_by('code')
-            
-            # Build detailed tree structure
-            tree = self._build_detailed_tree(all_accounts)
-            
-            # Get statistics
-            stats = {
-                'total_accounts': all_accounts.count(),
-                'active_accounts': all_accounts.filter(is_active=True).count(),
-                'header_accounts': all_accounts.filter(is_header=True).count(),
-                'accounts_by_type': {}
-            }
-            
-            # Count by account type
-            for account_type in all_accounts.values_list('account_type', flat=True).distinct():
-                stats['accounts_by_type'][account_type] = all_accounts.filter(
-                    account_type=account_type
-                ).count()
-            
-            return {
-                'company': {
-                    'id': str(user_company.id),
-                    'name': user_company.company_name
-                },
-                'statistics': stats,
-                'tree': tree
-            }
-        except Exception as e:
-            logger.error(f"Error fetching detailed account tree: {str(e)}", exc_info=True)
-            raise
-
+    
     def _build_detailed_tree(self, accounts):
         """Helper method to build detailed hierarchical tree"""
         # Create a dictionary for quick lookup with full details
@@ -354,6 +468,13 @@ class AccountUtils:
                 'parent_id': account.parent_id,
                 'parent_code': account.parent.code if account.parent else None,
                 'parent_name': account.parent.name if account.parent else None,
+                'coa_entity_type': account.coa_entity_type,
+                'coa_entity_name': account.coa_entity_name,
+                'reference_id': account.reference_id,
+                'is_mother_coa': account.is_mother_coa(),
+                'is_synced_from_mother': account.is_synced_from_mother,
+                'mother_account_code': account.mother_account.code if account.mother_account else None,
+                'normal_balance': account.normal_balance,
                 'created_at': account.created_at.isoformat() if account.created_at else None,
                 'updated_at': account.updated_at.isoformat() if account.updated_at else None,
                 'children': []
@@ -374,3 +495,79 @@ class AccountUtils:
                 root_accounts.append(account_node)
         
         return root_accounts
+    
+    def _get_account_statistics(self, accounts):
+        """Get statistics for accounts"""
+        total = accounts.count()
+        active = accounts.filter(is_active=True).count()
+        inactive = accounts.filter(is_active=False).count()
+        headers = accounts.filter(is_header=True).count()
+        mother_coa = accounts.filter(
+            coa_entity_type='',
+            coa_entity_id=''
+        ).count()
+        synced = accounts.filter(is_synced_from_mother=True).count()
+        
+        # Count by account type
+        type_counts = {}
+        for acc_type, acc_type_display in Account.ACCOUNT_TYPES:
+            count = accounts.filter(account_type=acc_type).count()
+            type_counts[acc_type_display] = count
+        
+        # Count by COA entity
+        entity_counts = {}
+        for entity_type in accounts.values_list('coa_entity_type', flat=True).distinct():
+            if entity_type:
+                count = accounts.filter(coa_entity_type=entity_type).count()
+                entity_counts[entity_type] = count
+        
+        return {
+            'total_accounts': total,
+            'active_accounts': active,
+            'inactive_accounts': inactive,
+            'header_accounts': headers,
+            'detail_accounts': total - headers,
+            'mother_coa_accounts': mother_coa,
+            'synced_accounts': synced,
+            'accounts_by_type': type_counts,
+            'accounts_by_entity': entity_counts
+        }
+    
+    def get_mother_coa_accounts(self):
+        """Get all mother COA accounts"""
+        try:
+            user_company = self.accounting_utils.get_user_company()
+            if not user_company:
+                raise ValidationError("User company context is required")
+            
+            queryset = self.get_queryset().filter(
+                company=user_company,
+                coa_entity_type='',
+                coa_entity_id='',
+                reference_id=''
+            ).order_by('code')
+            
+            serializer = AccountListSerializer(queryset, many=True)
+            return serializer.data
+        except Exception as e:
+            logger.error(f"Error fetching mother COA accounts: {str(e)}", exc_info=True)
+            raise
+    
+    def get_coa_by_entity(self, entity_type, entity_id):
+        """Get all accounts for a specific entity"""
+        try:
+            user_company = self.accounting_utils.get_user_company()
+            if not user_company:
+                raise ValidationError("User company context is required")
+            
+            queryset = self.get_queryset().filter(
+                company=user_company,
+                coa_entity_type=entity_type,
+                coa_entity_id=entity_id
+            ).order_by('code')
+            
+            serializer = AccountListSerializer(queryset, many=True)
+            return serializer.data
+        except Exception as e:
+            logger.error(f"Error fetching entity COA: {str(e)}", exc_info=True)
+            raise

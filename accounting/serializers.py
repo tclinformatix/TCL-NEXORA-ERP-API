@@ -145,7 +145,34 @@ class FiscalYearSerializer(serializers.ModelSerializer):
             )
         
         return attrs
-
+class CompanyAccountingConfigCreateUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating Company Accounting Configuration"""
+    
+    class Meta:
+        model = CompanyAccountingConfig
+        fields = [
+            'company', 'coa_type', 'coa_entity_type', 'sync_depth',
+            'code_format', 'spacing_strategy', 'max_hierarchy_depth',
+            'allow_transactions_on_header', 'enforce_parent_type_match',
+            'fiscal_year_start_month', 'fiscal_year_start_day',
+            'currency', 'enable_multi_currency', 'industry_template'
+        ]
+    
+    def validate(self, attrs):
+        """Custom validation"""
+        # Call model's clean method for validation
+        instance = CompanyAccountingConfig(**attrs)
+        if self.instance:
+            # Update mode
+            for key, value in attrs.items():
+                setattr(instance, key, value)
+        
+        try:
+            instance.clean()
+        except Exception as e:
+            raise serializers.ValidationError(str(e))
+        
+        return attrs
 class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
     """Serializer for Company Accounting Configuration"""
     currency_code = serializers.CharField(source='currency.code', read_only=True)
@@ -208,7 +235,7 @@ class AccountListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'code', 'name', 'account_type', 'parent', 
             'parent_code', 'parent_name', 'is_active', 'is_header',
-            'full_path', 'level'
+            'full_path', 'level','normal_balance'
         ]
 
 class AccountDetailSerializer(serializers.ModelSerializer):
@@ -224,7 +251,7 @@ class AccountDetailSerializer(serializers.ModelSerializer):
         model = Account
         fields = [
             'id', 'company', 'company_name', 'code', 'name', 
-            'account_type', 'parent', 'parent_details', 'children',
+            'account_type','normal_balance', 'parent', 'parent_details', 'children',
             'description', 'is_active', 'is_header', 'full_path',
             'level', 'can_delete', 'created_at', 'updated_at',
             'created_by_user_type', 'created_by_user_display_name',
@@ -247,9 +274,19 @@ class AccountCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Account
         fields = [
-            'code', 'name', 'account_type', 'parent',
-            'description', 'is_active', 'is_header'
+            'code', 'name', 'account_type', 'parent', 'normal_balance',
+            'description', 'is_active', 'is_header',
+            'coa_entity_type', 'coa_entity_content_type', 'coa_entity_id',
+            'coa_entity_name', 'reference_id', 'mother_account',
+            'is_synced_from_mother'
         ]
+        extra_kwargs = {
+            'code': {'required': False},
+            'coa_entity_content_type': {'required': False},
+            'coa_entity_id': {'required': False},
+            'coa_entity_name': {'required': False},
+            'reference_id': {'required': False},
+        }
     
     def validate(self, attrs):
         """Custom validation"""
@@ -265,14 +302,46 @@ class AccountCreateUpdateSerializer(serializers.ModelSerializer):
                 "Parent account must belong to the same company"
             )
         
-        # Validate account type matching with parent (if enforced)
+        # Get config
+        config = CompanyAccountingConfig.objects.filter(company=company).first()
+        if not config:
+            raise serializers.ValidationError(
+                "Accounting configuration not found for this company"
+            )
+        
+        # Validate COA type settings
+        coa_entity_type = attrs.get('coa_entity_type', '')
+        
+        if config.coa_type == 'SINGLE':
+            if coa_entity_type:
+                raise serializers.ValidationError(
+                    "COA entity type should not be set for Single COA setup"
+                )
+        elif config.coa_type == 'MULTIPLE':
+            if coa_entity_type and coa_entity_type != config.coa_entity_type:
+                raise serializers.ValidationError(
+                    f"COA entity type must be {config.coa_entity_type} as per company configuration"
+                )
+        
+        # Validate parent account type matching (if enforced)
+        if parent and config.enforce_parent_type_match:
+            if parent.account_type != attrs.get('account_type'):
+                raise serializers.ValidationError(
+                    "Account type must match parent account type"
+                )
+        
+        # Ensure parent belongs to same COA
         if parent:
-            config = CompanyAccountingConfig.objects.filter(company=company).first()
-            if config and config.enforce_parent_type_match:
-                if parent.account_type != attrs.get('account_type'):
-                    raise serializers.ValidationError(
-                        "Account type must match parent account type"
-                    )
+            if parent.coa_entity_type != coa_entity_type:
+                raise serializers.ValidationError(
+                    "Parent account must belong to the same COA entity"
+                )
+            
+            parent_entity_id = attrs.get('coa_entity_id', '')
+            if parent.coa_entity_id != parent_entity_id:
+                raise serializers.ValidationError(
+                    "Parent account must belong to the same COA entity instance"
+                )
         
         return attrs
 
