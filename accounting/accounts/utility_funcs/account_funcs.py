@@ -1,5 +1,5 @@
 from django.db import DatabaseError, IntegrityError, transaction
-from django.forms import ValidationError
+from rest_framework.exceptions import ValidationError
 import logging
 
 from accounting.models import Account, CompanyAccountingConfig

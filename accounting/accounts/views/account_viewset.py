@@ -114,7 +114,7 @@ class AccountViewSet(viewsets.ViewSet):
             logger.error(f"Integrity error in create account: {str(e)}", exc_info=True)
             return Response(
                 {"error": "Account already exists or database constraint violated"},
-                status=status.HTTP_409_CONFLICT
+                status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
             logger.error(f"Database error in create account: {str(e)}", exc_info=True)
