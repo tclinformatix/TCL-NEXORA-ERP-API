@@ -1,8 +1,11 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
+
 from audit.mixins import AuditLogMixin
-from ...models import Journal
 from ..serializers import JournalSerializer
+from ...models import Journal
+from ...utility_funcs.utils import AccountingUtils
+
 
 import logging
 
@@ -14,7 +17,8 @@ class JournalUtils:
     def __init__(self,request):
         self.request=request
         self.audit_logger=AuditLogMixin()
-        
+        self.accounting_utils = AccountingUtils(request)
+
     
     def _get_user_tracking_data(self):
         """Helper method to get user tracking information"""
@@ -48,7 +52,22 @@ class JournalUtils:
     
     def get_queryset(self):
         '''Get queryset with proper filtering'''
-        return Journal.objects.all().select_related('company','category','default_currency')
+        return Journal.objects.all().select_related('company','default_currency')
+    
+    def get_journal(self):
+        '''Get list of all journals'''
+        try:
+            user_company=self.accounting_utils.get_user_company()
+            if user_company:
+                queryset = self.get_queryset().filter(company=user_company)
+            else:
+                queryset = self.get_queryset()
+            
+            serializer=JournalSerializer(queryset,many=True)
+            return serializer.data
+        except Exception as e:
+            logger.error("Exception occured while fetching journals.",exc_info=True)
+            raise
     
     def create_journal(self):
         '''Create new journal'''

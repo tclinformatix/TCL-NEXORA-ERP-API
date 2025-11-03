@@ -19,6 +19,20 @@ class JournalViewset(viewsets.ViewSet):
     def journal_utils(self):
         return JournalUtils(self.request)
     
+    @action(detail=False,methods=['GET'],url_path='fetch-journals',permission_classes=[IsAuthenticated])
+    def fetch_journals(self,request):
+        '''Fetch all journals'''
+        try:
+            journal=self.journal_utils.get_journal()
+            return Response(
+                journal,status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error':"Unexpected error occured while creating journal"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @action(detail=False,methods=['POST'],url_path='create-journal',permission_classes=[IsAuthenticated])
     def create_journal(self,request):
         '''Create Journal'''

@@ -850,7 +850,7 @@ class Journal(models.Model):
         verbose_name_plural = 'Journals'
 
     def __str__(self):
-        return f"{self.company_id}:{self.code or 'AUTO'} - {self.name}"
+        return f"Journal- {self.code} - {self.name} | Company: {self.company.company_name} | Category: {self.category}"
 
     # ---- auto code/prefix helpers ----
     def _suggest_code(self) -> str:
