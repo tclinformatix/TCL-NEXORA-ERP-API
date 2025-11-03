@@ -1,0 +1,133 @@
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+from django.db.models import Sum
+from django.db.models.functions import Coalesce
+from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+
+from ..models import Journal,JournalEntry,JournalLine,JournalSequence,FiscalPeriod,Account
+
+class PostingEngine:
+    
+    def __init__(self):
+        pass
+    
+    def _sum_sides(self,entry:JournalEntry):
+        totals = entry.lines.aggregate(
+            debit=Coalesce(Sum('debit'),  Decimal('0')),
+            credit=Coalesce(Sum('credit'), Decimal('0')),
+        )
+        return totals['debit'], totals['credit']
+    
+    def _validate_balanced(self,entry:JournalEntry):
+        debit, credit = self._sum_sides(entry)
+        if round(float(debit), 2) != round(float(credit), 2):
+            raise ValidationError(f"Unbalanced entry: debit {debit} != credit {credit}")
+    
+    def _validate_coa_context(entry: JournalEntry):
+        """Ensure lines' accounts match entry's COA context (Mother vs Entity)."""
+        mother = entry.is_mother_coa()
+        for ln in entry.lines.select_related('account'):
+            acc = ln.account
+            if mother:
+                if acc.coa_entity_type or acc.coa_entity_id or acc.reference_id:
+                    raise ValidationError("Mother-COA entry cannot use an entity COA account.")
+            else:
+                if (acc.coa_entity_type != entry.coa_entity_type or
+                    acc.coa_entity_id != entry.coa_entity_id or
+                    acc.reference_id != entry.reference_id):
+                    raise ValidationError("Entry COA context and Account COA context must match.")
+    
+    def _ensure_period_open(entry: JournalEntry):
+        if getattr(entry.period, 'status', 'OPEN') != 'OPEN':
+            raise ValidationError("Fiscal period is not OPEN.")
+    
+    def post_entry(self,entry: JournalEntry, *, poster_user, poster_user_type: str):
+        """
+            Atomically validate and post a DRAFT entry:
+            - period open
+            - balanced
+            - COA context consistent
+            - assign doc_no from JournalSequence
+            - set posted_by* fields
+        """
+        if entry.status != 'DRAFT':
+            raise ValidationError("Only DRAFT entries can be posted.")
+        
+        self._ensure_period_open(entry)
+        self._validate_coa_context(entry)
+        self._validate_balanced(entry)
+        
+        with transaction.atomic():
+            # issue doc number
+            doc_no = JournalSequence.next_doc_no(entry.journal, entry.date.year)
+
+            # posted_by (GenericForeignKey)
+            ct = ContentType.objects.get_for_model(poster_user.__class__)
+
+            entry.doc_no = doc_no
+            entry.status = 'POSTED'
+            entry.posted_by_user_type = poster_user_type
+            entry.posted_by_user_content_type = ct
+            entry.posted_by_user_id = str(getattr(poster_user, 'pk', poster_user.id))
+            entry.posted_by_user_display_name = getattr(poster_user, 'get_full_name', lambda: str(poster_user))() or str(poster_user)
+            entry.save(update_fields=[
+                'doc_no', 'status',
+                'posted_by_user_type', 'posted_by_user_content_type', 'posted_by_user_id',
+                'posted_by_user_display_name'
+            ])
+        return entry
+    
+    def reverse_entry(self,original: JournalEntry, reversal_date, *, poster_user, poster_user_type: str, reason: str = None):
+        """
+        Full reversal:
+        - create new entry with opposite lines
+        - same journal, same COA context, same currency & period (period derived by date)
+        - immediately POST it (with new doc_no)
+        """
+        if original.status != 'POSTED':
+            raise ValidationError("Only POSTED entries can be reversed.")
+
+        # derive open period by date (simplified)
+        period = FiscalPeriod.objects.filter(
+            company=original.company, start_date__lte=reversal_date, end_date__gte=reversal_date, status='OPEN'
+        ).first()
+        if not period:
+            raise ValidationError("No OPEN fiscal period found for the reversal date.")
+
+        with transaction.atomic():
+            rev = JournalEntry.objects.create(
+                company=original.company,
+                journal=original.journal,
+                date=reversal_date,
+                period=period,
+                currency=original.currency,
+                reference=f"Reversal of {original.doc_no}",
+                narration=reason or original.narration,
+                status='DRAFT',
+                reversal_of=original,
+                coa_entity_type=original.coa_entity_type,
+                coa_entity_id=original.coa_entity_id,
+                reference_id=original.reference_id,
+            )
+
+            # mirror lines (swap debit/credit), keep analysis tags
+            new_lines = []
+            for i, ln in enumerate(original.lines.all(), start=1):
+                new_lines.append(JournalLine(
+                    entry=rev, line_no=i, account=ln.account,
+                    cost_center=ln.cost_center, description=f"Reversal: {ln.description or ''}",
+                    debit=ln.credit, credit=ln.debit
+                ))
+            JournalLine.objects.bulk_create(new_lines)
+
+            # post the reversal
+            self.post_entry(rev, poster_user=poster_user, poster_user_type=poster_user_type)
+
+            # (policy) mark original as REVERSED
+            original.status = 'REVERSED'
+            original.save(update_fields=['status'])
+
+        return rev

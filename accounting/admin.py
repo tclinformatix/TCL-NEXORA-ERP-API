@@ -1316,3 +1316,189 @@ class TemplateAccountAdmin(admin.ModelAdmin):
     
     hierarchical_display.short_description = 'Account Name'
     hierarchical_display.admin_order_field = 'sort_order'
+
+class JournalLineInline(admin.TabularInline):
+    model = JournalLine
+    extra = 0
+    fields = ('line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
+    ordering = ('line_no',)
+
+    def get_readonly_fields(self, request, obj=None):
+        # When the parent entry is POSTED/REVERSED, make lines read-only
+        if obj and getattr(obj, 'status', '') in ('POSTED', 'REVERSED'):
+            return ('line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
+        return ()
+
+    def has_delete_permission(self, request, obj=None):
+        # Disallow deleting lines if entry is not editable
+        if obj and getattr(obj, 'status', '') in ('POSTED', 'REVERSED'):
+            return False
+        return super().has_delete_permission(request, obj)
+
+
+# -------------------------
+# Journal
+# -------------------------
+
+@admin.register(Journal)
+class JournalAdmin(admin.ModelAdmin):
+    list_display = ('code', 'name', 'company', 'category', 'allow_manual', 'sequence_prefix', 'default_currency')
+    list_filter = ('company', 'category', 'allow_manual', 'default_currency')
+    search_fields = ('code', 'name', 'company__company_name')
+    ordering = ('company', 'code')
+
+    fieldsets = (
+        ('Identity', {
+            'fields': ('company', 'code', 'name', 'category')
+        }),
+        ('Behavior', {
+            'fields': ('allow_manual',)
+        }),
+        ('Numbering & Currency', {
+            'fields': ('sequence_prefix', 'default_currency')
+        }),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        """
+        After creation, keep `code` and `sequence_prefix` read-only to preserve numbering stability.
+        """
+        base = []
+        if obj:
+            base += ['code', 'sequence_prefix']
+        return base
+
+
+# -------------------------
+# JournalSequence
+# -------------------------
+
+@admin.register(JournalSequence)
+class JournalSequenceAdmin(admin.ModelAdmin):
+    list_display = ('journal', 'reset', 'current_no', 'last_reset_year')
+    list_filter = ('reset', 'last_reset_year', 'journal__company')
+    search_fields = ('journal__code', 'journal__name')
+    ordering = ('journal__company', 'journal__code')
+
+    readonly_fields = ('journal', 'current_no', 'last_reset_year')
+
+    fieldsets = (
+        (None, {
+            'fields': ('journal', 'reset', 'current_no', 'last_reset_year')
+        }),
+    )
+
+    def has_add_permission(self, request):
+        # Sequences are created automatically with Journals
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        # Prevent accidental deletion; this protects numbering
+        return False
+
+
+# -------------------------
+# JournalEntry
+# -------------------------
+
+@admin.register(JournalEntry)
+class JournalEntryAdmin(admin.ModelAdmin):
+    inlines = [JournalLineInline]
+
+    list_display = (
+        'doc_no', 'status', 'date', 'journal', 'company', 'period',
+        'currency', 'external_id', 'coa_scope_badge'
+    )
+    list_filter = (
+        'status', 'journal', 'company', 'period', 'currency',
+        'coa_entity_type'
+    )
+    search_fields = (
+        'doc_no', 'reference', 'narration', 'external_id',
+        'journal__code', 'journal__name', 'company__company_name'
+    )
+    ordering = ('-date', '-doc_no')
+    date_hierarchy = 'date'
+
+    fieldsets = (
+        ('Header', {
+            'fields': (
+                'company', 'journal', 'date', 'period',
+                'status', 'doc_no', 'reference', 'narration'
+            )
+        }),
+        ('Currency', {
+            'fields': ('currency',)
+        }),
+        ('COA Context', {
+            'fields': ('coa_entity_type', 'coa_entity_id', 'reference_id'),
+            'description': 'Leave all three blank for Mother COA.'
+        }),
+        ('Idempotency & Audit', {
+            'fields': (
+                'external_id',
+                'posted_by_user_type',
+                'posted_by_user_content_type',
+                'posted_by_user_id',
+                'posted_by_user_display_name',
+            )
+        }),
+    )
+
+    def coa_scope_badge(self, obj):
+        """Pretty COA scope display."""
+        if not obj.coa_entity_type and not obj.coa_entity_id and not obj.reference_id:
+            return format_html('<span style="color:#2f855a;font-weight:600;">Mother COA</span>')
+        return format_html(
+            '<span style="color:#3182ce;">{}:{}</span> &nbsp; <code>{}</code>',
+            obj.coa_entity_type or '-', obj.coa_entity_id or '-', obj.reference_id or '-'
+        )
+    coa_scope_badge.short_description = 'COA Scope'
+
+    def get_readonly_fields(self, request, obj=None):
+        """
+        Lock down posted/reversed entries.
+        """
+        base = []
+        if obj and obj.status in ('POSTED', 'REVERSED'):
+            base = [
+                'company', 'journal', 'date', 'period',
+                'doc_no', 'status', 'reference', 'narration',
+                'currency',
+                'external_id',
+                'posted_by_user_type', 'posted_by_user_content_type',
+                'posted_by_user_id', 'posted_by_user_display_name',
+                'coa_entity_type', 'coa_entity_id', 'reference_id',
+            ]
+        return base
+
+    def has_delete_permission(self, request, obj=None):
+        # Do not allow deleting posted or reversed entries from admin
+        if obj and obj.status in ('POSTED', 'REVERSED'):
+            return False
+        return super().has_delete_permission(request, obj)
+
+
+# -------------------------
+# JournalLine (standalone admin, mostly read-only)
+# -------------------------
+
+@admin.register(JournalLine)
+class JournalLineAdmin(admin.ModelAdmin):
+    list_display = (
+        'entry', 'line_no', 'account', 'cost_center', 'debit', 'credit',
+    )
+    list_filter = ('account__account_type', 'entry__journal', 'entry__company', 'cost_center')
+    search_fields = (
+        'entry__doc_no', 'account__code', 'account__name',
+        'cost_center__cost_center_name', 'entry__reference', 'entry__narration'
+    )
+    ordering = ('entry__date', 'entry__doc_no', 'line_no')
+
+    fields = ('entry', 'line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
+
+    def get_readonly_fields(self, request, obj=None):
+        # If parent entry is posted/reversed, make line read-only here too
+        if obj and obj.entry and obj.entry.status in ('POSTED', 'REVERSED'):
+            return ('entry', 'line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
+        return ()

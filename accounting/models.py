@@ -838,7 +838,7 @@ class Journal(models.Model):
     sequence_prefix = models.CharField(max_length=10, blank=True, default='GEN')
 
     # Currency
-    default_currency = models.ForeignKey('Currency', on_delete=models.PROTECT)
+    default_currency = models.ForeignKey(Currency, on_delete=models.PROTECT)
 
     class Meta:
         indexes = [
