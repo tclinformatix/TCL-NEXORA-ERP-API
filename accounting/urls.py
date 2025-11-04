@@ -8,6 +8,7 @@ from .configuration.views.fiscal_period_viewset import FiscalPeriodViewSet
 from .configuration.views.accounting_configuration_viewset import CompanyAccountingConfigViewSet
 from .accounts.views.account_viewset import AccountViewSet
 from .journal.views.journal_viewset import JournalViewset
+from .journal.views.journal_entry_viewset import JournalEntryViewset
 
 from .utility_funcs.utility_views import AccountingUtilityViewset
 
@@ -22,6 +23,7 @@ router.register(r'fiscal-period',FiscalPeriodViewSet,basename='fiscal-period')
 router.register(r'configuration',viewset=CompanyAccountingConfigViewSet,basename='configuration')
 router.register(r'account',viewset=AccountViewSet,basename='account')
 router.register(r'journal',viewset=JournalViewset,basename='journal')
+router.register(r'journal-entry',viewset=JournalEntryViewset,basename='journal-entry')
 
 router.register('accounting-utils',AccountingUtilityViewset,basename='accounting-utils')
 
