@@ -130,7 +130,7 @@ class AccountViewSet(viewsets.ViewSet):
             )
     
     @action(detail=False, methods=['PUT'], url_path='update-account/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
-    def update_account(self, request, pk):
+    def update_account(self,pk):
         """Update existing account"""
         try:
             updated_account = self.account_utils.update_account(pk=pk)
