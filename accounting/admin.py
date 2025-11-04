@@ -1342,7 +1342,7 @@ class JournalLineInline(admin.TabularInline):
 
 @admin.register(Journal)
 class JournalAdmin(admin.ModelAdmin):
-    list_display = ('code', 'name', 'company', 'category', 'allow_manual', 'sequence_prefix', 'default_currency')
+    list_display = ('id','code', 'name', 'company', 'category', 'allow_manual', 'sequence_prefix', 'default_currency')
     list_filter = ('company', 'category', 'allow_manual', 'default_currency')
     search_fields = ('code', 'name', 'company__company_name')
     ordering = ('company', 'code')

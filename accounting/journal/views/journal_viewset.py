@@ -52,3 +52,33 @@ class JournalViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @action(detail=True,methods=['PUT'],url_path='update-journal',permission_classes=[IsAuthenticated])
+    def update_journal(self,request,pk=None):
+        try:
+            updated_journal_data=self.journal_utils.update_journal(id=pk)
+
+            return Response(
+                updated_journal_data,status=status.HTTP_200_OK
+            )
+        except ValidationError as e:
+            if hasattr(e, "message_dict") and e.message_dict:
+                parts = []
+                for field, msgs in e.message_dict.items():
+                    joined = "; ".join(str(m) for m in msgs)
+                    parts.append(f"{field}: {joined}")
+                msg = " | ".join(parts)
+            elif hasattr(e, "messages"):
+                msg = " ".join(str(m) for m in e.messages)
+            else:
+                msg = str(e)
+                
+            logger.error(f"Error updating journal: {msg}",exc_info=True)
+            return Response(
+                {'error':f"Error updating journal: {msg}."},status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+                
+            logger.error(f"Unexpected error occured! {str(e)}",exc_info=True)
+            return Response(
+                {'error':"Unexpected error occured while updating journal"},status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
