@@ -27,6 +27,9 @@ class CompanySnapshotAdmin(admin.ModelAdmin):
 @admin.register(LocationModelSnapshot)
 class LocationSnapshotAdmin(admin.ModelAdmin):
     list_display = [
+        'id',
+        'reference_id',
+        'reference_source',
         'location_name',
         'location_code',
         'location_type',

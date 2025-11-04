@@ -1,0 +1,103 @@
+from rest_framework import viewsets,status
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from django.core.exceptions import ValidationError
+from django.db.models import ProtectedError
+
+from authentication.permissions import IsAuthenticated
+from ...models import Journal
+from ..serializers import JournalSerializer
+from ..util_funcs.journal_utils import JournalUtils
+
+import logging
+
+logger=logging.getLogger(__name__)
+
+class JournalViewset(viewsets.ViewSet):
+    """Viewset for Journal management"""
+    
+    @property
+    def journal_utils(self):
+        return JournalUtils(self.request)
+    
+    @action(detail=False,methods=['GET'],url_path='fetch-journals',permission_classes=[IsAuthenticated])
+    def fetch_journals(self,request):
+        '''Fetch all journals'''
+        try:
+            journal=self.journal_utils.get_journal()
+            return Response(
+                journal,status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error':"Unexpected error occured while creating journal"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False,methods=['POST'],url_path='create-journal',permission_classes=[IsAuthenticated])
+    def create_journal(self,request):
+        '''Create Journal'''
+        try:
+            created_journal=self.journal_utils.create_journal()
+            return Response(
+                created_journal,status=status.HTTP_201_CREATED
+            )
+        except ValidationError as e:
+            return Response(
+                {'error':f"Error validating Journal create request.{str(e)}"},status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error occured!{str(e)}",exc_info=True)
+            return Response(
+                {'error':"Unexpected error occured while creating journal"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True,methods=['PUT'],url_path='update-journal',permission_classes=[IsAuthenticated])
+    def update_journal(self,request,pk=None):
+        try:
+            updated_journal_data=self.journal_utils.update_journal(id=pk)
+
+            return Response(
+                updated_journal_data,status=status.HTTP_200_OK
+            )
+        except ValidationError as e:
+            if hasattr(e, "message_dict") and e.message_dict:
+                parts = []
+                for field, msgs in e.message_dict.items():
+                    joined = "; ".join(str(m) for m in msgs)
+                    parts.append(f"{field}: {joined}")
+                msg = " | ".join(parts)
+            elif hasattr(e, "messages"):
+                msg = " ".join(str(m) for m in e.messages)
+            else:
+                msg = str(e)
+                
+            logger.error(f"Error updating journal: {msg}",exc_info=True)
+            return Response(
+                {'error':f"Error updating journal: {msg}."},status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+                
+            logger.error(f"Unexpected error occured! {str(e)}",exc_info=True)
+            return Response(
+                {'error':"Unexpected error occured while updating journal"},status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True,methods=['DELETE'],url_path='delete-journal',permission_classes=[IsAuthenticated])
+    def delete_journal(self,request,pk=None):
+        try:
+            self.journal_utils.delete_journal(pk)
+            return Response(
+                {'message':f"Journal with {id} was deleted."},status=status.HTTP_204_NO_CONTENT
+            )
+        except ProtectedError as e:
+            return Response(
+                {'error':"Can not delete journal as it is protected. Delete Entries associated with it first."},status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            return Response(
+                {'error':f'Error deleting journal with ID: {pk}'},status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    
