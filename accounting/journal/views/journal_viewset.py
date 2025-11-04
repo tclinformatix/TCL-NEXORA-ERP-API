@@ -2,6 +2,7 @@ from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.core.exceptions import ValidationError
+from django.db.models import ProtectedError
 
 from authentication.permissions import IsAuthenticated
 from ...models import Journal
@@ -82,3 +83,21 @@ class JournalViewset(viewsets.ViewSet):
             return Response(
                 {'error':"Unexpected error occured while updating journal"},status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
+    @action(detail=True,methods=['DELETE'],url_path='delete-journal',permission_classes=[IsAuthenticated])
+    def delete_journal(self,request,pk=None):
+        try:
+            self.journal_utils.delete_journal(pk)
+            return Response(
+                {'message':f"Journal with {id} was deleted."},status=status.HTTP_204_NO_CONTENT
+            )
+        except ProtectedError as e:
+            return Response(
+                {'error':"Can not delete journal as it is protected. Delete Entries associated with it first."},status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            return Response(
+                {'error':f'Error deleting journal with ID: {pk}'},status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    

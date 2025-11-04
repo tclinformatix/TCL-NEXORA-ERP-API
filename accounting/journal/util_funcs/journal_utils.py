@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import ProtectedError
 
 from audit.mixins import AuditLogMixin
 from ..serializers import JournalSerializer
@@ -118,46 +119,63 @@ class JournalUtils:
                 raise
     
     def update_journal(self,id=None):
-        try:
-            user_company=self.accounting_utils.get_user_company()
-            instance=self.get_queryset().get(id=id,company=user_company)
-            old_data=JournalSerializer(instance).data
-            
-            currency_id=self.request.data.get('default_currency')
-            if currency_id:
-                try:
-                    from accounting.models import Currency
-                    currency=Currency.objects.get(id=currency_id)
-                except Currency.DoesNotExist:
-                    raise ValidationError(
-                        f"Cannot fetch currency with ID {currency_id},"
-                    )
-                if currency.company.id!=instance.company.id:
-                    raise ValidationError(
-                        f"The currency should belong to the same company as that of journal. Currency belongs to {currency.company.company_name}"
-                    )
-                    
-            serializer=JournalSerializer(instance,data=self.request.data,partial=True)
-            serializer.is_valid(raise_exception=True)
-            updated_instance=serializer.save()
-            
-            new_data=JournalSerializer(updated_instance).data
-            
-            logger.info(f"Journal with ID: {id} was updated.")
-            
-            changes=self.audit_logger._get_changes(
-                old_data=old_data,new_data=new_data
-            )
-            self.audit_logger.log_action(
-                request=self.request,
-                action='UPDATE',
-                instance=updated_instance,
-                changes=changes
-            )
-            return new_data
-        except Exception as e:
-            logger.error("Error updtaing journal",exc_info=True)
-            raise
-    
-    def delete_journal(self,id=None):
-        pass
+        with transaction.atomic():
+            try:
+                user_company=self.accounting_utils.get_user_company()
+                instance=self.get_queryset().get(id=id,company=user_company)
+                old_data=JournalSerializer(instance).data
+                
+                currency_id=self.request.data.get('default_currency')
+                if currency_id:
+                    try:
+                        from accounting.models import Currency
+                        currency=Currency.objects.get(id=currency_id)
+                    except Currency.DoesNotExist:
+                        raise ValidationError(
+                            f"Cannot fetch currency with ID {currency_id},"
+                        )
+                    if currency.company.id!=instance.company.id:
+                        raise ValidationError(
+                            f"The currency should belong to the same company as that of journal. Currency belongs to {currency.company.company_name}"
+                        )
+                        
+                serializer=JournalSerializer(instance,data=self.request.data,partial=True)
+                serializer.is_valid(raise_exception=True)
+                updated_instance=serializer.save()
+                
+                new_data=JournalSerializer(updated_instance).data
+                
+                logger.info(f"Journal with ID: {id} was updated.")
+                
+                changes=self.audit_logger._get_changes(
+                    old_data=old_data,new_data=new_data
+                )
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='UPDATE',
+                    instance=updated_instance,
+                    changes=changes
+                )
+                return new_data
+            except Exception as e:
+                logger.error("Error updtaing journal",exc_info=True)
+                raise
+        
+    def delete_journal(self,pk=None):
+        with transaction.atomic():
+            try:
+                user_company=self.accounting_utils.get_user_company()
+                get_obj=self.get_queryset().get(id=pk,company=user_company)
+                instance_data=JournalSerializer(get_obj).data
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='DELETE',instance=get_obj,
+                    changes=instance_data
+                )
+                get_obj.delete()
+                logger.info(f"Journal deleted with ID: {pk}")
+            except ProtectedError as e:
+                raise
+            except Exception as e:
+                logger.error(f"Error deleting journal: {str(e)}",exc_info=True)
+                raise
