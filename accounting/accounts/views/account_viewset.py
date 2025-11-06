@@ -129,7 +129,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False, methods=['PUT'], url_path='update-account/(?P<pk>[^/.]+)/', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['PUT'], url_path='update-account/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
     def update_account(self,request,pk):
         """Update existing account"""
         try:

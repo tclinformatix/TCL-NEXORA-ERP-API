@@ -179,12 +179,12 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # UPDATE ACCOUNT TESTS
-    # def test_update_account_success(self):
-    #     """Test successful account update"""
-    #     data = {'name': 'Updated Assets'}
-    #     response = self.client.put(f'{self.base_url}/update-account/{self.asset_account.id}/', data, format='json')
-    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
-    #     self.assertEqual(response.data['name'], 'Updated Assets')
+    def test_update_account_success(self):
+        """Test successful account update"""
+        data = {'name': 'Updated Assets'}
+        response = self.client.put(f'{self.base_url}update-account/{self.asset_account.id}/', data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['name'], 'Updated Assets')
 
 
     # DELETE ACCOUNT TESTS
