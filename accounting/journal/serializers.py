@@ -5,7 +5,7 @@ from ..models import FiscalPeriod,CompanyAccountingConfig,Journal,JournalSequenc
 class JournalSerializer(serializers.ModelSerializer):
     class Meta:
         model=Journal
-        fields='__all__'
+        fields=['id','company','code','name','category','allow_manual','sequence_prefix','default_currency']
         read_only_fields = ['id', 'code', 'sequence_prefix']
 
 class JournalLineCreateSerializer(serializers.ModelSerializer):

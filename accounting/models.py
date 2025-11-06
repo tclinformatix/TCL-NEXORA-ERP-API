@@ -269,6 +269,7 @@ class Account(models.Model):
         ('HRM_USER', 'HRM User'),
         ('CLI', 'Command Line Interface'),
         ('BULK_IMPORT', 'Bulk Import Tool'),
+        ('SYSTEM','System')
     )
     
     ACCOUNT_TYPES = [

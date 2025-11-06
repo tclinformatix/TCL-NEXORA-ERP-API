@@ -29,8 +29,9 @@ class JournalViewset(viewsets.ViewSet):
                 journal,status=status.HTTP_200_OK
             )
         except Exception as e:
+            logger.error(f"Unexpected error occurred while fetching journals: {str(e)}", exc_info=True)
             return Response(
-                {'error':"Unexpected error occured while creating journal"},
+                {'error':"Unexpected error occurred while fetching journals"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -44,12 +45,13 @@ class JournalViewset(viewsets.ViewSet):
             )
         except ValidationError as e:
             return Response(
-                {'error':f"Error validating Journal create request.{str(e)}"},status=status.HTTP_400_BAD_REQUEST
+                {'error':f"Error validating Journal create request.{str(e)}"},
+                status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error occured!{str(e)}",exc_info=True)
+            logger.error(f"Unexpected error occurred!{str(e)}",exc_info=True)
             return Response(
-                {'error':"Unexpected error occured while creating journal"},
+                {'error':"Unexpected error occurred while creating journal"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -75,13 +77,14 @@ class JournalViewset(viewsets.ViewSet):
                 
             logger.error(f"Error updating journal: {msg}",exc_info=True)
             return Response(
-                {'error':f"Error updating journal: {msg}."},status=status.HTTP_400_BAD_REQUEST
+                {'error':f"Error updating journal: {msg}."},
+                status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-                
-            logger.error(f"Unexpected error occured! {str(e)}",exc_info=True)
+            logger.error(f"Unexpected error occurred! {str(e)}",exc_info=True)
             return Response(
-                {'error':"Unexpected error occured while updating journal"},status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error':"Unexpected error occurred while updating journal"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
     @action(detail=True,methods=['DELETE'],url_path='delete-journal',permission_classes=[IsAuthenticated])
@@ -89,15 +92,18 @@ class JournalViewset(viewsets.ViewSet):
         try:
             self.journal_utils.delete_journal(pk)
             return Response(
-                {'message':f"Journal with {id} was deleted."},status=status.HTTP_204_NO_CONTENT
+                {'message':f"Journal with {pk} was deleted."},
+                status=status.HTTP_204_NO_CONTENT
             )
         except ProtectedError as e:
+            logger.error(f"Cannot delete journal {pk} - protected", exc_info=True)
             return Response(
-                {'error':"Can not delete journal as it is protected. Delete Entries associated with it first."},status=status.HTTP_400_BAD_REQUEST
+                {'error':"Can not delete journal as it is protected. Delete Entries associated with it first."},
+                status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
+            logger.error(f'Error deleting journal with ID: {pk}: {str(e)}', exc_info=True)
             return Response(
-                {'error':f'Error deleting journal with ID: {pk}'},status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error':f'Error deleting journal with ID: {pk}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
-    

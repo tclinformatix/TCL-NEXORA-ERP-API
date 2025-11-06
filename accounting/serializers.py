@@ -342,6 +342,18 @@ class AccountCreateUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     "Parent account must belong to the same COA entity instance"
                 )
+            
+        code = attrs.get('code')
+        if code:
+            existing = Account.objects.filter(
+                company=company, 
+                code=code
+            ).exclude(id=self.instance.id if self.instance else None)
+            
+            if existing.exists():
+                raise serializers.ValidationError({
+                    'code': f"Account with code '{code}' already exists for this company."
+                })
         
         return attrs
 

@@ -125,6 +125,7 @@ class JournalUtils:
                 instance=self.get_queryset().get(id=id,company=user_company)
                 old_data=JournalSerializer(instance).data
                 
+                
                 currency_id=self.request.data.get('default_currency')
                 if currency_id:
                     try:

@@ -102,7 +102,7 @@ class AccountViewSet(viewsets.ViewSet):
     def create_account(self, request):
         """Create new account in chart of accounts"""
         try:
-            created_account = self.account_utils.create_account()
+            created_account = self.account_utils.create_account(request)
             return Response(created_account, status=status.HTTP_201_CREATED)
         except ValidationError as e:
             logger.warning(f"Validation error in create account: {str(e)}")
@@ -129,11 +129,11 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False, methods=['PUT'], url_path='update-account/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
-    def update_account(self,pk):
+    @action(detail=False, methods=['PUT'], url_path='update-account/(?P<pk>[^/.]+)/', permission_classes=[IsAuthenticated])
+    def update_account(self,request,pk):
         """Update existing account"""
         try:
-            updated_account = self.account_utils.update_account(pk=pk)
+            updated_account = self.account_utils.update_account(pk=pk,request=request)
             return Response(updated_account, status=status.HTTP_200_OK)
         except ValidationError as e:
             logger.error(f"Validation error in update account: {str(e)}")
