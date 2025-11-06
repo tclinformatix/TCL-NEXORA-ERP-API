@@ -77,7 +77,6 @@ class JournalUtils:
                 
                 data=self.request.data.copy()
                 company_id=data.get('company')
-                currency_id=data.get('default_currency')
                 # Check if company exists
                 try:
                     from snapshot.models import CompanyModelSnapShot
@@ -89,11 +88,12 @@ class JournalUtils:
                 
                 # get currency
                 try:
-                    from accounting.models import Currency
-                    currency=Currency.objects.get(id=currency_id)
+                    from accounting.models import Currency,CompanyAccountingConfig
+                    accounting_config=CompanyAccountingConfig.objects.get(company=company)
+                    currency=Currency.objects.get(id=accounting_config.currency.id)
                 except Currency.DoesNotExist:
                     raise ValidationError(
-                        f"Cannot fetch currency with ID {currency_id},"
+                        f"Cannot fetch currency with ID {accounting_config.currency.id},"
                     )
                 if currency.company.id!=company.id:
                     raise ValidationError(

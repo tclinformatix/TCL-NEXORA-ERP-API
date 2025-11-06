@@ -1,4 +1,5 @@
 from django.db import models,transaction
+from django.db.models import Q
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
@@ -62,10 +63,62 @@ class FiscalYear(models.Model):
             models.Index(fields=['start_date']),
             models.Index(fields=['end_date']),
         ]
+        constraints = [
+            # start_date <= end_date
+            models.CheckConstraint(
+                check=Q(start_date__lte=models.F('end_date')),
+                name='fy_start_lte_end',
+            ),
+            # Only one active FiscalYear per company
+            models.UniqueConstraint(
+                fields=['company', 'is_active'],
+                condition=Q(is_active=True),
+                name='uniq_active_fy_per_company',
+            ),
+        ]
     
     def __str__(self):
         return f"Fiscal Year - ID: {self.id} - {self.start_date} to {self.end_date} for {self.company.company_name or 'Unknown'} -> Active: {self.is_active} Closed: {self.is_closed}"
+    
+    def clean(self):
+        errors = {}
 
+        # 1) start <= end (DB has a check; keep app-level message too)
+        if self.start_date and self.end_date and self.start_date > self.end_date:
+            errors['end_date'] = "End date must be on or after start date."
+
+        # 2) Overlap prevention within the same company
+        # Overlap rule: (A.start <= B.end) AND (A.end >= B.start)
+        if self.start_date and self.end_date:
+            overlap_qs = FiscalYear.objects.filter(
+                company=self.company,
+                start_date__lte=self.end_date,
+                end_date__gte=self.start_date,
+            ).exclude(pk=self.pk)
+            if overlap_qs.exists():
+                msg = "This fiscal year overlaps with another fiscal year for the same company."
+                errors['start_date'] = msg
+                errors['end_date'] = msg
+
+        # 3) Consistency between flags
+        if self.is_closed and self.is_active:
+            errors['is_active'] = "A closed fiscal year cannot be active."
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()  # enforce validations on all save paths
+        return super().save(*args, **kwargs)
+
+    @classmethod
+    def find_year_for_date(cls, *, company, on_date):
+        return cls.objects.filter(
+            company=company,
+            start_date__lte=on_date,
+            end_date__gte=on_date,
+        ).first()
+    
 class FiscalPeriod(models.Model):
     STATUS_CHOICES = [
         ('OPEN', 'Open'),
@@ -88,11 +141,84 @@ class FiscalPeriod(models.Model):
             models.Index(fields=['start_date']),
             models.Index(fields=['end_date']),
         ]
+        constraints = [
+            # One period name per fiscal year
+            models.UniqueConstraint(
+                fields=['fiscal_year', 'name'],
+                name='uniq_period_name_per_fiscal_year'
+            ),
+        ]
     
     def __str__(self):
         return f"Fiscal Period - ID: {self.id} - {self.name} ({self.start_date} to {self.end_date}) Status: {self.status} for Fiscal Year ID: {self.fiscal_year.id}"
+    
+    def clean(self):
+        errors = {}
 
+        # 1) start <= end
+        if self.start_date and self.end_date and self.start_date > self.end_date:
+            errors['end_date'] = "End date must be on or after start date."
 
+        # We need fiscal_year to continue other checks
+        if not self.fiscal_year_id:
+            if errors:
+                raise ValidationError(errors)
+            return
+
+        fy = self.fiscal_year
+
+        # 2) period must be fully inside fiscal year
+        if self.start_date and self.start_date < fy.start_date:
+            errors['start_date'] = "Start date must be within the fiscal year."
+        if self.end_date and self.end_date > fy.end_date:
+            errors['end_date'] = "End date must be within the fiscal year."
+
+        # 3) no overlap with other periods in the same fiscal year
+        # overlap condition: (A.start <= B.end) AND (A.end >= B.start)
+        if self.start_date and self.end_date:
+            overlapping = FiscalPeriod.objects.filter(
+                fiscal_year=fy,
+                start_date__lte=self.end_date,
+                end_date__gte=self.start_date,
+            ).exclude(pk=self.pk)
+
+            if overlapping.exists():
+                errors['start_date'] = "This period overlaps with another fiscal period in the same fiscal year."
+                errors['end_date'] = "This period overlaps with another fiscal period in the same fiscal year."
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        # Ensure full validation on save
+        self.full_clean()
+        return super().save(*args, **kwargs)
+    
+    @classmethod
+    def find_for_date(cls, *, company, on_date, require_open=True):
+        """
+        Return the FiscalPeriod for `company` that covers `on_date`.
+        If `require_open=True`, only consider periods with status='OPEN'.
+        Raises ValidationError if not found (or multiple found, which shouldn't happen).
+        """
+        if not company or not on_date:
+            raise ValidationError("Both company and on_date are required.")
+
+        qs = cls.objects.filter(
+            fiscal_year__company=company,
+            fiscal_year__start_date__lte=on_date,
+            fiscal_year__end_date__gte=on_date,
+            start_date__lte=on_date,
+            end_date__gte=on_date,
+        )
+        if require_open:
+            qs = qs.filter(status='OPEN')
+
+        period = qs.first()
+        if not period:
+            raise ValidationError(f"No fiscal period found for {on_date} for this company.")
+        return period
+    
 class CompanyAccountingConfig(models.Model):
     """Configuration settings for company's accounting system"""
     
@@ -911,7 +1037,13 @@ class JournalSequence(models.Model):
 
 class JournalEntry(models.Model):
     
-    STATUS = [('DRAFT','Draft'), ('POSTED','Posted'), ('REVERSED','Reversed')]
+    STATUS = [
+        ('DRAFT','Draft'), 
+        ('SUBMITTED','Submitted'),
+        ('POSTED','Posted'), 
+        ('REVERSED','Reversed')
+    ]
+    
     USER_TYPE_CHOICES = (
         ('DJANGO_AUTH', 'Django Auth User'),
         ('HRM_USER', 'HRM User'),
@@ -934,32 +1066,18 @@ class JournalEntry(models.Model):
     # Currency
     currency = models.ForeignKey(Currency, on_delete=models.PROTECT)
 
-    # Idempotency & Audit
+    # Idempotency
     external_id = models.CharField(max_length=120, blank=True, null=True, unique=True)
-    posted_by_user_type=models.CharField(
-        max_length=20,
-        choices=USER_TYPE_CHOICES,
-        help_text="Type of user who posted the Journal"
-    )
-    posted_by_user_content_type=models.ForeignKey(
-        ContentType,on_delete=models.DO_NOTHING,
-        related_name='journal_posted_by',help_text="Content type of the User model"
-    )
-    posted_by_user_id=models.CharField(
-        max_length=255,help_text="ID of the Poster"
-    )
-    posted_by=GenericForeignKey('posted_by_user_content_type','posted_by_user_id')
-    posted_by_user_display_name=models.CharField(
-        max_length=255,help_text="Display name of the user who posted"
-    )
+    
+    # Reversal Information
     reversal_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='reversals')
-
+    
     # ---- COA context (must match Accounts used on lines) ----
     # MOTHER COA -> all blank; entity COA -> fill these 3 fields
-    coa_entity_type = models.CharField(max_length=20, blank=True, default='')
-    coa_entity_id = models.CharField(max_length=255, blank=True, default='')
-    reference_id = models.CharField(max_length=20, blank=True, default='')
-    
+    coa_entity_type = models.CharField(max_length=20,null=True, blank=True, default='')
+    coa_entity_id = models.CharField(max_length=255,null=True, blank=True, default='')
+    reference_id = models.CharField(max_length=20,null=True, blank=True, default='')
+        
     class Meta:
         verbose_name="Journal Entry"
         verbose_name_plural="Journal Entries"
@@ -977,6 +1095,68 @@ class JournalEntry(models.Model):
     
     def is_mother_coa(self) -> bool:
         return not self.coa_entity_type and not self.coa_entity_id and not self.reference_id
+
+class JournalEntryDraftUpdateInfo(models.Model):
+    
+    USER_TYPE_CHOICES = (
+        ('DJANGO_AUTH', 'Django Auth User'),
+        ('HRM_USER', 'HRM User'),
+    )
+    journal_entry=models.ForeignKey(JournalEntry,on_delete=models.CASCADE,null=False,blank=False)
+    # Audit
+    drafted_by_user_type=models.CharField(
+        max_length=20,
+        choices=USER_TYPE_CHOICES,
+        help_text="Type of user who submitted the Journal"
+    )
+    drafted_by_user_content_type=models.ForeignKey(
+        ContentType,on_delete=models.DO_NOTHING,
+        related_name='journal_darfted_by',help_text="Content type of the User model"
+    )
+    drafted_by_user_id=models.CharField(
+        max_length=255,help_text="ID of the Drafter"
+    )
+    drafted_by=GenericForeignKey('drafted_by_user_content_type','drafted_by_user_id')
+    drafted_by_by_user_display_name=models.CharField(
+        max_length=255,help_text="Display name of the user who Drafted"
+    )
+    
+    last_drafted_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
+
+class JournalEntrySubmittedBy(models.Model):
+    USER_TYPE_CHOICES = (
+        ('DJANGO_AUTH', 'Django Auth User'),
+        ('HRM_USER', 'HRM User'),
+    )
+    
+    journal_entry=models.ForeignKey(JournalEntry,on_delete=models.CASCADE,null=False,blank=False)
+    
+    # Submitted by info
+    submitted_by_user_type=models.CharField(
+        max_length=20,
+        choices=USER_TYPE_CHOICES,
+        help_text="Type of user who submitted the Journal"
+    )
+    submitted_by_user_content_type=models.ForeignKey(
+        ContentType,on_delete=models.DO_NOTHING,
+        related_name='journal_submitted_by',help_text="Content type of the User model"
+    )
+    submitted_by_user_id=models.CharField(
+        max_length=255,help_text="ID of the Poster"
+    )
+    submitted_by=GenericForeignKey('submitted_by_user_content_type','submitted_by_user_id')
+    submitted_by_user_display_name=models.CharField(
+        max_length=255,help_text="Display name of the user who posted"
+    )
+    
+    submitted_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
+    
+    class Meta:
+        verbose_name="Journal Entry Submitted By Record"
+        verbose_name_plural="Journal Entry Submitted By Records"
+    
+    def __str__(self):
+        return f"Journal Entry: {self.journal_entry} submitted by: {self.submitted_by_user_display_name} | User type: {self.submitted_by_user_type}" 
 
 
 class JournalLine(models.Model):

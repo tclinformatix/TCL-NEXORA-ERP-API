@@ -26,7 +26,7 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Provide a debit or a credit amount.")
         return data
 
-class JournalLineReadSerializer(serializers.ModelSerializer):
+class JournalLineSerializer(serializers.ModelSerializer):
     account_code = serializers.CharField(source='account.code', read_only=True)
     account_name = serializers.CharField(source='account.name', read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
@@ -37,6 +37,7 @@ class JournalLineReadSerializer(serializers.ModelSerializer):
             'id', 'line_no', 'account', 'account_code', 'account_name',
             'cost_center', 'cost_center_name', 'description', 'debit', 'credit'
         ]
+        read_only_fields = ['id', 'account_code', 'account_name', 'cost_center_name']
 
 class JournalEntryCreateSerializer(serializers.ModelSerializer):
     # nested lines input
@@ -86,17 +87,26 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
 
         return entry
 
-class JournalEntryReadSerializer(serializers.ModelSerializer):
+class JournalEntrySerializer(serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
-    lines = JournalLineReadSerializer(many=True, read_only=True)
+    journal_name = serializers.CharField(source='journal.name', read_only=True)
+    currency_code = serializers.CharField(source='currency.code', read_only=True)
+    period_name   = serializers.CharField(source='period.name', read_only=True)
+    lines = JournalLineSerializer(many=True, read_only=True)
 
     class Meta:
         model = JournalEntry
         fields = [
-            'id', 'company', 'journal', 'journal_code', 'date', 'period',
-            'doc_no', 'status', 'reference', 'narration', 'currency',
+            'id', 'company', 'journal', 'journal_code', 'journal_name',
+            'date', 'period', 'period_name',
+            'doc_no', 'status', 'reference', 'narration',
+            'currency', 'currency_code',
             'external_id',
-            'coa_entity_type', 'coa_entity_id', 'reference_id',
             'reversal_of',
-            'lines'
+            'coa_entity_type', 'coa_entity_id', 'reference_id',
+            'lines',
+        ]
+        read_only_fields = [
+            'id', 'doc_no', 'status',
+            'journal_code', 'journal_name', 'currency_code', 'period_name',
         ]
