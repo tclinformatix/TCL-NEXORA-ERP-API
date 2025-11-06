@@ -50,6 +50,11 @@ class FiscalYearAdmin(admin.ModelAdmin):
             'fields': ('company','start_date', 'end_date')
         }),
     )
+@admin.register(FiscalPeriod)
+class FiscalYearAdmin(admin.ModelAdmin):
+    list_display=['id','fiscal_year','name','start_date','end_date','status']
+    search_fields=['name','start_date','end_date']
+    list_filter=['fiscal_year']
 
 @admin.register(FxRate)
 class FxRateAdmin(admin.ModelAdmin):
@@ -503,7 +508,7 @@ class CompanyAccountingConfigAdmin(admin.ModelAdmin):
 class AccountAdmin(admin.ModelAdmin):
     """Admin interface for Account model with comprehensive visualization"""
     
-    list_display = [
+    list_display = ['id',
         'code_display', 'name_with_hierarchy', 'account_type_badge',
         'coa_identifier_badge', 'parent_display', 'level_indicator',
         'status_badge', 'header_badge', 'synced_badge',
@@ -1502,3 +1507,16 @@ class JournalLineAdmin(admin.ModelAdmin):
         if obj and obj.entry and obj.entry.status in ('POSTED', 'REVERSED'):
             return ('entry', 'line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
         return ()
+
+@admin.register(JournalEntryDraftUpdateInfo)
+class JournalEntryDraftUpdateInfoAdmin(admin.ModelAdmin):
+    list_display=[
+        'journal_entry','drafted_by_by_user_display_name','drafted_by_user_id','drafted_by_user_type','last_drafted_at'
+    ]
+    search_fields=[
+        'drafted_by_by_user_display_name'
+    ]
+    list_filter=['drafted_by_user_type']
+    readonly_fields=[
+        'drafted_by_user_content_type','drafted_by_user_id'
+    ]
