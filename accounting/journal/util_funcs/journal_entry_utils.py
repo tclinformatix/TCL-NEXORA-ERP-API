@@ -161,7 +161,7 @@ class JournalEntryUtils:
         return JournalEntrySerializer(qs, many=True).data
     
     @transaction.atomic
-    def create_draft_entry(self):
+    def create_draft_entry(self,header_payload:dict,doc_no:str,user_data:dict):
         """
         Expected payload:
         {
@@ -171,50 +171,7 @@ class JournalEntryUtils:
             "reference":"CharField",
             "external_id":"CharField"
         }
-        """
-        company = self._get_company()
-        data = self.request.data.copy()
-        accounting_config=CompanyAccountingConfig.objects.get(company=company)
-        # ---- validate foreigns ----
-        try:
-            journal = Journal.objects.get(id=data.get('journal'), company=company)
-        except Journal.DoesNotExist:
-            raise ValidationError("Invalid journal for this company.")
-
-        try:
-            currency = Currency.objects.get(id=accounting_config.currency.id)
-        except Currency.DoesNotExist:
-            raise ValidationError("Currency not found in company's accounting configuration.")
-        
-
-        # ---- date & period ----
-        if not data.get('date'):
-            raise ValidationError("Date is required.")
-        try:
-            tx_date = dateparser.parse(str(data.get('date')), fuzzy=True).date()
-        except Exception:
-            raise ValidationError("Invalid date format.")
-        period = self._find_period_for_date(company, tx_date, require_open=True)
-
-        # Generate the doc no
-        doc_no=JournalSequence.next_doc_no(journal=journal,tx_year=self._get_year_from_payload_date(date_value=tx_date))
-        
-        # ---- header payload ----
-        header_payload = {
-            'company': company.id,
-            'journal': str(journal.id),
-            'date': tx_date,
-            'period': str(period.id),
-            'currency': str(currency.id),
-            'reference': data.get('reference'),
-            'narration': data.get('narration'),
-            'coa_entity_type': data.get('coa_entity_type') or '',
-            'coa_entity_id': data.get('coa_entity_id') or '',
-            'reference_id': data.get('reference_id') or '',
-            'status': 'DRAFT',
-        }
-        user_data = self.user_handler.prepare_user_data(user=self.request.user)
-        
+        """        
         # ---- create Journal Entry header ----
         s = JournalEntrySerializer(data=header_payload)
         s.is_valid(raise_exception=True)
@@ -240,7 +197,14 @@ class JournalEntryUtils:
         
         return JournalEntrySerializer(entry).data
     
-    
+    @transaction.atomic
+    def add_lines_to_journal_entry(self):
+        journal_entry=self.request.data.get('journal_entry_id')
+        line_no=self.request.data.get('line_no')
+        account_id=self.request.data.get('account_id')
+        cost_center_id=self.request.data.get('cost_center_id')
+        description=self.request.data.get('description')
+        debit=self.request
     
     
     
