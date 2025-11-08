@@ -50,12 +50,13 @@ class TestBaseDatabase(APITestCase):
         )
 
         self.fiscal_period_01 = FiscalPeriod.objects.create(
-            fiscal_year = self.fiscal_year_01,
-            name = 'Test Fiscal Period 01',
-            start_date = "2025-01-01",
-            end_date = "2025-12-31",
+            fiscal_year=self.fiscal_year_01,
+            name='Test Fiscal Period 01',
+            start_date=date(2025, 1, 1),
+            end_date=date(2025, 3, 31),  # for example, Q3 within fiscal year
             status="OPEN"
         )
+
         
         # Mock user data returned by HRM
         self.mock_user_data = {

@@ -288,11 +288,11 @@ class JournalViewsetTests(TestBaseDatabase):
             date="2025-01-15",
             period=self.fiscal_period_01,
             currency=self.currency_01,
-            status='DRAFT',
-            posted_by_user_type='DJANGO_AUTH',
-            posted_by_user_content_type_id=1,
-            posted_by_user_id='123',
-            posted_by_user_display_name='Test User'
+            status='DRAFT'
+            # posted_by_user_type='DJANGO_AUTH',
+            # posted_by_user_content_type_id=1,
+            # posted_by_user_id='123',
+            # posted_by_user_display_name='Test User'
         )
         
         response = self.client.delete(self.url_delete(self.journal_01.id))
