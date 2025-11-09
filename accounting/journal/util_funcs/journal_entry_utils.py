@@ -225,6 +225,18 @@ class JournalEntryUtils:
         return JournalEntrySerializer(entry).data
     
     @transaction.atomic
+    def fetch_journal_lines(self,entry:JournalEntry):
+        try:
+            get_all_lines_for_journal=JournalLine.objects.filter(
+                entry=entry
+            ).order_by('line_no').all()
+            if get_all_lines_for_journal:
+                data=JournalLineSerializer(get_all_lines_for_journal,many=True).data
+                return data
+        except Exception:
+            raise
+    
+    @transaction.atomic
     def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit):
         try:
             payload={

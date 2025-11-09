@@ -10,7 +10,7 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
-from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence
+from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,JournalEntry
 from ...utility_funcs.utils import AccountingUtils
 
 import logging
@@ -129,8 +129,30 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response({'error': "Unexpected error occurred while creating journal entry"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    
+    # ########## Journal Lines #########
+    
+    @action(detail=True,methods=['GET'],url_path='fetch-journal-lines',permission_classes=[IsAuthenticated])
+    def fetch_journal_lines(self,request,pk):
+        try:
+            get_journal_entry=JournalEntry.objects.get(id=pk)
+            data=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
+            return Response(
+                data=data,status=STATUS.HTTP_200_OK
+            )
+        except JournalEntry.DoesNotExist:
+            return Response(
+                {'error':f"Unable to fetch journal lines. Journal Entry with id: {pk} not found."},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            return Response(
+                {'error':f"Unexpected error occured while fetching journal lines. {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
     @action(detail=False, methods=['POST'], url_path='add-journal-line', permission_classes=[IsAuthenticated])
-    def add_journal_entry(self,request):
+    def add_journal_line(self,request):
         try:
             entry=self.request.data.get('entry_id')
             account_id=self.request.data.get('account_id')
