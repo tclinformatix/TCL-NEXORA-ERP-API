@@ -6,7 +6,7 @@ from dateutil import parser as dateparser
 from django.core.exceptions import ValidationError
 from django.db.models import ProtectedError
 
-
+from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
@@ -128,6 +128,34 @@ class JournalEntryViewset(viewsets.ViewSet):
             logger.error("Unexpected error while creating journal entry", exc_info=True)
             return Response({'error': "Unexpected error occurred while creating journal entry"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=False, methods=['POST'], url_path='add-journal-line', permission_classes=[IsAuthenticated])
+    def add_journal_entry(self,request):
+        try:
+            entry=self.request.data.get('entry_id')
+            account_id=self.request.data.get('account_id')
+            cost_center_id=self.request.data.get('cost_center_id')
+            description=self.request.data.get('description')
+            debit=self.request.data.get('debit')
+            credit=self.request.data.get('credit')
+            
+            line_data=self.journal_entry_utils.add_lines_to_journal_entry(
+                entry=entry,account_id=account_id,cost_center_id=cost_center_id,
+                description=description,debit=debit,credit=credit
+            )
+            return Response(
+                line_data,status=STATUS.HTTP_201_CREATED
+            )
+        except ValidationError as e:
+            message=flatten_error(e)
+            return Response(
+                {'error':f"Error validating entry: {message}"},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            return Response(
+                {'error':f"Unexpected error occured while adding lines to journal: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
             
             
     
