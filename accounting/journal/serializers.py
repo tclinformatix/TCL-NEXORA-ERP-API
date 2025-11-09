@@ -12,12 +12,16 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = JournalLine
         fields = [
-            'line_no', 'account', 'cost_center', 'description',
+            'entry', 'account', 'cost_center', 'description',
             'debit', 'credit'
         ]
     def validate(self, data):
         debit = data.get('debit') or 0
         credit = data.get('credit') or 0
+        entry=data.get('entry')
+        
+        if entry.status != "DRAFT":
+            raise serializers.ValidationError(f"Cannot add lines to this journal as it is a {entry.get_status_display()} journal.")
         if debit < 0 or credit < 0:
             raise serializers.ValidationError("Debit/Credit cannot be negative.")
         if debit > 0 and credit > 0:
@@ -40,16 +44,12 @@ class JournalLineSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'account_code', 'account_name', 'cost_center_name']
 
 class JournalEntryCreateSerializer(serializers.ModelSerializer):
-    # nested lines input
-    lines = JournalLineCreateSerializer(many=True, write_only=True)
-
     class Meta:
         model = JournalEntry
         fields = [
             'id', 'company', 'journal', 'date', 'period', 'currency',
             'reference', 'narration', 'external_id',
             'coa_entity_type', 'coa_entity_id', 'reference_id',
-            'lines'
         ]
         read_only_fields = ['id']
 
@@ -75,16 +75,7 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated):
-        lines_payload = validated.pop('lines', [])
         entry = JournalEntry.objects.create(**validated, status='DRAFT')
-
-        # assign line_nos if not provided or duplicated
-        next_no = 1
-        for ln in lines_payload:
-            ln_no = ln.get('line_no') or next_no
-            JournalLine.objects.create(entry=entry, line_no=ln_no, **ln)
-            next_no = max(next_no, ln_no + 1)
-
         return entry
 
 class JournalEntrySerializer(serializers.ModelSerializer):

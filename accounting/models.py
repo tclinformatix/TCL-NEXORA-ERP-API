@@ -1123,6 +1123,14 @@ class JournalEntryDraftUpdateInfo(models.Model):
     )
     
     last_drafted_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
+    
+    class Meta:
+        verbose_name="Journal Entry Draft Updated By Record"
+        verbose_name_plural="Journal Entry Draft Updated By Records"
+    
+    def __str__(self):
+        return f"Journal Entry: {self.journal_entry} draft updated by: {self.drafted_by_by_user_display_name} | User type: {self.drafted_by_user_type}" 
+
 
 class JournalEntrySubmittedBy(models.Model):
     USER_TYPE_CHOICES = (
@@ -1212,3 +1220,16 @@ class JournalLine(models.Model):
                 a.coa_entity_id != e.coa_entity_id or
                 a.reference_id != e.reference_id):
                 raise ValidationError("Entry COA context and Account COA context must match.")
+            
+            
+    def save(self,*args, **kwargs):
+        # Find lines for the journal by line no in descending order
+        last_line_no=JournalLine.objects.filter(
+            entry=self.entry
+        ).values('line_no').order_by('-pk').first()
+    
+        if last_line_no:
+            self.line_no=last_line_no['line_no']+1
+        else:
+            self.line_no=1
+        super().save(*args, **kwargs)

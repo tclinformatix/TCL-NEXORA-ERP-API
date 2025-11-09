@@ -2,14 +2,15 @@ from rest_framework import viewsets
 from rest_framework import status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from dateutil import parser as dateparser
 from django.core.exceptions import ValidationError
 from django.db.models import ProtectedError
 
-
+from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
-from ...models import Journal,Currency,CompanyAccountingConfig,FiscalPeriod
+from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence
 from ...utility_funcs.utils import AccountingUtils
 
 import logging
@@ -71,9 +72,54 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=False, methods=['POST'], url_path='create-journal-entry', permission_classes=[IsAuthenticated])
     def create_draft_entry(self, request):
         """Create a DRAFT journal entry (header only)"""
-        try:
-            created = self.journal_entry_utils.create_draft_entry()
-            return Response(created, status=STATUS.HTTP_201_CREATED)
+        try:            
+            company = self.journal_entry_utils._get_company()
+            data = self.request.data.copy()
+            accounting_config=CompanyAccountingConfig.objects.get(company=company)
+            # ---- validate foreigns ----
+            try:
+                journal = Journal.objects.get(id=data.get('journal'), company=company)
+            except Journal.DoesNotExist:
+                raise ValidationError("Invalid journal for this company.")
+
+            try:
+                currency = Currency.objects.get(id=accounting_config.currency.id)
+            except Currency.DoesNotExist:
+                raise ValidationError("Currency not found in company's accounting configuration.")
+            
+
+            # ---- date & period ----
+            if not data.get('date'):
+                raise ValidationError("Date is required.")
+            try:
+                tx_date = dateparser.parse(str(data.get('date')), fuzzy=True).date()
+            except Exception:
+                raise ValidationError("Invalid date format.")
+            period = self.journal_entry_utils._find_period_for_date(company, tx_date, require_open=True)
+
+            # Generate the doc no
+            doc_no=JournalSequence.next_doc_no(journal=journal,tx_year=self.journal_entry_utils._get_year_from_payload_date(date_value=tx_date))
+            
+            # ---- header payload ----
+            header_payload = {
+                'company': company.id,
+                'journal': str(journal.id),
+                'date': tx_date,
+                'period': str(period.id),
+                'currency': str(currency.id),
+                'reference': data.get('reference'),
+                'narration': data.get('narration'),
+                'coa_entity_type': data.get('coa_entity_type') or '',
+                'coa_entity_id': data.get('coa_entity_id') or '',
+                'reference_id': data.get('reference_id') or '',
+                'status': 'DRAFT',
+            }
+            user_data = self.user_handler.prepare_user_data(user=self.request.user)
+            
+            created_instance = self.journal_entry_utils.create_draft_entry(doc_no=doc_no,header_payload=header_payload,user_data=user_data)
+            
+            return Response(created_instance, status=STATUS.HTTP_201_CREATED)
+        
         except ValidationError as e:
             msg = _flatten_django_validation_error(e)
             return Response({'error': f"Error validating Journal Entry create request. {msg}"},
@@ -82,6 +128,34 @@ class JournalEntryViewset(viewsets.ViewSet):
             logger.error("Unexpected error while creating journal entry", exc_info=True)
             return Response({'error': "Unexpected error occurred while creating journal entry"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=False, methods=['POST'], url_path='add-journal-line', permission_classes=[IsAuthenticated])
+    def add_journal_entry(self,request):
+        try:
+            entry=self.request.data.get('entry_id')
+            account_id=self.request.data.get('account_id')
+            cost_center_id=self.request.data.get('cost_center_id')
+            description=self.request.data.get('description')
+            debit=self.request.data.get('debit')
+            credit=self.request.data.get('credit')
+            
+            line_data=self.journal_entry_utils.add_lines_to_journal_entry(
+                entry=entry,account_id=account_id,cost_center_id=cost_center_id,
+                description=description,debit=debit,credit=credit
+            )
+            return Response(
+                line_data,status=STATUS.HTTP_201_CREATED
+            )
+        except ValidationError as e:
+            message=flatten_error(e)
+            return Response(
+                {'error':f"Error validating entry: {message}"},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            return Response(
+                {'error':f"Unexpected error occured while adding lines to journal: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
             
             
     
