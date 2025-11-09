@@ -10,6 +10,7 @@ from ..utility_funcs.account_funcs import AccountUtils
 from ..utility_funcs.coa_sync_funcs import COASyncUtils
 from ...models import Account
 from ...utility_funcs.utils import AccountingUtils
+from system_manager.error_flattener import flatten_error
 
 import logging
 
@@ -63,15 +64,17 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DatabaseError as e:
-            logger.error(f"Database error fetching accounts: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error fetching accounts: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while fetching accounts"},
+                {"error": f"Database error occurred while fetching accounts. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error fetching accounts: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error fetching accounts: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -92,9 +95,10 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            logger.error(f"Unexpected error fetching account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error fetching account: {message}", exc_info=True)
             return Response(
-                {'error': "An unexpected error occurred."},
+                {'error': f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -105,27 +109,31 @@ class AccountViewSet(viewsets.ViewSet):
             created_account = self.account_utils.create_account(request)
             return Response(created_account, status=status.HTTP_201_CREATED)
         except ValidationError as e:
-            logger.warning(f"Validation error in create account: {str(e)}")
+            message=flatten_error(e)
+            logger.warning(f"Validation error in create account: {message}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": "Validation failed", "details": message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
-            logger.error(f"Integrity error in create account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Integrity error in create account: {message}", exc_info=True)
             return Response(
-                {"error": "Account already exists or database constraint violated"},
+                {"error": f"Account already exists or database constraint violated, {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
-            logger.error(f"Database error in create account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in create account: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while creating account"},
+                {"error": f"Database error occurred while creating account.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error while creating account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while creating account: {message}", exc_info=True)
             return Response(
-                {'error': "An unexpected error occurred"},
+                {'error': f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -136,27 +144,31 @@ class AccountViewSet(viewsets.ViewSet):
             updated_account = self.account_utils.update_account(pk=pk,request=request)
             return Response(updated_account, status=status.HTTP_200_OK)
         except ValidationError as e:
-            logger.error(f"Validation error in update account: {str(e)}")
+            message=flatten_error(e)
+            logger.error(f"Validation error in update account: {message}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": f"Validation failed", "details": message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
-            logger.error(f"Integrity error in update account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Integrity error in update account: {message}", exc_info=True)
             return Response(
-                {"error": "Database constraint violated"},
+                {"error": f"Database constraint violated. {message}"},
                 status=status.HTTP_409_CONFLICT
             )
         except DatabaseError as e:
-            logger.error(f"Database error in update account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in update account: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while updating account"},
+                {"error": f"Database error occurred while updating account. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in update account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in update account: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -170,21 +182,24 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except ValidationError as e:
-            logger.error(f"Validation error in delete account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Validation error in delete account: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
-            logger.error(f"Database error in delete account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in delete account: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while deleting account"},
+                {"error": f"Database error occurred while deleting account. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in delete account: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in delete account: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -198,15 +213,17 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except ValidationError as e:
-            logger.error(f"Validation error in get hierarchy: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Validation error in get hierarchy: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            logger.error(f"Unexpected error in get hierarchy: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get hierarchy: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -220,15 +237,17 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except ValidationError as e:
-            logger.error(f"Validation error in get descendants: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Validation error in get descendants: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            logger.error(f"Unexpected error in get descendants: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get descendants: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -262,15 +281,17 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except ValidationError as e:
-            logger.error(f"Validation error in get tree: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Validation error in get tree: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error in get tree: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get tree: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -301,15 +322,17 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except ValidationError as e:
-            logger.error(f"Validation error in get detailed tree: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Validation error in get detailed tree: {message}", exc_info=True)
             return Response(
                 {'error': str(e)},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error in get detailed tree: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get detailed tree: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred, {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -327,15 +350,17 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except ValidationError as e:
-            logger.error(f"Validation error in get mother COA: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Validation error in get mother COA: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error in get mother COA: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get mother COA: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -367,15 +392,17 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except ValidationError as e:
-            logger.error(f"Validation error in get entity COA: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Validation error in get entity COA: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error in get entity COA: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get entity COA: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -436,15 +463,17 @@ class AccountViewSet(viewsets.ViewSet):
             return Response(result, status=status.HTTP_201_CREATED)
             
         except ValidationError as e:
-            logger.error(f"Validation error creating COA: {str(e)}")
+            message=flatten_error(e)
+            logger.error(f"Validation error creating COA: {message}")
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Error creating COA for entity: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Error creating COA for entity: {message}", exc_info=True)
             return Response(
-                {'error': 'An unexpected error occurred'},
+                {'error': f'An unexpected error occurred ,{message}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -506,12 +535,14 @@ class AccountViewSet(viewsets.ViewSet):
             return Response(result, status=status.HTTP_200_OK)
             
         except ValidationError as e:
+            message=flatten_error(e)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Error resyncing COA: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Error resyncing COA: {message}", exc_info=True)
             return Response(
                 {'error': 'An unexpected error occurred'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -551,9 +582,10 @@ class AccountViewSet(viewsets.ViewSet):
             return Response(status_info, status=status.HTTP_200_OK)
             
         except Exception as e:
-            logger.error(f"Error getting sync status: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Error getting sync status: {message}", exc_info=True)
             return Response(
-                {'error': 'An unexpected error occurred'},
+                {'error': f'An unexpected error occurred, {message}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -582,5 +614,6 @@ class AccountViewSet(viewsets.ViewSet):
             return None
             
         except Exception as e:
-            logger.error(f"Error getting entity instance: {str(e)}")
+            message=flatten_error(e)
+            logger.error(f"Error getting entity instance: {message}")
             return None

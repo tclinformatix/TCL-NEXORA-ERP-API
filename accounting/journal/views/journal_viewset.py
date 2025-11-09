@@ -8,6 +8,7 @@ from authentication.permissions import IsAuthenticated
 from ...models import Journal
 from ..serializers import JournalSerializer
 from ..util_funcs.journal_utils import JournalUtils
+from system_manager.error_flattener import flatten_error
 
 import logging
 
@@ -29,9 +30,10 @@ class JournalViewset(viewsets.ViewSet):
                 journal,status=status.HTTP_200_OK
             )
         except Exception as e:
-            logger.error(f"Unexpected error occurred while fetching journals: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error occurred while fetching journals: {message}", exc_info=True)
             return Response(
-                {'error':"Unexpected error occurred while fetching journals"},
+                {'error':f"Unexpected error occurred while fetching journals {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -44,14 +46,17 @@ class JournalViewset(viewsets.ViewSet):
                 created_journal,status=status.HTTP_201_CREATED
             )
         except ValidationError as e:
+            message=flatten_error(e)
+            logger.error(f"Error validating while creating journal request {message}")
             return Response(
-                {'error':f"Error validating Journal create request.{str(e)}"},
+                {'error':f"Error validating Journal create request.{message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error occurred!{str(e)}",exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error occurred!{message}",exc_info=True)
             return Response(
-                {'error':"Unexpected error occurred while creating journal"},
+                {'error':f"Unexpected error occurred while creating journal ,{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -74,16 +79,16 @@ class JournalViewset(viewsets.ViewSet):
                 msg = " ".join(str(m) for m in e.messages)
             else:
                 msg = str(e)
-                
             logger.error(f"Error updating journal: {msg}",exc_info=True)
             return Response(
                 {'error':f"Error updating journal: {msg}."},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
+            message=flatten_error(e)
             logger.error(f"Unexpected error occurred! {str(e)}",exc_info=True)
             return Response(
-                {'error':"Unexpected error occurred while updating journal"},
+                {'error':f"Unexpected error occurred while updating journal {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -96,14 +101,16 @@ class JournalViewset(viewsets.ViewSet):
                 status=status.HTTP_204_NO_CONTENT
             )
         except ProtectedError as e:
+            message=flatten_error(e)
             logger.error(f"Cannot delete journal {pk} - protected", exc_info=True)
             return Response(
-                {'error':"Can not delete journal as it is protected. Delete Entries associated with it first."},
+                {'error':f"Can not delete journal as it is protected. Delete Entries associated with it first.{message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
+            message=flatten_error(e)
             logger.error(f'Error deleting journal with ID: {pk}: {str(e)}', exc_info=True)
             return Response(
-                {'error':f'Error deleting journal with ID: {pk}'},
+                {'error':f'Error deleting journal with ID: {pk},{message}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
