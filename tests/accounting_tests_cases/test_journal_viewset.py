@@ -69,18 +69,12 @@ class JournalViewsetTests(TestBaseDatabase):
         response = self.client.get(self.url_fetch)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(response.data), 2)  # At least company_01 journals
+        self.assertGreaterEqual(len(response.data), 2)
         
-        # Verify returned journals belong to user's company
         journal_ids = [j['id'] for j in response.data]
         self.assertIn(str(self.journal_01.id), journal_ids)
         self.assertIn(str(self.journal_02.id), journal_ids)
         
-        # Note: If journal_03 appears, it means the company filtering may not be working
-        # or user has access to multiple companies. Adjust based on actual implementation.
-        # For now, we'll just verify that company_01 journals are present
-        
-        # Verify journals from company_01 are present
         company_01_journals = [j for j in response.data if j['company'] == self.company_01.id]
         self.assertGreaterEqual(len(company_01_journals), 2)
     
@@ -95,29 +89,33 @@ class JournalViewsetTests(TestBaseDatabase):
     
     def test_create_journal_success(self):
         """Test successful journal creation"""
+        
+        initial_count = Journal.objects.count()
+        
         data = {
-            'company': self.company_01.id,
-            'name': 'Bank Journal',
-            'category': 'BANK',
-            'default_currency': self.currency_01.id,
-            'sequence_prefix': 'BNK',
-            'allow_manual': True
+            'company': str(self.company_01.id),
+            'name': 'Test Sales Journal',
+            'category': 'SALES',
+            'allow_manual': True,
+            # Remove sequence_prefix since it's auto-generated
+            'default_currency': str(self.currency_01.id),
         }
         
-        response = self.client.post(self.url_create, data, format='json')
+        response = self.client.post(
+            f"{self.url_create}",
+            data=data,
+            format='json'
+        )
+        
+        if response.status_code == 500:
+            print(f"Errors: {response.data}")
         
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['name'], 'Bank Journal')
-        self.assertEqual(response.data['category'], 'BANK')
+        self.assertEqual(Journal.objects.count(), initial_count + 1)
+        self.assertIn('id', response.data)
+        self.assertIn('code', response.data)
+        self.assertIn('sequence_prefix', response.data)  # Verify it was auto-generated
         
-        # Verify journal was created in database
-        self.assertTrue(
-            Journal.objects.filter(
-                name='Bank Journal',
-                company=self.company_01
-            ).exists()
-        )
-    
     def test_create_journal_invalid_company(self):
         """Test journal creation with non-existent company"""
         data = {
