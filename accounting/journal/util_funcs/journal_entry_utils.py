@@ -1,17 +1,16 @@
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Sum,F
 from django.db.models.functions import Coalesce
 from decimal import Decimal
 from dateutil import parser as dateparser
 
 from ...models import (
     JournalEntry, JournalLine, Journal, JournalSequence,
-    FiscalPeriod, Currency, Account,JournalEntryDraftUpdateInfo,
+    FiscalPeriod, Currency, Account,JournalEntryDraftUpdateInfo,JournalEntrySubmittedBy
 )
-from ..serializers import (JournalEntrySerializer, JournalLineSerializer,
-                           JournalEntryCreateSerializer,JournalLineCreateSerializer)
+from ..serializers import *
 
 from ...utility_funcs.utils import AccountingUtils
 from ...models import CompanyAccountingConfig
@@ -91,7 +90,31 @@ class JournalEntryUtils:
         entry.posted_by_user_content_type = u.get('user_content_type')
         entry.posted_by_user_id = u.get('user_id')
         entry.posted_by_user_display_name = u.get('user_display_name')
-
+    
+    def _get_total_debit(self,entry:JournalEntry):
+        try:
+            agg=entry.lines.aggregate(d=Coalesce(Sum('debit'),Decimal('0')))
+            return f"{agg['d']:.2f}"
+        except Exception:
+            raise
+    
+    def _get_total_credit(self,entry:JournalEntry):
+        try:
+            agg=entry.lines.aggregate(d=Coalesce(Sum('credit'),Decimal('0')))
+            return f"{agg['d']:.2f}"
+        except Exception:
+            raise
+    
+    def _is_journal_balanced(self,entry:JournalEntry):
+        
+        total_debit=self._get_total_debit(entry=entry)
+        total_credit=self._get_total_credit(entry=entry)
+        if total_debit==total_credit:
+            return True
+        else:
+            return False
+                
+    
     def get_queryset(self):
         return (JournalEntry.objects
                 .select_related('company', 'journal', 'period', 'currency')
@@ -149,20 +172,46 @@ class JournalEntryUtils:
                 drafted_by_user_content_type=user_data['user_content_type'],
                 drafted_by_user_id=user_data['user_id']
             ).first()
-            if get_last_draft.DoesNotExist:
+            if get_last_draft is None:
                 new_update=JournalEntryDraftUpdateInfo.objects.create(
                     journal_entry=entry,
                     drafted_by_user_type=user_data['user_type'],
                     drafted_by_user_content_type=user_data['user_content_type'],
-                    drafted_by_user_id=user_data['user_id']
+                    drafted_by_user_id=user_data['user_id'],
+                    drafted_by_user_display_name=user_data['user_display_name']
                 )
                 new_update.save()
+                return True
             else:
                 get_last_draft.last_drafted_at=timezone.now()
                 get_last_draft.save()
                 return True
             
         except Exception as e:
+            raise
+    
+    def _update_journal_submit_info(self,entry:JournalEntry,user_data:dict):
+        try:
+            get_last_submission_info=JournalEntrySubmittedBy.objects.filter(
+                journal_entry=entry,
+                submitted_by_user_type=user_data['user_type'],
+                submitted_by_user_content_type=user_data['user_content_type'],
+                submitted_by_user_id=user_data['user_id']
+            ).first()
+            if get_last_submission_info is None:
+                new_submission=JournalEntrySubmittedBy.objects.create(
+                    journal_entry=entry,
+                    submitted_by_user_type=user_data['user_type'],
+                    submitted_by_user_content_type=user_data['user_content_type'],
+                    submitted_by_user_id=user_data['user_id'],
+                    submitted_by_user_display_name=user_data['user_display_name']
+                )
+                new_submission.save()
+            else:
+                get_last_submission_info.submitted_at=timezone.now()
+                get_last_submission_info.save()
+                return True
+        except Exception:
             raise
     
     def get_entries(self):
@@ -205,14 +254,7 @@ class JournalEntryUtils:
         entry: JournalEntry = serializer.save(doc_no=doc_no)
         
         # Create Information for JournalEntryDraftUpdateInfo
-        draft_update_info=JournalEntryDraftUpdateInfo.objects.create(
-            journal_entry=entry,
-            drafted_by_user_type=user_data['user_type'],
-            drafted_by_user_content_type=user_data['user_content_type'],
-            drafted_by_user_id=user_data['user_id'],
-            drafted_by_by_user_display_name=user_data['user_display_name']
-        )
-        draft_update_info.save()      
+        self._update_journal_update_info(entry=entry,user_data=user_data)      
         
         # ---- optional lines ----
         # lines = data.get('lines') or []
@@ -223,6 +265,18 @@ class JournalEntryUtils:
         self.audit_logger.log_action(request=self.request, action='CREATE', instance=entry)
         
         return JournalEntrySerializer(entry).data
+    
+    @transaction.atomic
+    def fetch_journal_lines(self,entry:JournalEntry):
+        try:
+            get_all_lines_for_journal=JournalLine.objects.filter(
+                entry=entry
+            ).order_by('line_no').all()
+            if get_all_lines_for_journal:
+                data=JournalLineSerializer(get_all_lines_for_journal,many=True).data
+                return data
+        except Exception:
+            raise
     
     @transaction.atomic
     def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit):
@@ -256,9 +310,123 @@ class JournalEntryUtils:
         except ValidationError:
             raise
         except Exception:
-            raise      
+            raise
     
+    @transaction.atomic
+    def update_journal_lines(self, journal_line: JournalLine, payload: dict):
+        """
+        Update journal line with validation.
+        Lines are only updatable if Journal is in DRAFT status.
+        """
+        # Early return if journal is not in DRAFT status
+        if journal_line.entry.status != 'DRAFT':
+            return False, (
+                f"Line no {journal_line.line_no} cannot be edited. "
+                f"Journal status is {journal_line.entry.get_status_display()}. "
+                "Journal lines can only be edited in DRAFT status."
+            )
+        
+        # Prepare data for serializer - only include provided fields
+        serializer_data = {}
+        
+        if 'account_id' in payload:
+            serializer_data['account'] = payload['account_id']
+        if 'cost_center_id' in payload:
+            serializer_data['cost_center'] = payload['cost_center_id']
+        if 'description' in payload:
+            serializer_data['description'] = payload['description']
+        if 'debit' in payload:
+            serializer_data['debit'] = payload['debit']
+        if 'credit' in payload:
+            serializer_data['credit'] = payload['credit']
+        
+        # Use serializer for validation and update
+        serializer = JournalLineUpdateSerializer(
+            journal_line,
+            data=serializer_data,
+            partial=True  # Allow partial updates
+        )
+        
+        if not serializer.is_valid():
+            # Return first error message
+            errors = serializer.errors
+            first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
+            return False, str(first_error)
+        
+        # Save the instance
+        instance = serializer.save()
+        
+        # Log audit action
+        self.audit_logger.log_action(
+            request=self.request,
+            action='UPDATE',
+            instance=instance
+        )
+        
+        return True, f"Journal Line no {journal_line.line_no} was updated successfully."
     
+    @transaction.atomic
+    def delete_journal_line(self, journal_line: JournalLine):
+        """
+        Delete a journal line and reorder remaining line numbers.
+        Lines are only deletable if Journal is in DRAFT status.
+        """
+        # Early return if journal is not in DRAFT status
+        if journal_line.entry.status != 'DRAFT':
+            return False, (
+                f"Line no {journal_line.line_no} cannot be deleted. "
+                f"Journal status is {journal_line.entry.get_status_display()}. "
+                "Journal lines can only be deleted in DRAFT status."
+            )
+        
+        entry = journal_line.entry
+        deleted_line_no = journal_line.line_no
+        
+        # Delete the line
+        journal_line.delete()
+        
+        # Log audit action
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=journal_line
+        )
+        
+        # Reorder remaining lines with line_no greater than deleted line
+        # Decrement their line_no by 1
+        JournalLine.objects.filter(
+            entry=entry,
+            line_no__gt=deleted_line_no
+        ).update(line_no=F('line_no') - 1)
+        
+        return True, f"Journal Line no {deleted_line_no} was deleted successfully." 
+    
+    @transaction.atomic
+    def submit_journal(self,entry:JournalEntry):
+        try:
+            # First criteria of submitting a journal is to check if the debit-credit==0
+            if(self._is_journal_balanced(entry=entry)):
+                user_data=self.user_handler.prepare_user_data(user=self.request.user)
+                submitted_by=self._update_journal_submit_info(
+                    entry=entry,user_data=user_data
+                )
+                if submitted_by==False:
+                    # Rollback
+                    transaction.set_rollback(True)
+                    return False,f"Can not submit journal entry - {entry.doc_no} as system can not create submission information."
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='UPDATE',
+                    instance=entry,
+                    operation="Journal Entry Submission"
+                )
+                entry.status='SUBMITTED'
+                entry.save()
+                return True, f"Journal Entry - {entry.doc_no} was submitted successfully."
+            else:
+                return False,f"Can not submit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
+        except Exception:
+            raise 
     
     # @transaction.atomic
     # def update_entry(self, id=None):

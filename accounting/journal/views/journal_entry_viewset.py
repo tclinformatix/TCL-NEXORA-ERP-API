@@ -3,14 +3,14 @@ from rest_framework import status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from dateutil import parser as dateparser
-from django.core.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError
 from django.db.models import ProtectedError
 
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
-from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence
+from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,JournalEntry,JournalLine
 from ...utility_funcs.utils import AccountingUtils
 
 import logging
@@ -133,8 +133,40 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response({'error': f"Unexpected error occurred while creating journal entry,{message}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    
+    # ########## Journal Lines #########
+    
+    @action(detail=True,methods=['GET'],url_path='fetch-journal-lines',permission_classes=[IsAuthenticated])
+    def fetch_journal_lines(self,request,pk):
+        try:
+            get_journal_entry=JournalEntry.objects.get(id=pk)
+            journal_lines=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
+            total_debit=self.journal_entry_utils._get_total_debit(entry=get_journal_entry)
+            total_credit=self.journal_entry_utils._get_total_credit(entry=get_journal_entry)
+            return Response(
+                data=
+                {
+                    'journal_lines':journal_lines,
+                    'total_debit':total_debit,
+                    'total_credit':total_credit
+                }
+                ,status=STATUS.HTTP_200_OK
+            )
+        except JournalEntry.DoesNotExist:
+            logger.error(f"Unable to fetch journal lines. Journal Entry with id: {pk} not found.",exc_info=True)
+            return Response(
+                {'error':f"Unable to fetch journal lines. Journal Entry with id: {pk} not found."},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error occured while fetching journal lines. {flatten_error(e)}",exc_info=True)
+            return Response(
+                {'error':f"Unexpected error occured while fetching journal lines. {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
     @action(detail=False, methods=['POST'], url_path='add-journal-line', permission_classes=[IsAuthenticated])
-    def add_journal_entry(self,request):
+    def add_journal_line(self,request):
         try:
             entry=self.request.data.get('entry_id')
             account_id=self.request.data.get('account_id')
@@ -152,15 +184,111 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except ValidationError as e:
             message=flatten_error(e)
-            logger.error("Error validating entry",exc_info=True)
+            logger.error(f"Error validating entry: {message}",exc_info=True)
             return Response(
                 {'error':f"Error validating entry: {message}"},status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error("Unexpected error occured while adding lines to journal.",exc_info=True)
+            logger.error(f"Unexpected error occured while adding lines to journal: {message}",exc_info=True)
             return Response(
                 {'error':f"Unexpected error occured while adding lines to journal: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['PUT'], url_path='update-journal-line', permission_classes=[IsAuthenticated])
+    def update_journal_line(self, request, pk):
+        """Update a journal line if the parent journal entry is in DRAFT status."""
+        try:
+            journal_line = JournalLine.objects.select_related('entry').get(id=pk)
+            
+            # Pass raw request data to utils - let utils handle validation
+            is_updated, message = self.journal_entry_utils.update_journal_lines(
+                journal_line=journal_line,
+                payload=request.data
+            )
+            
+            if is_updated:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except JournalLine.DoesNotExist:
+            return Response(
+                {'error': f"Journal line not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error updating journal line with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error updating journal line: {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['DELETE'], url_path='delete-journal-line', permission_classes=[IsAuthenticated])
+    def delete_journal_line(self, request, pk):
+        """Delete a journal line if the parent journal entry is in DRAFT status."""
+        try:
+            # Use select_related to optimize database queries
+            journal_line = JournalLine.objects.select_related('entry').get(id=pk)
+            
+            # Pass to utils function
+            is_deleted, message = self.journal_entry_utils.delete_journal_line(
+                journal_line=journal_line
+            )
+            
+            if is_deleted:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except JournalLine.DoesNotExist:
+            return Response(
+                {'error': f"Journal line not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error deleting journal line with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error deleting journal line: {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True,methods=['POST'],url_path='submit-journal',permission_classes=[IsAuthenticated])
+    def submit_journal(self,request,pk):
+        try:
+            journal_entry=JournalEntry.objects.get(id=pk)
+            submitted,message=self.journal_entry_utils.submit_journal(entry=journal_entry)
+            if submitted:
+                return Response(
+                    message,status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {'error':message},status=STATUS.HTTP_400_BAD_REQUEST
+                )
+        except JournalEntry.DoesNotExist:
+            logger.error(f"Error submitting journal entry. Journal entry with {pk} was not found.",exc_info=True)
+            return Response(
+               {'error':f"Error submitting journal entry. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Error submitting journal. {flatten_error(e)}",exc_info=True)
+            return Response(
+                {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
             
             
