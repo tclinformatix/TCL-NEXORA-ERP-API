@@ -8,7 +8,7 @@ from dateutil import parser as dateparser
 
 from ...models import (
     JournalEntry, JournalLine, Journal, JournalSequence,
-    FiscalPeriod, Currency, Account,JournalEntryDraftUpdateInfo,
+    FiscalPeriod, Currency, Account,JournalEntryDraftUpdateInfo,JournalEntrySubmittedBy
 )
 from ..serializers import (JournalEntrySerializer, JournalLineSerializer,
                            JournalEntryCreateSerializer,JournalLineCreateSerializer)
@@ -91,7 +91,31 @@ class JournalEntryUtils:
         entry.posted_by_user_content_type = u.get('user_content_type')
         entry.posted_by_user_id = u.get('user_id')
         entry.posted_by_user_display_name = u.get('user_display_name')
-
+    
+    def _get_total_debit(self,entry:JournalEntry):
+        try:
+            agg=entry.lines.aggregate(d=Coalesce(Sum('debit'),Decimal('0')))
+            return f"{agg['d']:.2f}"
+        except Exception:
+            raise
+    
+    def _get_total_credit(self,entry:JournalEntry):
+        try:
+            agg=entry.lines.aggregate(d=Coalesce(Sum('credit'),Decimal('0')))
+            return f"{agg['d']:.2f}"
+        except Exception:
+            raise
+    
+    def _is_journal_balanced(self,entry:JournalEntry):
+        
+        total_debit=self._get_total_debit(entry=entry)
+        total_credit=self._get_total_credit(entry=entry)
+        if total_debit==total_credit:
+            return True
+        else:
+            return False
+                
+    
     def get_queryset(self):
         return (JournalEntry.objects
                 .select_related('company', 'journal', 'period', 'currency')
@@ -149,20 +173,46 @@ class JournalEntryUtils:
                 drafted_by_user_content_type=user_data['user_content_type'],
                 drafted_by_user_id=user_data['user_id']
             ).first()
-            if get_last_draft.DoesNotExist:
+            if get_last_draft is None:
                 new_update=JournalEntryDraftUpdateInfo.objects.create(
                     journal_entry=entry,
                     drafted_by_user_type=user_data['user_type'],
                     drafted_by_user_content_type=user_data['user_content_type'],
-                    drafted_by_user_id=user_data['user_id']
+                    drafted_by_user_id=user_data['user_id'],
+                    drafted_by_user_display_name=user_data['user_display_name']
                 )
                 new_update.save()
+                return True
             else:
                 get_last_draft.last_drafted_at=timezone.now()
                 get_last_draft.save()
                 return True
             
         except Exception as e:
+            raise
+    
+    def _update_journal_submit_info(self,entry:JournalEntry,user_data:dict):
+        try:
+            get_last_submission_info=JournalEntrySubmittedBy.objects.filter(
+                journal_entry=entry,
+                submitted_by_user_type=user_data['user_type'],
+                submitted_by_user_content_type=user_data['user_content_type'],
+                submitted_by_user_id=user_data['user_id']
+            ).first()
+            if get_last_submission_info is None:
+                new_submission=JournalEntrySubmittedBy.objects.create(
+                    journal_entry=entry,
+                    submitted_by_user_type=user_data['user_type'],
+                    submitted_by_user_content_type=user_data['user_content_type'],
+                    submitted_by_user_id=user_data['user_id'],
+                    submitted_by_user_display_name=user_data['user_display_name']
+                )
+                new_submission.save()
+            else:
+                get_last_submission_info.submitted_at=timezone.now()
+                get_last_submission_info.save()
+                return True
+        except Exception:
             raise
     
     def get_entries(self):
@@ -205,14 +255,7 @@ class JournalEntryUtils:
         entry: JournalEntry = serializer.save(doc_no=doc_no)
         
         # Create Information for JournalEntryDraftUpdateInfo
-        draft_update_info=JournalEntryDraftUpdateInfo.objects.create(
-            journal_entry=entry,
-            drafted_by_user_type=user_data['user_type'],
-            drafted_by_user_content_type=user_data['user_content_type'],
-            drafted_by_user_id=user_data['user_id'],
-            drafted_by_by_user_display_name=user_data['user_display_name']
-        )
-        draft_update_info.save()      
+        self._update_journal_update_info(entry=entry,user_data=user_data)      
         
         # ---- optional lines ----
         # lines = data.get('lines') or []
@@ -268,9 +311,34 @@ class JournalEntryUtils:
         except ValidationError:
             raise
         except Exception:
-            raise      
+            raise   
     
-    
+    @transaction.atomic
+    def submit_journal(self,entry:JournalEntry):
+        try:
+            # First criteria of submitting a journal is to check if the debit-credit==0
+            if(self._is_journal_balanced(entry=entry)):
+                user_data=self.user_handler.prepare_user_data(user=self.request.user)
+                submitted_by=self._update_journal_submit_info(
+                    entry=entry,user_data=user_data
+                )
+                if submitted_by==False:
+                    # Rollback
+                    transaction.set_rollback(True)
+                    return False,f"Can not submit journal entry - {entry.doc_no} as system can not create submission information."
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='UPDATE',
+                    instance=entry,
+                    operation="Journal Entry Submission"
+                )
+                entry.status='SUBMITTED'
+                entry.save()
+                return True, f"Journal Entry - {entry.doc_no} was submitted successfully."
+            else:
+                return False,f"Can not submit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
+        except Exception:
+            raise 
     
     # @transaction.atomic
     # def update_entry(self, id=None):

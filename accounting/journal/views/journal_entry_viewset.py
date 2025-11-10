@@ -3,7 +3,7 @@ from rest_framework import status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from dateutil import parser as dateparser
-from django.core.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError
 from django.db.models import ProtectedError
 
 from system_manager.error_flattener import flatten_error
@@ -141,11 +141,13 @@ class JournalEntryViewset(viewsets.ViewSet):
                 data=data,status=STATUS.HTTP_200_OK
             )
         except JournalEntry.DoesNotExist:
+            logger.error(f"Unable to fetch journal lines. Journal Entry with id: {pk} not found.",exc_info=True)
             return Response(
                 {'error':f"Unable to fetch journal lines. Journal Entry with id: {pk} not found."},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
+            logger.error(f"Unexpected error occured while fetching journal lines. {flatten_error(e)}",exc_info=True)
             return Response(
                 {'error':f"Unexpected error occured while fetching journal lines. {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -170,13 +172,39 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except ValidationError as e:
             message=flatten_error(e)
+            logger.error(f"Error validating entry: {message}",exc_info=True)
             return Response(
                 {'error':f"Error validating entry: {message}"},status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
             message=flatten_error(e)
+            logger.error(f"Unexpected error occured while adding lines to journal: {message}",exc_info=True)
             return Response(
                 {'error':f"Unexpected error occured while adding lines to journal: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True,methods=['POST'],url_path='submit-journal',permission_classes=[IsAuthenticated])
+    def submit_journal(self,request,pk):
+        try:
+            journal_entry=JournalEntry.objects.get(id=pk)
+            submitted,message=self.journal_entry_utils.submit_journal(entry=journal_entry)
+            if submitted:
+                return Response(
+                    message,status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {'error':message},status=STATUS.HTTP_400_BAD_REQUEST
+                )
+        except JournalEntry.DoesNotExist:
+            logger.error(f"Error submitting journal entry. Journal entry with {pk} was not found.",exc_info=True)
+            return Response(
+               {'error':f"Error submitting journal entry. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Error submitting journal. {flatten_error(e)}",exc_info=True)
+            return Response(
+                {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
             
             

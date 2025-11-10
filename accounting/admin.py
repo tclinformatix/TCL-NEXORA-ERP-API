@@ -1535,7 +1535,7 @@ class JournalEntryDraftUpdateInfoAdmin(admin.ModelAdmin):
         'journal_entry',
         'drafted_by_user_type',
         'drafted_by_user_id',
-        'drafted_by_by_user_display_name',
+        'drafted_by_user_display_name',
         'last_drafted_at',
     )
     list_filter = ('drafted_by_user_type', 'last_drafted_at')

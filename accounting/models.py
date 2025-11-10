@@ -1117,7 +1117,7 @@ class JournalEntryDraftUpdateInfo(models.Model):
         max_length=255,help_text="ID of the Drafter"
     )
     drafted_by=GenericForeignKey('drafted_by_user_content_type','drafted_by_user_id')
-    drafted_by_by_user_display_name=models.CharField(
+    drafted_by_user_display_name=models.CharField(
         max_length=255,help_text="Display name of the user who Drafted"
     )
     
@@ -1225,8 +1225,7 @@ class JournalLine(models.Model):
         # Find lines for the journal by line no in descending order
         last_line_no=JournalLine.objects.filter(
             entry=self.entry
-        ).values('line_no').order_by('-pk').first()
-    
+        ).values('line_no').order_by('-line_no').first()
         if last_line_no:
             self.line_no=last_line_no['line_no']+1
         else:
