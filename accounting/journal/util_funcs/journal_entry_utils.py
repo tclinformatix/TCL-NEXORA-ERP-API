@@ -267,6 +267,66 @@ class JournalEntryUtils:
         return JournalEntrySerializer(entry).data
     
     @transaction.atomic
+    def update_journal_entry(self, journal_entry: JournalEntry, payload: dict, partial: bool = False):
+        """
+        Update journal entry with validation.
+        Entries are only updatable if status is DRAFT.
+        Excludes company, coa_entity_*, status, doc_no, 
+        external_id (immutable after creation).
+
+        """
+        # Prepare data for serializer - map payload keys
+        serializer_data = {}
+        
+        field_mapping = {
+            'journal_id': 'journal',
+            'period_id': 'period',
+            'currency_id': 'currency',
+            'date': 'date',
+            'reference': 'reference',
+            'narration': 'narration'
+        }
+        
+        for payload_key, serializer_key in field_mapping.items():
+            if payload_key in payload:
+                serializer_data[serializer_key] = payload[payload_key]
+        
+        # Use serializer for validation and update
+        serializer = JournalEntryUpdateSerializer(
+            journal_entry,
+            data=serializer_data,
+            partial=partial
+        )
+        
+        if not serializer.is_valid():
+            # Return first error message
+            errors = serializer.errors
+            first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
+            return False, str(first_error), None
+        
+        # Save the instance
+        instance = serializer.save()
+        
+        # Log audit action
+        self.audit_logger.log_action(
+            request=self.request,
+            action='UPDATE',
+            instance=instance
+        )
+        
+        # Return serialized data
+        return_data = {
+            'id': str(instance.id),
+            'doc_no': instance.doc_no,
+            'status': instance.status,
+            'date': instance.date.isoformat() if instance.date else None,
+            'reference': instance.reference,
+            'narration': instance.narration
+        }
+        
+        return True, f"Journal Entry {instance.doc_no or instance.id} was updated successfully.", return_data
+        
+    @transaction.atomic
     def fetch_journal_lines(self,entry:JournalEntry):
         try:
             get_all_lines_for_journal=JournalLine.objects.filter(
@@ -426,98 +486,4 @@ class JournalEntryUtils:
             else:
                 return False,f"Can not submit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
         except Exception:
-            raise 
-    
-    # @transaction.atomic
-    # def update_entry(self, id=None):
-    #     company = self._get_company()
-    #     try:
-    #         entry = self.get_queryset().get(id=id, company=company)
-    #     except JournalEntry.DoesNotExist:
-    #         raise ValidationError("Journal entry not found.")
-
-    #     self._ensure_draft(entry)
-
-    #     payload = self.request.data.copy()
-    #     # Allowed header fields update
-    #     updatable = {}
-    #     if 'date' in payload and payload['date']:
-    #         try:
-    #             tx_date = dateparser.parse(str(payload['date']), fuzzy=True).date()
-    #         except Exception:
-    #             raise ValidationError("Invalid date format.")
-    #         period = self._find_period_for_date(company, tx_date, require_open=True)
-    #         updatable['date'] = tx_date
-    #         updatable['period'] = str(period.id)
-
-    #     if 'reference' in payload:
-    #         updatable['reference'] = payload.get('reference')
-    #     if 'narration' in payload:
-    #         updatable['narration'] = payload.get('narration')
-    #     if 'currency' in payload and payload['currency']:
-    #         try:
-    #             cur = Currency.objects.get(id=payload['currency'])
-    #         except Currency.DoesNotExist:
-    #             raise ValidationError("Invalid currency.")
-    #         updatable['currency'] = str(cur.id)
-
-    #     # COA context (must remain consistent with lines)
-    #     for f in ('coa_entity_type', 'coa_entity_id', 'reference_id'):
-    #         if f in payload:
-    #             updatable[f] = payload.get(f) or ''
-
-    #     old = JournalEntrySerializer(entry).data
-    #     s = JournalEntrySerializer(entry, data=updatable, partial=True)
-    #     s.is_valid(raise_exception=True)
-    #     entry = s.save()
-
-    #     changes = self.audit_logger._get_changes(old_data=old, new_data=JournalEntrySerializer(entry).data)
-    #     self.audit_logger.log_action(request=self.request, action='UPDATE', instance=entry, changes=changes)
-
-    #     return JournalEntrySerializer(entry).data
-
-    # # ---------- lines ----------
-    # @transaction.atomic
-    # def replace_lines(self, entry_id):
-    #     company = self._get_company()
-    #     try:
-    #         entry = self.get_queryset().get(id=entry_id, company=company)
-    #     except JournalEntry.DoesNotExist:
-    #         raise ValidationError("Journal entry not found.")
-    #     self._ensure_draft(entry)
-
-    #     lines = self.request.data.get('lines') or []
-    #     return self._replace_lines_core(entry, lines)
-
-    # def _replace_lines_core(self, entry: JournalEntry, lines_payload: list):
-    #     # wipe existing
-    #     entry.lines.all().delete()
-
-    #     # create new lines
-    #     created = []
-    #     for ln in lines_payload:
-    #         ln_payload = {
-    #             'line_no': ln.get('line_no'),
-    #             'account': ln.get('account'),
-    #             'cost_center': ln.get('cost_center'),
-    #             'description': ln.get('description'),
-    #             'debit': ln.get('debit') or '0',
-    #             'credit': ln.get('credit') or '0',
-    #         }
-    #         sl = JournalLineSerializer(data=ln_payload)
-    #         sl.is_valid(raise_exception=True)
-    #         line = sl.save(entry=entry)
-    #         created.append(line.id)
-
-    #     # validate totals
-    #     d, c = self._sum_entry(entry)
-    #     if d <= Decimal('0') and c <= Decimal('0'):
-    #         raise ValidationError("Entry must have at least one non-zero amount.")
-    #     if d != c:
-    #         raise ValidationError(f"Entry must be balanced. Debit={d} Credit={c}")
-
-    #     return JournalEntrySerializer(entry).data
-
-
-    
-        
+            raise

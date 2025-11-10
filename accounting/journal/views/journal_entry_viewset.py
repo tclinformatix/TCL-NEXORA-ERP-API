@@ -130,6 +130,49 @@ class JournalEntryViewset(viewsets.ViewSet):
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
     
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-journal-entry', permission_classes=[IsAuthenticated])
+    def update_journal_entry(self, request, pk):
+        """Update a journal entry if it's in DRAFT status."""
+        try:
+            # Use select_related to optimize database queries
+            journal_entry = JournalEntry.objects.select_related(
+                'company', 'journal', 'period', 'currency'
+            ).get(id=pk)
+            
+            # Pass to utils function
+            is_updated, message, data = self.journal_entry_utils.update_journal_entry(
+                journal_entry=journal_entry,
+                payload=request.data,
+                partial=(request.method == 'PATCH')
+            )
+            
+            if is_updated:
+                return Response(
+                    {'message': message, 'data': data},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except JournalEntry.DoesNotExist:
+            return Response(
+                {'error': f"Journal entry not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error updating journal entry with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error updating journal entry: {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )   
+    
+    
+    
+    
     # ########## Journal Lines #########
     
     @action(detail=True,methods=['GET'],url_path='fetch-journal-lines',permission_classes=[IsAuthenticated])
@@ -191,7 +234,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Unexpected error occured while adding lines to journal: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=True, methods=['PUT'], url_path='update-journal-line', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PATCH'], url_path='update-journal-line', permission_classes=[IsAuthenticated])
     def update_journal_line(self, request, pk):
         """Update a journal line if the parent journal entry is in DRAFT status."""
         try:

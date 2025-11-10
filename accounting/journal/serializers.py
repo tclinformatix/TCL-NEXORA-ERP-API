@@ -103,6 +103,42 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
         entry = JournalEntry.objects.create(**validated, status='DRAFT')
         return entry
 
+class JournalEntryUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = JournalEntry
+        fields = [
+            'journal', 'date', 'period', 'currency',
+            'reference', 'narration'
+        ]
+    
+    def validate(self, data):
+        """Validate update data - only for DRAFT entries."""
+        instance = self.instance
+        
+        # Only DRAFT entries can be updated
+        if instance.status != 'DRAFT':
+            raise serializers.ValidationError(
+                f"Cannot update journal entry. "
+                f"Status is {instance.get_status_display()}. "
+                "Only DRAFT entries can be updated."
+            )
+        
+        # If journal is being changed, validate it belongs to same company
+        journal = data.get('journal', instance.journal)
+        if journal.company.id != instance.company.id:
+            raise serializers.ValidationError(
+                "Journal must belong to the same company."
+            )
+        
+        # If period is being changed, validate it's OPEN
+        period = data.get('period', instance.period)
+        if getattr(period, 'status', 'OPEN') != 'OPEN':
+            raise serializers.ValidationError(
+                "Fiscal period is not OPEN."
+            )
+        
+        return data
+
 class JournalEntrySerializer(serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
     journal_name = serializers.CharField(source='journal.name', read_only=True)
