@@ -1,7 +1,7 @@
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Sum,F
 from django.db.models.functions import Coalesce
 from decimal import Decimal
 from dateutil import parser as dateparser
@@ -363,7 +363,43 @@ class JournalEntryUtils:
             instance=instance
         )
         
-        return True, f"Journal Line no {journal_line.line_no} was updated successfully."    
+        return True, f"Journal Line no {journal_line.line_no} was updated successfully."
+    
+    @transaction.atomic
+    def delete_journal_line(self, journal_line: JournalLine):
+        """
+        Delete a journal line and reorder remaining line numbers.
+        Lines are only deletable if Journal is in DRAFT status.
+        """
+        # Early return if journal is not in DRAFT status
+        if journal_line.entry.status != 'DRAFT':
+            return False, (
+                f"Line no {journal_line.line_no} cannot be deleted. "
+                f"Journal status is {journal_line.entry.get_status_display()}. "
+                "Journal lines can only be deleted in DRAFT status."
+            )
+        
+        entry = journal_line.entry
+        deleted_line_no = journal_line.line_no
+        
+        # Delete the line
+        journal_line.delete()
+        
+        # Log audit action
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=journal_line
+        )
+        
+        # Reorder remaining lines with line_no greater than deleted line
+        # Decrement their line_no by 1
+        JournalLine.objects.filter(
+            entry=entry,
+            line_no__gt=deleted_line_no
+        ).update(line_no=F('line_no') - 1)
+        
+        return True, f"Journal Line no {deleted_line_no} was deleted successfully." 
     
     @transaction.atomic
     def submit_journal(self,entry:JournalEntry):

@@ -195,7 +195,6 @@ class JournalEntryViewset(viewsets.ViewSet):
     def update_journal_line(self, request, pk):
         """Update a journal line if the parent journal entry is in DRAFT status."""
         try:
-            # Use select_related to optimize database queries
             journal_line = JournalLine.objects.select_related('entry').get(id=pk)
             
             # Pass raw request data to utils - let utils handle validation
@@ -225,6 +224,42 @@ class JournalEntryViewset(viewsets.ViewSet):
             logger.error(f"Error updating journal line with ID: {pk}", exc_info=True)
             return Response(
                 {'error': f"Error updating journal line: {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['DELETE'], url_path='delete-journal-line', permission_classes=[IsAuthenticated])
+    def delete_journal_line(self, request, pk):
+        """Delete a journal line if the parent journal entry is in DRAFT status."""
+        try:
+            # Use select_related to optimize database queries
+            journal_line = JournalLine.objects.select_related('entry').get(id=pk)
+            
+            # Pass to utils function
+            is_deleted, message = self.journal_entry_utils.delete_journal_line(
+                journal_line=journal_line
+            )
+            
+            if is_deleted:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except JournalLine.DoesNotExist:
+            return Response(
+                {'error': f"Journal line not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error deleting journal line with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error deleting journal line: {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
