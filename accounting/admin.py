@@ -1508,7 +1508,7 @@ class JournalEntryAdmin(ReadOnlyAfterPostMixin, admin.ModelAdmin):
 
 @admin.register(JournalLine)
 class JournalLineAdmin(admin.ModelAdmin):
-    list_display = (
+    list_display = ('id',
         'entry', 'line_no',
         'account', 'cost_center',
         'debit', 'credit', 'description_short',

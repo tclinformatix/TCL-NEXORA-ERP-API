@@ -10,7 +10,7 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
-from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,JournalEntry
+from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,JournalEntry,JournalLine
 from ...utility_funcs.utils import AccountingUtils
 
 import logging
@@ -136,9 +136,17 @@ class JournalEntryViewset(viewsets.ViewSet):
     def fetch_journal_lines(self,request,pk):
         try:
             get_journal_entry=JournalEntry.objects.get(id=pk)
-            data=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
+            journal_lines=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
+            total_debit=self.journal_entry_utils._get_total_debit(entry=get_journal_entry)
+            total_credit=self.journal_entry_utils._get_total_credit(entry=get_journal_entry)
             return Response(
-                data=data,status=STATUS.HTTP_200_OK
+                data=
+                {
+                    'journal_lines':journal_lines,
+                    'total_debit':total_debit,
+                    'total_credit':total_credit
+                }
+                ,status=STATUS.HTTP_200_OK
             )
         except JournalEntry.DoesNotExist:
             logger.error(f"Unable to fetch journal lines. Journal Entry with id: {pk} not found.",exc_info=True)
@@ -181,6 +189,43 @@ class JournalEntryViewset(viewsets.ViewSet):
             logger.error(f"Unexpected error occured while adding lines to journal: {message}",exc_info=True)
             return Response(
                 {'error':f"Unexpected error occured while adding lines to journal: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['PUT'], url_path='update-journal-line', permission_classes=[IsAuthenticated])
+    def update_journal_line(self, request, pk):
+        """Update a journal line if the parent journal entry is in DRAFT status."""
+        try:
+            # Use select_related to optimize database queries
+            journal_line = JournalLine.objects.select_related('entry').get(id=pk)
+            
+            # Pass raw request data to utils - let utils handle validation
+            is_updated, message = self.journal_entry_utils.update_journal_lines(
+                journal_line=journal_line,
+                payload=request.data
+            )
+            
+            if is_updated:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except JournalLine.DoesNotExist:
+            return Response(
+                {'error': f"Journal line not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error updating journal line with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error updating journal line: {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
     @action(detail=True,methods=['POST'],url_path='submit-journal',permission_classes=[IsAuthenticated])

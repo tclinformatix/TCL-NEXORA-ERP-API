@@ -10,8 +10,7 @@ from ...models import (
     JournalEntry, JournalLine, Journal, JournalSequence,
     FiscalPeriod, Currency, Account,JournalEntryDraftUpdateInfo,JournalEntrySubmittedBy
 )
-from ..serializers import (JournalEntrySerializer, JournalLineSerializer,
-                           JournalEntryCreateSerializer,JournalLineCreateSerializer)
+from ..serializers import *
 
 from ...utility_funcs.utils import AccountingUtils
 from ...models import CompanyAccountingConfig
@@ -311,7 +310,60 @@ class JournalEntryUtils:
         except ValidationError:
             raise
         except Exception:
-            raise   
+            raise
+    
+    @transaction.atomic
+    def update_journal_lines(self, journal_line: JournalLine, payload: dict):
+        """
+        Update journal line with validation.
+        Lines are only updatable if Journal is in DRAFT status.
+        """
+        # Early return if journal is not in DRAFT status
+        if journal_line.entry.status != 'DRAFT':
+            return False, (
+                f"Line no {journal_line.line_no} cannot be edited. "
+                f"Journal status is {journal_line.entry.get_status_display()}. "
+                "Journal lines can only be edited in DRAFT status."
+            )
+        
+        # Prepare data for serializer - only include provided fields
+        serializer_data = {}
+        
+        if 'account_id' in payload:
+            serializer_data['account'] = payload['account_id']
+        if 'cost_center_id' in payload:
+            serializer_data['cost_center'] = payload['cost_center_id']
+        if 'description' in payload:
+            serializer_data['description'] = payload['description']
+        if 'debit' in payload:
+            serializer_data['debit'] = payload['debit']
+        if 'credit' in payload:
+            serializer_data['credit'] = payload['credit']
+        
+        # Use serializer for validation and update
+        serializer = JournalLineUpdateSerializer(
+            journal_line,
+            data=serializer_data,
+            partial=True  # Allow partial updates
+        )
+        
+        if not serializer.is_valid():
+            # Return first error message
+            errors = serializer.errors
+            first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
+            return False, str(first_error)
+        
+        # Save the instance
+        instance = serializer.save()
+        
+        # Log audit action
+        self.audit_logger.log_action(
+            request=self.request,
+            action='UPDATE',
+            instance=instance
+        )
+        
+        return True, f"Journal Line no {journal_line.line_no} was updated successfully."    
     
     @transaction.atomic
     def submit_journal(self,entry:JournalEntry):

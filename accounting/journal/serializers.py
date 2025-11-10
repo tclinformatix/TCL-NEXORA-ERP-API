@@ -30,6 +30,31 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Provide a debit or a credit amount.")
         return data
 
+class JournalLineUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for updating journal lines."""
+    
+    class Meta:
+        model = JournalLine
+        fields = ['account', 'cost_center', 'description', 'debit', 'credit']
+    
+    def validate(self, data):
+        """Validate debit/credit amounts."""
+        # Get current or new values
+        debit = data.get('debit', self.instance.debit if self.instance else 0) or 0
+        credit = data.get('credit', self.instance.credit if self.instance else 0) or 0
+        
+        # Validate amounts
+        if debit < 0 or credit < 0:
+            raise serializers.ValidationError("Debit and credit amounts cannot be negative.")
+        
+        if debit > 0 and credit > 0:
+            raise serializers.ValidationError("A line cannot have both debit and credit amounts.")
+        
+        if debit == 0 and credit == 0:
+            raise serializers.ValidationError("Either debit or credit amount must be provided.")
+        
+        return data
+
 class JournalLineSerializer(serializers.ModelSerializer):
     account_code = serializers.CharField(source='account.code', read_only=True)
     account_name = serializers.CharField(source='account.name', read_only=True)
