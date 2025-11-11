@@ -1042,7 +1042,8 @@ class JournalEntry(models.Model):
         ('DRAFT','Draft'), 
         ('SUBMITTED','Submitted'),
         ('POSTED','Posted'), 
-        ('REVERSED','Reversed')
+        ('REVERSED','Reversed'),
+        ('ARCHIVED','Archived')
     ]
     
     USER_TYPE_CHOICES = (

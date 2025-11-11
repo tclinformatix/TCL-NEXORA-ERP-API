@@ -1513,7 +1513,7 @@ class JournalLineAdmin(admin.ModelAdmin):
         'account', 'cost_center',
         'debit', 'credit', 'description_short',
     )
-    list_filter = ('account', 'cost_center', 'entry__journal', 'entry__company')
+    list_filter = ('entry__company','cost_center', 'entry__journal')
     search_fields = (
         'entry__doc_no', 'description',
         'account__code', 'account__name',

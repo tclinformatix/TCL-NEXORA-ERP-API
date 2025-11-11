@@ -21,7 +21,7 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
         entry=data.get('entry')
         
         if entry.status != "DRAFT":
-            raise serializers.ValidationError(f"Cannot add lines to this journal as it is a {entry.get_status_display()} journal.")
+            raise serializers.ValidationError(f"Cannot add lines to this journal as it is a {entry.get_status_display()} journal. Make this journal a Draft entry to add lines into it")
         if debit < 0 or credit < 0:
             raise serializers.ValidationError("Debit/Credit cannot be negative.")
         if debit > 0 and credit > 0:
@@ -102,6 +102,42 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
     def create(self, validated):
         entry = JournalEntry.objects.create(**validated, status='DRAFT')
         return entry
+
+class JournalEntryUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = JournalEntry
+        fields = [
+            'journal', 'date', 'period', 'currency',
+            'reference', 'narration'
+        ]
+    
+    def validate(self, data):
+        """Validate update data - only for DRAFT entries."""
+        instance = self.instance
+        
+        # Only DRAFT entries can be updated
+        if instance.status != 'DRAFT':
+            raise serializers.ValidationError(
+                f"Cannot update journal entry. "
+                f"Status is {instance.get_status_display()}. "
+                "Only DRAFT entries can be updated."
+            )
+        
+        # If journal is being changed, validate it belongs to same company
+        journal = data.get('journal', instance.journal)
+        if journal.company.id != instance.company.id:
+            raise serializers.ValidationError(
+                "Journal must belong to the same company."
+            )
+        
+        # If period is being changed, validate it's OPEN
+        period = data.get('period', instance.period)
+        if getattr(period, 'status', 'OPEN') != 'OPEN':
+            raise serializers.ValidationError(
+                "Fiscal period is not OPEN."
+            )
+        
+        return data
 
 class JournalEntrySerializer(serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
