@@ -325,7 +325,20 @@ class JournalEntryUtils:
         }
         
         return True, f"Journal Entry {instance.doc_no or instance.id} was updated successfully.", return_data
-        
+    
+    @transaction.atomic
+    def archive_journal_entry(self,entry:JournalEntry):
+        try:
+            # Only draft and submitted entries can be archived.
+            if entry.status=='DRAFT' or entry.status=='SUBMITTED':
+                entry.status='ARCHIVED'
+                entry.save()
+                return True, f"Journal entry {entry.doc_no} was archived."
+            else:
+                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} can not be archived. Entries only with Draft and Submitted status can be Archived"
+        except Exception:
+            raise
+    
     @transaction.atomic
     def fetch_journal_lines(self,entry:JournalEntry):
         try:

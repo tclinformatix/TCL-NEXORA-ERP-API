@@ -168,10 +168,36 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response(
                 {'error': f"Error updating journal entry: {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
-            )   
+            )
     
-    
-    
+    @action(detail=True,methods=['PATCH'],url_path='archive-journal-entry',permission_classes=[IsAuthenticated])
+    def archive_journal_entry(self,request,pk):
+        try:
+            journal_entry=JournalEntry.objects.get(id=pk)
+            is_archived,message=self.journal_entry_utils.archive_journal_entry(entry=journal_entry)
+            if is_archived:
+                return Response(
+                    {
+                        'message':message
+                    },status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {
+                        'message':message
+                    },status=STATUS.HTTP_400_BAD_REQUEST
+                )
+                
+        except JournalEntry.DoesNotExist:
+            return Response(
+                {'error':f"Journal entry with ID: {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error archiving Journal with ID: {pk}.\n{e}",exc_info=True)
+            return Response(
+                {'error':f"Error archiving journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     # ########## Journal Lines #########
     
@@ -306,7 +332,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=True,methods=['POST'],url_path='submit-journal',permission_classes=[IsAuthenticated])
+    @action(detail=True,methods=['POST'],url_path='submit-journal-entry',permission_classes=[IsAuthenticated])
     def submit_journal(self,request,pk):
         try:
             journal_entry=JournalEntry.objects.get(id=pk)

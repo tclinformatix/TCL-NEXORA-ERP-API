@@ -21,7 +21,7 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
         entry=data.get('entry')
         
         if entry.status != "DRAFT":
-            raise serializers.ValidationError(f"Cannot add lines to this journal as it is a {entry.get_status_display()} journal.")
+            raise serializers.ValidationError(f"Cannot add lines to this journal as it is a {entry.get_status_display()} journal. Make this journal a Draft entry to add lines into it")
         if debit < 0 or credit < 0:
             raise serializers.ValidationError("Debit/Credit cannot be negative.")
         if debit > 0 and credit > 0:
