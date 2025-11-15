@@ -247,10 +247,9 @@ class JournalEntryUtils:
             "reference":"CharField",
             "external_id":"CharField"
         }
-        """        
-        # ---- create Journal Entry header ----
+        """
         serializer = JournalEntryCreateSerializer(data=header_payload)
-        serializer.is_valid(raise_exception=True)
+        serializer.is_valid(raise_exception=True)        
         entry: JournalEntry = serializer.save(doc_no=doc_no)
         
         # Create Information for JournalEntryDraftUpdateInfo

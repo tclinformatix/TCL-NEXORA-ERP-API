@@ -75,8 +75,13 @@ class JournalEntryViewset(viewsets.ViewSet):
         try:            
             company = self.journal_entry_utils._get_company()
             data = self.request.data.copy()
-            accounting_config=CompanyAccountingConfig.objects.get(company=company)
-            # ---- validate foreigns ----
+            try:
+                accounting_config=CompanyAccountingConfig.objects.get(company=company)
+            except CompanyAccountingConfig.DoesNotExist:
+                return Response(
+                    {'error':f"No accounting configuration found for company: {company.company_name}. Please defince company configuration first."},
+                    status=STATUS.HTTP_400_BAD_REQUEST
+                )
             try:
                 journal = Journal.objects.get(id=data.get('journal'), company=company)
             except Journal.DoesNotExist:
@@ -87,7 +92,6 @@ class JournalEntryViewset(viewsets.ViewSet):
             except Currency.DoesNotExist:
                 raise ValidationError("Currency not found in company's accounting configuration.")
             
-
             # ---- date & period ----
             if not data.get('date'):
                 raise ValidationError("Date is required.")
@@ -99,6 +103,12 @@ class JournalEntryViewset(viewsets.ViewSet):
 
             # Generate the doc no
             doc_no=JournalSequence.next_doc_no(journal=journal,tx_year=self.journal_entry_utils._get_year_from_payload_date(date_value=tx_date))
+            
+            # TODO: HANDLE AUTO ASSIGNING OF COA ENTITY TO ENTRIES
+            if accounting_config.coa_type=='SINGLE':
+                pass
+            elif accounting_config.coa_type=='MULTIPLE':
+                pass
             
             # ---- header payload ----
             header_payload = {

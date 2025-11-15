@@ -19,7 +19,7 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
         debit = data.get('debit') or 0
         credit = data.get('credit') or 0
         entry=data.get('entry')
-        
+        # TODO: Validate coa context, that account is being entried based on COA Context in journal entry.
         if entry.status != "DRAFT":
             raise serializers.ValidationError(f"Cannot add lines to this journal as it is a {entry.get_status_display()} journal. Make this journal a Draft entry to add lines into it")
         if debit < 0 or credit < 0:
@@ -96,6 +96,10 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
             data['coa_entity_type'] = ''
             data['coa_entity_id'] = ''
             data['reference_id'] = ''
+        # In multiple COA policy, Must include COA Context
+        elif cfg and cfg.coa_type=='MULTIPLE':
+            if data['coa_entity_type'] == '' or data['coa_entity_id'] == '' or data['reference_id'] == '':
+                raise serializers.ValidationError("COA context is necessary as company follows multiple COA configuration.")
 
         return data
 
