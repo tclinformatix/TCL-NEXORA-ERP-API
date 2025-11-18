@@ -172,7 +172,7 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
             # Step 3: Check permission with HRM
             try:
                 has_permission = HRMPermissionClient.check_user_permission(
-                    user_id=request.user.id,
+                    user_id=request.user.employee_id,
                     feature=feature,
                     action=action,
                     company_id=company_id,
@@ -186,7 +186,7 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
                         extra={
                             'event_type': 'access_denied_permission',
                             'username': request.user.username,
-                            'user_id': request.user.id,
+                            'user_id': request.user.employee_id,
                             'feature': feature,
                             'action': action,
                             'company_id': company_id,
@@ -228,7 +228,7 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
                         'event_type': 'permission_check_error',
                         'feature': feature,
                         'action': action,
-                        'user_id': request.user.id
+                        'user_id': request.user.employee_id
                     }
                 )
                 
@@ -293,7 +293,7 @@ def require_feature_access(feature, company_field=None):
             # Get user permissions
             try:
                 permissions = HRMPermissionClient.get_user_permissions(
-                    user_id=request.user.id,
+                    user_id=request.user.employee_id,
                     company_id=company_id
                 )
                 
@@ -304,7 +304,7 @@ def require_feature_access(feature, company_field=None):
                         extra={
                             'event_type': 'access_denied_feature',
                             'username': request.user.username,
-                            'user_id': request.user.id,
+                            'user_id': request.user.employee_id,
                             'feature': feature,
                             'path': request.path
                         }
@@ -376,7 +376,7 @@ def require_any_permission(permission_list):
             for feature, action in permission_list:
                 try:
                     if HRMPermissionClient.check_user_permission(
-                        user_id=request.user.id,
+                        user_id=request.user.employee_id,
                         feature=feature,
                         action=action
                     ):
@@ -452,7 +452,7 @@ def require_all_permissions(permission_list):
             for feature, action in permission_list:
                 try:
                     if not HRMPermissionClient.check_user_permission(
-                        user_id=request.user.id,
+                        user_id=request.user.employee_id,
                         feature=feature,
                         action=action
                     ):

@@ -97,7 +97,6 @@ class HRMPermissionClient:
             service_secret = settings.SERVICE_AUTH_SECRET
             if not service_secret:
                 raise AttributeError("SERVICE_AUTH_SECRET not configured")
-            
             message = f"{service_name}:{timestamp}:{body}"
             signature = hmac.new(
                 service_secret.encode('utf-8'),
@@ -149,7 +148,7 @@ class HRMPermissionClient:
                 return None
             
             # Build full URL
-            hrm_url = f"{settings.HRM_API_BASE_URL}/api/service_permission/{endpoint}"
+            hrm_url = f"{settings.HRM_API_BASE_URL}service_permission/{endpoint}"
             
             # Prepare signed request
             timestamp = str(time.time())
@@ -160,13 +159,13 @@ class HRMPermissionClient:
                 timestamp,
                 body
             )
-            
             headers = {
                 'Content-Type': 'application/json',
                 'X-Service-Name': settings.SERVICE_NAME,
                 'X-Service-Signature': signature,
                 'X-Timestamp': timestamp,
-                'User-Agent': f'{settings.SERVICE_NAME}-PermissionClient/1.0'
+                'User-Agent': f'{settings.SERVICE_NAME}-PermissionClient/1.0',
+                'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzY4NTU3MTU2LCJpYXQiOjE3NjMzNzMxNTYsImp0aSI6Ijc3ZDI4YThmMzEyYTRhODQ5ZTU3OTNjNzgyZjkwYWNlIiwidXNlcl9pZCI6IjI4NWNmYTZkLWQ4NGQtNGUzNi1hNjU3LWMzNzg4ZWE3NzA1MSJ9.DUTkIjcuEqgi9WaoInCCzufjiPWRwnG4laG0mb4NRS8'
             }
             
             # Make request
@@ -256,8 +255,8 @@ class HRMPermissionClient:
         # Prepare request data
         request_data = {
             'user_id': user_id,
-            'feature': feature,
-            'action': action,
+            'feature_name': feature,
+            'action_name': action
         }
         
         if company_id:
@@ -267,12 +266,10 @@ class HRMPermissionClient:
             request_data['location_id'] = location_id
         
         # Make request to HRM
-        response = cls._make_hrm_request('permission-check/check-user-permission/', request_data)
-        
+        response = cls._make_hrm_request('permission-check/check-permission/', request_data)
         # Handle response
         if response is not None:
             has_permission = response.get('has_permission', False)
-            
             # Cache the result
             cache_ttl = getattr(settings, 'PERMISSION_CACHE_TTL', 300)
             cache.set(cache_key, has_permission, cache_ttl)
@@ -289,10 +286,10 @@ class HRMPermissionClient:
             if fallback_result is not None:
                 logger.warning(f"Using fallback cache for permission check: {feature}.{action} (user: {user_id})")
                 return fallback_result
-            
             # No cache available - deny by default (fail closed)
             logger.error(f"Permission check failed: HRM unavailable and no cache (user: {user_id}, {feature}.{action})")
             return False
+
     
     @classmethod
     def get_user_permissions(
