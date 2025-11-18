@@ -271,3 +271,17 @@ class HRMPermissionClientTestCase(TestCase):
             
             # Should use fallback cache
             self.assertTrue(result)
+    
+    def test_deny_when_no_cache_and_hrm_down(self):
+        """Test permission denied when HRM down and no cache available"""
+        # Mock HRM service down
+        with patch('requests.post', side_effect=requests.ConnectionError):
+            result = HRMPermissionClient.check_user_permission(
+                user_id=self.user_id,
+                feature=self.feature,
+                action=self.action,
+                company_id=self.company_id
+            )
+            
+            # Should deny (fail closed)
+            self.assertFalse(result)
