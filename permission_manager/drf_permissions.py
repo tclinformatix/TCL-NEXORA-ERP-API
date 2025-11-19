@@ -30,6 +30,42 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def _get_request_value(request, key):
+    """
+    Safely get value from request regardless of request type
+    
+    Handles both DRF Request (has .data and .query_params) and
+    Django WSGIRequest (has .POST and .GET)
+    
+    Args:
+        request: DRF Request or Django WSGIRequest
+        key: Parameter name to retrieve
+        
+    Returns:
+        Value from request or None
+    """
+    # Try DRF request attributes first
+    if hasattr(request, 'query_params'):
+        # DRF Request
+        value = request.query_params.get(key)
+        if value:
+            return value
+        
+        if hasattr(request, 'data'):
+            return request.data.get(key)
+    
+    # Fall back to Django request attributes
+    if hasattr(request, 'GET'):
+        value = request.GET.get(key)
+        if value:
+            return value
+    
+    if hasattr(request, 'POST'):
+        return request.POST.get(key)
+    
+    return None
+
+
 class HRMFeaturePermission(permissions.BasePermission):
     """
     Permission class with automatic action mapping for ViewSets
@@ -133,15 +169,15 @@ class HRMFeaturePermission(permissions.BasePermission):
         location_field = getattr(view, 'hrm_location_field', None)
         
         if company_field:
-            company_id = request.data.get(company_field) or request.query_params.get(company_field)
+            company_id = _get_request_value(request, company_field)
         
         if location_field:
-            location_id = request.data.get(location_field) or request.query_params.get(location_field)
+            location_id = _get_request_value(request, location_field)
         
         # Check permission
         try:
             has_perm = HRMPermissionClient.check_user_permission(
-                user_id=request.user.employee_id,
+                user_id=request.user.id,
                 feature=feature,
                 action=hrm_action,
                 company_id=company_id,
@@ -153,7 +189,7 @@ class HRMFeaturePermission(permissions.BasePermission):
                     f"Permission denied: {feature}.{hrm_action}",
                     extra={
                         'event_type': 'permission_denied',
-                        'user_id': request.user.employee_id,
+                        'user_id': request.user.id,
                         'username': request.user.username,
                         'feature': feature,
                         'action': hrm_action,
@@ -182,7 +218,7 @@ class HRMFeaturePermission(permissions.BasePermission):
                 extra={
                     'feature': feature,
                     'action': hrm_action,
-                    'user_id': request.user.employee_id
+                    'user_id': request.user.id
                 }
             )
             return False
@@ -261,7 +297,7 @@ class HRMCustomPermission(permissions.BasePermission):
         # Check permission
         try:
             has_perm = HRMPermissionClient.check_user_permission(
-                user_id=request.user.employee_id,
+                user_id=request.user.id,
                 feature=feature,
                 action=hrm_action,
                 company_id=company_id,
@@ -272,7 +308,7 @@ class HRMCustomPermission(permissions.BasePermission):
                 logger.warning(
                     f"Custom permission denied: {feature}.{hrm_action}",
                     extra={
-                        'user_id': request.user.employee_id,
+                        'user_id': request.user.id,
                         'feature': feature,
                         'action': hrm_action
                     }
@@ -321,16 +357,13 @@ class HRMCompanyPermission(permissions.BasePermission):
             raise PermissionDenied("Permission configuration error")
         
         # Get company_id
-        company_id = (
-            request.data.get(company_field) or 
-            request.query_params.get(company_field)
-        )
+        company_id = _get_request_value(request, company_field)
         
         if not company_id:
             logger.warning(
                 f"Company ID required but not provided",
                 extra={
-                    'user_id': request.user.employee_id,
+                    'user_id': request.user.id,
                     'path': request.path,
                     'company_field': company_field
                 }
@@ -345,7 +378,7 @@ class HRMCompanyPermission(permissions.BasePermission):
         # Check permission
         try:
             has_perm = HRMPermissionClient.check_user_permission(
-                user_id=request.user.employee_id,
+                user_id=request.user.id,
                 feature=feature,
                 action=hrm_action,
                 company_id=company_id
@@ -355,7 +388,7 @@ class HRMCompanyPermission(permissions.BasePermission):
                 logger.warning(
                     f"Company permission denied: {feature}.{hrm_action} for company {company_id}",
                     extra={
-                        'user_id': request.user.employee_id,
+                        'user_id': request.user.id,
                         'company_id': company_id
                     }
                 )
@@ -402,7 +435,7 @@ class HRMReadOnlyPermission(permissions.BasePermission):
             logger.warning(
                 f"Write operation denied by read-only permission",
                 extra={
-                    'user_id': request.user.employee_id,
+                    'user_id': request.user.id,
                     'method': request.method,
                     'path': request.path
                 }
@@ -412,7 +445,7 @@ class HRMReadOnlyPermission(permissions.BasePermission):
         # Check permission
         try:
             return HRMPermissionClient.check_user_permission(
-                user_id=request.user.employee_id,
+                user_id=request.user.id,
                 feature=feature,
                 action=hrm_action
             )
