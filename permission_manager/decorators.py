@@ -105,7 +105,6 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
         - Logs all permission denials for security auditing
         - Fails closed if HRM unavailable and no cache
     """
-    
     def decorator(view_func):
         @wraps(view_func)
         def wrapper(*args, **kwargs):
@@ -160,7 +159,7 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
                 # Try to get from kwargs (URL params)
                 elif company_field in kwargs:
                     company_id = kwargs.get(company_field)
-            
+
             if location_field:
                 if hasattr(request, 'data') and location_field in request.data:
                     location_id = request.data.get(location_field)
@@ -170,6 +169,7 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
                     location_id = kwargs.get(location_field)
             
             # Step 3: Check permission with HRM
+            print(f"Hitting check user permission...")
             try:
                 has_permission = HRMPermissionClient.check_user_permission(
                     user_id=request.user.employee_id,
@@ -178,7 +178,6 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
                     company_id=company_id,
                     location_id=location_id
                 )
-                
                 if not has_permission:
                     # Permission denied
                     logger.warning(

@@ -236,7 +236,6 @@ class HRMPermissionClient:
                 company_id=5
             )
         """
-        
         # Build cache key
         cache_key = cls._get_cache_key(
             cls.CACHE_PREFIX_FEATURE_CHECK,
