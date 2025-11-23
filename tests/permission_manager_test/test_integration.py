@@ -42,7 +42,7 @@ class PermissionIntegrationTestCase(TestCase):
             'user_id': 123,
             'username': 'john.doe',
             'email': 'john@company.com',
-            'employee_id': 'EMP001',
+            'employee_id': 123,
             'is_authenticated': True,
             'company_id': 1,
 
@@ -222,48 +222,48 @@ class PermissionIntegrationTestCase(TestCase):
             self.assertEqual(result['status'], 'approved')
             self.assertEqual(result['approved_by'], 'jane.manager')
     
-    # def test_scenario_multi_tenant_company_segregation(self):
-    #     """
-    #     Scenario: Multi-tenant system with company-based access control
+    def test_scenario_multi_tenant_company_segregation(self):
+        """
+        Scenario: Multi-tenant system with company-based access control
         
-    #     1. User A has access to Company 1 and 2
-    #     2. User B has access to Company 2 and 3
-    #     3. User A can view projects from Company 1 and 2 only
-    #     4. User B can view projects from Company 2 and 3 only
-    #     5. User A cannot view Company 3 projects
-    #     """
-    #     from django.http import JsonResponse
-    #     import json
+        1. User A has access to Company 1 and 2
+        2. User B has access to Company 2 and 3
+        3. User A can view projects from Company 1 and 2 only
+        4. User B can view projects from Company 2 and 3 only
+        5. User A cannot view Company 3 projects
+        """
+        from django.http import JsonResponse
+        import json
         
-    #     @require_hrm_permission('Projects', 'view', company_field='company_id')
-    #     def view_company_projects(request):
-    #         company_id = request.GET.get('company_id')
-    #         return JsonResponse({
-    #             'company_id': company_id,
-    #             'projects': f'Projects for company {company_id}'
-    #         })
-    #     # User A views Company 1 (allowed)
-    #     def mock_check_company_1(user_id, feature, action, company_id=None, **kwargs):
-    #         return user_id == 123 and company_id in ['1', '2']
+        @require_hrm_permission('Projects', 'View', company_field='company_id')
+        def view_company_projects(request):
+            company_id = request.GET.get('company_id')
+            return JsonResponse({
+                'company_id': company_id,
+                'projects': f'Projects for company {company_id}'
+            })
+        # User A views Company 1 (allowed)
+        def mock_check_company_1(user_id, feature, action, company_id=None, **kwargs):
+            return user_id == 123 and company_id in ['1', '2']
         
-    #     request = self.factory.get('/projects/?company_id=1')
-    #     request.user = self.user  # User A
+        request = self.factory.get('/projects/?company_id=1')
+        request.user = self.user  # User A
         
-    #     with patch('permission_manager.client.HRMPermissionClient.check_user_permission', side_effect=mock_check_company_1):
-    #         print(f"Hitting the function...")
-    #         result = view_company_projects(request)
-    #         data = json.loads(result.content)
-    #         self.assertEqual(data['company_id'], '1')
+        with patch('permission_manager.client.HRMPermissionClient.check_user_permission', side_effect=mock_check_company_1):
+            print(f"Hitting the function...")
+            result = view_company_projects(request)
+            data = json.loads(result.content)
+            self.assertEqual(data['company_id'], '1')
         
-    #     # User A tries to view Company 3 (denied)
-    #     request = self.factory.get('/projects/?company_id=3')
-    #     request.user = self.user
+        # User A tries to view Company 3 (denied)
+        request = self.factory.get('/projects/?company_id=3')
+        request.user = self.user
         
-    #     with patch('permission_manager.client.HRMPermissionClient.check_user_permission', side_effect=mock_check_company_1):
-    #         result = view_company_projects(request)
-    #         data = json.loads(result.content)
-    #         print(data)
-    #         self.assertEqual(result.status_code, 403)
+        with patch('permission_manager.client.HRMPermissionClient.check_user_permission', side_effect=mock_check_company_1):
+            result = view_company_projects(request)
+            data = json.loads(result.content)
+            print(data)
+            self.assertEqual(result.status_code, 403)
     
     def test_scenario_financial_reporting_multiple_permissions(self):
         """

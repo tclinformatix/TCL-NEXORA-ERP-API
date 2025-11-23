@@ -169,7 +169,6 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
                     location_id = kwargs.get(location_field)
             
             # Step 3: Check permission with HRM
-            print(f"Hitting check user permission...")
             try:
                 has_permission = HRMPermissionClient.check_user_permission(
                     user_id=request.user.employee_id,

@@ -164,8 +164,7 @@ class HRMPermissionClient:
                 'X-Service-Name': settings.SERVICE_NAME,
                 'X-Service-Signature': signature,
                 'X-Timestamp': timestamp,
-                'User-Agent': f'{settings.SERVICE_NAME}-PermissionClient/1.0',
-                'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzY4NTU3MTU2LCJpYXQiOjE3NjMzNzMxNTYsImp0aSI6Ijc3ZDI4YThmMzEyYTRhODQ5ZTU3OTNjNzgyZjkwYWNlIiwidXNlcl9pZCI6IjI4NWNmYTZkLWQ4NGQtNGUzNi1hNjU3LWMzNzg4ZWE3NzA1MSJ9.DUTkIjcuEqgi9WaoInCCzufjiPWRwnG4laG0mb4NRS8'
+                'User-Agent': f'{settings.SERVICE_NAME}-PermissionClient/1.0'
             }
             
             # Make request
@@ -241,7 +240,6 @@ class HRMPermissionClient:
             cls.CACHE_PREFIX_FEATURE_CHECK,
             user_id, feature, action, company_id or '', location_id or ''
         )
-        
         # Check cache first
         if use_cache:
             cached_result = cache.get(cache_key)
@@ -250,7 +248,6 @@ class HRMPermissionClient:
                 return cached_result
         
         logger.debug(f"Permission check cache miss, checking with HRM: {feature}.{action} for user {user_id}")
-        
         # Prepare request data
         request_data = {
             'user_id': user_id,
