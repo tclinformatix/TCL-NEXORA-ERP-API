@@ -2,12 +2,18 @@
 Django TEST settings for nexora_erp project.
 """
 from .base import *
+from nexora_erp.settings.base import _as_list
 
 # DEBUG
 DEBUG = True
 
 # Hosts
 ALLOWED_HOSTS = ['*']
+
+# CORS Allowed origins for development
+_raw_cors=_as_list(os.getenv('DEV_CORS_ALLOWED_ORIGINS'))
+CORS_ALLOWED_ORIGINS = [h for h in _raw_cors if h]
+CORS_ALLOW_ALL_ORIGINS = True
 
 # WSGI APPLICATION
 WSGI_APPLICATION = 'nexora_erp.wsgi.application'

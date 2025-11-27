@@ -273,7 +273,7 @@ class CompanyAccountingConfig(models.Model):
     
     # Multiple COA Settings
     sync_depth = models.PositiveIntegerField(
-        default=2,
+        default=0,
         validators=[MinValueValidator(0), MaxValueValidator(10)],
         help_text='Hierarchy depth to sync with mother COA (0 = no sync, only for multiple COA)'
     )

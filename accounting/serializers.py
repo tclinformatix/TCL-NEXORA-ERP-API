@@ -177,11 +177,12 @@ class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
     """Serializer for Company Accounting Configuration"""
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     company_name = serializers.CharField(source='company.company_name', read_only=True)
+    get_spacicing_strategy_display=serializers.SerializerMethodField()
     
     class Meta:
         model = CompanyAccountingConfig
         fields = [
-            'company', 'company_name', 'code_format', 'spacing_strategy',
+            'company', 'company_name', 'code_format', 'spacing_strategy','get_spacicing_strategy_display',
             'max_hierarchy_depth', 'allow_transactions_on_header',
             'enforce_parent_type_match', 'fiscal_year_start_month',
             'fiscal_year_start_day', 'currency', 'currency_code',
@@ -189,6 +190,9 @@ class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at'
         ]
         read_only_fields = ['created_at', 'updated_at']
+    
+    def get_get_spacicing_strategy_display(self,obj):
+        return obj.get_spacing_strategy_display()
     
     def validate_currency(self, value):
         """Validate currency belongs to the company"""
