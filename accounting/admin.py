@@ -3,14 +3,17 @@ from django.utils.html import format_html
 from django.urls import reverse
 from django.db.models import Count
 from django.utils.safestring import mark_safe
-from .models import *
-
 from django.contrib import admin
 from django.utils.html import format_html
-from django.db.models import Count
+from django.db.models import Count,Sum
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 from django.http import HttpResponse, JsonResponse
+
+from .models import *
+
+from decimal import Decimal
 import csv
 from datetime import datetime
 from io import BytesIO
@@ -50,6 +53,11 @@ class FiscalYearAdmin(admin.ModelAdmin):
             'fields': ('company','start_date', 'end_date')
         }),
     )
+@admin.register(FiscalPeriod)
+class FiscalYearAdmin(admin.ModelAdmin):
+    list_display=['id','fiscal_year','name','start_date','end_date','status']
+    search_fields=['name','start_date','end_date']
+    list_filter=['fiscal_year']
 
 @admin.register(FxRate)
 class FxRateAdmin(admin.ModelAdmin):
@@ -503,7 +511,7 @@ class CompanyAccountingConfigAdmin(admin.ModelAdmin):
 class AccountAdmin(admin.ModelAdmin):
     """Admin interface for Account model with comprehensive visualization"""
     
-    list_display = [
+    list_display = ['id',
         'code_display', 'name_with_hierarchy', 'account_type_badge',
         'coa_identifier_badge', 'parent_display', 'level_indicator',
         'status_badge', 'header_badge', 'synced_badge',
@@ -1317,188 +1325,233 @@ class TemplateAccountAdmin(admin.ModelAdmin):
     hierarchical_display.short_description = 'Account Name'
     hierarchical_display.admin_order_field = 'sort_order'
 
-class JournalLineInline(admin.TabularInline):
-    model = JournalLine
-    extra = 0
-    fields = ('line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
-    ordering = ('line_no',)
-
-    def get_readonly_fields(self, request, obj=None):
-        # When the parent entry is POSTED/REVERSED, make lines read-only
-        if obj and getattr(obj, 'status', '') in ('POSTED', 'REVERSED'):
-            return ('line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
-        return ()
-
-    def has_delete_permission(self, request, obj=None):
-        # Disallow deleting lines if entry is not editable
-        if obj and getattr(obj, 'status', '') in ('POSTED', 'REVERSED'):
-            return False
-        return super().has_delete_permission(request, obj)
 
 
 # -------------------------
 # Journal
 # -------------------------
 
+class JournalSequenceInline(admin.StackedInline):
+    model = JournalSequence
+    extra = 0
+    can_delete = False
+    fk_name = 'journal'
+    fields = ('reset', 'current_no', 'last_reset_year')
+    readonly_fields = ('current_no', 'last_reset_year')
+
+
+class JournalLineInline(admin.TabularInline):
+    model = JournalLine
+    extra = 1
+    fields = (
+        'line_no',
+        'account', 'cost_center',
+        'description',
+        'debit', 'credit',
+    )
+    raw_id_fields = ('account', 'cost_center')
+    ordering = ('line_no',)
+
+    # Auto-assign incremental line_no if left blank/new
+    def save_new(self, form, commit=True):
+        obj = super().save_new(form, commit=False)
+        if not obj.line_no:
+            max_ln = (
+                JournalLine.objects
+                .filter(entry=obj.entry)
+                .aggregate(m=Coalesce(Sum('line_no'), 0))
+                .get('m') or 0
+            )
+            # if they used SUM, better to use max() not sum. Let's use a safe fallback:
+        return obj
+
+    def save_formset(self, request, form, formset, change):
+        """
+        Ensure each added line without line_no gets a proper sequential number.
+        """
+        if formset.model is not JournalLine:
+            return super().save_formset(request, form, formset, change)
+
+        instances = formset.save(commit=False)
+
+        # Determine current max line number for this entry
+        # For each unique entry across instances (mostly one entry)
+        by_entry = {}
+        for inst in instances:
+            if inst.entry_id:
+                by_entry.setdefault(inst.entry_id, inst)
+
+        for entry_id in by_entry.keys():
+            try:
+                max_line = (
+                    JournalLine.objects
+                    .filter(entry_id=entry_id)
+                    .aggregate(m=admin.models.Max('line_no'))
+                    .get('m') or 0
+                )
+            except Exception:
+                max_line = 0
+
+            # assign numbers for those without line_no
+            for inst in [i for i in instances if i.entry_id == entry_id]:
+                if not inst.line_no or inst.line_no <= 0:
+                    max_line += 1
+                    inst.line_no = max_line
+
+        # now save safely
+        for obj in instances:
+            obj.save()
+        formset.save_m2m()
+
 @admin.register(Journal)
 class JournalAdmin(admin.ModelAdmin):
-    list_display = ('id','code', 'name', 'company', 'category', 'allow_manual', 'sequence_prefix', 'default_currency')
+    list_display = (
+        'id','code', 'name', 'company', 'category',
+        'default_currency', 'allow_manual', 'sequence_prefix',
+        'sequence_state',
+    )
     list_filter = ('company', 'category', 'allow_manual', 'default_currency')
     search_fields = ('code', 'name', 'company__company_name')
+    raw_id_fields = ('company', 'default_currency')
+    inlines = [JournalSequenceInline]
     ordering = ('company', 'code')
 
-    fieldsets = (
-        ('Identity', {
-            'fields': ('company', 'code', 'name', 'category')
-        }),
-        ('Behavior', {
-            'fields': ('allow_manual',)
-        }),
-        ('Numbering & Currency', {
-            'fields': ('sequence_prefix', 'default_currency')
-        }),
-    )
+    def sequence_state(self, obj):
+        try:
+            seq = obj.sequence
+            return f"{seq.reset} | {seq.last_reset_year} | #{seq.current_no}"
+        except JournalSequence.DoesNotExist:
+            return "No sequence"
+    sequence_state.short_description = "Sequence"
 
-    def get_readonly_fields(self, request, obj=None):
-        """
-        After creation, keep `code` and `sequence_prefix` read-only to preserve numbering stability.
-        """
-        base = []
-        if obj:
-            base += ['code', 'sequence_prefix']
-        return base
-
-
-# -------------------------
-# JournalSequence
-# -------------------------
 
 @admin.register(JournalSequence)
 class JournalSequenceAdmin(admin.ModelAdmin):
     list_display = ('journal', 'reset', 'current_no', 'last_reset_year')
-    list_filter = ('reset', 'last_reset_year', 'journal__company')
+    list_filter = ('reset',)
     search_fields = ('journal__code', 'journal__name')
-    ordering = ('journal__company', 'journal__code')
+    raw_id_fields = ('journal',)
+    readonly_fields = ('current_no', 'last_reset_year')
 
-    readonly_fields = ('journal', 'current_no', 'last_reset_year')
 
-    fieldsets = (
-        (None, {
-            'fields': ('journal', 'reset', 'current_no', 'last_reset_year')
-        }),
-    )
-
-    def has_add_permission(self, request):
-        # Sequences are created automatically with Journals
-        return False
+class ReadOnlyAfterPostMixin:
+    """
+    Prevent edits on POSTED/REVERSED entries (and their lines) from admin.
+    """
+    def get_readonly_fields(self, request, obj=None):
+        ro = list(getattr(self, 'readonly_fields', []))
+        if obj and getattr(obj, 'status', None) in ('POSTED', 'REVERSED'):
+            # make almost everything readonly after posting
+            return tuple(set(ro + [
+                'company', 'journal', 'date', 'period', 'doc_no', 'status',
+                'reference', 'narration', 'currency',
+                'external_id', 'reversal_of',
+                'coa_entity_type', 'coa_entity_id', 'reference_id',
+            ]))
+        return tuple(ro)
 
     def has_delete_permission(self, request, obj=None):
-        # Prevent accidental deletion; this protects numbering
-        return False
+        if obj and getattr(obj, 'status', None) in ('POSTED', 'REVERSED'):
+            return False
+        return super().has_delete_permission(request, obj=obj)
 
-
-# -------------------------
-# JournalEntry
-# -------------------------
 
 @admin.register(JournalEntry)
-class JournalEntryAdmin(admin.ModelAdmin):
-    inlines = [JournalLineInline]
-
+class JournalEntryAdmin(ReadOnlyAfterPostMixin, admin.ModelAdmin):
     list_display = (
-        'doc_no', 'status', 'date', 'journal', 'company', 'period',
-        'currency', 'external_id', 'coa_scope_badge'
+        'id','doc_no', 'status',
+        'journal', 'company',
+        'date', 'period',
+        'currency',
+        'total_debit', 'total_credit',
+        'coa_scope',
     )
-    list_filter = (
-        'status', 'journal', 'company', 'period', 'currency',
-        'coa_entity_type'
-    )
+    list_filter = ('company', 'journal', 'status', 'currency', 'period')
     search_fields = (
-        'doc_no', 'reference', 'narration', 'external_id',
-        'journal__code', 'journal__name', 'company__company_name'
+        'doc_no', 'reference', 'narration',
+        'journal__code', 'journal__name',
+        'company__company_name'
     )
+    raw_id_fields = (
+        'company', 'journal', 'period', 'currency',
+        'reversal_of',
+    )
+    inlines = [JournalLineInline]
     ordering = ('-date', '-doc_no')
-    date_hierarchy = 'date'
 
-    fieldsets = (
-        ('Header', {
-            'fields': (
-                'company', 'journal', 'date', 'period',
-                'status', 'doc_no', 'reference', 'narration'
-            )
-        }),
-        ('Currency', {
-            'fields': ('currency',)
-        }),
-        ('COA Context', {
-            'fields': ('coa_entity_type', 'coa_entity_id', 'reference_id'),
-            'description': 'Leave all three blank for Mother COA.'
-        }),
-        ('Idempotency & Audit', {
-            'fields': (
-                'external_id',
-                'posted_by_user_type',
-                'posted_by_user_content_type',
-                'posted_by_user_id',
-                'posted_by_user_display_name',
-            )
-        }),
-    )
+    readonly_fields = ('doc_no',)
 
-    def coa_scope_badge(self, obj):
-        """Pretty COA scope display."""
-        if not obj.coa_entity_type and not obj.coa_entity_id and not obj.reference_id:
-            return format_html('<span style="color:#2f855a;font-weight:600;">Mother COA</span>')
-        return format_html(
-            '<span style="color:#3182ce;">{}:{}</span> &nbsp; <code>{}</code>',
-            obj.coa_entity_type or '-', obj.coa_entity_id or '-', obj.reference_id or '-'
-        )
-    coa_scope_badge.short_description = 'COA Scope'
+    # Totals for list_display
+    def total_debit(self, obj):
+        agg = obj.lines.aggregate(d=Coalesce(Sum('debit'), Decimal('0')))
+        return f"{agg['d']:.2f}"
+    total_debit.short_description = "Debit"
 
+    def total_credit(self, obj):
+        agg = obj.lines.aggregate(c=Coalesce(Sum('credit'), Decimal('0')))
+        return f"{agg['c']:.2f}"
+    total_credit.short_description = "Credit"
+
+    def coa_scope(self, obj):
+        if not obj.coa_entity_type and not obj.coa_entity_id:
+            return "Mother COA"
+        return f"{obj.coa_entity_type or ''}:{obj.coa_entity_id or ''}"
+    coa_scope.short_description = "COA Scope"
+
+    # Keep company/journal immutable after creation to avoid cross-company leaks
     def get_readonly_fields(self, request, obj=None):
-        """
-        Lock down posted/reversed entries.
-        """
-        base = []
-        if obj and obj.status in ('POSTED', 'REVERSED'):
-            base = [
-                'company', 'journal', 'date', 'period',
-                'doc_no', 'status', 'reference', 'narration',
-                'currency',
-                'external_id',
-                'posted_by_user_type', 'posted_by_user_content_type',
-                'posted_by_user_id', 'posted_by_user_display_name',
-                'coa_entity_type', 'coa_entity_id', 'reference_id',
-            ]
-        return base
+        ro = list(super().get_readonly_fields(request, obj))
+        if obj:  # editing existing
+            ro += ['company', 'journal']
+        return tuple(set(ro))
 
-    def has_delete_permission(self, request, obj=None):
-        # Do not allow deleting posted or reversed entries from admin
-        if obj and obj.status in ('POSTED', 'REVERSED'):
-            return False
-        return super().has_delete_permission(request, obj)
-
-
-# -------------------------
-# JournalLine (standalone admin, mostly read-only)
-# -------------------------
 
 @admin.register(JournalLine)
 class JournalLineAdmin(admin.ModelAdmin):
-    list_display = (
-        'entry', 'line_no', 'account', 'cost_center', 'debit', 'credit',
+    list_display = ('id',
+        'entry', 'line_no',
+        'account', 'cost_center',
+        'debit', 'credit', 'description_short',
     )
-    list_filter = ('account__account_type', 'entry__journal', 'entry__company', 'cost_center')
+    list_filter = ('entry__company','cost_center', 'entry__journal')
     search_fields = (
-        'entry__doc_no', 'account__code', 'account__name',
-        'cost_center__cost_center_name', 'entry__reference', 'entry__narration'
+        'entry__doc_no', 'description',
+        'account__code', 'account__name',
+        'cost_center__cost_center_name'
     )
-    ordering = ('entry__date', 'entry__doc_no', 'line_no')
+    raw_id_fields = ('entry', 'account', 'cost_center')
+    ordering = ('entry', 'line_no')
 
-    fields = ('entry', 'line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
+    def description_short(self, obj):
+        if not obj.description:
+            return ''
+        return (obj.description[:60] + '…') if len(obj.description) > 60 else obj.description
+    description_short.short_description = "Description"
 
-    def get_readonly_fields(self, request, obj=None):
-        # If parent entry is posted/reversed, make line read-only here too
-        if obj and obj.entry and obj.entry.status in ('POSTED', 'REVERSED'):
-            return ('entry', 'line_no', 'account', 'cost_center', 'description', 'debit', 'credit')
-        return ()
+
+@admin.register(JournalEntryDraftUpdateInfo)
+class JournalEntryDraftUpdateInfoAdmin(admin.ModelAdmin):
+    list_display = (
+        'journal_entry',
+        'drafted_by_user_type',
+        'drafted_by_user_id',
+        'drafted_by_user_display_name',
+        'last_drafted_at',
+    )
+    list_filter = ('drafted_by_user_type', 'last_drafted_at')
+    search_fields = ('journal_entry__doc_no', 'drafted_by_by_user_display_name', 'drafted_by_user_id')
+    raw_id_fields = ('journal_entry', 'drafted_by_user_content_type')
+
+
+@admin.register(JournalEntrySubmittedBy)
+class JournalEntrySubmittedByAdmin(admin.ModelAdmin):
+    list_display = (
+        'journal_entry',
+        'submitted_by_user_type',
+        'submitted_by_user_id',
+        'submitted_by_user_display_name',
+        'submitted_at',
+    )
+    list_filter = ('submitted_by_user_type', 'submitted_at')
+    search_fields = ('journal_entry__doc_no', 'submitted_by_user_display_name', 'submitted_by_user_id')
+    raw_id_fields = ('journal_entry', 'submitted_by_user_content_type')

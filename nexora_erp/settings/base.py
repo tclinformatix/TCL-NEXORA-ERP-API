@@ -3,6 +3,7 @@ Django BASE settings for nexora_erp project.
 
 """
 import os
+import json
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -10,6 +11,20 @@ from dotenv import load_dotenv
 load_dotenv()
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+def _as_list(env_value: str | None):
+    """Accept JSON array or comma-separated string; return list[str]."""
+    if not env_value:
+        return []
+    env_value = env_value.strip()
+    try:
+        data = json.loads(env_value)
+        if isinstance(data, list):
+            return [str(x).strip() for x in data]
+    except json.JSONDecodeError:
+        pass
+    # fallback: comma-separated
+    return [x.strip() for x in env_value.split(",") if x.strip()]
 
 SECRET_KEY = os.environ.get('SECRET_KEY')
 
@@ -28,6 +43,8 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework.authtoken',
     'django_celery_beat',
+    'corsheaders',
+
     'audit',
     'authentication',
     'cost_center',
@@ -43,6 +60,7 @@ AUTHENTICATION_BACKENDS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -58,6 +76,33 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'nexora_erp.urls'
+
+CORS_ALLOW_ALL_ORIGINS = True
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Custom-Header"]
+
+# CORS Configuration
+CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_METHODS = [
+    'DELETE',
+    'GET',
+    'OPTIONS',
+    'PATCH',
+    'POST',
+    'PUT',
+]
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "accept-encoding",
+    "authorization",
+    "content-type",
+    "dnt",
+    "origin",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+    "HTTP_X_API_KEY",
+]
+
 
 TEMPLATES = [
     {
@@ -340,9 +385,14 @@ LOGGING_TIMEZONE = 'Asia/Dhaka'  # Use UTC for consistency across servers
 
 SERVICE_NAME = os.environ.get('SERVICE_NAME')
 SERVICE_AUTH_SECRET = os.environ.get('SERVICE_AUTH_SECRET')
+
+# CACHE TTLs and Timeouts (Seconds)
 AUTH_CACHE_TTL = int(os.environ.get('AUTH_CACHE_TTL'))
 AUTH_REQUEST_TIMEOUT = int(os.environ.get('AUTH_REQUEST_TIMEOUT'))
+PERMISSION_CACHE_TTL = 300
+PERMISSION_REQUEST_TIMEOUT = 10
+PERMISSION_CACHE_FALLBACK_TTL = 3600
+
 
 SYNC_NOTIFICATION_EMAIL = os.environ.get('SYNC_NOTIFICATION_EMAIL')
-
 FIXER_API_KEY=os.environ.get('FIXER_API_KEY')

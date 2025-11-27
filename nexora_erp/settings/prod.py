@@ -2,12 +2,18 @@
 Django PRODUCTION settings for nexora_erp project.
 """
 from .base import *
+from nexora_erp.settings.base import _as_list
 
 # DEBUG
 DEBUG = False
 
 # Hosts
 ALLOWED_HOSTS = ['*']
+
+# CORS Allowed origins for development
+_raw_cors=_as_list(os.getenv('PROD_CORS_ALLOWED_ORIGINS'))
+CORS_ALLOWED_ORIGINS = [h for h in _raw_cors if h]
+CORS_ALLOW_ALL_ORIGINS = True
 
 # WSGI APPLICATION
 WSGI_APPLICATION = 'nexora_erp.wsgi.application'
@@ -26,12 +32,23 @@ DATABASES = {
 
 # Cache Configuration
 CACHES = {
+        
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",
             "LOCATION": f"redis://:{os.environ.get('REDIS_SERVER_PASSWORD')}@{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/2",
-            "OPTIONS": {
-                "CLIENT_CLASS": "django_redis.client.DefaultClient",
-            }
+            'OPTIONS': {
+                'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+                'SOCKET_CONNECT_TIMEOUT': 5,
+                'SOCKET_TIMEOUT': 5,
+                'CONNECTION_POOL_KWARGS': {
+                    'max_connections': 50,
+                    'retry_on_timeout': True
+                },
+                'COMPRESSOR': 'django_redis.compressors.zlib.ZlibCompressor',
+                'SERIALIZER': 'django_redis.serializers.json.JSONSerializer',
+            },
+            'KEY_PREFIX': 'erp',
+            'TIMEOUT': 300,
         }
     }
 
