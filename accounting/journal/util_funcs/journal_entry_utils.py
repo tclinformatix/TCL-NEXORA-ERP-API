@@ -6,6 +6,7 @@ from dateutil import parser
 from audit.mixins import AuditLogMixin
 from ...models import Journal,JournalSequence
 from ...utility_funcs.utils import AccountingUtils
+import re
 
 import logging
 
