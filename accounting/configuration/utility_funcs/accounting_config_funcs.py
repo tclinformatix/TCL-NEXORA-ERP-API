@@ -62,7 +62,6 @@ class CompanyAccountingConfigUtils:
                 queryset = self.get_queryset()
             
             serializer = CompanyAccountingConfigSerializer(queryset, many=True)
-            print(serializer.data)
             return serializer.data
         except DatabaseError as e:
             logger.error(f"Database error fetching configs: {str(e)}", exc_info=True)
