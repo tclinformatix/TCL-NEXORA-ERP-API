@@ -1,7 +1,8 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
+from django.forms import ValidationError as DjangoValidationError
 from django.db import DatabaseError, IntegrityError
 
 from ...models import CompanyAccountingConfig
@@ -69,8 +70,14 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
         try:
             created_config = self.config_utils.create_config()
             return Response(created_config, status=status.HTTP_201_CREATED)
-        except ValidationError as e:
-            logger.warning(f"Validation error in create config: {str(e)}")
+        except DjangoValidationError as e:
+            logger.warning(f"Django Validation error in create config: {str(e)}")
+            return Response(
+                {"error": "Validation failed", "details": str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
+            logger.warning(f"DRF Validation error in create config: {str(e)}")
             return Response(
                 {"error": "Validation failed", "details": str(e)},
                 status=status.HTTP_400_BAD_REQUEST
@@ -100,7 +107,13 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
         try:
             updated_config = self.config_utils.update_config(pk=pk)
             return Response(updated_config, status=status.HTTP_200_OK)
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.warning(f"Django Validation error in create config: {str(e)}")
+            return Response(
+                {"error": "Validation failed", "details": str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in update config: {str(e)}")
             return Response(
                 {"error": "Validation failed", "details": str(e)},
@@ -134,7 +147,13 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 {"message": f"Accounting configuration with ID:{pk} deleted successfully."},
                 status=status.HTTP_200_OK
             )
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.warning(f"Django Validation error in create config: {str(e)}")
+            return Response(
+                {"error": "Validation failed", "details": str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in delete config: {str(e)}", exc_info=True)
             return Response(
                 {'error': str(e)},

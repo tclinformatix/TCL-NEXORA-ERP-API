@@ -1,5 +1,6 @@
 from django.db import DatabaseError, IntegrityError, transaction
-from django.forms import ValidationError
+from django.forms import ValidationError as DjangoValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
 import logging
 
 from accounting.models import Account, CompanyAccountingConfig
@@ -89,13 +90,13 @@ class CompanyAccountingConfigUtils:
                 from snapshot.models import CompanyModelSnapShot
                 company = CompanyModelSnapShot.objects.get(id=company_id)
             except CompanyModelSnapShot.DoesNotExist:
-                raise ValidationError(
+                raise DjangoValidationError(
                     f"Cannot fetch company with ID {company_id}."
                 )
             
             # Check if config already exists for this company
             if CompanyAccountingConfig.objects.filter(company=company).exists():
-                raise ValidationError(
+                raise DjangoValidationError(
                     f"Accounting configuration already exists for this company. "
                     f"Each company can have only one accounting configuration."
                 )
@@ -112,8 +113,11 @@ class CompanyAccountingConfigUtils:
                 instance=instance
             )
             return CompanyAccountingConfigSerializer(instance).data
-        except ValidationError as e:
+        except DjangoValidationError as e:
             logger.warning(f"Validation error creating config: {str(e)}")
+            raise
+        except DRFValidationError as e:
+            logger.warning(f"DRFValidation error creating config: {str(e)}")
             raise
         except IntegrityError as e:
             logger.error(f"Integrity error creating config: {str(e)}", exc_info=True)
@@ -154,8 +158,8 @@ class CompanyAccountingConfigUtils:
             return new_data
         except CompanyAccountingConfig.DoesNotExist:
             logger.warning(f"Config with ID {pk} does not exist.")
-            raise ValidationError(f"Accounting configuration with ID {pk} does not exist.")
-        except ValidationError as e:
+            raise DjangoValidationError(f"Accounting configuration with ID {pk} does not exist.")
+        except DjangoValidationError as e:
             logger.warning(f"Validation error updating config: {str(e)}")
             raise
         except IntegrityError as e:
@@ -177,7 +181,7 @@ class CompanyAccountingConfigUtils:
                 # Check if there are accounts associated
                 account_count = Account.objects.filter(company=instance.company).count()
                 if account_count > 0:
-                    raise ValidationError(
+                    raise DjangoValidationError(
                         f"Cannot delete configuration. There are {account_count} accounts "
                         f"associated with this company. Please delete all accounts first."
                     )
@@ -192,7 +196,7 @@ class CompanyAccountingConfigUtils:
                 logger.info(f"CompanyAccountingConfig deleted with ID: {pk}")
             except CompanyAccountingConfig.DoesNotExist:
                 logger.warning(f"Config with ID {pk} does not exist.")
-                raise ValidationError(f"Accounting configuration with ID {pk} does not exist.")
+                raise DjangoValidationError(f"Accounting configuration with ID {pk} does not exist.")
             except DatabaseError as e:
                 logger.error(f"Database error deleting config: {str(e)}", exc_info=True)
                 raise
