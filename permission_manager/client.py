@@ -471,7 +471,7 @@ class HRMPermissionClient:
         request_data = {'user_id': user_id}
         
         # Make request
-        response = cls._make_hrm_request('permission-check/get-user-companies/', request_data)
+        response = cls._make_hrm_request('permission-check/get-user-companies-locations/', request_data)
         
         if response is not None:
             companies_data = {

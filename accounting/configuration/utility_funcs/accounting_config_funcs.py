@@ -69,9 +69,9 @@ class CompanyAccountingConfigUtils:
     def get_configs(self):
         """Get all configs for user's company"""
         try:
-            user_company = self.accounting_utils.get_user_company()
-            if user_company:
-                queryset = self.get_queryset().filter(company=user_company)
+            user_companies = self.accounting_utils.get_user_company()
+            if user_companies:
+                queryset = self.get_queryset().filter(company__in=user_companies)
             else:
                 queryset = self.get_queryset()
 
