@@ -117,7 +117,7 @@ class CompanyAccountingConfigUtils:
             logger.warning(f"Validation error creating config: {str(e)}")
             raise
         except DRFValidationError as e:
-            logger.warning(f"DRFValidation error creating config: {str(e)}")
+            logger.warning(f"DRFValidation error creating config: {str(e.details)}")
             raise
         except IntegrityError as e:
             logger.error(f"Integrity error creating config: {str(e)}", exc_info=True)
@@ -163,7 +163,7 @@ class CompanyAccountingConfigUtils:
             logger.warning(f"Validation error updating config: {str(e)}")
             raise
         except DRFValidationError as e:
-            logger.warning(f"DRFValidation error updating config: {str(e)}")
+            logger.warning(f"DRFValidation error updating config: {str(e.details)}")
             raise
         except IntegrityError as e:
             logger.error(f"Integrity error updating config: {str(e)}", exc_info=True)
