@@ -167,7 +167,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in delete config: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error in delete config: {str(flatten_error(e))}", exc_info=True)
             return Response(
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
