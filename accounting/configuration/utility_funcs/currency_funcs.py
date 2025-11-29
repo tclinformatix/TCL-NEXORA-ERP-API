@@ -8,8 +8,8 @@ from ...models import Currency
 from ...serializers import CurrencySerializer
 from audit.models import CRUDLog
 from audit.mixins import AuditLogMixin
-from snapshot.models import CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotSerializer
+from system_manager.utils import PrivateUserData
 
 logger = logging.getLogger(__name__)
 
@@ -23,14 +23,11 @@ class CurrencyUtils:
     def utility_informations(self):
         informations={}
         try:
-            companies=CompanyModelSnapShot.objects.all()
+            companies=PrivateUserData.fetch_companies()
             informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
             return informations
-        except CompanyModelSnapShot.DoesNotExist:
-            logger.error(f"Error getting companies",exc_info=True)
-            raise
         except Exception as e:
-            logger.error(f"Error getting companies: {str(e)}",exc_info=True)
+            logger.error(f"Unexpected Error Occured: {str(e)}",exc_info=True)
 
     def get_user_company(self):
         try:

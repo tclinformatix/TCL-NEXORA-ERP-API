@@ -25,11 +25,8 @@ class FiscalPeriodUtils:
             fiscal_years = FiscalYear.objects.all().select_related('company')
             informations['fiscal_years']= FiscalYearSerializer(fiscal_years,many=True).data
             return informations
-        except FiscalYear.DoesNotExist:
-            logger.error(f"Error getting fiscal years",exc_info=True)
-            raise
         except Exception as e:
-            logger.error(f"Error getting fiscal years: {str(e)}",exc_info=True)
+            logger.error(f"Unexpected Error Occured: {str(e)}",exc_info=True)
 
     def get_user_company(self):
         try:

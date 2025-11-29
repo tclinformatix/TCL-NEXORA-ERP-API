@@ -7,7 +7,9 @@ from accounting.models import Account, CompanyAccountingConfig
 from audit.mixins import AuditLogMixin
 from ...utility_funcs.utils import AccountingUtils
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotSerializer
 from ...serializers import CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer
+from system_manager.utils import PrivateUserData
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +20,17 @@ class CompanyAccountingConfigUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
+
+    def utility_informations(self):
+        """Helper functions to fetch utility informations"""
+        informations = {}
+        try:
+            all_companies = PrivateUserData.fetch_companies()
+            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations: {str(e)}",exc_info=True)
+            raise
     
     def _get_user_tracking_data(self):
         """Helper method to get user tracking information"""
@@ -61,7 +74,7 @@ class CompanyAccountingConfigUtils:
                 queryset = self.get_queryset().filter(company=user_company)
             else:
                 queryset = self.get_queryset()
-            
+
             serializer = CompanyAccountingConfigSerializer(queryset, many=True)
             return serializer.data
         except DatabaseError as e:

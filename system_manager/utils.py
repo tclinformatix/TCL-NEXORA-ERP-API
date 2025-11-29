@@ -1,3 +1,5 @@
+from snapshot.models import CompanyModelSnapShot
+
 class PrivateUserData:
     def _get_client_ip(request):
         """Get client IP address from request"""
@@ -7,3 +9,8 @@ class PrivateUserData:
         else:
             ip = request.META.get('REMOTE_ADDR')
         return ip
+    
+    @staticmethod
+    def fetch_companies():
+
+        return CompanyModelSnapShot.objects.all()
