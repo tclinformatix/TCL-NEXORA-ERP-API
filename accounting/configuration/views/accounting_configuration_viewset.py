@@ -20,20 +20,6 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
     def config_utils(self):
         return CompanyAccountingConfigUtils(self.request)
     
-    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
-    def get_company_accounting_config_utility_information(self, request):
-
-        """Gets all utility informations needed"""
-        try:
-            utilities = self.config_utils.utility_informations()
-            return Response(utilities,status=status.HTTP_200_OK)
-        except Exception as e:
-            logger.error(f"Unexpected error fetching utility informations: {str(e)}")
-            return Response(
-                {"error": "Unexpected error fetching utility informations"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-    
     @action(detail=False, methods=['GET'], url_path='get-configs', permission_classes=[IsAuthenticated])
     def get_configs(self, request):
         """Get all accounting configurations for user's company"""

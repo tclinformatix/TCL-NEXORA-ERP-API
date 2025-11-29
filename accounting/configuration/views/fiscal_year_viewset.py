@@ -45,27 +45,6 @@ class FiscalYearViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False,methods=['GET'],url_path='utils')
-    def get_fiscal_year_utility_information(self,request,*args, **kwargs):
-        """
-        Retreive utility informations like:
-        Company Names, etc
-        """
-        try:
-            informations = self.fiscal_year_utils.utility_informations()
-            return Response(informations)
-        except DatabaseError as e:
-            logger.error(f"Database error in fetching fiscal years utility information: {str(e)}", exc_info=True)
-            return Response(
-                {"error": "Database error occurred while fetching fiscal years utility information"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-        except Exception as e:
-            logger.error(f"Unexpected error in fetching fiscal year utility information: {str(e)}", exc_info=True)
-            return Response(
-                {"error": "An unexpected error occurred"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
 
     @action(detail=False, methods=['POST'],url_path='create-fiscal-year', permission_classes=[IsAuthenticated])
     def create_fiscal_year(self, request, *args, **kwargs):
