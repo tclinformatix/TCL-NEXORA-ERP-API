@@ -162,6 +162,9 @@ class CompanyAccountingConfigUtils:
         except DjangoValidationError as e:
             logger.warning(f"Validation error updating config: {str(e)}")
             raise
+        except DRFValidationError as e:
+            logger.warning(f"DRFValidation error updating config: {str(e)}")
+            raise
         except IntegrityError as e:
             logger.error(f"Integrity error updating config: {str(e)}", exc_info=True)
             raise
