@@ -9,6 +9,7 @@ from ...models import CompanyAccountingConfig
 from ..utility_funcs.accounting_config_funcs import CompanyAccountingConfigUtils
 from authentication.permissions import IsAuthenticated
 import logging
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -71,15 +72,15 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             created_config = self.config_utils.create_config()
             return Response(created_config, status=status.HTTP_201_CREATED)
         except DjangoValidationError as e:
-            logger.warning(f"Django Validation error in create config: {str(e)}")
+            logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": "Validation failed", "details": str(flatten_error(e))},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.warning(f"DRF Validation error in create config: {str(e)}")
+            logger.warning(f"DRF Validation error in create config: {str(flatten_error(e))}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": "DRF Validation failed", "details": str(flatten_error(e))},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -108,15 +109,15 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             updated_config = self.config_utils.update_config(pk=pk)
             return Response(updated_config, status=status.HTTP_200_OK)
         except DjangoValidationError as e:
-            logger.warning(f"Django Validation error in create config: {str(e)}")
+            logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": "Validation failed", "details": str(flatten_error(e))},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in update config: {str(e)}")
+            logger.error(f"DRF Validation error in update config: {str(flatten_error(e))}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": "DRF Validation failed", "details": str(flatten_error(e))},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -148,15 +149,15 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.warning(f"Django Validation error in create config: {str(e)}")
+            logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": "Validation failed", "details": str(flatten_error(e))},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in delete config: {str(e)}", exc_info=True)
+            logger.error(f"DRF Validation error in delete config: {str(flatten_error(e))}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': str(flatten_error(e))},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
