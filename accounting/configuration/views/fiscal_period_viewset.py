@@ -56,7 +56,7 @@ class FiscalPeriodViewSet(BaseViewSet):
         except ValidationError as e:
             logger.warning(f"Validation error in create fiscal period: {str(e)}")
             return Response(
-                {"error": "Validation failed", "details": e.detail},
+                {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -86,7 +86,7 @@ class FiscalPeriodViewSet(BaseViewSet):
         except ValidationError as e:
             logger.error(f"Validation error in update fiscal period: {str(e)}")
             return Response(
-                {"error": "Validation failed", "details": e.detail},
+                {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:

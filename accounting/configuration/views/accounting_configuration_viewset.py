@@ -74,13 +74,13 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
         except DjangoValidationError as e:
             logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
-                {"error": "Validation failed", "details": str(flatten_error(e))},
+                {"error": f"Validation failed: {str(flatten_error(e))}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
             logger.warning(f"DRF Validation error in create config: {str(flatten_error(e))}")
             return Response(
-                {"error": "DRF Validation failed", "details": str(flatten_error(e))},
+                {"error": f"Validation failed: {str(flatten_error(e))}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -111,13 +111,13 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
         except DjangoValidationError as e:
             logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
-                {"error": "Validation failed", "details": str(flatten_error(e))},
+                {"error": f"Validation failed: {str(flatten_error(e))}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
             logger.error(f"DRF Validation error in update config: {str(flatten_error(e))}")
             return Response(
-                {"error": "DRF Validation failed", "details": str(flatten_error(e))},
+                {"error": f"Validation failed: {str(flatten_error(e))}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -151,7 +151,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
         except DjangoValidationError as e:
             logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
-                {"error": "Validation failed", "details": str(flatten_error(e))},
+                {"error": f"Validation failed: {str(flatten_error(e))}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
