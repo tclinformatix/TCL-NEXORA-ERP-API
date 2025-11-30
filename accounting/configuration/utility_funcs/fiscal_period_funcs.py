@@ -48,8 +48,10 @@ class FiscalPeriodUtils:
             user_companies = self.get_user_company()[1]
             if user_companies:
                 queryset = self.queryset.filter(fiscal_year__company__in=user_companies)
-            else:
-                queryset = self.queryset
+            
+            company_id = self.request.query_params.get('company_id',None)
+            if company_id:
+                queryset = self.queryset.filter(fiscal_year__company__reference_id=company_id)
 
             serializer = FiscalPeriodSerializer(queryset, many=True)
             return serializer.data
