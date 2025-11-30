@@ -26,8 +26,6 @@ class CompanyAccountingConfigUtils:
         informations = {}
         try:
             all_companies = self.accounting_utils.get_user_company()[1]
-            if not all_companies:
-                all_companies = CompanyModelSnapShot.objects.all()
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             return informations
         except Exception as e:
@@ -71,7 +69,7 @@ class CompanyAccountingConfigUtils:
     def get_configs(self):
         """Get all configs for user's company"""
         try:
-            user_companies = self.accounting_utils.get_user_company()[1]
+            user_companies = self.accounting_utils.get_user_company()[1]      
             if user_companies:
                 queryset = self.get_queryset().filter(company__in=user_companies)
             

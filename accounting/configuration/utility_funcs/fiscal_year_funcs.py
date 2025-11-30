@@ -29,31 +29,14 @@ class FiscalYearUtils:
         informations={}
         try:
             companies=self.accounting_utils.get_user_company()[1]
-            if not companies:
-                companies = CompanyModelSnapShot.objects.all()
             informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
             return informations
         except Exception as e:
             logger.error(f"Unexpected Error Occured: {str(e)}",exc_info=True)
 
-    def get_user_company(self):
-        try:
-            user = self.request.user
-
-            if getattr(user, 'is_superuser', False):
-                return None  # Superusers have access to all companies
-
-            if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_company(user)[0]
-
-            return None  # For other user types, no specific company
-        except Exception as e:
-            logger.error(f"Error getting user company: {str(e)}", exc_info=True)
-            raise
-
     def get_all_fiscal_years(self):
         try:
-            user_companies = self.get_user_company()[1]
+            user_companies = self.accounting_utils.get_user_company()[1]
             if user_companies:
                 queryset = self.queryset.filter(company__in=user_companies)
             

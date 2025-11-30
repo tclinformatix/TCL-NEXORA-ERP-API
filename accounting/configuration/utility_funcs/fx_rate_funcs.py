@@ -12,7 +12,8 @@ logger=logging.getLogger(__name__)
 class FxRateUtils:
     def __init__(self,request):
         self.request=request
-        
+        self.accounting_utils = AccountingUtils(self.request)
+
     queryset=FxRate.objects.all().select_related('company')
     audit_logger=AuditLogMixin()
     
@@ -103,8 +104,7 @@ class FxRateUtils:
     
     def get_fxRates(self):
         try:
-            accounting_utils=AccountingUtils(self.request)
-            user_companies = accounting_utils.get_user_company()[1]
+            user_companies = self.accounting_utils.get_user_company()[1]
             if user_companies:
                 queryset = self.queryset.filter(company__in=user_companies)
             

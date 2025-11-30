@@ -65,8 +65,6 @@ class AccountUtils:
             user_companies = self.accounting_utils.get_user_company()[1]
             if user_companies:
                 queryset = self.get_queryset().filter(company__in=user_companies)
-            else:
-                queryset = self.get_queryset()
             
             # Apply additional filters
             if filters:

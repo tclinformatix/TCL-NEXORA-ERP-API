@@ -26,8 +26,6 @@ class CurrencyUtils:
         informations={}
         try:
             companies= self.accounting_utils.get_user_company()[1]
-            if not companies:
-                companies = CompanyModelSnapShot.objects.all()
             informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
             return informations
         except Exception as e:

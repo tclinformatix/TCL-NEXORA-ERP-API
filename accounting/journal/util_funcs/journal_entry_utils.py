@@ -136,6 +136,8 @@ class JournalEntryUtils:
             raise ValidationError("Invalid tx_year. Provide a 4-digit year (e.g., 2025).")
 
         user_company = self.accounting_utils.get_user_company()[0]
+        if not user_company:
+            raise ValidationError("User company not found.")
         
         if journal.company.id != getattr(user_company, "id", None):
             raise ValidationError("Journal does not belong to the current user's company.")

@@ -25,13 +25,14 @@ class AccountingUtils:
         '''
         try:
             user = self.request.user
+            all_companies = CompanyModelSnapShot.objects.all()
             if getattr(user, 'is_superuser', False):
-                return (None,None)  # Superusers have access to all companies
+                return (None,all_companies)  # Superusers have access to all companies
 
             if UserHandler.is_HRM_USER(user):
                 return UserHandler.get_HRM_user_company(user)
 
-            return (None,None)  # For other user types, no specific company
+            return (None,all_companies)  # For other user types, no specific company
         except Exception as e:
             logger.error(f"Error getting user company: {str(e)}", exc_info=True)
             raise
