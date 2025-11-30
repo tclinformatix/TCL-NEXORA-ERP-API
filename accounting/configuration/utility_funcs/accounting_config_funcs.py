@@ -73,9 +73,9 @@ class CompanyAccountingConfigUtils:
             if user_companies:
                 queryset = self.get_queryset().filter(company__in=user_companies)
             
-            company_id = self.request.query_params.get('company_id',None)
-            if company_id:
-                queryset = self.get_queryset().filter(company__reference_id= company_id)
+            company_uuid = self.request.query_params.get('company_uuid',None)
+            if company_uuid:
+                queryset = self.get_queryset().filter(company__id= company_uuid)
 
             serializer = CompanyAccountingConfigSerializer(queryset, many=True)
             return serializer.data
