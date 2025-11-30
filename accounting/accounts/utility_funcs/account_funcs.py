@@ -170,6 +170,8 @@ class AccountUtils:
         """Update existing account"""
         try:
             user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise ValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company__in=user_company)
             old_data = AccountDetailSerializer(instance).data
             
@@ -251,6 +253,8 @@ class AccountUtils:
         with transaction.atomic():
             try:
                 user_company = self.accounting_utils.get_user_company()[0]
+                if not user_company:
+                    raise ValidationError("User company context is required")
                 instance = self.get_queryset().get(pk=pk, company=user_company)
                 
                 # Check if account can be deleted
@@ -283,6 +287,8 @@ class AccountUtils:
         """Get account with full hierarchy path"""
         try:
             user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise ValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
             
             # Get the full path using model method
@@ -311,6 +317,8 @@ class AccountUtils:
         """Get all descendants of an account"""
         try:
             user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise ValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
             
             # Get descendants using model method

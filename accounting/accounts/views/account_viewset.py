@@ -422,6 +422,8 @@ class AccountViewSet(viewsets.ViewSet):
             display_name = getattr(user, 'get_full_name', lambda: user.username)() if hasattr(user, 'get_full_name') else user.username
             
             user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise ValidationError("User company context is required")
             
             coa_sync = COASyncUtils(request)
             result = coa_sync.create_coa_for_new_entity(
@@ -479,6 +481,8 @@ class AccountViewSet(viewsets.ViewSet):
                 )
             
             user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise ValidationError("User company context is required")
             entity_instance = self._get_entity_instance(entity_type, entity_id)
             
             if not entity_instance:
@@ -540,6 +544,8 @@ class AccountViewSet(viewsets.ViewSet):
                 )
             
             user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise ValidationError("User company context is required")
             
             coa_sync = COASyncUtils(request)
             status_info = coa_sync.get_coa_sync_status(

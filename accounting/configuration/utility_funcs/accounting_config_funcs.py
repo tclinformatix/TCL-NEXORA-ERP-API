@@ -26,6 +26,8 @@ class CompanyAccountingConfigUtils:
         informations = {}
         try:
             all_companies = self.accounting_utils.get_user_company()[1]
+            if not all_companies:
+                all_companies = CompanyModelSnapShot.objects.all()
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             return informations
         except Exception as e:

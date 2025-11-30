@@ -8,6 +8,7 @@ from ...models import Currency
 from ...serializers import CurrencySerializer
 from audit.models import CRUDLog
 from audit.mixins import AuditLogMixin
+from snapshot.models import CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotSerializer
 from ...utility_funcs.utils import AccountingUtils
 
@@ -24,8 +25,9 @@ class CurrencyUtils:
     def utility_informations(self):
         informations={}
         try:
-
             companies= self.accounting_utils.get_user_company()[1]
+            if not companies:
+                companies = CompanyModelSnapShot.objects.all()
             informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
             return informations
         except Exception as e:
