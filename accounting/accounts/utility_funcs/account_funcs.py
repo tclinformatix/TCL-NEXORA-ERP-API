@@ -62,9 +62,9 @@ class AccountUtils:
     def get_accounts(self, filters=None):
         """Get all accounts for user's company with optional filters"""
         try:
-            user_company = self.accounting_utils.get_user_company()
-            if user_company:
-                queryset = self.get_queryset().filter(company=user_company)
+            user_companies = self.accounting_utils.get_user_company()
+            if user_companies:
+                queryset = self.get_queryset().filter(company__in=user_companies)
             else:
                 queryset = self.get_queryset()
             
@@ -115,8 +115,8 @@ class AccountUtils:
     def create_account(self):
         """Create new account"""
         try:
-            user_company = self.accounting_utils.get_user_company()
-            if not user_company:
+            user_companies = self.accounting_utils.get_user_company()
+            if not user_companies:
                 raise ValidationError("User company context is required")
             
             data = self.request.data.copy()
@@ -127,7 +127,7 @@ class AccountUtils:
             
             serializer = AccountCreateUpdateSerializer(
                 data=data, 
-                context={'company': user_company, 'request': self.request}
+                context={'company': user_companies, 'request': self.request}
             )
             serializer.is_valid(raise_exception=True)
             

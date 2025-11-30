@@ -237,8 +237,11 @@ class UserHandler:
         
         try:
             for _ in company_ids:
-                companies.append(CompanyModelSnapShot.objects.get(reference_id=_,reference_source='hrm'))
-        except CompanyModelSnapShot.DoesNotExist:
+                try:
+                    companies.append(CompanyModelSnapShot.objects.get(reference_id=_,reference_source='hrm'))
+                except CompanyModelSnapShot.DoesNotExist:
+                    continue
+        except Exception as e:
             companies = None
         
         return companies
