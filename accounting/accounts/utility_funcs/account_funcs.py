@@ -62,7 +62,7 @@ class AccountUtils:
     def get_accounts(self, filters=None):
         """Get all accounts for user's company with optional filters"""
         try:
-            user_companies = self.accounting_utils.get_user_company()
+            user_companies = self.accounting_utils.get_user_company()[1]
             if user_companies:
                 queryset = self.get_queryset().filter(company__in=user_companies)
             else:
@@ -115,8 +115,8 @@ class AccountUtils:
     def create_account(self):
         """Create new account"""
         try:
-            user_companies = self.accounting_utils.get_user_company()
-            if not user_companies:
+            user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
                 raise ValidationError("User company context is required")
             
             data = self.request.data.copy()
@@ -127,7 +127,7 @@ class AccountUtils:
             
             serializer = AccountCreateUpdateSerializer(
                 data=data, 
-                context={'company': user_companies, 'request': self.request}
+                context={'company': user_company, 'request': self.request}
             )
             serializer.is_valid(raise_exception=True)
             
@@ -169,8 +169,8 @@ class AccountUtils:
     def update_account(self, pk):
         """Update existing account"""
         try:
-            user_company = self.accounting_utils.get_user_company()
-            instance = self.get_queryset().get(pk=pk, company=user_company)
+            user_company = self.accounting_utils.get_user_company()[0]
+            instance = self.get_queryset().get(pk=pk, company__in=user_company)
             old_data = AccountDetailSerializer(instance).data
             
             serializer = AccountCreateUpdateSerializer(
@@ -250,7 +250,7 @@ class AccountUtils:
         """Delete account with safety checks"""
         with transaction.atomic():
             try:
-                user_company = self.accounting_utils.get_user_company()
+                user_company = self.accounting_utils.get_user_company()[0]
                 instance = self.get_queryset().get(pk=pk, company=user_company)
                 
                 # Check if account can be deleted
@@ -282,7 +282,7 @@ class AccountUtils:
     def get_account_hierarchy(self, pk):
         """Get account with full hierarchy path"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             instance = self.get_queryset().get(pk=pk, company=user_company)
             
             # Get the full path using model method
@@ -310,7 +310,7 @@ class AccountUtils:
     def get_account_descendants(self, pk):
         """Get all descendants of an account"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             instance = self.get_queryset().get(pk=pk, company=user_company)
             
             # Get descendants using model method
@@ -332,7 +332,7 @@ class AccountUtils:
     def get_account_tree(self, filters=None):
         """Get complete chart of accounts tree structure"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
                 raise ValidationError("User company context is required")
             
@@ -370,7 +370,7 @@ class AccountUtils:
     def get_account_tree_detailed(self, filters=None):
         """Get complete chart of accounts tree with detailed information"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
                 raise ValidationError("User company context is required")
             
@@ -536,7 +536,7 @@ class AccountUtils:
     def get_mother_coa_accounts(self):
         """Get all mother COA accounts"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
                 raise ValidationError("User company context is required")
             
@@ -556,7 +556,7 @@ class AccountUtils:
     def get_coa_by_entity(self, entity_type, entity_id):
         """Get all accounts for a specific entity"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
                 raise ValidationError("User company context is required")
             

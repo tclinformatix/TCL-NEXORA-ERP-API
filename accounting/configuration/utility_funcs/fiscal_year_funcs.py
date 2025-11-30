@@ -10,7 +10,7 @@ from audit.models import CRUDLog
 from audit.mixins import AuditLogMixin
 from snapshot.serializers import CompanyModelSnapshotSerializer
 from audit.utils import _format_field_name,_format_change_display
-from system_manager.utils import PrivateUserData
+from ...utility_funcs.utils import AccountingUtils
 
 
 logger = logging.getLogger(__name__)
@@ -19,6 +19,7 @@ class FiscalYearUtils:
     
     def __init__(self, request):
         self.request = request
+        self.accounting_utils = AccountingUtils(self.request)
 
     queryset = FiscalYear.objects.all().select_related('company')
     audit_logger = AuditLogMixin()
@@ -26,7 +27,7 @@ class FiscalYearUtils:
     def utility_informations(self):
         informations={}
         try:
-            companies=PrivateUserData.fetch_companies()
+            companies=self.accounting_utils.get_user_company()[1]
             informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
             return informations
         except Exception as e:
@@ -40,7 +41,7 @@ class FiscalYearUtils:
                 return None  # Superusers have access to all companies
 
             if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_company(user)
+                return UserHandler.get_HRM_user_company(user)[0]
 
             return None  # For other user types, no specific company
         except Exception as e:
@@ -49,9 +50,9 @@ class FiscalYearUtils:
 
     def get_all_fiscal_years(self):
         try:
-            user_company = self.get_user_company()
-            if user_company:
-                queryset = self.queryset.filter(company=user_company)
+            user_companies = self.get_user_company()[1]
+            if user_companies:
+                queryset = self.queryset.filter(company__in=user_companies)
             else:
                 queryset = self.queryset
 

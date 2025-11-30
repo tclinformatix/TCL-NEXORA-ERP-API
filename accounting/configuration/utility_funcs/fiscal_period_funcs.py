@@ -36,7 +36,7 @@ class FiscalPeriodUtils:
                 return None  # Superusers have access to all companies
 
             if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_company(user)
+                return UserHandler.get_HRM_user_company(user)[0]
 
             return None  # For other user types, no specific company
         except Exception as e:
@@ -45,9 +45,9 @@ class FiscalPeriodUtils:
 
     def get_all_fiscal_periods(self):
         try:
-            user_company = self.get_user_company()
-            if user_company:
-                queryset = self.queryset.filter(fiscal_year__company=user_company)
+            user_companies = self.get_user_company()[1]
+            if user_companies:
+                queryset = self.queryset.filter(fiscal_year__company__in=user_companies)
             else:
                 queryset = self.queryset
 

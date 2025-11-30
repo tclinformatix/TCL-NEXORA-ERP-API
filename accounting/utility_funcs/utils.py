@@ -9,6 +9,19 @@ class AccountingUtils:
         self.request=request
     
     def get_user_company(self):
+        '''
+        Returns:
+
+        -None if superuser of ERP or super user of HRM
+
+        OR
+
+        
+        -A tuple of
+            -user_company
+            -user_permission_companies
+        
+        '''
         try:
             user = self.request.user
 

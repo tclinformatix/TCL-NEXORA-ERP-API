@@ -104,9 +104,9 @@ class FxRateUtils:
     def get_fxRates(self):
         try:
             accounting_utils=AccountingUtils(self.request)
-            user_company = accounting_utils.get_user_company()
-            if user_company:
-                queryset = self.queryset.filter(company=user_company)
+            user_companies = accounting_utils.get_user_company()[1]
+            if user_companies:
+                queryset = self.queryset.filter(company__in=user_companies)
             else:
                 queryset = self.queryset
 

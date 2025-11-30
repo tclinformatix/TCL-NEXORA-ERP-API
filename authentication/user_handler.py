@@ -224,7 +224,8 @@ class UserHandler:
         Returns:
             List of companies instance or None
         """
-        companies = []
+        user_permission_companies = []
+        user_company = None
         if not UserHandler.is_HRM_USER(user):
             return None
         
@@ -238,13 +239,17 @@ class UserHandler:
         try:
             for _ in company_ids:
                 try:
-                    companies.append(CompanyModelSnapShot.objects.get(reference_id=_,reference_source='hrm'))
+                    comp = CompanyModelSnapShot.objects.get(reference_id=_,reference_source='hrm')
+                    if comp.reference_id == user.company_reference_id:
+                        user_company = comp
+                    user_permission_companies.append(comp)
                 except CompanyModelSnapShot.DoesNotExist:
                     continue
         except Exception as e:
-            companies = None
+            user_permission_companies = []
+            user_company = None
         
-        return companies
+        return (user_company,user_permission_companies)
     
     @staticmethod
     def is_django_auth_user(user):
