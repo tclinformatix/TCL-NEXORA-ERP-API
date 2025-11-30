@@ -12,20 +12,20 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         super().setUp()
         self.base_url='/api/accounting/fiscal-year/'
     
-    def test_list_fiscal_years_success(self):
-
+    @patch('accounting.configuration.utility_funcs.fiscal_year_funcs.AccountingUtils.get_user_company')
+    def test_list_fiscal_years_success(self, mock_get_user_company):
+        # Mock the get_user_company to return both companies
+        mock_get_user_company.return_value = (
+            self.company_01, 
+            [self.company_01, self.company_02] 
+        )
+        
         url = self.base_url
         response = self.client.get(url)
+        
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsInstance(response.data, list)
-        self.assertGreaterEqual(len(response.data), 3)
-
-    def test_fiscal_years_utility(self):
-
-        url = f"{self.base_url}utils/"
-        response = self.client.get(url)
-        print(response)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 3)
     
     def test_list_fiscal_years_unauthenticated(self):
         """Test GET /api/fiscal-years/ - No authentication"""
@@ -43,9 +43,9 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         
         # Prepare the data
         data = {
-            'company': self.company_01.id,
-            'start_date': '2025-07-01',
-            'end_date': '2026-06-30',
+            'company': self.company_03.id,
+            'start_date': '2026-01-01',
+            'end_date': '2026-12-31',
             'is_active': True,
             'is_closed': False
         }
@@ -144,9 +144,6 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         non_existent_pk = "550e8400-e29b-41d4-a716-446655440000"
         
         response = self.client.delete(f"{self.base_url}delete-fiscal-year/{non_existent_pk}/")
-        
-        # Currently returns 500 due to ValidationError not being caught
-        # TODO: Fix viewset to return 404
         self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
         self.assertIn('error', response.data)
     

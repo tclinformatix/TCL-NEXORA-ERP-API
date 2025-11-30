@@ -36,6 +36,7 @@ class FiscalYearUtils:
 
     def get_all_fiscal_years(self):
         try:
+            queryset = self.queryset
             user_companies = self.accounting_utils.get_user_company()[1]
             if user_companies:
                 queryset = self.queryset.filter(company__in=user_companies)

@@ -23,28 +23,33 @@ class TestBaseDatabase(APITestCase):
             reference_id="2",
             company_name="ABC Industries Ltd",
         )
+
+        self.company_03 = CompanyModelSnapShot.objects.create(
+            reference_id="1",
+            company_name="XYZ Industries Ltd",
+        )
         
         # Create test fiscal years
         self.fiscal_year_01 = FiscalYear.objects.create(
             company=self.company_01,
-            start_date=date(2024, 7, 1),
-            end_date=date(2025, 6, 30),
+            start_date=date(2024, 1, 1),
+            end_date=date(2024, 12, 31),
             is_active=True,
             is_closed=False
         )
         
         self.fiscal_year_02 = FiscalYear.objects.create(
             company=self.company_01,
-            start_date=date(2023, 7, 1),
-            end_date=date(2024, 6, 30),
+            start_date=date(2023, 1, 1),
+            end_date=date(2023, 12, 31),
             is_active=False,
             is_closed=True
         )
         
         self.fiscal_year_03 = FiscalYear.objects.create(
             company=self.company_02,
-            start_date=date(2024, 7, 1),
-            end_date=date(2025, 6, 30),
+            start_date=date(2025, 1, 1),
+            end_date=date(2025, 12, 31),
             is_active=True,
             is_closed=False
         )
@@ -52,16 +57,16 @@ class TestBaseDatabase(APITestCase):
         self.fiscal_period_01 = FiscalPeriod.objects.create(
             fiscal_year = self.fiscal_year_01,
             name = 'Test Fiscal Period 01',
-            start_date = "2025-01-01",
-            end_date = "2025-12-31",
+            start_date = "2024-09-01",
+            end_date = "2024-10-31",
             status="OPEN"
         )
         
         # Mock user data returned by HRM
         self.mock_user_data = {
             'user_id': 123,
-            'username': 'test_user',
-            'email': 'test@example.com',
+            'username': '123',
+            'email': '213@example.com',
             'company_id': 1,
             'company_name': 'Tanvir Constructions Ltd',
         }
