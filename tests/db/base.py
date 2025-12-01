@@ -70,6 +70,11 @@ class TestBaseDatabase(APITestCase):
             'company_id': 1,
             'company_name': 'Tanvir Constructions Ltd',
         }
+
+        self.mock_get_user_company = (
+            self.company_01, 
+            [self.company_01, self.company_02]
+        )
         
         # Configure mock to return user data
         self.mock_validate_token.return_value = self.mock_user_data
