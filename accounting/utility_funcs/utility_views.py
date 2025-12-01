@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from authentication.permissions import (IsAuthenticated)
 import logging
+from ..accounts.utility_funcs.account_funcs import AccountUtils
 
 logger=logging.getLogger(__name__)
 class AccountingUtilityViewset(viewsets.ViewSet):
@@ -12,8 +13,11 @@ class AccountingUtilityViewset(viewsets.ViewSet):
     def accounting_config_utils(self):
         return CompanyAccountingConfigUtils(self.request)
     
+    @property
+    def account_utils(self):
+        return AccountUtils(self.request)
     
-    @action(detail=False,methods=['GET'],url_path='utils',permission_classes=[IsAuthenticated])
+    @action(detail=False,methods=['GET'],url_path='accounting-configuration/utils',permission_classes=[IsAuthenticated])
     def get_accounting_configuration_utility_informations(self,request):
         try:
             informations=self.accounting_config_utils.utility_informations()
@@ -21,6 +25,15 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching accounting config utility informations: {str(e)}",exc_info=True)
             return Response({'error':"Error while fetching accounting config utility informations!"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+        
     
+    @action(detail=False,methods=['GET'],url_path='account/utils',permission_classes=[IsAuthenticated])
+    def get_account_utility_informations(self,request):
+        try:
+            informations=self.account_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching account utility informations: {str(e)}",exc_info=True)
+            return Response({'error':"Error while fetching account utility informations!"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
 
  

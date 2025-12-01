@@ -3,15 +3,15 @@ from rest_framework.exceptions import ValidationError as DRFValidationError
 from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 
-from accounting.models import Account, CompanyAccountingConfig
+from accounting.models import Account
 from audit.mixins import AuditLogMixin
-from audit.utils import UserTypeHandler
 from ...utility_funcs.utils import AccountingUtils
 from ...serializers import (
     AccountListSerializer,
     AccountDetailSerializer,
     AccountCreateUpdateSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,19 @@ class AccountUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
+
+    def utility_informations(self):
+        """Helper functions to fetch utility informations"""
+        informations = {}
+        try:
+            all_companies = self.accounting_utils.get_user_company()[1]
+            all_account_types = list(map(lambda x: x[1], Account.ACCOUNT_TYPES))
+            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            informations['account_types'] = all_account_types
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from AccountUtils: {str(e)}",exc_info=True)
+            raise
     
     def _get_user_tracking_data(self):
         """Helper method to get user tracking information"""

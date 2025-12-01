@@ -32,7 +32,7 @@ class CompanyAccountingConfigUtils:
             informations['fiscal_years'] = fiscal_years_data
             return informations
         except Exception as e:
-            logger.error(f"Error getting Utility Informations: {str(e)}",exc_info=True)
+            logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils: {str(e)}",exc_info=True)
             raise
     
     def _get_user_tracking_data(self):
