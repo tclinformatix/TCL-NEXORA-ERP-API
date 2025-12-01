@@ -13,14 +13,14 @@ class AccountingUtils:
         '''
         Returns:
 
-        -None if superuser of ERP or super user of HRM
+        -(None, All CompanyModelSnapshot) if superuser of ERP or super user of HRM
 
         OR
 
-
-        -A tuple of
-            -user_company
-            -user_permission_companies
+        -(user_company,[user_permission_companies])
+            where   
+                - user_company is the company of the user
+                - [user_permission_companies] is the list of companies user is allowed to view through provided permission.
         
         '''
         try:
