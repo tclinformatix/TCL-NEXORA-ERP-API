@@ -20,7 +20,7 @@ class FiscalYearUtils:
     
     def __init__(self, request):
         self.request = request
-        self.accounting_utils = AccountingUtils(self.request)
+        self.accounting_utils = AccountingUtils(request)
 
     queryset = FiscalYear.objects.all().select_related('company')
     audit_logger = AuditLogMixin()

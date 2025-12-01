@@ -17,7 +17,7 @@ class FiscalPeriodUtils:
     
     def __init__(self, request):
         self.request = request
-        self.accounting_utils = AccountingUtils(self.request)
+        self.accounting_utils = AccountingUtils(request)
 
     queryset = FiscalPeriod.objects.all()
     audit_logger = AuditLogMixin()

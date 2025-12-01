@@ -12,6 +12,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
     def accounting_config_utils(self):
         return CompanyAccountingConfigUtils(self.request)
     
+    
     @action(detail=False,methods=['GET'],url_path='utils',permission_classes=[IsAuthenticated])
     def get_accounting_configuration_utility_informations(self,request):
         try:
@@ -20,4 +21,6 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching accounting config utility informations: {str(e)}",exc_info=True)
             return Response({'error':"Error while fetching accounting config utility informations!"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+    
+
  

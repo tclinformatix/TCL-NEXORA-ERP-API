@@ -136,7 +136,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False, methods=['PUT'], url_path='update-account/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PUT'], url_path='update-account', permission_classes=[IsAuthenticated])
     def update_account(self,request,pk=None):
         """Update existing account"""
         try:
@@ -173,7 +173,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False, methods=['DELETE'], url_path='delete-account', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['DELETE'], url_path='delete-account', permission_classes=[IsAuthenticated])
     def delete_account(self, request, pk=None):
         """Delete account (checks for children before deleting)"""
         try:

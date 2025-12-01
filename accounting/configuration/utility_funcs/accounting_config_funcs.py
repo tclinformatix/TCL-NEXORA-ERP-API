@@ -6,10 +6,10 @@ import logging
 from accounting.models import Account, CompanyAccountingConfig
 from audit.mixins import AuditLogMixin
 from ...utility_funcs.utils import AccountingUtils
-from snapshot.models import CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotSerializer
-from ...serializers import CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer
-from system_manager.utils import PrivateUserData
+from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,
+                            FiscalYearSerializer)
+from ..utility_funcs.fiscal_year_funcs import FiscalYearUtils
 
 logger = logging.getLogger(__name__)
 
@@ -20,13 +20,16 @@ class CompanyAccountingConfigUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
+        self.fiscal_year_utils = FiscalYearUtils(request)
 
     def utility_informations(self):
         """Helper functions to fetch utility informations"""
         informations = {}
         try:
             all_companies = self.accounting_utils.get_user_company()[1]
+            fiscal_years = self.fiscal_year_utils.get_all_fiscal_years()
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            informations['fiscal_years'] = FiscalYearSerializer(fiscal_years,many=True).data
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations: {str(e)}",exc_info=True)
