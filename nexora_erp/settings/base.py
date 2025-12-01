@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     'accounting',
     'business_company',
     'sync_consumer',
+    'project_management',
 ]
 
 AUTHENTICATION_BACKENDS = [
