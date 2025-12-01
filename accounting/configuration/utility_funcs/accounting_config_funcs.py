@@ -27,9 +27,9 @@ class CompanyAccountingConfigUtils:
         informations = {}
         try:
             all_companies = self.accounting_utils.get_user_company()[1]
-            fiscal_years = self.fiscal_year_utils.get_all_fiscal_years()
+            fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years()
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
-            informations['fiscal_years'] = FiscalYearSerializer(fiscal_years,many=True).data
+            informations['fiscal_years'] = fiscal_years_data
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations: {str(e)}",exc_info=True)
