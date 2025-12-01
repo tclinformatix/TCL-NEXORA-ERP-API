@@ -12,6 +12,8 @@ class AccountingUtils:
     def get_user_company(self):
         '''
         Returns:
+        - A tuple of where first value is the Company of the user, and second is the
+        list of companies the user is allowed to view (including user's company)
 
         -(None, All CompanyModelSnapshot) if superuser of ERP or super user of HRM
 
