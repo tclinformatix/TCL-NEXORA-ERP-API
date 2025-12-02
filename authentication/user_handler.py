@@ -1,5 +1,6 @@
 from django.contrib.contenttypes.models import ContentType
 from snapshot.models import CompanyModelSnapShot
+from permission_manager.client import HRMPermissionClient
 
 class UserHandler:
     # User type constants
@@ -215,24 +216,40 @@ class UserHandler:
     @staticmethod
     def get_HRM_user_company(user):
         """
-        Get the company associated with an HRM user
+        Get the companies associated with an HRM user
         
         Args:
             user: User instance
             
         Returns:
-            Company instance or None
+            List of companies instance or None
         """
+        user_permission_companies = []
+        user_company = None
         if not UserHandler.is_HRM_USER(user):
             return None
         
-        # get user company
+        # get user companies
         try:
-            company=CompanyModelSnapShot.objects.get(reference_id=user.company_reference_id,reference_source='hrm')
-        except CompanyModelSnapShot.DoesNotExist:
-            company=None
+            hrm_permission = HRMPermissionClient()
+            company_ids = hrm_permission.get_user_companies_and_locations(user.username).get('company_ids')
+        except:
+            company_ids = None
         
-        return company
+        try:
+            for _ in company_ids:
+                try:
+                    comp = CompanyModelSnapShot.objects.get(reference_id=_,reference_source='hrm')
+                    if comp.reference_id == user.company_reference_id:
+                        user_company = comp
+                    user_permission_companies.append(comp)
+                except CompanyModelSnapShot.DoesNotExist:
+                    continue
+        except Exception as e:
+            user_permission_companies = []
+            user_company = None
+        
+        return (user_company,user_permission_companies)
     
     @staticmethod
     def is_django_auth_user(user):

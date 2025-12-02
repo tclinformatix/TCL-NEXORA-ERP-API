@@ -1,12 +1,15 @@
 from django.db import DatabaseError, IntegrityError, transaction
-from django.forms import ValidationError
+from django.forms import ValidationError as DjangoValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
 import logging
 
 from accounting.models import Account, CompanyAccountingConfig
 from audit.mixins import AuditLogMixin
 from ...utility_funcs.utils import AccountingUtils
-from snapshot.models import CompanyModelSnapShot
-from ...serializers import CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer
+from snapshot.serializers import CompanyModelSnapshotSerializer
+from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,
+                            FiscalYearSerializer)
+from ..utility_funcs.fiscal_year_funcs import FiscalYearUtils
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +20,20 @@ class CompanyAccountingConfigUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
+        self.fiscal_year_utils = FiscalYearUtils(request)
+
+    def utility_informations(self):
+        """Helper functions to fetch utility informations"""
+        informations = {}
+        try:
+            all_companies = self.accounting_utils.get_user_company()[1]
+            fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years()
+            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            informations['fiscal_years'] = fiscal_years_data
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils: {str(e)}",exc_info=True)
+            raise
     
     def _get_user_tracking_data(self):
         """Helper method to get user tracking information"""
@@ -55,12 +72,14 @@ class CompanyAccountingConfigUtils:
     def get_configs(self):
         """Get all configs for user's company"""
         try:
-            user_company = self.accounting_utils.get_user_company()
-            if user_company:
-                queryset = self.get_queryset().filter(company=user_company)
-            else:
-                queryset = self.get_queryset()
+            user_companies = self.accounting_utils.get_user_company()[1]      
+            if user_companies:
+                queryset = self.get_queryset().filter(company__in=user_companies)
             
+            company_uuid = self.request.query_params.get('company_uuid',None)
+            if company_uuid:
+                queryset = self.get_queryset().filter(company__id= company_uuid)
+
             serializer = CompanyAccountingConfigSerializer(queryset, many=True)
             return serializer.data
         except DatabaseError as e:
@@ -89,13 +108,13 @@ class CompanyAccountingConfigUtils:
                 from snapshot.models import CompanyModelSnapShot
                 company = CompanyModelSnapShot.objects.get(id=company_id)
             except CompanyModelSnapShot.DoesNotExist:
-                raise ValidationError(
+                raise DjangoValidationError(
                     f"Cannot fetch company with ID {company_id}."
                 )
             
             # Check if config already exists for this company
             if CompanyAccountingConfig.objects.filter(company=company).exists():
-                raise ValidationError(
+                raise DjangoValidationError(
                     f"Accounting configuration already exists for this company. "
                     f"Each company can have only one accounting configuration."
                 )
@@ -112,8 +131,11 @@ class CompanyAccountingConfigUtils:
                 instance=instance
             )
             return CompanyAccountingConfigSerializer(instance).data
-        except ValidationError as e:
+        except DjangoValidationError as e:
             logger.warning(f"Validation error creating config: {str(e)}")
+            raise
+        except DRFValidationError as e:
+            logger.warning(f"DRFValidation error creating config: {str(e)}")
             raise
         except IntegrityError as e:
             logger.error(f"Integrity error creating config: {str(e)}", exc_info=True)
@@ -154,9 +176,12 @@ class CompanyAccountingConfigUtils:
             return new_data
         except CompanyAccountingConfig.DoesNotExist:
             logger.warning(f"Config with ID {pk} does not exist.")
-            raise ValidationError(f"Accounting configuration with ID {pk} does not exist.")
-        except ValidationError as e:
+            raise DjangoValidationError(f"Accounting configuration with ID {pk} does not exist.")
+        except DjangoValidationError as e:
             logger.warning(f"Validation error updating config: {str(e)}")
+            raise
+        except DRFValidationError as e:
+            logger.warning(f"DRFValidation error updating config: {str(e.details)}")
             raise
         except IntegrityError as e:
             logger.error(f"Integrity error updating config: {str(e)}", exc_info=True)
@@ -177,7 +202,7 @@ class CompanyAccountingConfigUtils:
                 # Check if there are accounts associated
                 account_count = Account.objects.filter(company=instance.company).count()
                 if account_count > 0:
-                    raise ValidationError(
+                    raise DjangoValidationError(
                         f"Cannot delete configuration. There are {account_count} accounts "
                         f"associated with this company. Please delete all accounts first."
                     )
@@ -192,7 +217,7 @@ class CompanyAccountingConfigUtils:
                 logger.info(f"CompanyAccountingConfig deleted with ID: {pk}")
             except CompanyAccountingConfig.DoesNotExist:
                 logger.warning(f"Config with ID {pk} does not exist.")
-                raise ValidationError(f"Accounting configuration with ID {pk} does not exist.")
+                raise DjangoValidationError(f"Accounting configuration with ID {pk} does not exist.")
             except DatabaseError as e:
                 logger.error(f"Database error deleting config: {str(e)}", exc_info=True)
                 raise

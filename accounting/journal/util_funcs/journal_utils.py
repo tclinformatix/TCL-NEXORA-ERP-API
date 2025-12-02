@@ -58,11 +58,9 @@ class JournalUtils:
     def get_journal(self):
         '''Get list of all journals'''
         try:
-            user_company=self.accounting_utils.get_user_company()
-            if user_company:
-                queryset = self.get_queryset().filter(company=user_company)
-            else:
-                queryset = self.get_queryset()
+            user_companies=self.accounting_utils.get_user_company()[1]
+            if user_companies:
+                queryset = self.get_queryset().filter(company__in=user_companies)
             
             serializer=JournalSerializer(queryset,many=True)
             return serializer.data
@@ -121,7 +119,9 @@ class JournalUtils:
     def update_journal(self,id=None):
         with transaction.atomic():
             try:
-                user_company=self.accounting_utils.get_user_company()
+                user_company=self.accounting_utils.get_user_company()[0]
+                if not user_company:
+                    raise ValidationError("User company not found.")
                 instance=self.get_queryset().get(id=id,company=user_company)
                 old_data=JournalSerializer(instance).data
                 
@@ -164,7 +164,9 @@ class JournalUtils:
     def delete_journal(self,pk=None):
         with transaction.atomic():
             try:
-                user_company=self.accounting_utils.get_user_company()
+                user_company=self.accounting_utils.get_user_company()[0]
+                if not user_company:
+                    raise ValidationError("User company not found.")
                 get_obj=self.get_queryset().get(id=pk,company=user_company)
                 instance_data=JournalSerializer(get_obj).data
                 self.audit_logger.log_action(

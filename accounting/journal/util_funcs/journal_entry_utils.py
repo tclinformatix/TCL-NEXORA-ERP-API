@@ -34,7 +34,7 @@ class JournalEntryUtils:
         return UserHandler(self.request)
 
     def _get_company(self):
-        company = self.accounting_utils.get_user_company()
+        company = self.accounting_utils.get_user_company()[0]
         if not company:
             raise ValidationError("User company not found.")
         return company
@@ -135,7 +135,9 @@ class JournalEntryUtils:
         if not isinstance(tx_year, int) or tx_year < 1900 or tx_year > 9999:
             raise ValidationError("Invalid tx_year. Provide a 4-digit year (e.g., 2025).")
 
-        user_company = self.accounting_utils.get_user_company()
+        user_company = self.accounting_utils.get_user_company()[0]
+        if not user_company:
+            raise ValidationError("User company not found.")
         
         if journal.company.id != getattr(user_company, "id", None):
             raise ValidationError("Journal does not belong to the current user's company.")

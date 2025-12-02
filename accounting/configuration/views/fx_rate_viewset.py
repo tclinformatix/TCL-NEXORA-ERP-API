@@ -73,7 +73,7 @@ class FxRateViewset(viewsets.ViewSet):
         except ValidationError as e:
             logger.warning(f"Validation error in create FxRate: {str(e)}")
             return Response(
-                {"error": "Validation failed", "details": e.detail},
+                {"error": f"Validation failedL {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -103,7 +103,7 @@ class FxRateViewset(viewsets.ViewSet):
         except ValidationError as e:
             logger.error(f"Validation error in update FxRate: {str(e)}")
             return Response(
-                {"error": "Validation failed", "details": e.detail},
+                {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:

@@ -69,7 +69,7 @@ class BaseViewSet(viewsets.ModelViewSet):
         # Check if user is HRM user
         if UserHandler.is_HRM_USER(user):
             # Get user's company
-            company = UserHandler.get_HRM_user_company(user)
+            company = UserHandler.get_HRM_user_company(user)[0]
             
             if not company:
                 logger.warning(f"HRM user {user.username} has no company - returning empty queryset", extra={
@@ -101,7 +101,7 @@ class BaseViewSet(viewsets.ModelViewSet):
         
         # For HRM users, automatically set company
         if UserHandler.is_HRM_USER(user):
-            company = UserHandler.get_HRM_user_company(user)
+            company = UserHandler.get_HRM_user_company(user)[0]
             
             if not company:
                 logger.error(f"Cannot create object - HRM user has no company", extra={
@@ -180,7 +180,7 @@ class ReadOnlyBaseViewSet(viewsets.ReadOnlyModelViewSet):
             return queryset
         
         if UserHandler.is_HRM_USER(user):
-            company = UserHandler.get_HRM_user_company(user)
+            company = UserHandler.get_HRM_user_company(user)[0]
             if not company:
                 return queryset.none()
             

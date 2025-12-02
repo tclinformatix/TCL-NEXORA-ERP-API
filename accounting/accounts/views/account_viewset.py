@@ -1,7 +1,8 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, IntegrityError
 
 from authentication.permissions import IsAuthenticated
@@ -104,17 +105,23 @@ class AccountViewSet(viewsets.ViewSet):
         try:
             created_account = self.account_utils.create_account()
             return Response(created_account, status=status.HTTP_201_CREATED)
-        except ValidationError as e:
+        except DjangoValidationError as e:
             logger.warning(f"Validation error in create account: {str(e)}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": f"Validation failed: {str(e)}"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
+            logger.warning(f"Validation error in create account: {str(e)}")
+            return Response(
+                {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
             logger.error(f"Integrity error in create account: {str(e)}", exc_info=True)
             return Response(
                 {"error": "Account already exists or database constraint violated"},
-                status=status.HTTP_409_CONFLICT
+                status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
             logger.error(f"Database error in create account: {str(e)}", exc_info=True)
@@ -129,16 +136,22 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False, methods=['PUT'], url_path='update-account/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
-    def update_account(self,pk):
+    @action(detail=True, methods=['PUT'], url_path='update-account', permission_classes=[IsAuthenticated])
+    def update_account(self,request,pk=None):
         """Update existing account"""
         try:
             updated_account = self.account_utils.update_account(pk=pk)
             return Response(updated_account, status=status.HTTP_200_OK)
-        except ValidationError as e:
+        except DjangoValidationError as e:
             logger.error(f"Validation error in update account: {str(e)}")
             return Response(
-                {"error": "Validation failed", "details": str(e)},
+                {"error": f"Validation failed: {str(e)}"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
+            logger.error(f"Validation error in update account: {str(e)}")
+            return Response(
+                {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -169,7 +182,13 @@ class AccountViewSet(viewsets.ViewSet):
                 {"message": f"Account with ID:{pk} deleted successfully."},
                 status=status.HTTP_200_OK
             )
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.error(f"Validation error in delete account: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in delete account: {str(e)}", exc_info=True)
             return Response(
                 {'error': str(e)},
@@ -197,7 +216,13 @@ class AccountViewSet(viewsets.ViewSet):
                 hierarchy_data,
                 status=status.HTTP_200_OK
             )
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.error(f"Validation error in get hierarchy: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in get hierarchy: {str(e)}", exc_info=True)
             return Response(
                 {'error': str(e)},
@@ -219,7 +244,13 @@ class AccountViewSet(viewsets.ViewSet):
                 descendants_data,
                 status=status.HTTP_200_OK
             )
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.error(f"Validation error in get descendants: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in get descendants: {str(e)}", exc_info=True)
             return Response(
                 {'error': str(e)},
@@ -261,7 +292,13 @@ class AccountViewSet(viewsets.ViewSet):
                 },
                 status=status.HTTP_200_OK
             )
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.error(f"Validation error in get tree: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in get tree: {str(e)}", exc_info=True)
             return Response(
                 {'error': str(e)},
@@ -300,7 +337,13 @@ class AccountViewSet(viewsets.ViewSet):
                 },
                 status=status.HTTP_200_OK
             )
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.error(f"Validation error in get detailed tree: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in get detailed tree: {str(e)}", exc_info=True)
             return Response(
                 {'error': str(e)},
@@ -326,7 +369,13 @@ class AccountViewSet(viewsets.ViewSet):
                 },
                 status=status.HTTP_200_OK
             )
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.error(f"Validation error in get mother COA: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in get mother COA: {str(e)}", exc_info=True)
             return Response(
                 {'error': str(e)},
@@ -366,7 +415,13 @@ class AccountViewSet(viewsets.ViewSet):
                 },
                 status=status.HTTP_200_OK
             )
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.error(f"Validation error in get entity COA: {str(e)}", exc_info=True)
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error in get entity COA: {str(e)}", exc_info=True)
             return Response(
                 {'error': str(e)},
@@ -421,7 +476,9 @@ class AccountViewSet(viewsets.ViewSet):
             user_type = getattr(user, 'user_type', 'DJANGO_AUTH')
             display_name = getattr(user, 'get_full_name', lambda: user.username)() if hasattr(user, 'get_full_name') else user.username
             
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise DRFValidationError("User company context is required")
             
             coa_sync = COASyncUtils(request)
             result = coa_sync.create_coa_for_new_entity(
@@ -434,8 +491,14 @@ class AccountViewSet(viewsets.ViewSet):
             )
             
             return Response(result, status=status.HTTP_201_CREATED)
-            
-        except ValidationError as e:
+        
+        except DjangoValidationError as e:
+            logger.error(f"Validation error creating COA: {str(e)}")
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except DRFValidationError as e:
             logger.error(f"Validation error creating COA: {str(e)}")
             return Response(
                 {'error': str(e)},
@@ -478,7 +541,9 @@ class AccountViewSet(viewsets.ViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise DRFValidationError("User company context is required")
             entity_instance = self._get_entity_instance(entity_type, entity_id)
             
             if not entity_instance:
@@ -504,8 +569,13 @@ class AccountViewSet(viewsets.ViewSet):
             )
             
             return Response(result, status=status.HTTP_200_OK)
-            
-        except ValidationError as e:
+        
+        except DjangoValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            ) 
+        except DRFValidationError as e:
             return Response(
                 {'error': str(e)},
                 status=status.HTTP_400_BAD_REQUEST
@@ -539,7 +609,9 @@ class AccountViewSet(viewsets.ViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise DRFValidationError("User company context is required")
             
             coa_sync = COASyncUtils(request)
             status_info = coa_sync.get_coa_sync_status(

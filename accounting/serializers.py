@@ -182,8 +182,8 @@ class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
     class Meta:
         model = CompanyAccountingConfig
         fields = [
-            'company', 'company_name', 'code_format', 'spacing_strategy','get_spacicing_strategy_display',
-            'max_hierarchy_depth', 'allow_transactions_on_header',
+            'pk','company', 'company_name', 'code_format', 'spacing_strategy','get_spacicing_strategy_display',
+            'max_hierarchy_depth', 'allow_transactions_on_header','coa_type','sync_depth','coa_entity_type',
             'enforce_parent_type_match', 'fiscal_year_start_month',
             'fiscal_year_start_day', 'currency', 'currency_code',
             'enable_multi_currency', 'industry_template',

@@ -43,28 +43,7 @@ class FiscalPeriodViewSet(BaseViewSet):
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
-    @action(detail=False,methods=['GET'],url_path='utils')
-    def get_fiscal_period_utility_information(self,request,*args, **kwargs):
-        """
-        Retreive utility informations like:
-        Company Names, etc
-        """
-        try:
-            informations = self.fiscal_period_utils.utility_informations()
-            return Response(informations)
-        except DatabaseError as e:
-            logger.error(f"Database error in fetching fiscal period utility information: {str(e)}", exc_info=True)
-            return Response(
-                {"error": "Database error occurred while fetching fiscal period utility information"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-        except Exception as e:
-            logger.error(f"Unexpected error in fetching fiscal period utility information: {str(e)}", exc_info=True)
-            return Response(
-                {"error": "An unexpected error occurred"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+    
 
     @action(detail=False, methods=['POST'],url_path='create-fiscal-period', permission_classes=[IsAuthenticated])
     def create_fiscal_period(self, request, *args, **kwargs):
@@ -77,7 +56,7 @@ class FiscalPeriodViewSet(BaseViewSet):
         except ValidationError as e:
             logger.warning(f"Validation error in create fiscal period: {str(e)}")
             return Response(
-                {"error": "Validation failed", "details": e.detail},
+                {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -107,7 +86,7 @@ class FiscalPeriodViewSet(BaseViewSet):
         except ValidationError as e:
             logger.error(f"Validation error in update fiscal period: {str(e)}")
             return Response(
-                {"error": "Validation failed", "details": e.detail},
+                {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:

@@ -18,37 +18,21 @@ class TestFiscalPeriodViewSet(TestBaseDatabase):
         response = self.client.get(self.base_url)
         self.assertEqual(response.status_code,status.HTTP_401_UNAUTHORIZED)
 
-    def test_list_fiscal_period_success(self):
-
-        response = self.client.get(f"{self.base_url}")
+    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    def test_list_fiscal_period_success(self,mock_get_user_company):
+        mock_get_user_company.return_value = self.mock_get_user_company
+        url = self.base_url
+        response = self.client.get(url)
         self.assertEqual(response.status_code,status.HTTP_200_OK)
         self.assertEqual(len(response.data),1)
 
-    def test_fiscal_period_utility(self):
-
-        response = self.client.get(f"{self.base_url}utils/")
-        self.assertEqual(response.data['fiscal_years'][0]['fiscal_periods'][0]['name'],'Test Fiscal Period 01')
-
-
     def test_fiscal_period_create_success(self):
 
         data = {
             'fiscal_year':str(self.fiscal_year_02.id),
             'name':'Test Fiscal Period 02',
-            'start_date':'2024-01-01',
-            'end_date':'2024-12-31',
-            'status':'LOCKED'
-        }
-        response = self.client.post(f"{self.base_url}create-fiscal-period/",data)
-        self.assertEqual(response.status_code,status.HTTP_201_CREATED)
-
-    def test_fiscal_period_create_success(self):
-
-        data = {
-            'fiscal_year':str(self.fiscal_year_02.id),
-            'name':'Test Fiscal Period 02',
-            'start_date':'2024-01-01',
-            'end_date':'2024-12-31',
+            'start_date':'2023-01-01',
+            'end_date':'2023-12-31',
             'status':'LOCKED'
         }
         response = self.client.post(f"{self.base_url}create-fiscal-period/",data)
