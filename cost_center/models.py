@@ -15,7 +15,7 @@ class CostCenterType(models.Model):
 
     
     def __str__(self):
-        return f"Cost Center Type: Type: {self.type_name} Type Name: {self.type_name} ID: {self.id}"
+        return f"Cost Center Type: Type Name: {self.type_name} ID: {self.id}"
     
 
 class CostCenter(models.Model):
