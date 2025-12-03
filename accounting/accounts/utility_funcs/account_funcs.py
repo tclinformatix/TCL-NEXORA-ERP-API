@@ -41,17 +41,15 @@ class AccountUtils:
     def get_accounting_configs(self):
         """Get required accounting configurations for company"""
         try:
-
-            company_uuid = self.request.query_params.get('company_uuid')
-            if not company_uuid:
-                raise DjangoValidationError("Company UUID is required")
-            try:
-                config = CompanyAccountingConfig.objects.select_related('company', 'currency').get(company__id=company_uuid)
-            except CompanyAccountingConfig.DoesNotExist:
-                raise DatabaseError("No Company Accouting Configuration found with this UUID")
-
-            data = {
-                'coa_type': config.coa_type
+            data = {}
+            company_uuid = self.request.query_params.get('company_uuid',None)
+            if company_uuid:
+                try:
+                    config = CompanyAccountingConfig.objects.select_related('company', 'currency').get(company__id=company_uuid)
+                except CompanyAccountingConfig.DoesNotExist:
+                    raise DatabaseError("No Company Accouting Configuration found with this UUID")
+                data = {
+                    'coa_type': config.coa_type
                 }
             return data
         
