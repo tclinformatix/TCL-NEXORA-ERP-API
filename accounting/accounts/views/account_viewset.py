@@ -39,6 +39,9 @@ class AccountViewSet(viewsets.ViewSet):
             filters = {}
             if request.query_params.get('account_type'):
                 filters['account_type'] = request.query_params.get('account_type')
+
+            if request.query_params.get('company_uuid'):
+                filters['company_uuid'] = request.query_params.get('company_uuid')
             
             if request.query_params.get('is_active') is not None:
                 filters['is_active'] = request.query_params.get('is_active') == 'true'
