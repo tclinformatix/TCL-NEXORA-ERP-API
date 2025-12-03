@@ -24,7 +24,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching accounting config utility informations: {str(e)}",exc_info=True)
-            return Response({'error':"Error while fetching accounting config utility informations!"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            return Response({'error':f"Error while fetching accounting config utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     
     @action(detail=False,methods=['GET'],url_path='account/utils',permission_classes=[IsAuthenticated])
@@ -34,6 +34,6 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching account utility informations: {str(e)}",exc_info=True)
-            return Response({'error':"Error while fetching account utility informations!"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            return Response({'error':f"Error while fetching account utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
 
  
