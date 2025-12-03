@@ -4,13 +4,14 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 from django.db.models import ProtectedError
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
-from ..project_type.utils import ProjectUtils
-from ..models import ProjectType
+from ..project_type.utils import ProjectTypeUtils
+from ..models import ProjectType, Project, ProjectWorks
 
 import logging
 
@@ -34,8 +35,8 @@ class ProjectTypeViewSet(viewsets.ViewSet):
     """ViewSet for ProjectType CRUD operations"""
     
     @property
-    def project_utils(self):
-        return ProjectUtils(self.request)
+    def project_type_utils(self):
+        return ProjectTypeUtils(self.request)
     
     @property
     def user_handler(self):
@@ -45,7 +46,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
     def fetch_project_types(self, request):
         """Fetch all project types for the user's company"""
         try:
-            data = self.project_utils.fetch_project_types()
+            data = self.project_type_utils.fetch_project_types()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Unexpected error while fetching project types", exc_info=True)
@@ -58,7 +59,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
     def get_project_type_detail(self, request, pk):
         """Get detailed information about a specific project type"""
         try:
-            data = self.project_utils.get_project_type_detail(pk)
+            data = self.project_type_utils.get_project_type_detail(pk)
             return Response(data, status=STATUS.HTTP_200_OK)
         except ValidationError as e:
             return Response(
@@ -78,7 +79,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
         """Create a new project type"""
         try:
             payload = request.data.copy()
-            data = self.project_utils.create_project_type(payload)
+            data = self.project_type_utils.create_project_type(payload)
             return Response(data, status=STATUS.HTTP_201_CREATED)
         except ValidationError as e:
             msg = _flatten_django_validation_error(e)
@@ -101,7 +102,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
             project_type = ProjectType.objects.get(id=pk)
             payload = request.data.copy()
             
-            is_updated, message, data = self.project_utils.update_project_type(project_type, payload)
+            is_updated, message, data = self.project_type_utils.update_project_type(project_type, payload)
             
             if is_updated:
                 return Response(data, status=STATUS.HTTP_200_OK)
@@ -134,7 +135,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
         """Delete a project type"""
         try:
             project_type = ProjectType.objects.get(id=pk)
-            is_deleted, message = self.project_utils.delete_project_type(project_type)
+            is_deleted, message = self.project_type_utils.delete_project_type(project_type)
             
             if is_deleted:
                 return Response(

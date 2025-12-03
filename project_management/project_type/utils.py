@@ -11,7 +11,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-class ProjectUtils:
+class ProjectTypeUtils:
     """Utils for Project operations"""
 
     def __init__(self, request):
