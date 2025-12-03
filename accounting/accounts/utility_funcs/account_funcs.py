@@ -627,19 +627,20 @@ class AccountUtils:
     def get_all_account_hierarchy(self,account_queryset):
         """Get all account queryset"""
         try:
-            
-            account_hierarchy = multiple = {}
+            account_hierarchy = {}
+            multiple = {}
             single = []
             for account in account_queryset:
                 reference_id = account.reference_id
+                data = AccountListSerializer(account).data
                 if reference_id:
                     if multiple[reference_id]:
-                        multiple[reference_id].append(account)
+                        multiple[reference_id].append(data)
                     else:
                         multiple[reference_id] = []
-                        multiple[reference_id].append(account)
+                        multiple[reference_id].append(data)
                 else:
-                    single.append(account)
+                    single.append(data)
 
             account_hierarchy['single'] = single
             account_hierarchy['multiple'] = multiple   
