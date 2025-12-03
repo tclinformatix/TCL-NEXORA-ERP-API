@@ -3,13 +3,14 @@ from rest_framework.exceptions import ValidationError as DRFValidationError
 from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 
-from accounting.models import Account
+from accounting.models import CompanyAccountingConfig,Account
 from audit.mixins import AuditLogMixin
 from ...utility_funcs.utils import AccountingUtils
 from ...serializers import (
     AccountListSerializer,
     AccountDetailSerializer,
     AccountCreateUpdateSerializer,
+    CompanyAccountingConfigSerializer
 )
 from snapshot.serializers import CompanyModelSnapshotSerializer
 
@@ -31,9 +32,34 @@ class AccountUtils:
             all_account_types = list(map(lambda x: x[1], Account.ACCOUNT_TYPES))
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['account_types'] = all_account_types
+            informations['accouting_configuration_info'] = self.get_accounting_configs()
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from AccountUtils: {str(e)}",exc_info=True)
+            raise
+    
+    def get_accounting_configs(self):
+        """Get required accounting configurations for company"""
+        try:
+
+            company_uuid = self.request.query_params.get('company_uuid')
+            if not company_uuid:
+                raise DjangoValidationError("Company UUID is required")
+            try:
+                config = CompanyAccountingConfig.objects.select_related('company', 'currency').get(company__id=company_uuid)
+            except CompanyAccountingConfig.DoesNotExist:
+                raise DatabaseError("No Company Accouting Configuration found with this UUID")
+
+            data = {
+                'coa_type': config.coa_type
+                }
+            return data
+        
+        except DatabaseError as e:
+            logger.error(f"Database error fetching configs: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching configs: {str(e)}", exc_info=True)
             raise
     
     def _get_user_tracking_data(self):
