@@ -49,7 +49,8 @@ class AccountUtils:
                 except CompanyAccountingConfig.DoesNotExist:
                     raise DatabaseError("No Company Accouting Configuration found with this UUID")
                 data = {
-                    'coa_type': config.coa_type
+                    'coa_type': config.coa_type,
+                    'coa_entity_type': config.coa_entity_type
                 }
             return data
         
@@ -108,7 +109,7 @@ class AccountUtils:
             if filters:
                 if filters.get('company_uuid'):
                     queryset = queryset.filter(company__id = filters['company_uuid'])
-                    
+
                 if filters.get('account_type'):
                     queryset = queryset.filter(account_type=filters['account_type'])
                 
@@ -134,8 +135,8 @@ class AccountUtils:
                 if filters.get('reference_id'):
                     queryset = queryset.filter(reference_id=filters['reference_id'])
             
-            serializer = AccountListSerializer(queryset, many=True)
-            return serializer.data
+            account_hierarchy = self.get_all_account_hierarchy(queryset)
+            return account_hierarchy
         except DatabaseError as e:
             logger.error(f"Database error fetching accounts: {str(e)}", exc_info=True)
             raise
@@ -621,4 +622,30 @@ class AccountUtils:
             return serializer.data
         except Exception as e:
             logger.error(f"Error fetching entity COA: {str(e)}", exc_info=True)
+            raise
+
+    def get_all_account_hierarchy(self,account_queryset):
+        """Get all account queryset"""
+        try:
+            
+            account_hierarchy = multiple = {}
+            single = []
+            for account in account_queryset:
+                reference_id = account.reference_id
+                if reference_id:
+                    if multiple[reference_id]:
+                        multiple[reference_id].append(account)
+                    else:
+                        multiple[reference_id] = []
+                        multiple[reference_id].append(account)
+                else:
+                    single.append(account)
+
+            account_hierarchy['single'] = single
+            account_hierarchy['multiple'] = multiple   
+
+            return account_hierarchy
+
+        except Exception as e:
+            logger.error(f"Error fetching account hierarchy: {str(e)}",exc_info=True)
             raise
