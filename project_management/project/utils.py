@@ -153,3 +153,33 @@ class ProjectUtils:
             return True, "Project deleted successfully."
         except Exception:
             raise
+
+    def get_project_statistics(self, project_code):
+        """Get statistics for a specific project"""
+        try:
+            project = Project.objects.get(project_code=project_code)
+            
+            works = project.works.all()
+            total_works = works.count()
+            
+            status_breakdown = {}
+            for status, _ in ProjectWorks.PROJECT_WORK_STATUS_CHOICES:
+                count = works.filter(project_work_status=status).count()
+                status_breakdown[status] = count
+            
+            # Calculate completion percentage
+            completed_count = status_breakdown.get('completed', 0) + status_breakdown.get('closed', 0)
+            completion_percentage = (completed_count / total_works * 100) if total_works > 0 else 0
+            
+            return {
+                'project_code': project_code,
+                'project_name': project.project_name,
+                'total_works': total_works,
+                'status_breakdown': status_breakdown,
+                'completion_percentage': round(completion_percentage, 2),
+                'project_value': str(project.project_value)
+            }
+        except Project.DoesNotExist:
+            raise ValidationError(f"Project with code {project_code} not found.")
+        except Exception:
+            raise

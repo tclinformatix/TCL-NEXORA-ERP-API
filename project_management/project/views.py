@@ -180,20 +180,20 @@ class ProjectViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    # @action(detail=True, methods=['GET'], url_path='get-project-statistics', permission_classes=[IsAuthenticated])
-    # def get_project_statistics(self, request, pk):
-    #     """Get statistics for a specific project"""
-    #     try:
-    #         data = self.project_utils.get_project_statistics(pk)
-    #         return Response(data, status=STATUS.HTTP_200_OK)
-    #     except ValidationError as e:
-    #         return Response(
-    #             {'error': str(e)},
-    #             status=STATUS.HTTP_404_NOT_FOUND
-    #         )
-    #     except Exception:
-    #         logger.error(f"Error fetching statistics for project: {pk}", exc_info=True)
-    #         return Response(
-    #             {'error': f"Error fetching project statistics"},
-    #             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
-    #         )
+    @action(detail=True, methods=['GET'], url_path='get-project-statistics', permission_classes=[IsAuthenticated])
+    def get_project_statistics(self, request, pk):
+        """Get statistics for a specific project"""
+        try:
+            data = self.project_utils.get_project_statistics(project_code=pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception:
+            logger.error(f"Error fetching statistics for project: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching project statistics"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
