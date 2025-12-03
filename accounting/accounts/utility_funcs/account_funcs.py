@@ -106,6 +106,9 @@ class AccountUtils:
             
             # Apply additional filters
             if filters:
+                if filters.get('company_uuid'):
+                    queryset = queryset.filter(company__id = filters['company_uuid'])
+                    
                 if filters.get('account_type'):
                     queryset = queryset.filter(account_type=filters['account_type'])
                 
