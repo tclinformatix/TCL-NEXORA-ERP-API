@@ -1,5 +1,5 @@
 from django.contrib.contenttypes.models import ContentType
-from snapshot.models import CompanyModelSnapShot
+from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
 from permission_manager.client import HRMPermissionClient
 
 class UserHandler:
@@ -250,6 +250,44 @@ class UserHandler:
             user_company = None
         
         return (user_company,user_permission_companies)
+    
+    @staticmethod
+    def get_HRM_user_location(user):
+        """
+        Get the locations associated with an HRM user
+        
+        Args:
+            user: User instance
+            
+        Returns:
+            List of location instance or None
+        """
+        user_permission_location = []
+        user_location = None
+        if not UserHandler.is_HRM_USER(user):
+            return None
+        
+        # get user locations
+        try:
+            hrm_permission = HRMPermissionClient()
+            location_ids = hrm_permission.get_user_companies_and_locations(user.username).get('location_ids')
+        except:
+            location_ids = None
+        
+        try:
+            for _ in location_ids:
+                try:
+                    loc = LocationModelSnapshot.objects.get(reference_id=_,reference_source='hrm')
+                    if loc.reference_id == user.location_reference_id:
+                        user_location = loc
+                    user_permission_location.append(loc)
+                except LocationModelSnapshot.DoesNotExist:
+                    continue
+        except Exception as e:
+            user_permission_location = []
+            user_location = None
+        
+        return (user_location,user_permission_location)
     
     @staticmethod
     def is_django_auth_user(user):

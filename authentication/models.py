@@ -134,6 +134,7 @@ class ERPUser:
         self.email = user_data.get('email', '')
         self.employee_id = user_data.get('employee_id', '')
         self.company_reference_id= user_data.get('company_reference_id', None)
+        self.location_reference_id= user_data.get('location_reference_id',None)
         
         # Business-specific status flags
         self.is_admin = user_data.get('is_admin', False)
