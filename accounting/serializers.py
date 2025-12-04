@@ -185,12 +185,13 @@ class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     company_name = serializers.CharField(source='company.company_name', read_only=True)
     get_spacicing_strategy_display=serializers.SerializerMethodField()
+    coa_entity_type_display = serializers.SerializerMethodField()
     
     class Meta:
         model = CompanyAccountingConfig
         fields = [
             'pk','company', 'company_name', 'code_format', 'spacing_strategy','get_spacicing_strategy_display',
-            'max_hierarchy_depth', 'allow_transactions_on_header','coa_type','sync_depth','coa_entity_type','get_coa_entity_type',
+            'max_hierarchy_depth', 'allow_transactions_on_header','coa_type','sync_depth','coa_entity_type','coa_entity_type_display',
             'enforce_parent_type_match', 'fiscal_year_start_month',
             'fiscal_year_start_day', 'currency', 'currency_code',
             'enable_multi_currency', 'industry_template',
@@ -198,7 +199,7 @@ class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['created_at', 'updated_at']
     
-    def get_coa_entity_type(self,obj):
+    def get_coa_entity_type_display(self,obj):
         return obj.get_coa_entity_type_display()
     
     def get_get_spacicing_strategy_display(self,obj):
