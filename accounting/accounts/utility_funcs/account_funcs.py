@@ -63,7 +63,7 @@ class AccountUtils:
             else:
                 pass
 
-            return data.data
+            return data
         except DRFValidationError as e:
             logger.error(f"Validation Error getting entities: {str(e)}",exc_info=True)
             raise 
