@@ -163,7 +163,7 @@ class AccountViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Unexpected error while creating account: {str(e)}", exc_info=True)
             return Response(
-                {'error': "An unexpected error occurred"},
+                {'error': f"An unexpected error occurred: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

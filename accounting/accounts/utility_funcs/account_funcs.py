@@ -667,11 +667,11 @@ class AccountUtils:
                 reference_id = account.reference_id
                 data = AccountListSerializer(account).data
                 if reference_id:
-                    if multiple[reference_id]:
+                    if str(reference_id) in multiple:
                         multiple[reference_id].append(data)
                     else:
-                        multiple[reference_id] = []
-                        multiple[reference_id].append(data)
+                        multiple[str(reference_id)] = []
+                        multiple[str(reference_id)].append(data)
                 else:
                     single.append(data)
 

@@ -619,6 +619,18 @@ class Account(models.Model):
         """Check if this account belongs to mother COA"""
         return not self.coa_entity_type and not self.reference_id
     
+    def split_reference(self,ref):
+        prefix = re.findall(r'[A-Za-z]+', ref)[0]
+        number = int(re.findall(r'\d+', ref)[0])
+        return prefix, number
+    
+    def get_entity_number(self):
+        existing_accounts_with_this_entity_type = Account.objects.filter(company=self.company,coa_entity_type=self.coa_entity_type).order_by('-reference_id').first()
+        if not existing_accounts_with_this_entity_type:
+            return 0
+        latest_number = self.split_reference(existing_accounts_with_this_entity_type.reference_id)[1]
+        return latest_number
+    
     def generate_reference_id(self, entity_type, entity_number):
         """
         Generate reference ID with entity type prefix
@@ -773,6 +785,12 @@ class Account(models.Model):
         # Auto-generate code if not provided
         if not self.code:
             self.code = self.generate_code()
+
+        #save reference_id if enabled multiple COA
+        accounting_configuration = CompanyAccountingConfig.objects.filter(company=self.company).first()
+        if accounting_configuration and accounting_configuration.coa_type == 'MULTIPLE':
+            next_number = self.get_entity_number()
+            self.reference_id = self.generate_reference_id(self.coa_entity_type,next_number)
         
         self.full_clean()
         super().save(*args, **kwargs)
