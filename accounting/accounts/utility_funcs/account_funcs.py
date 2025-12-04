@@ -51,7 +51,7 @@ class AccountUtils:
             data = {}
             if entity_type in ['LOCATION', 'Location/Branch']:
                 entity = self.accounting_utils.get_user_location()[1]
-                data  =  LocationModelSnapshotSerializer(entity,many=True) if entity else {}
+                data  =  self.get_structured_hierarcy(entity,'LOCATION')
             elif entity_type in ['SISTER_CONCERN', 'Sister Concern']:
                 pass
             elif entity_type in ['PROJECT', 'Project']:
@@ -682,4 +682,22 @@ class AccountUtils:
 
         except Exception as e:
             logger.error(f"Error fetching account hierarchy: {str(e)}",exc_info=True)
+            raise
+
+    def get_structured_hierarcy(self,queryset,entity_type):
+        """
+        Returns a structured hierarchy of the accounts with just
+        id and name
+        """
+        try:
+            result = []
+            for _ in queryset:
+                if entity_type == 'LOCATION':
+                    result.append({
+                        'id':_.id,
+                        'name':_.location_name
+                    })
+            return result
+        except Exception as e:
+            logger.error(f"Error fetching structured account hierarchy: {str(e)}",exc_info=True)
             raise
