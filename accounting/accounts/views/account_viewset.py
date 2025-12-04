@@ -35,7 +35,6 @@ class AccountViewSet(viewsets.ViewSet):
         
         """
         try:
-            print("herer213")
             entity = self.account_utils.get_entities()
             return Response({'data':entity},status=status.HTTP_200_OK)
         except DRFValidationError as e:

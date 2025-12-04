@@ -45,16 +45,13 @@ class AccountUtils:
     def get_entities(self):
         """Get entities based on entity type"""
         try:
-            print("herer55")
             entity_type = self.request.query_params.get('entity_type',None)
-            print(entity_type)
             if not entity_type:
                 raise DRFValidationError("No entity type provided")
             
             data = {}
             if entity_type in ['LOCATION', 'Location/Branch']:
                 entity = self.accounting_utils.get_user_location()[1]
-                print(entity)
                 ids = [x.id for x in entity]
                 data  =  LocationModelSnapshotSerializer(entity,many=True) if entity else {}
             elif entity_type in ['SISTER_CONCERN', 'Sister Concern']:
