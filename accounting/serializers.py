@@ -164,6 +164,13 @@ class CompanyAccountingConfigCreateUpdateSerializer(serializers.ModelSerializer)
         instance = CompanyAccountingConfig(**attrs)
         if self.instance:
             # Update mode
+            exisiting_coa = CompanyAccountingConfig.objects.filter(company=attrs.get('company')).first()
+            if exisiting_coa.coa_type == 'MULTIPLE' and attrs.get('coa_type') == 'SINGLE':
+                exisiting_accounts_counts = Account.objects.filter(company=attrs.get('company')).count()
+                if exisiting_accounts_counts > 0:
+                    raise serializers.ValidationError(f"There are {exisiting_accounts_counts} exisiting accounts.\
+                                                      Delete them first to switch")
+                
             for key, value in attrs.items():
                 setattr(instance, key, value)
         
