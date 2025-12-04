@@ -198,6 +198,9 @@ class CompanyAccountingConfigSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['created_at', 'updated_at']
     
+    def get_coa_entity_type(self,obj):
+        return obj.get_coa_entity_type_display()
+    
     def get_get_spacicing_strategy_display(self,obj):
         return obj.get_spacing_strategy_display()
     
