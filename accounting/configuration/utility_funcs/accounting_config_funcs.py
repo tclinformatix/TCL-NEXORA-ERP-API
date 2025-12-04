@@ -30,7 +30,7 @@ class CompanyAccountingConfigUtils:
             fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years()
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['fiscal_years'] = fiscal_years_data
-            informations['entity_types'] = list(map(lambda x: x[1], CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
+            informations['entity_types'] = CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils: {str(e)}",exc_info=True)
