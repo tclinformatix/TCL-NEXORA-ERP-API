@@ -52,7 +52,6 @@ class AccountUtils:
             data = {}
             if entity_type in ['LOCATION', 'Location/Branch']:
                 entity = self.accounting_utils.get_user_location()[1]
-                ids = [x.id for x in entity]
                 data  =  LocationModelSnapshotSerializer(entity,many=True) if entity else {}
             elif entity_type in ['SISTER_CONCERN', 'Sister Concern']:
                 pass
