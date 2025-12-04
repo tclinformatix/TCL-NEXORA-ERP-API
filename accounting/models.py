@@ -624,12 +624,23 @@ class Account(models.Model):
         number = int(re.findall(r'\d+', ref)[0])
         return prefix, number
     
-    def get_entity_number(self):
-        existing_accounts_with_this_entity_type = Account.objects.filter(company=self.company,coa_entity_type=self.coa_entity_type).order_by('-reference_id').first()
-        if not existing_accounts_with_this_entity_type:
-            return 0
-        latest_number = self.split_reference(existing_accounts_with_this_entity_type.reference_id)[1]
-        return latest_number
+    def get_entity_number(self,coa_entity_type,coa_entity_id):
+        """
+        Generates the entity number
+        """
+
+        existing_accounts = Account.objects.filter(company=self.company,
+                                                    coa_entity_type = coa_entity_type
+                                                    ).order_by('-reference_id')
+        exisiting_entity_id = existing_accounts.filter(coa_entity_id = coa_entity_id)
+        if exisiting_entity_id:
+            return self.split_reference(exisiting_entity_id.first().reference_id)[1]
+        else:
+            try:
+                return self.split_reference(existing_accounts.first().reference_id)[1] + 1
+            except:
+                return 0
+
     
     def generate_reference_id(self, entity_type, entity_number):
         """
@@ -683,7 +694,6 @@ class Account(models.Model):
                 new_code_int = parent_code_int + (parent_spacing // 10)
                 new_code = f"{prefix}{new_code_int}"
             
-            return new_code
         else:
             # Root account: use type prefix with reference_id
             type_prefix = self.ACCOUNT_TYPE_PREFIXES.get(self.account_type, '9')
@@ -709,8 +719,8 @@ class Account(models.Model):
             else:
                 # First account of this type in this COA
                 new_code = f"{prefix}{type_prefix}000"
-            
-            return new_code
+        
+        return new_code
 
     def clean(self):
         """Validate account data with configuration rules"""
@@ -782,18 +792,37 @@ class Account(models.Model):
                 raise ValidationError("Mother account must belong to the same company")
 
     def save(self, *args, **kwargs):
-        # Auto-generate code if not provided
-        if not self.code:
-            self.code = self.generate_code()
-
         #save reference_id if enabled multiple COA
         accounting_configuration = CompanyAccountingConfig.objects.filter(company=self.company).first()
         if accounting_configuration and accounting_configuration.coa_type == 'MULTIPLE':
-            next_number = self.get_entity_number()
+            next_number = self.get_entity_number(self.coa_entity_type,self.coa_entity_id)
+            print(next_number)
             self.reference_id = self.generate_reference_id(self.coa_entity_type,next_number)
+            print(self.reference_id)
+            self.coa_entity_instance = self.get_coa_entity_instance(self.coa_entity_type,self.coa_entity_id)
+            self.coa_entity_content_type = ContentType.objects.get_for_model(self.coa_entity_instance)
+        
+        # Auto-generate code if not provided
+        if not self.code:
+            self.code = self.generate_code()
         
         self.full_clean()
         super().save(*args, **kwargs)
+
+    def get_coa_entity_instance(self,coa_entity_type,coa_entity_id):
+
+        if coa_entity_type == 'LOCATION':
+            return LocationModelSnapshot.objects.get(id=coa_entity_id)
+        elif coa_entity_type == 'SISTER_CONCERN':
+            return None #TODO
+        elif coa_entity_type == 'PROJECT':
+            return None #TODO
+        elif coa_entity_type == 'DEPARTMENT':
+            return None
+        elif coa_entity_type == 'COST_CENTER':
+            return None
+        else:
+            return None
 
     def get_full_path(self):
         """Get the full hierarchical path of the account"""
