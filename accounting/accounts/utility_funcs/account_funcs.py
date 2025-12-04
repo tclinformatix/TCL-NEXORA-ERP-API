@@ -4,15 +4,18 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 
 from accounting.models import CompanyAccountingConfig,Account
+from snapshot.models import LocationModelSnapshot
+
 from audit.mixins import AuditLogMixin
 from ...utility_funcs.utils import AccountingUtils
 from ...serializers import (
     AccountListSerializer,
     AccountDetailSerializer,
     AccountCreateUpdateSerializer,
-    CompanyAccountingConfigSerializer
 )
-from snapshot.serializers import CompanyModelSnapshotSerializer
+from snapshot.serializers import (CompanyModelSnapshotSerializer,
+    LocationModelSnapshotSerializer
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +36,45 @@ class AccountUtils:
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['account_types'] = all_account_types
             informations['accouting_configuration_info'] = self.get_accounting_configs()
+            informations['entity_types'] = list(map(lambda x: x[1], CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from AccountUtils: {str(e)}",exc_info=True)
             raise
+
+    def get_entities(self):
+        """Get entities based on entity type"""
+        try:
+            print("herer55")
+            entity_type = self.request.query_params.get('entity_type',None)
+            print(entity_type)
+            if not entity_type:
+                raise DRFValidationError("No entity type provided")
+            
+            data = {}
+            if entity_type in ['LOCATION', 'Location/Branch']:
+                entity = self.accounting_utils.get_user_location()[1]
+                print(entity)
+                ids = [x.id for x in entity]
+                data  =  LocationModelSnapshotSerializer(entity,many=True) if entity else {}
+            elif entity_type in ['SISTER_CONCERN', 'Sister Concern']:
+                pass
+            elif entity_type in ['PROJECT', 'Project']:
+                pass
+            elif entity_type in ['DEPARTMENT', 'Department']:
+                pass
+            elif entity_type in ['COST_CENTER', 'Cost Center']:
+                pass
+            else:
+                pass
+
+            return data.data
+        except DRFValidationError as e:
+            logger.error(f"Validation Error getting entities: {str(e)}",exc_info=True)
+            raise 
+        except Exception as e:
+            logger.error(f"Error getting entities: {str(e)}",exc_info=True)
+            raise 
     
     def get_accounting_configs(self):
         """Get required accounting configurations for company"""

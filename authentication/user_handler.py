@@ -228,7 +228,6 @@ class UserHandler:
         user_company = None
         if not UserHandler.is_HRM_USER(user):
             return None
-        
         # get user companies
         try:
             hrm_permission = HRMPermissionClient()
@@ -237,18 +236,12 @@ class UserHandler:
             company_ids = None
         
         try:
-            for _ in company_ids:
-                try:
-                    comp = CompanyModelSnapShot.objects.get(reference_id=_,reference_source='hrm')
-                    if comp.reference_id == user.company_reference_id:
-                        user_company = comp
-                    user_permission_companies.append(comp)
-                except CompanyModelSnapShot.DoesNotExist:
-                    continue
+            user_permission_companies = CompanyModelSnapShot.objects.filter(reference_id__in=company_ids,reference_source='hrm')
+            user_company = CompanyModelSnapShot.objects.filter(reference_id = user.company_reference_id).first()
         except Exception as e:
             user_permission_companies = []
             user_company = None
-        
+    
         return (user_company,user_permission_companies)
     
     @staticmethod
@@ -275,14 +268,8 @@ class UserHandler:
             location_ids = None
         
         try:
-            for _ in location_ids:
-                try:
-                    loc = LocationModelSnapshot.objects.get(reference_id=_,reference_source='hrm')
-                    if loc.reference_id == user.location_reference_id:
-                        user_location = loc
-                    user_permission_location.append(loc)
-                except LocationModelSnapshot.DoesNotExist:
-                    continue
+            user_permission_location = LocationModelSnapshot.objects.filter(reference_id__in=location_ids,reference_source='hrm')
+            user_location = LocationModelSnapshot.objects.filter(reference_id = user.location_reference_id).first()
         except Exception as e:
             user_permission_location = []
             user_location = None

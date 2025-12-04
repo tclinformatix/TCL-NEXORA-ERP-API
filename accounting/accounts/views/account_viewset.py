@@ -27,6 +27,35 @@ class AccountViewSet(viewsets.ViewSet):
     def accounting_utils(self):
         return AccountingUtils(self.request)
     
+    @action(detail=False, methods=['GET'], url_path='get-entity', permission_classes=[IsAuthenticated])
+    def get_entity(self, request):
+        """
+        Gets the entities based on entity type
+        Query params: entity_type
+        
+        """
+        try:
+            print("herer213")
+            entity = self.account_utils.get_entities()
+            return Response({'data':entity},status=status.HTTP_200_OK)
+        except DRFValidationError as e:
+            logger.error(f"Validation error fetching entity: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Validation error occurred while fetching entity"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except DatabaseError as e:
+            logger.error(f"Database error fetching entity: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "Database error occurred while fetching entity"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            logger.error(f"Unexpected error fetching entity: {str(e)}", exc_info=True)
+            return Response(
+                {"error": "An unexpected error occurred"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     @action(detail=False, methods=['GET'], url_path='get-accounts', permission_classes=[IsAuthenticated])
     def get_accounts(self, request):
         """

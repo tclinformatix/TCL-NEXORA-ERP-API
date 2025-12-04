@@ -55,7 +55,7 @@ class TestAccountViewset(TestBaseDatabase):
         mock_get_user_company.return_value = self.mock_get_user_company
         response = self.client.get(f'{self.base_url}get-accounts/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIsInstance(response.data, list)
+        self.assertIsInstance(response.data, dict)
         self.assertGreaterEqual(len(response.data), 2)
 
     def test_get_accounts_unauthorized(self):
@@ -359,3 +359,14 @@ class TestAccountViewset(TestBaseDatabase):
         self.logout()
         response = self.client.get(f'{self.base_url}get-tree-detailed/')
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    #GET location entities
+    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_location')
+    def test_get_location_entities(self,mock_get_user_location):
+        mock_get_user_location.return_value = self.mock_get_user_location
+        response = self.client.get(f"{self.base_url}get-entity/?entity_type=LOCATION")
+        
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['data']),2)
+
+        

@@ -1,6 +1,6 @@
 from rest_framework.test import APITestCase
 from accounting.models import FiscalYear,FiscalPeriod
-from snapshot.models import CompanyModelSnapShot
+from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
 from unittest.mock import patch
 from datetime import date
 
@@ -29,6 +29,20 @@ class TestBaseDatabase(APITestCase):
             company_name="XYZ Industries Ltd",
         )
         
+        self.location_01 = LocationModelSnapshot.objects.create(
+            reference_id = "1",
+            company_reference_id = "1",
+            company_name = "Tanvir Constructions Ltd",
+            location_name = "Head Office"
+        )
+
+        self.location_02 = LocationModelSnapshot.objects.create(
+            reference_id = "2",
+            company_reference_id = "1",
+            company_name = "Tanvir Constructions Ltd",
+            location_name = "AWT"
+        )
+
         # Create test fiscal years
         self.fiscal_year_01 = FiscalYear.objects.create(
             company=self.company_01,
@@ -69,11 +83,17 @@ class TestBaseDatabase(APITestCase):
             'email': '213@example.com',
             'company_id': 1,
             'company_name': 'Tanvir Constructions Ltd',
+            'location_id':1
         }
 
         self.mock_get_user_company = (
             self.company_01, 
             [self.company_01, self.company_02]
+        )
+
+        self.mock_get_user_location = (
+            self.location_01,
+            [self.location_01,self.location_02]
         )
         
         # Configure mock to return user data
