@@ -36,7 +36,6 @@ class AccountUtils:
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['account_types'] = all_account_types
             informations['accouting_configuration_info'] = self.get_accounting_configs()
-            informations['entity_types'] = list(map(lambda x: x[1], CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from AccountUtils: {str(e)}",exc_info=True)
