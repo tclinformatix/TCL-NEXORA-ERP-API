@@ -248,8 +248,8 @@ class AccountListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Account
         fields = [
-            'id', 'code', 'name', 'account_type','coa_entity_id','parent','description',
-            'parent_code', 'parent_name', 'is_active', 'is_header',
+            'id', 'code', 'name', 'account_type','coa_entity_type','coa_entity_id','parent',
+            'description','parent_code', 'parent_name', 'is_active', 'is_header',
             'full_path', 'level','normal_balance'
         ]
 
