@@ -796,9 +796,7 @@ class Account(models.Model):
         accounting_configuration = CompanyAccountingConfig.objects.filter(company=self.company).first()
         if accounting_configuration and accounting_configuration.coa_type == 'MULTIPLE':
             next_number = self.get_entity_number(self.coa_entity_type,self.coa_entity_id)
-            print(next_number)
             self.reference_id = self.generate_reference_id(self.coa_entity_type,next_number)
-            print(self.reference_id)
             self.coa_entity_instance = self.get_coa_entity_instance(self.coa_entity_type,self.coa_entity_id)
             self.coa_entity_content_type = ContentType.objects.get_for_model(self.coa_entity_instance)
         
