@@ -813,8 +813,6 @@ class Account(models.Model):
                 entity_instance = self.get_coa_entity_instance(self.coa_entity_type,self.coa_entity_id)
                 self.coa_entity_content_type = ContentType.objects.get_for_model(entity_instance)
 
-        
-        
         # Auto-generate code if not provided
         if not self.code:
             self.code = self.generate_code()
