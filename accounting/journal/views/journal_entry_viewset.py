@@ -64,9 +64,9 @@ class JournalEntryViewset(viewsets.ViewSet):
         try:
             data = self.journal_entry_utils.get_entries()
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching journal entries", exc_info=True)
-            return Response({'error': "Unexpected error occurred while fetching journal entries"},
+        except Exception as e:
+            logger.error(f"Unexpected error while fetching journal entries: {str(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error occurred while fetching journal entries: {str(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @require_hrm_permission('journal','create')
