@@ -240,7 +240,7 @@ class UserHandler:
             for _ in company_ids:
                 try:
                     comp = CompanyModelSnapShot.objects.get(reference_id=_,reference_source='hrm')
-                    if comp.reference_id == user.company_reference_id:
+                    if int(comp.reference_id) == int(user.company_reference_id):
                         user_company = comp
                     user_permission_companies.append(comp)
                 except CompanyModelSnapShot.DoesNotExist:

@@ -1,19 +1,9 @@
-from django.utils import timezone
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Sum
 from decimal import Decimal
 
 from ..models import ProjectType, Project, ProjectWorks
-from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot, EmployeeModelSnapshot
-from ..serializers import (
-    ProjectTypeListSerializer, ProjectTypeDetailSerializer,
-    ProjectTypeCreateSerializer, ProjectTypeUpdateSerializer,
-    ProjectListSerializer, ProjectDetailSerializer,
-    ProjectCreateSerializer, ProjectUpdateSerializer,
-    ProjectWorksListSerializer, ProjectWorksDetailSerializer,
-    ProjectWorksCreateSerializer, ProjectWorksUpdateSerializer
-)
+from snapshot.models import CompanyModelSnapShot
 from audit.mixins import AuditLogMixin
 
 import logging

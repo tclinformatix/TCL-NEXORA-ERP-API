@@ -20,6 +20,7 @@ class DashboardViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-company-dashboard', permission_classes=[IsAuthenticated])
     def get_company_dashboard(self, request):
         """Get dashboard statistics for the company"""
+        print(f"In dashboard")
         try:
             data = self.project_management_dashboard_utils.get_company_dashboard()
             return Response(data, status=STATUS.HTTP_200_OK)

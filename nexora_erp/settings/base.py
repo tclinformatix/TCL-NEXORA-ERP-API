@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     'business_company',
     'sync_consumer',
     'project_management',
+    'project_management.boq_management',
 ]
 
 AUTHENTICATION_BACKENDS = [
