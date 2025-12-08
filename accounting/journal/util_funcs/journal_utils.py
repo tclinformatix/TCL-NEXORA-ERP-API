@@ -4,8 +4,9 @@ from django.db.models import ProtectedError
 
 from audit.mixins import AuditLogMixin
 from ..serializers import JournalSerializer
-from ...models import Journal
+from ...models import Journal,Currency
 from ...utility_funcs.utils import AccountingUtils
+from snapshot.serializers import CompanyModelSnapshotSerializer
 
 
 import logging
@@ -20,7 +21,22 @@ class JournalUtils:
         self.audit_logger=AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
 
-    
+    def utility_informations(self):
+        """Helper functions to fetch utility informations"""
+        informations = {}
+        try:
+            all_companies = self.accounting_utils.get_user_company()[1]
+            journal_category = list(map(lambda x: x[1], Journal.CATEGORY_CHOICES))
+            currencies = []
+
+            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            informations['journal_categories'] = journal_category
+            informations['currencies'] = currencies
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
+            raise
+
     def _get_user_tracking_data(self):
         """Helper method to get user tracking information"""
         user = self.request.user
