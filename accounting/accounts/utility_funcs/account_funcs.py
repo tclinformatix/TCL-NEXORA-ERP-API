@@ -36,10 +36,27 @@ class AccountUtils:
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['account_types'] = all_account_types
             informations['accouting_configuration_info'] = self.get_accounting_configs()
+            informations['account_count_per_company'] = self.get_account_counts_per_company(all_companies)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from AccountUtils: {str(e)}",exc_info=True)
             raise
+
+    def get_account_counts_per_company(self,companies):
+        """Returns a dictionary of number of accounts each company has"""
+        try:
+            result = {}
+            company_uuid = self.request.query_params.get('company_uuid',None)
+            if company_uuid:
+                result[str(company_uuid)] = Account.objects.filter(company__id=company_uuid).count()
+            else:
+                for company in companies:
+                    account_count = Account.objects.filter(company=company).count()
+                    result[str(company_uuid)] = account_count
+            return result
+        except Exception as e:
+            logger.error(f"Error getting number of accounts per company in AccountUtils: {str(e)}",exc_info=True)
+            raise 
 
     def get_entities(self):
         """Get entities based on entity type"""
@@ -661,22 +678,22 @@ class AccountUtils:
         """Get all account queryset"""
         try:
             account_hierarchy = {}
-            multiple = {}
-            single = []
+            entity_coa = {}
+            mother_coa = []
             for account in account_queryset:
                 reference_id = account.reference_id
                 data = AccountListSerializer(account).data
                 if reference_id:
-                    if str(reference_id) in multiple:
-                        multiple[reference_id].append(data)
+                    if str(reference_id) in entity_coa:
+                        entity_coa[reference_id].append(data)
                     else:
-                        multiple[str(reference_id)] = []
-                        multiple[str(reference_id)].append(data)
+                        entity_coa[str(reference_id)] = []
+                        entity_coa[str(reference_id)].append(data)
                 else:
-                    single.append(data)
+                    mother_coa.append(data)
 
-            account_hierarchy['single'] = single
-            account_hierarchy['multiple'] = multiple   
+            account_hierarchy['mother_coa'] = mother_coa
+            account_hierarchy['entity_coa'] = entity_coa   
 
             return account_hierarchy
 

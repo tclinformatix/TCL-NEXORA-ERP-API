@@ -793,12 +793,27 @@ class Account(models.Model):
 
     def save(self, *args, **kwargs):
         #save reference_id if enabled multiple COA
-        accounting_configuration = CompanyAccountingConfig.objects.filter(company=self.company).first()
-        if accounting_configuration and accounting_configuration.coa_type == 'MULTIPLE':
-            next_number = self.get_entity_number(self.coa_entity_type,self.coa_entity_id)
-            self.reference_id = self.generate_reference_id(self.coa_entity_type,next_number)
-            self.coa_entity_instance = self.get_coa_entity_instance(self.coa_entity_type,self.coa_entity_id)
-            self.coa_entity_content_type = ContentType.objects.get_for_model(self.coa_entity_instance)
+        config = self.get_config()
+        if config.coa_type == 'SINGLE':
+            self.coa_entity_type = ''
+            self.coa_entity_id = ''
+            self.reference_id = ''
+            self.coa_entity_content_type = None
+        else: 
+            #MULTIPLE COA
+            if self.is_mother_coa():
+                self.coa_entity_type = ''
+                self.coa_entity_id = ''
+                self.reference_id = ''
+                self.coa_entity_content_type = None
+
+            else:
+                entity_number = self.get_entity_number(self.coa_entity_type,self.coa_entity_id)
+                self.reference_id = self.generate_reference_id(self.coa_entity_type,entity_number)
+                entity_instance = self.get_coa_entity_instance(self.coa_entity_type,self.coa_entity_id)
+                self.coa_entity_content_type = ContentType.objects.get_for_model(entity_instance)
+
+        
         
         # Auto-generate code if not provided
         if not self.code:
