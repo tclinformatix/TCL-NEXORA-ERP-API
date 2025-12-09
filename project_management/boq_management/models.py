@@ -1,4 +1,6 @@
 import uuid
+
+from django.core.exceptions import ValidationError
 from django.db import models
 from .utils import generate_boq_header_code
 from project_management.models import Project, ProjectWorks
@@ -15,8 +17,7 @@ class BOQHeader(models.Model):
         ('approved', 'Approved')
     )
     
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    code = models.CharField(max_length=100, null=False, blank=False)
+    code = models.CharField(max_length=50, unique=True, null=False, blank=False)
     
     project = models.ForeignKey(
         Project, 
@@ -53,12 +54,13 @@ class BOQHeader(models.Model):
             models.Index(fields=['code']),
             models.Index(fields=['project', 'project_work']),
             models.Index(fields=['status']),
+            models.Index(fields=['created_at']),
         ]
+        # Ensure unique combination of project, work, and version
+        unique_together = [['project', 'project_work', 'version']]
     
     def clean(self):
         """Validate BOQ Header data"""
-        from django.core.exceptions import ValidationError
-        
         # Validate that project_work belongs to the project
         if self.project_work and self.project:
             if self.project_work.project != self.project:

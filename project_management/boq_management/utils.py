@@ -1,122 +1,70 @@
 def generate_boq_header_code(boq_header_instance):
     """
-    Generate BOQ Header code in format: 
-    BOQH-{project.short_name}-{project_work.project_work_id}-{MMYY}-{serial:05d}
+    Generate BOQ Header code in shorter format with version:
+    Format: BOQH-{YYMM}-{seq:04d}-V{version:02d}
     
-    Example: BOQH-DNCC-EXC-7373-22-1-1125-00001
+    Examples:
+    - BOQH-2512-0001-V01  (December 2025, sequence 1, version 1)
+    - BOQH-2512-0001-V02  (December 2025, sequence 1, version 2)
+    - BOQH-2601-0001-V01  (January 2026, sequence 1, version 1)
     
     Breakdown:
-    - BOQH: Prefix for BOQ Header
-    - DNCC: Project short name (or first 4 chars of project name)
-    - EXC-7373-22-1: Project work ID
-    - 1125: Month (11) + Year (25) from created_at
-    - 00001: Serial number (5 digits)
+    - BOQH: Prefix
+    - 2512: Year (25) + Month (12) = December 2025
+    - 0001: Sequential number for the month (4 digits)
+    - V01: Version number (2 digits)
     
     Args:
         boq_header_instance: BOQHeader model instance
     
     Returns:
-        str: Generated BOQ Header code
+        str: Generated unique BOQ Header code
     """
     from django.utils import timezone
+    from django.apps import apps
     
-    # Get project short name (or fallback to first 4 chars of project name)
-    project = boq_header_instance.project
-    if project.short_name and project.short_name.strip():
-        short_name = project.short_name.strip().upper()
-    else:
-        # Fallback: use first 4 characters of project name
-        clean_name = ''.join(c for c in project.project_name if c.isalnum())
-        short_name = clean_name[:4].upper()
+    # Get the BOQHeader model (avoid circular import)
+    BOQHeader = apps.get_model('boq_management', 'BOQHeader')  # Update app name
     
-    # Get project work ID
-    work_id = boq_header_instance.project_work.project_work_id
-    
-    # Get created_at or use current time if not set
+    # Get created_at or use current time
     created_at = boq_header_instance.created_at if boq_header_instance.created_at else timezone.now()
     
-    # Format: MMYY (e.g., 1125 for November 2025, 0124 for January 2024)
-    month = created_at.strftime('%m')  # 01-12 (2 digits)
-    year = created_at.strftime('%y')   # 25 for 2025 (2 digits)
-    month_year = f"{month}{year}"
+    # Format: YYMM (e.g., 2512 for December 2025, 2601 for January 2026)
+    year = created_at.strftime('%y')   # 25 for 2025
+    month = created_at.strftime('%m')  # 01-12
+    year_month = f"{year}{month}"
     
-    # Find the next serial number for this project, work, and month/year combination
-    # We need to avoid circular imports
-    from django.apps import apps
-    BOQHeader = apps.get_model('your_app_name', 'BOQHeader')  # Update 'your_app_name'
+    # Get version number (default to 1 if not set)
+    version = boq_header_instance.version if boq_header_instance.version else 1
     
-    # Build the prefix for filtering
-    code_prefix = f"{short_name}-{work_id}-{month_year}-"
+    # Find the next sequential number for this year-month combination
+    # We need to find the highest sequence number used in this month
+    code_prefix = f"BOQH-{year_month}-"
     
-    # Get existing BOQ Headers with same prefix
-    existing_headers = BOQHeader.objects.filter(
+    # Get all BOQ Headers for this month
+    existing_codes = BOQHeader.objects.filter(
         code__startswith=code_prefix
     ).values_list('code', flat=True)
     
-    # Extract serial numbers from existing codes
-    serial_numbers = []
-    for code in existing_headers:
+    # Extract sequence numbers from existing codes
+    # Format: BOQH-YYMM-XXXX-VYY, we want XXXX
+    sequence_numbers = []
+    for code in existing_codes:
         try:
-            # Extract the last part after the last hyphen
-            serial_str = code.split('-')[-1]
-            if serial_str.isdigit():
-                serial_numbers.append(int(serial_str))
+            parts = code.split('-')
+            if len(parts) >= 4:
+                # Get the sequence part (third part)
+                seq_str = parts[2]
+                if seq_str.isdigit():
+                    sequence_numbers.append(int(seq_str))
         except (IndexError, ValueError):
             continue
     
-    # Get next serial number (start from 1 if none exist)
-    next_serial = max(serial_numbers) + 1 if serial_numbers else 1
+    # Get next sequence number
+    next_sequence = max(sequence_numbers) + 1 if sequence_numbers else 1
     
     # Generate the complete code
-    # Format: BOQH-{short_name}-{work_id}-{MMYY}-{serial:05d}
-    boq_code = f"BOQH-{short_name}-{work_id}-{month_year}-{next_serial:05d}"
+    # Format: BOQH-{YYMM}-{seq:04d}-V{version:02d}
+    boq_code = f"BOQH-{year_month}-{next_sequence:04d}-V{version:02d}"
     
     return boq_code
-
-
-def validate_boq_code_format(code):
-    """
-    Validate BOQ Header code format
-    
-    Args:
-        code: BOQ Header code string
-    
-    Returns:
-        bool: True if valid format, False otherwise
-    """
-    if not code:
-        return False
-    
-    parts = code.split('-')
-    
-    # Should have at least 5 parts: BOQH-{name}-{work}-{date}-{serial}
-    # But work_id itself may have hyphens, so minimum is variable
-    if len(parts) < 5:
-        return False
-    
-    # Check prefix
-    if parts[0] != 'BOQH':
-        return False
-    
-    # Check serial number (last part should be 5 digits)
-    try:
-        serial = parts[-1]
-        if not serial.isdigit() or len(serial) != 5:
-            return False
-    except (IndexError, ValueError):
-        return False
-    
-    # Check month-year format (second to last part should be 4 digits)
-    try:
-        month_year = parts[-2]
-        if not month_year.isdigit() or len(month_year) != 4:
-            return False
-        
-        # Validate month (01-12)
-        month = int(month_year[:2])
-        if month < 1 or month > 12:
-            return False
-    except (IndexError, ValueError):
-        return False
-    
-    return True
