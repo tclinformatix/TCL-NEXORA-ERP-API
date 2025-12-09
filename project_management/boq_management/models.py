@@ -1,11 +1,9 @@
 import uuid
-
 from django.core.exceptions import ValidationError
 from django.db import models
 from .utils import generate_boq_header_code
-from project_management.models import Project, ProjectWorks
-from inventory_management.models import Item
-
+from project_management.models import Project, ProjectWorks,WorkBreakdown
+from inventory_management.models import UnitOfMeasure
 class BOQHeader(models.Model):
     """
     Bill of Quantities Header Model
@@ -84,4 +82,22 @@ class BOQHeader(models.Model):
     
     def __str__(self):
         return f"BOQ Header | {self.code} | {self.title} | Version: {self.version} | Status: {self.get_status_display()}"
+
+class BOQHeaderLineItem(models.Model):
+    boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT)
+    work_breakdown=models.ForeignKey(WorkBreakdown,null=False,blank=False,on_delete=models.PROTECT)
+
+    description=models.TextField(null=False,blank=False)
+    unit=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT)
     
+    quantity=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
+    rate=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
+    
+    estimated_cost=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
+    
+    class Meta:
+        verbose_name="BOQ Header Line Item"
+        verbose_name_plural="BOQ Header Line Items"
+    
+    def __str__(self):
+        return f'''BOQ Header Line Item: BOQ Header Code:{self.boq_header.code} | Work Breakdown Code: {self.work_breakdown.code} | Work Quantity: {self.quantity} | Rate: {self.rate} | Estimated Cost {self.estimated_cost}'''

@@ -128,3 +128,27 @@ class ProjectWorks(models.Model):
     
     def __str__(self):
         return f"Work | {self.project_work_name} | ID: {self.project_work_id} | Status: {self.project_work_status}"
+    
+
+class WorkType(models.Model):
+    company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
+    work_type=models.CharField(null=False,blank=False,unique=True)
+    
+    class Meta:
+        verbose_name="Work Type"
+        verbose_name_plural="Work Types"
+    
+    def __str__(self):
+        return f"Work Type: {self.work_type} | Company: {self.company.company_name}"
+    
+class WorkBreakdown(models.Model):
+    work_type=models.ForeignKey(WorkType,null=False,blank=False,on_delete=models.PROTECT)
+    name=models.CharField(null=False,blank=False,max_length=100,unique=True)
+    code=models.CharField(null=False,blank=False,unique=True)
+    
+    class Meta:
+        verbose_name="Work Breakdown"
+    
+    def __str__(self):
+        return f"Work Breakdown: {self.name} | Code: {self.code} | Work Type: {self.work_type.work_type}"
+    
