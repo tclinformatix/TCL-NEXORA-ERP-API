@@ -54,6 +54,8 @@ INSTALLED_APPS = [
     'sync_consumer',
     'project_management',
     'project_management.boq_management',
+    'project_management.budgeting_and_estimation',
+    'inventory_management',
 ]
 
 AUTHENTICATION_BACKENDS = [

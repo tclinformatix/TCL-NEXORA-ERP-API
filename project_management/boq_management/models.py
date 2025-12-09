@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 from .utils import generate_boq_header_code
 from project_management.models import Project, ProjectWorks
+from inventory_management.models import Item
 
 class BOQHeader(models.Model):
     """
@@ -81,3 +82,4 @@ class BOQHeader(models.Model):
     
     def __str__(self):
         return f"BOQ Header | {self.code} | {self.title} | Version: {self.version} | Status: {self.get_status_display()}"
+    

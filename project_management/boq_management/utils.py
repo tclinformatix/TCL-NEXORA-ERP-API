@@ -46,7 +46,7 @@ def generate_boq_header_code(boq_header_instance):
     BOQHeader = apps.get_model('your_app_name', 'BOQHeader')  # Update 'your_app_name'
     
     # Build the prefix for filtering
-    code_prefix = f"BOQH-{short_name}-{work_id}-{month_year}-"
+    code_prefix = f"{short_name}-{work_id}-{month_year}-"
     
     # Get existing BOQ Headers with same prefix
     existing_headers = BOQHeader.objects.filter(
