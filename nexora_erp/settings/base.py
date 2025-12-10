@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     'project_management.boq_management',
     'project_management.budgeting_and_estimation',
     'inventory_management',
+    'procurement',
 ]
 
 AUTHENTICATION_BACKENDS = [
