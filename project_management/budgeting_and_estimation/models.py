@@ -1,4 +1,5 @@
 from django.db import models
+from snapshot.models import EmployeeModelSnapshot
 from inventory_management.models import Item,UnitOfMeasure
 from project_management.boq_management.models import BOQHeader
 import uuid
@@ -7,18 +8,24 @@ class BOQBudgetingHeader(models.Model):
     
     BOQ_BUDGETING_STATUS_CHOICES=(
         ('draft', 'Draft'),
-        ('pending', 'Pending'),
-        ('approved', 'Approved')
+        ('submitted','Submitted'),
+        ('approved', 'Approved'),
+        ('rejected','Rejected')
     )
     
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT)
 
+    title = models.CharField(null=False, blank=False, max_length=100)
+    
     status = models.CharField(
         choices=BOQ_BUDGETING_STATUS_CHOICES, 
         max_length=15,
         default='draft'
     )
+    
+    created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
     
     class Meta:
         verbose_name="BOQ Budgeting"
@@ -26,24 +33,43 @@ class BOQBudgetingHeader(models.Model):
     
     def __str__(self):
         return f"{self.id}"
+
+class BOQBudgetVersion(models.Model):
+    budget_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.CASCADE)
+    version_no=models.IntegerField(null=False,blank=False,default=1)
+    description=models.TextField(null=True,blank=True)
     
+    created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
+    
+    class Meta:
+        verbose_name="BOQ Budget Version"
+        verbose_name_plural="BOQ Budget Versions"
+    
+    def __str__(self):
+        return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header.pk}"
+
+# TODO: DO Implement Multiple Signatory Layer Approval Process
 class BOQBudgetingLine(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     boq_budgeting_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.PROTECT)
+    version_id=models.ForeignKey(BOQBudgetVersion,null=False,blank=False,on_delete=models.PROTECT)
     
-    item=models.ForeignKey(Item,null=False,blank=False,on_delete=models.PROTECT)
-    quantity=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
+    boq_item=models.ForeignKey(Item,null=False,blank=False,on_delete=models.PROTECT)
+    planned_quantity=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
     unit=models.ForeignKey(UnitOfMeasure,null=False,on_delete=models.PROTECT)
-    unit_price=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
+    planned_rate=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
+    # TODO: planned_cost Auto calculation and auto update on change
+    planned_cost=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
     
     consumption=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
     
     class Meta:
         verbose_name="BOQ Budgeting Line"
         verbose_name_plural="BOQ Budgeting Lines"
-        ordering=['-item__category__category_priority']
+        ordering=['-boq_item__category__category_priority']
     
     def __str__(self):
-        return f"BOQ Budgeting Line: {self.item.name} | Quantity: {self.quantity} | Unit: {self.unit.name} | Unit Price: {self.unit_price}"
+        return f"BOQ Budgeting Line: {self.boq_item.name} | Quantity: {self.planned_quantity} | Unit: {self.unit.name} | Unit Price: {self.planned_rate}"
     
     
