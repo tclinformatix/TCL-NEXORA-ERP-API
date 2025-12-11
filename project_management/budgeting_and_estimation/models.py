@@ -67,7 +67,7 @@ class BOQBudgetingLine(models.Model):
     class Meta:
         verbose_name="BOQ Budgeting Line"
         verbose_name_plural="BOQ Budgeting Lines"
-        ordering=['-boq_item__category__category_priority']
+        ordering=['-boq_item__sub_category__category__category_priority']
     
     def __str__(self):
         return f"BOQ Budgeting Line: {self.boq_item.name} | Quantity: {self.planned_quantity} | Unit: {self.unit.name} | Unit Price: {self.planned_rate}"

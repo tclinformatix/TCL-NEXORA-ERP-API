@@ -27,11 +27,6 @@ class ItemCategory(models.Model):
     name=models.CharField(max_length=100)
     parent=models.ForeignKey('self',null=True,blank=True,on_delete=models.PROTECT,related_name='children_item_category')
     
-    # Inventory configuration
-    is_inventory=models.BooleanField(default=True)
-    is_producible=models.BooleanField(default=False)
-    is_service=models.BooleanField(default=False)
-    
     # Valuation method of Item category. Default-Weighted Average
     valuation_method = models.CharField(
         max_length=30,
@@ -63,12 +58,26 @@ class ItemCategory(models.Model):
 
     def __str__(self):
         return f"Item Category ({self.company.company_name}): {self.name} | Code: {self.code}"
+    
+class ItemSubCategory(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    category=models.ForeignKey(ItemCategory,null=False,blank=False,on_delete=models.PROTECT)
+    name=models.CharField(max_length=100)
+    
+    class Meta:
+        verbose_name="Item Sub-Category"
+        verbose_name_plural="Item Sub-Categories"
+        
+    def __str__(self):
+        return f"Item Sub Category: {self.name} | Category: {self.category.name}"
+
+
 
 class Item(models.Model):
     id=models.UUIDField(primary_key=True,null=False,blank=False,default=uuid.uuid4)
     sku=models.CharField(null=False,blank=False,max_length=30)
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
-    category=models.ForeignKey(ItemCategory,null=False,blank=False,on_delete=models.PROTECT)
+    sub_category=models.ForeignKey(ItemSubCategory,null=False,blank=False,on_delete=models.PROTECT)
         
     name=models.CharField(null=False,blank=False,max_length=50)
     
@@ -77,7 +86,7 @@ class Item(models.Model):
     purchase_uom=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT,related_name='purchase_uom')
     sale_uom=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT,related_name='sale_uom')
     
-    is_stock_item=models.BooleanField(default=True)
+    is_stock_item=models.BooleanField(default=False)
     is_service=models.BooleanField(default=False)
     is_producible = models.BooleanField(default=False)  # RMC/Asphalt FG items
     is_tool = models.BooleanField(default=False)        # returnable tools/equipment
