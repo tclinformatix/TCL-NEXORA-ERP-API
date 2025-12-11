@@ -88,7 +88,7 @@ class JournalViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error occurred! {str(e)}",exc_info=True)
             return Response(
-                {'error':f"Unexpected error occurred while updating journal {message}"},
+                {'error':f"Unexpected error occurred while updating journal, {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
