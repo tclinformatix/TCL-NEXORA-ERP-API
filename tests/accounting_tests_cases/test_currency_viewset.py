@@ -12,6 +12,7 @@ from rest_framework import status
 from tests.db.base import TestBaseDatabase
 from accounting.models import Currency
 from snapshot.models import CompanyModelSnapShot
+from unittest.mock import patch
 
 
 class TestCurrencyViewSet(TestBaseDatabase):
@@ -30,20 +31,24 @@ class TestCurrencyViewSet(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # List Tests
-    def test_list_currencies_success(self):
+    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    def test_list_currencies_success(self,mock_get_user_company):
         """Test authenticated user can list currencies"""
+        mock_get_user_company.return_value = self.mock_get_user_company
         response = self.client.get(f"{self.base_url}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsInstance(response.data, list)
 
-    def test_list_currencies_empty_database(self):
+    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    def test_list_currencies_empty_database(self,mock_get_user_company):
         """Test listing when no currencies exist"""
+        mock_get_user_company.return_value = self.mock_get_user_company
         Currency.objects.all().delete()
         response = self.client.get(f"{self.base_url}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 0)
 
-    # Create Tests
+    # # Create Tests
     def test_create_currency_success(self):
         """Test successful currency creation"""
         self.authenticate()
@@ -358,8 +363,10 @@ class TestCurrencyViewSet(TestBaseDatabase):
         )
 
     # Edge Cases
-    def test_list_currencies_returns_list(self):
+    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    def test_list_currencies_returns_list(self,mock_get_user_company):
         """Test listing currencies returns a list"""
+        mock_get_user_company.return_value = self.mock_get_user_company
         self.authenticate()
         
         response = self.client.get(f"{self.base_url}")

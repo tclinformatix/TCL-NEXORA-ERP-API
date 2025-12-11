@@ -1,15 +1,20 @@
 from django.db import DatabaseError, IntegrityError, transaction
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError as DRFValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 
-from accounting.models import Account, CompanyAccountingConfig
+from accounting.models import CompanyAccountingConfig,Account
+from snapshot.models import LocationModelSnapshot
+
 from audit.mixins import AuditLogMixin
-from audit.utils import UserTypeHandler
 from ...utility_funcs.utils import AccountingUtils
 from ...serializers import (
     AccountListSerializer,
     AccountDetailSerializer,
     AccountCreateUpdateSerializer,
+)
+from snapshot.serializers import (CompanyModelSnapshotSerializer,
+    LocationModelSnapshotSerializer
 )
 
 logger = logging.getLogger(__name__)
@@ -21,6 +26,90 @@ class AccountUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
+
+    def utility_informations(self):
+        """Helper functions to fetch utility informations"""
+        informations = {}
+        try:
+            all_companies = self.accounting_utils.get_user_company()[1]
+            all_account_types = list(map(lambda x: x[1], Account.ACCOUNT_TYPES))
+            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            informations['account_types'] = all_account_types
+            informations['accouting_configuration_info'] = self.get_accounting_configs()
+            informations['account_count_per_company'] = self.get_account_counts_per_company(all_companies)
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from AccountUtils: {str(e)}",exc_info=True)
+            raise
+
+    def get_account_counts_per_company(self,companies):
+        """Returns a dictionary of number of accounts each company has"""
+        try:
+            result = {}
+            company_uuid = self.request.query_params.get('company_uuid',None)
+            if company_uuid:
+                result[str(company_uuid)] = Account.objects.filter(company__id=company_uuid).count()
+            else:
+                for company in companies:
+                    account_count = Account.objects.filter(company=company).count()
+                    result[str(company_uuid)] = account_count
+            return result
+        except Exception as e:
+            logger.error(f"Error getting number of accounts per company in AccountUtils: {str(e)}",exc_info=True)
+            raise 
+
+    def get_entities(self):
+        """Get entities based on entity type"""
+        try:
+            entity_type = self.request.query_params.get('entity_type',None)
+            if not entity_type:
+                raise DRFValidationError("No entity type provided")
+            
+            data = {}
+            if entity_type in ['LOCATION', 'Location/Branch']:
+                entity = self.accounting_utils.get_user_location()[1]
+                data  =  self.get_structured_hierarcy(entity,'LOCATION')
+            elif entity_type in ['SISTER_CONCERN', 'Sister Concern']:
+                pass
+            elif entity_type in ['PROJECT', 'Project']:
+                pass
+            elif entity_type in ['DEPARTMENT', 'Department']:
+                pass
+            elif entity_type in ['COST_CENTER', 'Cost Center']:
+                pass
+            else:
+                pass
+
+            return data
+        except DRFValidationError as e:
+            logger.error(f"Validation Error getting entities: {str(e)}",exc_info=True)
+            raise 
+        except Exception as e:
+            logger.error(f"Error getting entities: {str(e)}",exc_info=True)
+            raise 
+    
+    def get_accounting_configs(self):
+        """Get required accounting configurations for company"""
+        try:
+            data = {}
+            company_uuid = self.request.query_params.get('company_uuid',None)
+            if company_uuid:
+                try:
+                    config = CompanyAccountingConfig.objects.select_related('company', 'currency').get(company__id=company_uuid)
+                except CompanyAccountingConfig.DoesNotExist:
+                    raise DatabaseError("No Company Accouting Configuration found with this UUID")
+                data = {
+                    'coa_type': config.coa_type,
+                    'coa_entity_type': config.coa_entity_type
+                }
+            return data
+        
+        except DatabaseError as e:
+            logger.error(f"Database error fetching configs: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching configs: {str(e)}", exc_info=True)
+            raise
     
     def _get_user_tracking_data(self):
         """Helper method to get user tracking information"""
@@ -62,14 +151,15 @@ class AccountUtils:
     def get_accounts(self, filters=None):
         """Get all accounts for user's company with optional filters"""
         try:
-            user_company = self.accounting_utils.get_user_company()
-            if user_company:
-                queryset = self.get_queryset().filter(company=user_company)
-            else:
-                queryset = self.get_queryset()
+            user_companies = self.accounting_utils.get_user_company()[1]
+            if user_companies:
+                queryset = self.get_queryset().filter(company__in=user_companies)
             
             # Apply additional filters
             if filters:
+                if filters.get('company_uuid'):
+                    queryset = queryset.filter(company__id = filters['company_uuid'])
+
                 if filters.get('account_type'):
                     queryset = queryset.filter(account_type=filters['account_type'])
                 
@@ -95,8 +185,8 @@ class AccountUtils:
                 if filters.get('reference_id'):
                     queryset = queryset.filter(reference_id=filters['reference_id'])
             
-            serializer = AccountListSerializer(queryset, many=True)
-            return serializer.data
+            account_hierarchy = self.get_all_account_hierarchy(queryset)
+            return account_hierarchy
         except DatabaseError as e:
             logger.error(f"Database error fetching accounts: {str(e)}", exc_info=True)
             raise
@@ -115,9 +205,9 @@ class AccountUtils:
     def create_account(self,request):
         """Create new account"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
-                raise ValidationError("User company context is required")
+                raise DRFValidationError("User company context is required")
             
             data = request.data.copy()
             
@@ -153,7 +243,10 @@ class AccountUtils:
                 instance=instance
             )
             return AccountDetailSerializer(instance).data
-        except ValidationError as e:
+        except DjangoValidationError as e:
+            logger.warning(f"Validation error creating account: {str(e)}")
+            raise
+        except DRFValidationError as e:
             logger.warning(f"Validation error creating account: {str(e)}")
             raise
         except IntegrityError as e:
@@ -169,10 +262,11 @@ class AccountUtils:
     def update_account(self, pk,request):
         """Update existing account"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise DRFValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
             old_data = AccountDetailSerializer(instance).data
-            
             serializer = AccountCreateUpdateSerializer(
                 instance,
                 data=request.data,
@@ -180,16 +274,13 @@ class AccountUtils:
                 context={'company': user_company, 'request': self.request}
             )
             serializer.is_valid(raise_exception=True)
-            
             # Get user tracking data
             user_data = self._get_user_tracking_data()
-            
             # Update with user tracking fields
             updated_instance = serializer.save(
                 updated_by_user_type=user_data['user_type'],
                 updated_by_user_display_name=user_data['display_name']
             )
-            
             new_data = AccountDetailSerializer(updated_instance).data
             
             logger.info(f"Account updated with ID: {updated_instance.id}")
@@ -209,8 +300,11 @@ class AccountUtils:
             return new_data
         except Account.DoesNotExist:
             logger.warning(f"Account with ID {pk} does not exist.")
-            raise ValidationError(f"Account with ID {pk} does not exist.")
-        except ValidationError as e:
+            raise DRFValidationError(f"Account with ID {pk} does not exist.")
+        except DjangoValidationError as e:
+            logger.warning(f"Validation error updating account: {str(e)}")
+            raise
+        except DRFValidationError as e:
             logger.warning(f"Validation error updating account: {str(e)}")
             raise
         except IntegrityError as e:
@@ -229,7 +323,6 @@ class AccountUtils:
             synced_accounts = mother_account.child_coa_accounts.filter(
                 is_synced_from_mother=True
             )
-            
             for synced_account in synced_accounts:
                 synced_account.name = mother_account.name
                 synced_account.account_type = mother_account.account_type
@@ -250,13 +343,15 @@ class AccountUtils:
         """Delete account with safety checks"""
         with transaction.atomic():
             try:
-                user_company = self.accounting_utils.get_user_company()
+                user_company = self.accounting_utils.get_user_company()[0]
+                if not user_company:
+                    raise DRFValidationError("User company context is required")
                 instance = self.get_queryset().get(pk=pk, company=user_company)
                 
                 # Check if account can be deleted
                 can_delete, message = instance.can_be_deleted()
                 if not can_delete:
-                    raise ValidationError(message)
+                    raise DRFValidationError(message)
                 
                 self.audit_logger.log_action(
                     request=self.request,
@@ -268,8 +363,11 @@ class AccountUtils:
                 logger.info(f"Account deleted with ID: {pk}")
             except Account.DoesNotExist:
                 logger.warning(f"Account with ID {pk} does not exist.")
-                raise ValidationError(f"Account with ID {pk} does not exist.")
-            except ValidationError as e:
+                raise DRFValidationError(f"Account with ID {pk} does not exist.")
+            except DjangoValidationError as e:
+                logger.warning(f"Validation error deleting account: {str(e)}")
+                raise
+            except DRFValidationError as e:
                 logger.warning(f"Validation error deleting account: {str(e)}")
                 raise
             except DatabaseError as e:
@@ -282,7 +380,9 @@ class AccountUtils:
     def get_account_hierarchy(self, pk):
         """Get account with full hierarchy path"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise DRFValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
             
             # Get the full path using model method
@@ -302,7 +402,7 @@ class AccountUtils:
             return hierarchy_data
         except Account.DoesNotExist:
             logger.warning(f"Account with ID {pk} does not exist.")
-            raise ValidationError(f"Account with ID {pk} does not exist.")
+            raise DRFValidationError(f"Account with ID {pk} does not exist.")
         except Exception as e:
             logger.error(f"Error fetching account hierarchy: {str(e)}", exc_info=True)
             raise
@@ -310,7 +410,9 @@ class AccountUtils:
     def get_account_descendants(self, pk):
         """Get all descendants of an account"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
+            if not user_company:
+                raise DRFValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
             
             # Get descendants using model method
@@ -324,7 +426,7 @@ class AccountUtils:
             }
         except Account.DoesNotExist:
             logger.warning(f"Account with ID {pk} does not exist.")
-            raise ValidationError(f"Account with ID {pk} does not exist.")
+            raise DRFValidationError(f"Account with ID {pk} does not exist.")
         except Exception as e:
             logger.error(f"Error fetching account descendants: {str(e)}", exc_info=True)
             raise
@@ -332,9 +434,9 @@ class AccountUtils:
     def get_account_tree(self, filters=None):
         """Get complete chart of accounts tree structure"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
-                raise ValidationError("User company context is required")
+                raise DRFValidationError("User company context is required")
             
             # Get all accounts for the company
             queryset = self.get_queryset().filter(company=user_company)
@@ -370,9 +472,9 @@ class AccountUtils:
     def get_account_tree_detailed(self, filters=None):
         """Get complete chart of accounts tree with detailed information"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
-                raise ValidationError("User company context is required")
+                raise DRFValidationError("User company context is required")
             
             # Get all accounts for the company
             queryset = self.get_queryset().filter(company=user_company)
@@ -536,9 +638,9 @@ class AccountUtils:
     def get_mother_coa_accounts(self):
         """Get all mother COA accounts"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
-                raise ValidationError("User company context is required")
+                raise DRFValidationError("User company context is required")
             
             queryset = self.get_queryset().filter(
                 company=user_company,
@@ -556,9 +658,9 @@ class AccountUtils:
     def get_coa_by_entity(self, entity_type, entity_id):
         """Get all accounts for a specific entity"""
         try:
-            user_company = self.accounting_utils.get_user_company()
+            user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
-                raise ValidationError("User company context is required")
+                raise DRFValidationError("User company context is required")
             
             queryset = self.get_queryset().filter(
                 company=user_company,
@@ -570,4 +672,49 @@ class AccountUtils:
             return serializer.data
         except Exception as e:
             logger.error(f"Error fetching entity COA: {str(e)}", exc_info=True)
+            raise
+
+    def get_all_account_hierarchy(self,account_queryset):
+        """Get all account queryset"""
+        try:
+            account_hierarchy = {}
+            entity_coa = {}
+            mother_coa = []
+            for account in account_queryset:
+                reference_id = account.reference_id
+                data = AccountListSerializer(account).data
+                if reference_id:
+                    if str(reference_id) in entity_coa:
+                        entity_coa[reference_id].append(data)
+                    else:
+                        entity_coa[str(reference_id)] = []
+                        entity_coa[str(reference_id)].append(data)
+                else:
+                    mother_coa.append(data)
+
+            account_hierarchy['mother_coa'] = mother_coa
+            account_hierarchy['entity_coa'] = entity_coa   
+
+            return account_hierarchy
+
+        except Exception as e:
+            logger.error(f"Error fetching account hierarchy: {str(e)}",exc_info=True)
+            raise
+
+    def get_structured_hierarcy(self,queryset,entity_type):
+        """
+        Returns a structured hierarchy of the accounts with just
+        id and name
+        """
+        try:
+            result = []
+            for _ in queryset:
+                if entity_type == 'LOCATION':
+                    result.append({
+                        'id':_.id,
+                        'name':_.location_name
+                    })
+            return result
+        except Exception as e:
+            logger.error(f"Error fetching structured account hierarchy: {str(e)}",exc_info=True)
             raise

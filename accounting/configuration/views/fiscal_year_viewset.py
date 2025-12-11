@@ -48,6 +48,7 @@ class FiscalYearViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+<<<<<<< HEAD
     @action(detail=False,methods=['GET'],url_path='utils')
     def get_fiscal_year_utility_information(self,request,*args, **kwargs):
         """
@@ -71,6 +72,8 @@ class FiscalYearViewSet(BaseViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+=======
+>>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
 
     @action(detail=False, methods=['POST'],url_path='create-fiscal-year', permission_classes=[IsAuthenticated])
     def create_fiscal_year(self, request, *args, **kwargs):
@@ -84,7 +87,11 @@ class FiscalYearViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.warning(f"Validation error in create fiscal year: {message}")
             return Response(
+<<<<<<< HEAD
                 {"error": "Validation failed", "details": {message}},
+=======
+                {"error": f"Validation failed: {str(e)}"},
+>>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -118,7 +125,11 @@ class FiscalYearViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Validation error in update fiscal year: {message}")
             return Response(
+<<<<<<< HEAD
                 {"error": "Validation failed", "details": {message}},
+=======
+                {"error": f"Validation failed: {str(e)}"},
+>>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:

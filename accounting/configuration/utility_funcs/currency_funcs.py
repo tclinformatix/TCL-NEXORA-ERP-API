@@ -10,12 +10,14 @@ from audit.models import CRUDLog
 from audit.mixins import AuditLogMixin
 from snapshot.models import CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotSerializer
+from ...utility_funcs.utils import AccountingUtils
 
 logger = logging.getLogger(__name__)
 
 class CurrencyUtils:
     def __init__(self, request):
         self.request = request
+        self.accounting_utils = AccountingUtils(request)
 
     queryset = Currency.objects.all().select_related('company')
     audit_logger = AuditLogMixin()
@@ -23,37 +25,22 @@ class CurrencyUtils:
     def utility_informations(self):
         informations={}
         try:
-            companies=CompanyModelSnapShot.objects.all()
+            companies= self.accounting_utils.get_user_company()[1]
             informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
             return informations
-        except CompanyModelSnapShot.DoesNotExist:
-            logger.error(f"Error getting companies",exc_info=True)
-            raise
         except Exception as e:
-            logger.error(f"Error getting companies: {str(e)}",exc_info=True)
+            logger.error(f"Unexpected Error Occured: {str(e)}",exc_info=True)
 
-    def get_user_company(self):
-        try:
-            user = self.request.user
-
-            if getattr(user, 'is_superuser', False):
-                return None  # Superusers have access to all companies
-
-            if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_company(user)
-
-            return None  # For other user types, no specific company
-        except Exception as e:
-            logger.error(f"Error getting user company: {str(e)}", exc_info=True)
-            raise
 
     def get_all_currencies(self):
         try:
-            user_company = self.get_user_company()
-            if user_company:
-                queryset = self.queryset.filter(company=user_company)
-            else:
-                queryset = self.queryset
+            user_companies = self.accounting_utils.get_user_company()[1]
+            if user_companies:
+                queryset = self.queryset.filter(company__in=user_companies)
+            
+            company_uuid = self.request.query_params.get('company_uuid',None)
+            if company_uuid:
+                queryset = self.queryset.filter(company__id = company_uuid)
 
             serializer = CurrencySerializer(queryset, many=True)
             return serializer.data

@@ -60,7 +60,11 @@ class CurrencyViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.warning(f"Validation error in create currency: {message}")
             return Response(
+<<<<<<< HEAD
                 {"error": f"Validation failed", "details": {message}},
+=======
+                {"error": f"Validation failed: {str(e)}"},
+>>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -94,7 +98,11 @@ class CurrencyViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Validation error in update currency: {message}")
             return Response(
+<<<<<<< HEAD
                 {"error": f"Validation failed", "details": {message}},
+=======
+                {"error": f"Validation failed: {str(e)}"},
+>>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:

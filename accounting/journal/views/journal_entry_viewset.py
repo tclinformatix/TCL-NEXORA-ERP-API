@@ -9,6 +9,7 @@ from django.db.models import ProtectedError
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
+from permission_manager.decorators import require_hrm_permission
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
 from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,JournalEntry,JournalLine
 from ...utility_funcs.utils import AccountingUtils
@@ -65,20 +66,24 @@ class JournalEntryViewset(viewsets.ViewSet):
             data = self.journal_entry_utils.get_entries()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
-            message=flatten_error(e)
-            logger.error("Unexpected error while fetching journal entries", exc_info=True)
-            return Response({'error': f"Unexpected error occurred while fetching journal entries,{message}"},
+            logger.error(f"Unexpected error while fetching journal entries: {str(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error occurred while fetching journal entries: {str(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    
+    @require_hrm_permission('journal','create')
     @action(detail=False, methods=['POST'], url_path='create-journal-entry', permission_classes=[IsAuthenticated])
     def create_draft_entry(self, request):
         """Create a DRAFT journal entry (header only)"""
         try:            
             company = self.journal_entry_utils._get_company()
             data = self.request.data.copy()
-            accounting_config=CompanyAccountingConfig.objects.get(company=company)
-            # ---- validate foreigns ----
+            try:
+                accounting_config=CompanyAccountingConfig.objects.get(company=company)
+            except CompanyAccountingConfig.DoesNotExist:
+                return Response(
+                    {'error':f"No accounting configuration found for company: {company.company_name}. Please defince company configuration first."},
+                    status=STATUS.HTTP_400_BAD_REQUEST
+                )
             try:
                 journal = Journal.objects.get(id=data.get('journal'), company=company)
             except Journal.DoesNotExist:
@@ -89,7 +94,6 @@ class JournalEntryViewset(viewsets.ViewSet):
             except Currency.DoesNotExist:
                 raise ValidationError("Currency not found in company's accounting configuration.")
             
-
             # ---- date & period ----
             if not data.get('date'):
                 raise ValidationError("Date is required.")
@@ -102,20 +106,41 @@ class JournalEntryViewset(viewsets.ViewSet):
             # Generate the doc no
             doc_no=JournalSequence.next_doc_no(journal=journal,tx_year=self.journal_entry_utils._get_year_from_payload_date(date_value=tx_date))
             
-            # ---- header payload ----
-            header_payload = {
-                'company': company.id,
-                'journal': str(journal.id),
-                'date': tx_date,
-                'period': str(period.id),
-                'currency': str(currency.id),
-                'reference': data.get('reference'),
-                'narration': data.get('narration'),
-                'coa_entity_type': data.get('coa_entity_type') or '',
-                'coa_entity_id': data.get('coa_entity_id') or '',
-                'reference_id': data.get('reference_id') or '',
-                'status': 'DRAFT',
-            }
+            # TODO: HANDLE AUTO ASSIGNING OF COA ENTITY TO ENTRIES
+            if accounting_config.coa_type=='SINGLE':
+            
+                # ---- header payload ----
+                header_payload = {
+                    'company': company.id,
+                    'journal': str(journal.id),
+                    'date': tx_date,
+                    'period': str(period.id),
+                    'currency': str(currency.id),
+                    'reference': data.get('reference'),
+                    'narration': data.get('narration'),
+                    'coa_entity_type': '',
+                    'coa_entity_id': '',
+                    'reference_id': '',
+                    'status': 'DRAFT',
+                }
+                
+            elif accounting_config.coa_type=='MULTIPLE':
+                # ---- header payload ----
+                header_payload = {
+                    'company': company.id,
+                    'journal': str(journal.id),
+                    'date': tx_date,
+                    'period': str(period.id),
+                    'currency': str(currency.id),
+                    'reference': data.get('reference'),
+                    'narration': data.get('narration'),
+                    'coa_entity_type': data.get('coa_entity_type') or '',
+                    'coa_entity_id': data.get('coa_entity_id') or '',
+                    'reference_id': data.get('reference_id') or '',
+                    'status': 'DRAFT',
+                }
+            
+            
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
             
             created_instance = self.journal_entry_utils.create_draft_entry(doc_no=doc_no,header_payload=header_payload,user_data=user_data)

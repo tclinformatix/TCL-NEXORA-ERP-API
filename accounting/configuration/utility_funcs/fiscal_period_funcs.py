@@ -7,6 +7,8 @@ from ...serializers import FiscalPeriodSerializer,FiscalYearSerializer
 from audit.models import CRUDLog
 from audit.mixins import AuditLogMixin
 from audit.utils import _format_field_name,_format_change_display
+from ...utility_funcs.utils import AccountingUtils
+from snapshot.models import CompanyModelSnapShot
 
 
 logger = logging.getLogger(__name__)
@@ -15,6 +17,7 @@ class FiscalPeriodUtils:
     
     def __init__(self, request):
         self.request = request
+        self.accounting_utils = AccountingUtils(request)
 
     queryset = FiscalPeriod.objects.all()
     audit_logger = AuditLogMixin()
@@ -25,34 +28,20 @@ class FiscalPeriodUtils:
             fiscal_years = FiscalYear.objects.all().select_related('company')
             informations['fiscal_years']= FiscalYearSerializer(fiscal_years,many=True).data
             return informations
-        except FiscalYear.DoesNotExist:
-            logger.error(f"Error getting fiscal years",exc_info=True)
-            raise
         except Exception as e:
-            logger.error(f"Error getting fiscal years: {str(e)}",exc_info=True)
+            logger.error(f"Unexpected Error Occured: {str(e)}",exc_info=True)
 
-    def get_user_company(self):
-        try:
-            user = self.request.user
-
-            if getattr(user, 'is_superuser', False):
-                return None  # Superusers have access to all companies
-
-            if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_company(user)
-
-            return None  # For other user types, no specific company
-        except Exception as e:
-            logger.error(f"Error getting user company: {str(e)}", exc_info=True)
-            raise
 
     def get_all_fiscal_periods(self):
         try:
-            user_company = self.get_user_company()
-            if user_company:
-                queryset = self.queryset.filter(fiscal_year__company=user_company)
-            else:
-                queryset = self.queryset
+            user_companies = self.accounting_utils.get_user_company()[1]
+            
+            if user_companies:
+                queryset = self.queryset.filter(fiscal_year__company__in=user_companies)
+            
+            company_uuid = self.request.query_params.get('company_uuid',None)
+            if company_uuid:
+                queryset = self.queryset.filter(fiscal_year__company__id=company_uuid)
 
             serializer = FiscalPeriodSerializer(queryset, many=True)
             return serializer.data

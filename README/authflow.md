@@ -536,7 +536,7 @@ Flow:
    ├── Superuser → return full queryset (all data)
    │
    ├── HRM User → Filter by company
-   │   ├── Get company: UserHandler.get_HRM_user_company(user)
+   │   ├── Get company: UserHandler.get_HRM_user_company(user)[0]
    │   ├── No company → return queryset.none()
    │   ├── Filter: queryset.filter(company=user_company)
    │   └── Return filtered queryset
@@ -561,7 +561,7 @@ Flow:
 1. Check user type
    ↓
 2. HRM User → Auto-assign company
-   ├── Get company: UserHandler.get_HRM_user_company(user)
+   ├── Get company: UserHandler.get_HRM_user_company(user)[0]
    ├── No company → Raise ValueError
    ├── save_kwargs[company_field] = company
    └── Save with company
@@ -618,7 +618,7 @@ Usage Pattern:
     handler = UserHandler(request)
     user = handler.get_user_from_request()
     user_type = UserHandler.get_user_type(user)
-    company = UserHandler.get_HRM_user_company(user)
+    company = UserHandler.get_HRM_user_company(user)[0]
 
 Methods:
 ───────
@@ -665,7 +665,7 @@ Methods:
    ├── Returns: Boolean
    └── Use case: Quick type check
 
-8. get_HRM_user_company(user) [@staticmethod]
+8. get_HRM_user_company(user)[0] [@staticmethod]
    ├── Returns: CompanyModelSnapShot instance or None
    ├── Looks up: company_reference_id from HRM
    ├── Filter: reference_source='hrm'
@@ -693,7 +693,7 @@ Integration with Multi-Tenancy:
 ───────────────────────────────
 
 HRM users are automatically scoped to their company:
-1. UserHandler.get_HRM_user_company(user)
+1. UserHandler.get_HRM_user_company(user)[0]
 2. Returns CompanyModelSnapShot from snapshot app
 3. BaseViewSet filters all queries by this company
 4. Company assigned automatically on create operations
@@ -819,42 +819,42 @@ PHASE 2: ERP Request with JWT Token
 └────────────────────────────────────────────────┘          │
         │                                                   │
         ↓                                                   │
-┌───────────────────────────────────────────────────────────│──┐
-│                    ERP Django Application                 |  │
-│                                                           |  │
-│       21. Receive response from HRM                       |  │
-│       22. Cache result for AUTH_CACHE_TTL (300s)          |  │
-│       ├───────────────────────────────────────────────────┤  |
-│       23. Create ERPUser instance                            │
-│       │    user = ERPUser(user_data)                         │
-│       │                                                      │
-│       24. Attach to request                                  │
-│       │    request.user = user                               │
-│       │    request.auth_method = 'hrm_jwt'                   |
-│       │                                                      │
-│       25. Log authentication success                         │
-│       │    Event: 'auth_success'                             │
-│       │    Data: username, user_id, employee_id, IP, etc.    │
-│       │                                                      |
-│       26. Continue to view                                   │
-│       ↓                                                      │
-│  ┌────────────────────────────────────────────────────┐      │
-│  │              View Execution (e.g., OrderViewSet)   │      │
-│  └────────────────────────────────────────────────────┘      │
-│       │                                                      │
-│       │ 27. Permission checks                                │
-│       │     - IsAuthenticated: request.user.is_authenticated │
-│       │     - has_perm(): Check user.permissions list        │
-│       │                                                      │
-│       │ 28. Multi-tenancy filtering (BaseViewSet)            │
-│       │     - get_queryset()                                 │
-│       │     - UserHandler.get_HRM_user_company(user)         │
-│       │     - Filter: Order.objects.filter(company=company)  │
-│       │                                                      │
-│       │ 29. Execute view logic                               │
-│       │ 30. Return response                                  │
-│       ↓                                                      │
-└───────┼──────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────│──-┐
+│                    ERP Django Application                 |   │
+│                                                           |   │
+│       21. Receive response from HRM                       |   │
+│       22. Cache result for AUTH_CACHE_TTL (300s)          |   │
+│       ├───────────────────────────────────────────────────┤   |
+│       23. Create ERPUser instance                             │
+│       │    user = ERPUser(user_data)                          │
+│       │                                                       │
+│       24. Attach to request                                   │
+│       │    request.user = user                                │
+│       │    request.auth_method = 'hrm_jwt'                    |
+│       │                                                       │
+│       25. Log authentication success                          │
+│       │    Event: 'auth_success'                              │
+│       │    Data: username, user_id, employee_id, IP, etc.     │
+│       │                                                       | 
+│       26. Continue to view                                    │
+│       ↓                                                       │
+│  ┌────────────────────────────────────────────────────┐       │
+│  │              View Execution (e.g., OrderViewSet)   │       │
+│  └────────────────────────────────────────────────────┘       │
+│       │                                                       │
+│       │ 27. Permission checks                                 │
+│       │     - IsAuthenticated: request.user.is_authenticated  │
+│       │     - has_perm(): Check user.permissions list         │
+│       │                                                       │
+│       │ 28. Multi-tenancy filtering (BaseViewSet)             │
+│       │     - get_queryset()                                  │
+│       │     - UserHandler.get_HRM_user_company(user)[0]       │
+│       │     - Filter: Order.objects.filter(company=company)   │
+│       │                                                       │
+│       │ 29. Execute view logic                                │
+│       │ 30. Return response                                   │
+│       ↓                                                       │
+└───────┼──────────────────────────────────────────────────────-┘
         │
         ↓
 ┌──────────┐
@@ -1111,7 +1111,7 @@ Flow:
 │  │  └────────────────────────────────────────────┘       │
 │  │   ↓                                                   │
 │  │  ┌────────────────────────────────────────────┐       │
-│  │  │  UserHandler.get_HRM_user_company(user)    │       │
+│  │  │  UserHandler.get_HRM_user_company(user)[0] |       │       
 │  │  │  1. Get: user.company_reference_id         │       │
 │  │  │     = 'COMP001'                            │       │
 │  │  │  2. Query: CompanyModelSnapShot.objects    │       │
@@ -1488,7 +1488,7 @@ def get_queryset(self):
 
     # 3. HRM users: filter by company
     if UserHandler.is_HRM_USER(user):
-        company = UserHandler.get_HRM_user_company(user)
+        company = UserHandler.get_HRM_user_company(user)[0]
         if not company:
             return queryset.none()
 
@@ -1509,7 +1509,7 @@ def perform_create(self, serializer):
     save_kwargs = {}
 
     if UserHandler.is_HRM_USER(user):
-        company = UserHandler.get_HRM_user_company(user)
+        company = UserHandler.get_HRM_user_company(user)[0]
         if not company:
             raise ValueError("User has no associated company")
 
@@ -2128,7 +2128,7 @@ def process_order(request, order_id):
 
     if user_type == UserHandler.HRM_USER:
         # HRM user - get their company
-        company = UserHandler.get_HRM_user_company(user)
+        company = UserHandler.get_HRM_user_company(user)[0]
 
         # Verify order belongs to user's company
         order = Order.objects.get(id=order_id, company=company)

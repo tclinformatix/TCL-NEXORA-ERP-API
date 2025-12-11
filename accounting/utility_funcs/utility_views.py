@@ -1,23 +1,52 @@
-from ..configuration.utility_funcs.currency_funcs import CurrencyUtils
+from ..configuration.utility_funcs.accounting_config_funcs import CompanyAccountingConfigUtils
 from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from authentication.permissions import (IsAuthenticated)
 import logging
+from ..accounts.utility_funcs.account_funcs import AccountUtils
+from ..journal.util_funcs.journal_utils import JournalUtils
 
 logger=logging.getLogger(__name__)
 class AccountingUtilityViewset(viewsets.ViewSet):
     
     @property
-    def currency_utils(self):
-        return CurrencyUtils(self.request)
+    def accounting_config_utils(self):
+        return CompanyAccountingConfigUtils(self.request)
     
-    @action(detail=False,methods=['GET'],url_path='utils',permission_classes=[IsAuthenticated])
-    def get_utility_informations(self,request):
+    @property
+    def account_utils(self):
+        return AccountUtils(self.request)
+    
+    @property
+    def journal_utils(self):
+        return JournalUtils(self.request)
+    
+    @action(detail=False,methods=['GET'],url_path='accounting-configuration/utils',permission_classes=[IsAuthenticated])
+    def get_accounting_configuration_utility_informations(self,request):
         try:
-            informations=self.currency_utils.utility_informations()
+            informations=self.accounting_config_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching utility informations: {str(e)}",exc_info=True)
-            return Response({'error':"Error while fetching utility informations!"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            logger.error(f"Error fetching accounting config utility informations: {str(e)}",exc_info=True)
+            return Response({'error':f"Error while fetching accounting config utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+        
+    
+    @action(detail=False,methods=['GET'],url_path='account/utils',permission_classes=[IsAuthenticated])
+    def get_account_utility_informations(self,request):
+        try:
+            informations=self.account_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching account utility informations: {str(e)}",exc_info=True)
+            return Response({'error':f"Error while fetching account utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+        
+    @action(detail=False,methods=['GET'],url_path='journal/utils',permission_classes=[IsAuthenticated])
+    def get_journal_utility_informations(self,request):
+        try:
+            informations=self.journal_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching journal utility informations: {str(e)}",exc_info=True)
+            return Response({'error':f"Error while fetching journal utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
  

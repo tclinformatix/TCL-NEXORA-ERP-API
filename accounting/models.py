@@ -273,7 +273,7 @@ class CompanyAccountingConfig(models.Model):
     
     # Multiple COA Settings
     sync_depth = models.PositiveIntegerField(
-        default=2,
+        default=0,
         validators=[MinValueValidator(0), MaxValueValidator(10)],
         help_text='Hierarchy depth to sync with mother COA (0 = no sync, only for multiple COA)'
     )
@@ -620,6 +620,29 @@ class Account(models.Model):
         """Check if this account belongs to mother COA"""
         return not self.coa_entity_type and not self.reference_id
     
+    def split_reference(self,ref):
+        prefix = re.findall(r'[A-Za-z]+', ref)[0]
+        number = int(re.findall(r'\d+', ref)[0])
+        return prefix, number
+    
+    def get_entity_number(self,coa_entity_type,coa_entity_id):
+        """
+        Generates the entity number
+        """
+
+        existing_accounts = Account.objects.filter(company=self.company,
+                                                    coa_entity_type = coa_entity_type
+                                                    ).order_by('-reference_id')
+        exisiting_entity_id = existing_accounts.filter(coa_entity_id = coa_entity_id)
+        if exisiting_entity_id:
+            return self.split_reference(exisiting_entity_id.first().reference_id)[1]
+        else:
+            try:
+                return self.split_reference(existing_accounts.first().reference_id)[1] + 1
+            except:
+                return 0
+
+    
     def generate_reference_id(self, entity_type, entity_number):
         """
         Generate reference ID with entity type prefix
@@ -672,7 +695,6 @@ class Account(models.Model):
                 new_code_int = parent_code_int + (parent_spacing // 10)
                 new_code = f"{prefix}{new_code_int}"
             
-            return new_code
         else:
             # Root account: use type prefix with reference_id
             type_prefix = self.ACCOUNT_TYPE_PREFIXES.get(self.account_type, '9')
@@ -698,8 +720,8 @@ class Account(models.Model):
             else:
                 # First account of this type in this COA
                 new_code = f"{prefix}{type_prefix}000"
-            
-            return new_code
+        
+        return new_code
 
     def clean(self):
         """Validate account data with configuration rules"""
@@ -771,12 +793,48 @@ class Account(models.Model):
                 raise ValidationError("Mother account must belong to the same company")
 
     def save(self, *args, **kwargs):
+        #save reference_id if enabled multiple COA
+        config = self.get_config()
+        if config.coa_type == 'SINGLE':
+            self.coa_entity_type = ''
+            self.coa_entity_id = ''
+            self.reference_id = ''
+            self.coa_entity_content_type = None
+        else: 
+            #MULTIPLE COA
+            if self.is_mother_coa():
+                self.coa_entity_type = ''
+                self.coa_entity_id = ''
+                self.reference_id = ''
+                self.coa_entity_content_type = None
+
+            else:
+                entity_number = self.get_entity_number(self.coa_entity_type,self.coa_entity_id)
+                self.reference_id = self.generate_reference_id(self.coa_entity_type,entity_number)
+                entity_instance = self.get_coa_entity_instance(self.coa_entity_type,self.coa_entity_id)
+                self.coa_entity_content_type = ContentType.objects.get_for_model(entity_instance)
+
         # Auto-generate code if not provided
         if not self.code:
             self.code = self.generate_code()
         
         self.full_clean()
         super().save(*args, **kwargs)
+
+    def get_coa_entity_instance(self,coa_entity_type,coa_entity_id):
+
+        if coa_entity_type == 'LOCATION':
+            return LocationModelSnapshot.objects.get(id=coa_entity_id)
+        elif coa_entity_type == 'SISTER_CONCERN':
+            return None #TODO
+        elif coa_entity_type == 'PROJECT':
+            return None #TODO
+        elif coa_entity_type == 'DEPARTMENT':
+            return None
+        elif coa_entity_type == 'COST_CENTER':
+            return None
+        else:
+            return None
 
     def get_full_path(self):
         """Get the full hierarchical path of the account"""

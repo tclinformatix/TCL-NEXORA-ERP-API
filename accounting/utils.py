@@ -20,7 +20,7 @@ class AccountingUtils:
                 return None  # Superusers have access to all companies
 
             if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_company(user)
+                return UserHandler.get_HRM_user_company(user)[0]
 
             return None  # For other user types, no specific company
         except Exception as e:
