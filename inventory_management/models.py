@@ -79,7 +79,7 @@ class Item(models.Model):
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
     sub_category=models.ForeignKey(ItemSubCategory,null=False,blank=False,on_delete=models.PROTECT)
         
-    name=models.CharField(null=False,blank=False,max_length=50)
+    name=models.CharField(null=False,blank=False,max_length=200)
     
     # Unit of measure
     base_uom=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT,related_name='base_uom')
@@ -104,4 +104,4 @@ class Item(models.Model):
         verbose_name_plural="Items"
     
     def __str__(self):
-        return f"Item ({self.company.company_name}): {self.name} | Category: {self.category.name} | SKU: {self.sku}"
+        return f"Item ({self.company.company_name}): {self.name} | Category: {self.sub_category.category.name} | Sub-Category: {self.sub_category.name} | SKU: {self.sku}"
