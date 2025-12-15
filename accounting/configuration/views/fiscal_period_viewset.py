@@ -46,34 +46,7 @@ class FiscalPeriodViewSet(BaseViewSet):
                 {"error": f"An unexpected error occurred{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-<<<<<<< HEAD
-        
-    @action(detail=False,methods=['GET'],url_path='utils')
-    def get_fiscal_period_utility_information(self,request,*args, **kwargs):
-        """
-        Retreive utility informations like:
-        Company Names, etc
-        """
-        try:
-            informations = self.fiscal_period_utils.utility_informations()
-            return Response(informations)
-        except DatabaseError as e:
-            message=flatten_error(e)
-            logger.error(f"Database error in fetching fiscal period utility information: {message}", exc_info=True)
-            return Response(
-                {"error": f"Database error occurred while fetching fiscal period utility information.{message}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-        except Exception as e:
-            message=flatten_error(e)
-            logger.error(f"Unexpected error in fetching fiscal period utility information: {message}", exc_info=True)
-            return Response(
-                {"error": f"An unexpected error occurred.{message}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-=======
     
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
 
     @action(detail=False, methods=['POST'],url_path='create-fiscal-period', permission_classes=[IsAuthenticated])
     def create_fiscal_period(self, request, *args, **kwargs):
@@ -87,11 +60,7 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.warning(f"Validation error in create fiscal period: {message}")
             return Response(
-<<<<<<< HEAD
-                {"error": "Validation failed", "details": {message}},
-=======
                 {"error": f"Validation failed: {str(e)}"},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -125,11 +94,7 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Validation error in update fiscal period: {message}")
             return Response(
-<<<<<<< HEAD
-                {"error": "Validation failed", "details": {message}},
-=======
                 {"error": f"Validation failed: {str(e)}"},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:

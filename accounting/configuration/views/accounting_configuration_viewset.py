@@ -74,13 +74,6 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
         try:
             created_config = self.config_utils.create_config()
             return Response(created_config, status=status.HTTP_201_CREATED)
-<<<<<<< HEAD
-        except ValidationError as e:
-            message=flatten_error(e)
-            logger.warning(f"Validation error in create config: {message}")
-            return Response(
-                {"error": "Validation failed", "details": {message}},
-=======
         except DjangoValidationError as e:
             logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
@@ -91,7 +84,6 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             logger.warning(f"DRF Validation error in create config: {str(flatten_error(e))}")
             return Response(
                 {"error": f"Validation failed: {str(flatten_error(e))}"},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -112,11 +104,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error while creating config: {message}", exc_info=True)
             return Response(
-<<<<<<< HEAD
-                {'error': f"An unexpected error occurred.{message}"},
-=======
                 {'error': f"An unexpected error occurred: {str(flatten_error(e))}"},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -126,13 +114,6 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
         try:
             updated_config = self.config_utils.update_config(pk=pk)
             return Response(updated_config, status=status.HTTP_200_OK)
-<<<<<<< HEAD
-        except ValidationError as e:
-            message=flatten_error(e)
-            logger.error(f"Validation error in update config: {message}")
-            return Response(
-                {"error": f"Validation failed", "details": {message}},
-=======
         except DjangoValidationError as e:
             logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
@@ -143,7 +124,6 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             logger.error(f"DRF Validation error in update config: {str(flatten_error(e))}")
             return Response(
                 {"error": f"Validation failed: {str(flatten_error(e))}"},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -164,11 +144,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error in update config: {message}", exc_info=True)
             return Response(
-<<<<<<< HEAD
-                {"error": f"An unexpected error occurred.{message}"},
-=======
                 {"error": f"An unexpected error occurred: {str(flatten_error(e))}"},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -181,13 +157,6 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 {"message": f"Accounting configuration with ID:{pk} deleted successfully."},
                 status=status.HTTP_200_OK
             )
-<<<<<<< HEAD
-        except ValidationError as e:
-            message=flatten_error(e)
-            logger.error(f"Validation error in delete config: {message}", exc_info=True)
-            return Response(
-                {'error': message},
-=======
         except DjangoValidationError as e:
             logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
             return Response(
@@ -198,7 +167,6 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             logger.error(f"DRF Validation error in delete config: {str(flatten_error(e))}", exc_info=True)
             return Response(
                 {'error': str(flatten_error(e))},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
@@ -209,12 +177,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-<<<<<<< HEAD
-            message=flatten_error(e)
-            logger.error(f"Unexpected error in delete config: {message}", exc_info=True)
-=======
             logger.error(f"Unexpected error in delete config: {str(flatten_error(e))}", exc_info=True)
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

@@ -79,11 +79,7 @@ class FxRateViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.warning(f"Validation error in create FxRate: {message}")
             return Response(
-<<<<<<< HEAD
-                {"error": "Validation failed", "details": {message}},
-=======
                 {"error": f"Validation failedL {str(e)}"},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -117,11 +113,7 @@ class FxRateViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Validation error in update FxRate: {message}")
             return Response(
-<<<<<<< HEAD
-                {"error": "Validation failed", "details": {message}},
-=======
                 {"error": f"Validation failed: {str(e)}"},
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:

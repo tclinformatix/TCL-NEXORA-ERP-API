@@ -10,6 +10,7 @@ from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 from django.http import HttpResponse, JsonResponse
+from accounting.accounts.utility_funcs.account_funcs import AccountUtils
 
 from .models import *
 
@@ -609,12 +610,45 @@ class AccountAdmin(admin.ModelAdmin):
     )
     
     def get_queryset(self, request):
-        """Optimize queryset with select_related"""
         qs = super().get_queryset(request)
-        return qs.select_related(
+        qs = qs.select_related(
             'company', 'parent', 'mother_account',
             'coa_entity_content_type'
         ).prefetch_related('children')
+        
+        # Don't apply hierarchical ordering if search/filter is active
+        if request.GET.get('q') or any(key for key in request.GET if key.startswith('account_type') or key.startswith('is_')):
+            return qs.order_by('code')
+        
+        # Build tree using AccountUtils
+        account_utils = AccountUtils(request)
+        tree = account_utils._build_detailed_tree(qs)
+        
+        # Flatten tree to maintain hierarchical order
+        ordered_ids = []
+        
+        def flatten_tree(nodes):
+            """Recursively flatten tree nodes maintaining parent-child order"""
+            for node in sorted(nodes, key=lambda x: x['code']):  # Sort siblings by code
+                ordered_ids.append(node['id'])
+                if node.get('children'):
+                    flatten_tree(node['children'])
+        
+        flatten_tree(tree)
+        
+        # Preserve the hierarchical order
+        if ordered_ids:
+            table_name = Account._meta.db_table
+            preserved_order = 'CASE '
+            for index, pk in enumerate(ordered_ids):
+                preserved_order += f'WHEN {table_name}.id={pk} THEN {index} '
+            preserved_order += 'END'
+            
+            return qs.extra(select={'ordering': preserved_order}, order_by=['ordering'])
+        
+        return qs.order_by('code')
+
+        
     
     def code_display(self, obj):
         """Display account code with styling"""
