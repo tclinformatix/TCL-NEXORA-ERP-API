@@ -359,19 +359,6 @@ class AccountCreateUpdateSerializer(serializers.ModelSerializer):
                 )
         
         return attrs
-    
-    def to_internal_value(self, data):
-        data = data.copy()
-
-        account_type = data.get('account_type')
-        if isinstance(account_type, str):
-            data['account_type'] = account_type.capitalize()
-
-        normal_balance = data.get('normal_balance')
-        if isinstance(normal_balance, str):
-            data['normal_balance'] = normal_balance.capitalize()
-
-        return super().to_internal_value(data)
 
 
 class TemplateAccountSerializer(serializers.ModelSerializer):

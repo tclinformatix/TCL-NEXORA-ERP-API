@@ -398,11 +398,11 @@ class Account(models.Model):
     )
     
     ACCOUNT_TYPES = [
-        ('ASSET', 'Asset'),
-        ('LIABILITY', 'Liability'),
-        ('EQUITY', 'Equity'),
-        ('REVENUE', 'Revenue'),
-        ('EXPENSE', 'Expense'),
+        ('Asset', 'Asset'),
+        ('Liability', 'Liability'),
+        ('Equity', 'Equity'),
+        ('Revenue', 'Revenue'),
+        ('Expense', 'Expense'),
     ]
     
     # Root account code starting points for each type
