@@ -1,0 +1,221 @@
+from rest_framework import viewsets
+from rest_framework import status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
+from django.db.models import ProtectedError
+from django.core.exceptions import ValidationError as DjangoValidationError
+
+from system_manager.error_flattener import flatten_error
+from authentication.permissions import IsAuthenticated
+from authentication.user_handler import UserHandler
+from permission_manager.decorators import require_hrm_permission
+from .utils import ProjectWorkUtils
+from ..models import ProjectType, Project, ProjectWorks
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _flatten_django_validation_error(e):
+    """Flatten Django validation errors into a readable string"""
+    if hasattr(e, "message_dict") and e.message_dict:
+        parts = []
+        for field, msgs in e.message_dict.items():
+            joined = "; ".join(str(m) for m in msgs)
+            parts.append(f"{field}: {joined}")
+        return " | ".join(parts)
+    if hasattr(e, "messages"):
+        return " ".join(str(m) for m in e.messages)
+    return str(e)
+
+class ProjectWorksViewSet(viewsets.ViewSet):
+    """ViewSet for ProjectWorks CRUD operations"""
+    
+    @property
+    def project_work_utils(self):
+        return ProjectWorkUtils(self.request)
+    
+    @property
+    def user_handler(self):
+        return UserHandler(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='fetch-project-works', permission_classes=[IsAuthenticated])
+    def fetch_project_works(self, request):
+        """Fetch all project works with optional filters"""
+        try:
+            project_code = request.query_params.get('project_code')
+            filters = {
+                'status': request.query_params.get('status'),
+                'parent_work': request.query_params.get('parent_work'),
+                'search': request.query_params.get('search'),
+            }
+            # Remove None values
+            filters = {k: v for k, v in filters.items() if v}
+            
+            data = self.project_work_utils.fetch_project_works(project_code, filters)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception:
+            logger.error("Unexpected error while fetching project works", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while fetching project works"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['GET'], url_path='get-project-work', permission_classes=[IsAuthenticated])
+    def get_project_work_detail(self, request, pk):
+        """Get detailed information about a specific project work"""
+        try:
+            data = self.project_work_utils.get_project_work_detail(pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception:
+            logger.error(f"Error fetching project work with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching project work with ID: {pk}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @require_hrm_permission('project', 'create')
+    @action(detail=False, methods=['POST'], url_path='create-project-work', permission_classes=[IsAuthenticated])
+    def create_project_work(self, request):
+        """Create a new project work"""
+        try:
+            payload = request.data.copy()
+            data = self.project_work_utils.create_project_work(payload)
+            return Response(data, status=STATUS.HTTP_201_CREATED)
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating project work create request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except DjangoValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating project work data. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error("Unexpected error while creating project work", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while creating project work"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @require_hrm_permission('project', 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-project-work', permission_classes=[IsAuthenticated])
+    def update_project_work(self, request, pk):
+        """Update an existing project work"""
+        try:
+            work = ProjectWorks.objects.select_related('project', 'parent_work').get(project_work_id=pk)
+            payload = request.data.copy()
+            
+            is_updated, message, data = self.project_work_utils.update_project_work(work, payload)
+            
+            if is_updated:
+                return Response(data, status=STATUS.HTTP_200_OK)
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except ProjectWorks.DoesNotExist:
+            return Response(
+                {'error': f"Project work not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating project work update request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Error updating project work with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while updating project work"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @require_hrm_permission('project', 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete-project-work', permission_classes=[IsAuthenticated])
+    def delete_project_work(self, request, pk):
+        """Delete a project work"""
+        try:
+            work = ProjectWorks.objects.get(project_work_id=pk)
+            is_deleted, message = self.project_work_utils.delete_project_work(work)
+            
+            if is_deleted:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except ProjectWorks.DoesNotExist:
+            return Response(
+                {'error': f"Project work not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ProtectedError:
+            return Response(
+                {'error': "Cannot delete project work. It has associated sub-works."},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error deleting project work with ID: {pk}.\n{e}", exc_info=True)
+            return Response(
+                {'error': f"Error deleting project work. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @require_hrm_permission('project', 'update')
+    @action(detail=True, methods=['POST'], url_path='change-status', permission_classes=[IsAuthenticated])
+    def change_work_status(self, request, pk):
+        """Change the status of a project work"""
+        try:
+            work = ProjectWorks.objects.get(project_work_id=pk)
+            new_status = request.data.get('status')
+            
+            if not new_status:
+                return Response(
+                    {'error': "Status is required"},
+                    status=STATUS.HTTP_400_BAD_REQUEST
+                )
+            
+            is_changed, message = self.project_work_utils.change_work_status(work, new_status)
+            
+            if is_changed:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except ProjectWorks.DoesNotExist:
+            return Response(
+                {'error': f"Project work not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error changing status for work with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error changing work status. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+

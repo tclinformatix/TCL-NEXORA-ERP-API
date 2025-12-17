@@ -15,7 +15,7 @@ class CostCenterType(models.Model):
 
     
     def __str__(self):
-        return f"Cost Center Type: Type: {self.type_name} Type Name: {self.type_name} ID: {self.id}"
+        return f"Cost Center Type: Type Name: {self.type_name} ID: {self.id}"
     
 
 class CostCenter(models.Model):
@@ -26,12 +26,10 @@ class CostCenter(models.Model):
     cost_center_name=models.CharField(null=False,blank=False,max_length=100)
     manager=models.ForeignKey(EmployeeModelSnapshot,on_delete=models.SET_NULL,null=True)
     short_name=models.CharField(null=True,blank=True,max_length=50)
-    
-    project_value=models.DecimalField(null=True,blank=True,max_digits=20,decimal_places=4)
-    
+        
     class Meta:
-        verbose_name='Cost Center / Project'
-        verbose_name_plural='Cost Centers / Projects'
+        verbose_name='Cost Center'
+        verbose_name_plural='Cost Centers'
         
     def __str__(self):
         return f"Cost Center: Name:{self.cost_center_name} Type: {self.cost_center_type,''} Location {self.cost_center_location} Manager: {self.manager.employee_full_name if self.manager else ''} ID: {self.id}"
