@@ -28,11 +28,9 @@ class JournalUtils:
         try:
             all_companies = self.accounting_utils.get_user_company()[1]
             journal_category = list(map(lambda x: x[1], Journal.CATEGORY_CHOICES))
-            currencies = []
 
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['journal_categories'] = journal_category
-            informations['currencies'] = currencies
             informations['company_currency'] = self.get_currency()
             return informations
         except Exception as e:
