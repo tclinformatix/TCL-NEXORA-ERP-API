@@ -43,16 +43,16 @@ class JournalUtils:
         """Returns the currencies based on the company passed else all"""
 
         try:
-            company_uuid = self.request.query_params.get('company_id')
-            if not company_uuid:
-                raise ValidationError(f"Company ID is required")
-            try:
-                company = CompanyModelSnapShot.objects.get(id=company_uuid)
-            except CompanyModelSnapShot.DoesNotExist:
-                raise ValidationError(f"No company found with this id")
-            company_currency = Currency.objects.filter(company=company)
-            company_currency_data = CurrencySerializer(company_currency).data
-            return company_currency_data
+            company_uuid = self.request.query_params.get('company_id',None)
+            if company_uuid:
+                try:
+                    company = CompanyModelSnapShot.objects.get(id=company_uuid)
+                except CompanyModelSnapShot.DoesNotExist:
+                    raise ValidationError(f"No company found with this id")
+                company_currency = Currency.objects.filter(company=company)
+                company_currency_data = CurrencySerializer(company_currency).data
+                return company_currency_data
+            return {}
         except Exception as e:
             logger.error(f"Error getting Currencies from JournalUtils: {str(e)}",exc_info=True)
             raise
