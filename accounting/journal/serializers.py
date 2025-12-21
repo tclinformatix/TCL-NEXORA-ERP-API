@@ -3,9 +3,13 @@ from rest_framework import serializers
 from ..models import FiscalPeriod,CompanyAccountingConfig,Journal,JournalSequence,JournalEntry,JournalLine
 
 class JournalSerializer(serializers.ModelSerializer):
+    company_name = serializers.CharField(source='company.company_name',read_only=True)
+    default_currency_name = serializers.CharField(source='default_currency.name',read_only=True)
+
     class Meta:
         model=Journal
-        fields=['id','company','code','name','category','allow_manual','sequence_prefix','default_currency']
+        fields=['id','company','company_name','code','name','category','allow_manual','sequence_prefix','default_currency',
+                'default_currency_name']
         read_only_fields = ['id', 'code', 'sequence_prefix']
 
 class JournalLineCreateSerializer(serializers.ModelSerializer):
