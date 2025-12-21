@@ -96,10 +96,7 @@ class JournalViewset(viewsets.ViewSet):
     def delete_journal(self,request,pk=None):
         try:
             self.journal_utils.delete_journal(pk)
-            return Response(
-                {'message':f"Journal with {pk} was deleted."},
-                status=status.HTTP_204_NO_CONTENT
-            )
+            return Response({'success':f'Journal with {pk} was deleted.'},status=status.HTTP_204_NO_CONTENT)
         except ProtectedError as e:
             message=flatten_error(e)
             logger.error(f"Cannot delete journal {pk} - protected", exc_info=True)

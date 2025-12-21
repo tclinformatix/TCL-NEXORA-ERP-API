@@ -15,19 +15,8 @@ from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,J
 from ...utility_funcs.utils import AccountingUtils
 
 import logging
-
 logger=logging.getLogger(__name__)
 
-# def _flatten_django_validation_error(e: ValidationError) -> str:
-#     if hasattr(e, "message_dict") and e.message_dict:
-#         parts = []
-#         for field, msgs in e.message_dict.items():
-#             joined = "; ".join(str(m) for m in msgs)
-#             parts.append(f"{field}: {joined}")
-#         return " | ".join(parts)
-#     if hasattr(e, "messages"):
-#         return " ".join(str(m) for m in e.messages)
-#     return str(e)
 class JournalEntryViewset(viewsets.ViewSet):
     @property
     def journal_entry_utils(self):

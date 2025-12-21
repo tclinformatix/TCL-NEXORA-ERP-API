@@ -211,7 +211,6 @@ class JournalUtils:
                 )
                 get_obj.delete()
                 logger.info(f"Journal deleted with ID: {pk}")
-                return
             except ProtectedError as e:
                 raise
             except Exception as e:
