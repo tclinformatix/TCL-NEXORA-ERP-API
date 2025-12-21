@@ -50,7 +50,7 @@ class JournalUtils:
                 except CompanyModelSnapShot.DoesNotExist:
                     raise ValidationError(f"No company found with this id")
                 company_currency = Currency.objects.filter(company=company)
-                company_currency_data = CurrencyListSerializer(company_currency).data
+                company_currency_data = CurrencyListSerializer(company_currency,many=True).data
                 return company_currency_data
             return {}
         except Exception as e:
