@@ -4,7 +4,8 @@ from django.db.models import ProtectedError
 
 from audit.mixins import AuditLogMixin
 from ..serializers import JournalSerializer
-from ...models import Journal,Currency
+from accounting.serializers import CurrencySerializer
+from ...models import Journal,Currency,CompanyModelSnapShot
 from ...utility_funcs.utils import AccountingUtils
 from snapshot.serializers import CompanyModelSnapshotSerializer
 
@@ -32,9 +33,28 @@ class JournalUtils:
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['journal_categories'] = journal_category
             informations['currencies'] = currencies
+            informations['company_currency'] = self.get_currency()
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
+            raise
+    
+    def get_currency(self):
+        """Returns the currencies based on the company passed else all"""
+
+        try:
+            company_uuid = self.request.query_params.get('company_id')
+            if not company_uuid:
+                raise ValidationError(f"Company ID is required")
+            try:
+                company = CompanyModelSnapShot.objects.get(id=company_uuid)
+            except CompanyModelSnapShot.DoesNotExist:
+                raise ValidationError(f"No company found with this id")
+            company_currency = Currency.objects.filter(company=company)
+            company_currency_data = CurrencySerializer(company_currency).data
+            return company_currency_data
+        except Exception as e:
+            logger.error(f"Error getting Currencies from JournalUtils: {str(e)}",exc_info=True)
             raise
 
     def _get_user_tracking_data(self):
