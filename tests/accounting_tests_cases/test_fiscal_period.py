@@ -31,12 +31,21 @@ class TestFiscalPeriodViewSet(TestBaseDatabase):
         data = {
             'fiscal_year':str(self.fiscal_year_02.id),
             'name':'Test Fiscal Period 02',
+<<<<<<< HEAD
+            'start_date':'2024-01-01',
+            'end_date':'2024-06-30',
+=======
             'start_date':'2023-01-01',
             'end_date':'2023-12-31',
+>>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
             'status':'LOCKED'
         }
         response = self.client.post(f"{self.base_url}create-fiscal-period/",data)
         self.assertEqual(response.status_code,status.HTTP_201_CREATED)
+<<<<<<< HEAD
+
+=======
+>>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
 
     def test_get_fiscal_period_history(self):
 

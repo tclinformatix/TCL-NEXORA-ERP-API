@@ -13,6 +13,7 @@ from ..utility_funcs.currency_funcs import CurrencyUtils
 from ...models import Currency
 from ...serializers import CurrencySerializer
 import logging
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -32,15 +33,17 @@ class CurrencyViewSet(BaseViewSet):
             all_currencies = self.currency_utils.get_all_currencies()
             return Response(all_currencies, status=status.HTTP_200_OK)
         except DatabaseError as e:
-            logger.error(f"Database error in list currencies: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in list currencies: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while fetching currencies"},
+                {"error": f"Database error occurred while fetching currencies.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in list currencies: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in list currencies: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -54,27 +57,31 @@ class CurrencyViewSet(BaseViewSet):
             created_currency = self.currency_utils.create_currency(request)
             return Response(created_currency, status=status.HTTP_201_CREATED)
         except ValidationError as e:
-            logger.warning(f"Validation error in create currency: {str(e)}")
+            message=flatten_error(e)
+            logger.warning(f"Validation error in create currency: {message}")
             return Response(
                 {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
-            logger.error(f"Integrity error in create currency: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Integrity error in create currency: {message}", exc_info=True)
             return Response(
-                {"error": "Currency already exists or database constraint violated"},
+                {"error": f"Currency already exists or database constraint violated {message}"},
                 status=status.HTTP_409_CONFLICT
             )
         except DatabaseError as e:
-            logger.error(f"Database error in create currency: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in create currency: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while creating currency"},
+                {"error": f"Database error occurred while creating currency.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in create currency: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in create currency: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -84,27 +91,31 @@ class CurrencyViewSet(BaseViewSet):
             updated_currency = self.currency_utils.update_currency(request, pk)
             return Response(updated_currency, status=status.HTTP_200_OK)
         except ValidationError as e:
-            logger.error(f"Validation error in update currency: {str(e)}")
+            message=flatten_error(e)
+            logger.error(f"Validation error in update currency: {message}")
             return Response(
                 {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
-            logger.error(f"Integrity error in update currency: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Integrity error in update currency: {message}", exc_info=True)
             return Response(
-                {"error": "Database constraint violated"},
+                {"error": f"Database constraint violated.{message}"},
                 status=status.HTTP_409_CONFLICT
             )
         except DatabaseError as e:
-            logger.error(f"Database error in update currency: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in update currency: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while updating currency"},
+                {"error": f"Database error occurred while updating currency, {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in update currency: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in update currency: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -123,15 +134,17 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except DatabaseError as e:
-            logger.error(f"Database error in delete currency: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in delete currency: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while deleting currency"},
+                {"error": f"Database error occurred while deleting currency.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in delete currency: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in delete currency: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -147,15 +160,16 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except DatabaseError as e:
-            logger.error(f"Database error in get currency history: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in get currency history: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while fetching currency history"},
+                {"error": f"Database error occurred while fetching currency history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in get currency history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error in get currency history: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

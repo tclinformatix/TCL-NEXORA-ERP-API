@@ -202,14 +202,14 @@ class AccountUtils:
             logger.error(f"Error fetching account {obj}: {str(e)}", exc_info=True)
             raise
     
-    def create_account(self):
+    def create_account(self,request):
         """Create new account"""
         try:
             user_company = self.accounting_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             
-            data = self.request.data.copy()
+            data = request.data.copy()
             
             # Handle COA entity
             coa_entity_type = data.get('coa_entity_type', '')
@@ -259,7 +259,7 @@ class AccountUtils:
             logger.error(f"Unexpected error creating account: {str(e)}", exc_info=True)
             raise
     
-    def update_account(self, pk):
+    def update_account(self, pk,request):
         """Update existing account"""
         try:
             user_company = self.accounting_utils.get_user_company()[0]
@@ -269,7 +269,7 @@ class AccountUtils:
             old_data = AccountDetailSerializer(instance).data
             serializer = AccountCreateUpdateSerializer(
                 instance,
-                data=self.request.data,
+                data=request.data,
                 partial=True,
                 context={'company': user_company, 'request': self.request}
             )
@@ -287,7 +287,7 @@ class AccountUtils:
             
             changes = self.audit_logger._get_changes(old_data=old_data, new_data=new_data)
             self.audit_logger.log_action(
-                request=self.request,
+                request=request,
                 action='UPDATE',
                 instance=updated_instance,
                 changes=changes

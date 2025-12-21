@@ -37,12 +37,23 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         
         initial_count = FiscalYear.objects.count()
         
+        # # Print the company ID to verify it's correct
+        # print(f"Company ID: {self.company_01.id}")
+        # print(f"Company reference_id: {self.company_01.reference_id}")
+        
         # Prepare the data
         data = {
+<<<<<<< HEAD
+            'company': str(self.company_01.id),  # Convert to string (UUIDs are often strings)
+            'start_date': '2025-07-01',
+            'end_date': '2026-06-30',
+            'is_active': False,
+=======
             'company': self.company_03.id,
             'start_date': '2026-01-01',
             'end_date': '2026-12-31',
             'is_active': True,
+>>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
             'is_closed': False
         }
         
@@ -51,6 +62,11 @@ class TestFiscalYearViewSet(TestBaseDatabase):
             data=data,
             format='json'
         )
+        
+        # # Debug output
+        # if response.status_code != status.HTTP_201_CREATED:
+        #     print(f"Status Code: {response.status_code}")
+        #     print(f"Response Data: {response.data}")
         
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(FiscalYear.objects.count(), initial_count + 1)

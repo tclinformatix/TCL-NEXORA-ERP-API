@@ -13,6 +13,7 @@ from ...models import FiscalYear
 from ...serializers import FiscalYearSerializer
 import logging
 from audit.utils import get_model_class_history
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -33,15 +34,17 @@ class FiscalYearViewSet(BaseViewSet):
             all_fiscal_years = self.fiscal_year_utils.get_all_fiscal_years()
             return Response(all_fiscal_years, status=status.HTTP_200_OK)
         except DatabaseError as e:
-            logger.error(f"Database error in list fiscal years: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in list fiscal years: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while fetching fiscal years"},
+                {"error": f"Database error occurred while fetching fiscal years.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in list fiscal years: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in list fiscal years: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -55,27 +58,31 @@ class FiscalYearViewSet(BaseViewSet):
             created_fiscal_year = self.fiscal_year_utils.create_fiscal_year()
             return Response(created_fiscal_year, status=status.HTTP_201_CREATED)
         except ValidationError as e:
-            logger.warning(f"Validation error in create fiscal year: {str(e)}")
+            message=flatten_error(e)
+            logger.warning(f"Validation error in create fiscal year: {message}")
             return Response(
                 {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
-            logger.error(f"Integrity error in create fiscal year: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Integrity error in create fiscal year: {message}", exc_info=True)
             return Response(
-                {"error": "Fiscal Year already exists or database constraint violated"},
+                {"error": f"Fiscal Year already exists or database constraint violated.{message}"},
                 status=status.HTTP_409_CONFLICT
             )
         except DatabaseError as e:
-            logger.error(f"Database error in create fiscal year: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in create fiscal year: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while creating fiscal year"},
+                {"error": f"Database error occurred while creating fiscal year.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in create fiscal year: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in create fiscal year: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -85,27 +92,31 @@ class FiscalYearViewSet(BaseViewSet):
             updated_fiscal_year = self.fiscal_year_utils.update_fiscal_year(pk=pk)
             return Response(updated_fiscal_year , status=status.HTTP_200_OK)
         except ValidationError as e:
-            logger.error(f"Validation error in update fiscal year: {str(e)}")
+            message=flatten_error(e)
+            logger.error(f"Validation error in update fiscal year: {message}")
             return Response(
                 {"error": f"Validation failed: {str(e)}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
-            logger.error(f"Integrity error in update fiscal year: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Integrity error in update fiscal year: {message}", exc_info=True)
             return Response(
-                {"error": "Database constraint violated"},
+                {"error": f"Database constraint violated.{message}"},
                 status=status.HTTP_409_CONFLICT
             )
         except DatabaseError as e:
-            logger.error(f"Database error in update fiscal year: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in update fiscal year: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while updating fiscal year"},
+                {"error": f"Database error occurred while updating fiscal year.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in update fiscal year: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in update fiscal year: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -124,15 +135,17 @@ class FiscalYearViewSet(BaseViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except DatabaseError as e:
-            logger.error(f"Database error in delete fiscal year: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in delete fiscal year: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while deleting fiscal year"},
+                {"error": f"Database error occurred while deleting fiscal year.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in delete fiscal year: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in delete fiscal year: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -148,15 +161,17 @@ class FiscalYearViewSet(BaseViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except DatabaseError as e:
-            logger.error(f"Database error in get fiscal year history: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in get fiscal year history: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while fetching fiscal year history"},
+                {"error": f"Database error occurred while fetching fiscal year history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in get fiscal year history: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get fiscal year history: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -166,14 +181,16 @@ class FiscalYearViewSet(BaseViewSet):
             fiscal_year_model_history = get_model_class_history(FiscalYear)
             return Response(fiscal_year_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
-            logger.error(f"Database error in get fiscal year model history: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in get fiscal year model history: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while fetching fiscal year model history"},
+                {"error": f"Database error occurred while fetching fiscal year model history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
+            message=flatten_error(e)
             logger.error(f"Unexpected error in get fiscal year model history: {str(e)}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

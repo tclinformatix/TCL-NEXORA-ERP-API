@@ -30,15 +30,17 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DatabaseError as e:
-            logger.error(f"Database error fetching configs: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error fetching configs: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while fetching configurations"},
+                {"error": f"Database error occurred while fetching configurations.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error fetching configs: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error fetching configs: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -59,9 +61,10 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            logger.error(f"Unexpected error fetching config: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error fetching config: {message}", exc_info=True)
             return Response(
-                {'error': "An unexpected error occurred."},
+                {'error': f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -84,19 +87,22 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
-            logger.error(f"Integrity error in create config: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Integrity error in create config: {message}", exc_info=True)
             return Response(
-                {"error": "Configuration already exists or database constraint violated"},
+                {"error": f"Configuration already exists or database constraint violated,{message}"},
                 status=status.HTTP_409_CONFLICT
             )
         except DatabaseError as e:
-            logger.error(f"Database error in create config: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in create config: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while creating configuration"},
+                {"error": f"Database error occurred while creating configuration {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error while creating config: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while creating config: {message}", exc_info=True)
             return Response(
                 {'error': f"An unexpected error occurred: {str(flatten_error(e))}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -121,19 +127,22 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
-            logger.error(f"Integrity error in update config: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Integrity error in update config: {message}", exc_info=True)
             return Response(
-                {"error": "Database constraint violated"},
+                {"error": f"Database constraint violated.{message}"},
                 status=status.HTTP_409_CONFLICT
             )
         except DatabaseError as e:
-            logger.error(f"Database error in update config: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in update config: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while updating configuration"},
+                {"error": f"Database error occurred while updating configuration,{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in update config: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in update config: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred: {str(flatten_error(e))}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -161,14 +170,15 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
-            logger.error(f"Database error in delete config: {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Database error in delete config: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while deleting configuration"},
+                {"error": f"Database error occurred while deleting configuration.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             logger.error(f"Unexpected error in delete config: {str(flatten_error(e))}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

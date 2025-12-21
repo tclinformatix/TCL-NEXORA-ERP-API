@@ -395,23 +395,30 @@ class Account(models.Model):
         ('HRM_USER', 'HRM User'),
         ('CLI', 'Command Line Interface'),
         ('BULK_IMPORT', 'Bulk Import Tool'),
+        ('SYSTEM','System')
     )
     
     ACCOUNT_TYPES = [
-        ('Asset', 'Asset'),
-        ('Liability', 'Liability'),
-        ('Equity', 'Equity'),
-        ('Revenue', 'Revenue'),
-        ('Expense', 'Expense'),
+        ('ASSET', 'Asset'),
+        ('LIABILITY', 'Liability'),
+        ('EQUITY', 'Equity'),
+        ('REVENUE', 'Revenue'),
+        ('EXPENSE', 'Expense'),
+        ('EQUITY & LIABILITIES', 'Equity & Liabilities'),
+        ('INCOME', 'Income'),
+        ('EXPENDITURE', 'Expenditure'), 
     ]
     
     # Root account code starting points for each type
     ACCOUNT_TYPE_PREFIXES = {
         'ASSET': '1',
-        'LIABILITY': '2',
-        'EQUITY': '3',
-        'REVENUE': '4',
-        'EXPENSE': '5',
+        'EQUITY & LIABILITIES': '2',
+        'INCOME': '3',
+        'EXPENDITURE': '4',
+        'LIABILITY': '5',
+        'EQUITY': '6',
+        'REVENUE': '7',
+        'EXPENSE': '8',
     }
     
     # Entity type prefixes for reference_id

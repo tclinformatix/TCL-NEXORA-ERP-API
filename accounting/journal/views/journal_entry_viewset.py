@@ -18,16 +18,16 @@ import logging
 
 logger=logging.getLogger(__name__)
 
-def _flatten_django_validation_error(e: ValidationError) -> str:
-    if hasattr(e, "message_dict") and e.message_dict:
-        parts = []
-        for field, msgs in e.message_dict.items():
-            joined = "; ".join(str(m) for m in msgs)
-            parts.append(f"{field}: {joined}")
-        return " | ".join(parts)
-    if hasattr(e, "messages"):
-        return " ".join(str(m) for m in e.messages)
-    return str(e)
+# def _flatten_django_validation_error(e: ValidationError) -> str:
+#     if hasattr(e, "message_dict") and e.message_dict:
+#         parts = []
+#         for field, msgs in e.message_dict.items():
+#             joined = "; ".join(str(m) for m in msgs)
+#             parts.append(f"{field}: {joined}")
+#         return " | ".join(parts)
+#     if hasattr(e, "messages"):
+#         return " ".join(str(m) for m in e.messages)
+#     return str(e)
 class JournalEntryViewset(viewsets.ViewSet):
     @property
     def journal_entry_utils(self):
@@ -53,9 +53,10 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Journal with id {journal_pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
+            message=flatten_error(e)
             logger.error(f"Error getting next doc no for journal.",exc_info=True)
             return Response(
-                {'error':f"Error getting next doc no with journal {journal}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error':f"Error getting next doc no with journal {journal},{message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
     @action(detail=False, methods=['GET'], url_path='fetch-entries', permission_classes=[IsAuthenticated])
@@ -147,12 +148,14 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response(created_instance, status=STATUS.HTTP_201_CREATED)
         
         except ValidationError as e:
-            msg = _flatten_django_validation_error(e)
-            return Response({'error': f"Error validating Journal Entry create request. {msg}"},
+            message = flatten_error(e)
+            logger.error("Error validating Journal Entry create request")
+            return Response({'error': f"Error validating Journal Entry create request. {message}"},
                             status=STATUS.HTTP_400_BAD_REQUEST)
-        except Exception:
+        except Exception as e:
+            message=flatten_error(e)
             logger.error("Unexpected error while creating journal entry", exc_info=True)
-            return Response({'error': "Unexpected error occurred while creating journal entry"},
+            return Response({'error': f"Unexpected error occurred while creating journal entry,{message}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
     
