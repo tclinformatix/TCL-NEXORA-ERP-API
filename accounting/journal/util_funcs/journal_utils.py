@@ -4,7 +4,7 @@ from django.db.models import ProtectedError
 
 from audit.mixins import AuditLogMixin
 from ..serializers import JournalSerializer
-from accounting.serializers import CurrencySerializer
+from accounting.serializers import CurrencyListSerializer
 from ...models import Journal,Currency,CompanyModelSnapShot
 from ...utility_funcs.utils import AccountingUtils
 from snapshot.serializers import CompanyModelSnapshotSerializer
@@ -50,7 +50,7 @@ class JournalUtils:
                 except CompanyModelSnapShot.DoesNotExist:
                     raise ValidationError(f"No company found with this id")
                 company_currency = Currency.objects.filter(company=company)
-                company_currency_data = CurrencySerializer(company_currency).data
+                company_currency_data = CurrencyListSerializer(company_currency).data
                 return company_currency_data
             return {}
         except Exception as e:

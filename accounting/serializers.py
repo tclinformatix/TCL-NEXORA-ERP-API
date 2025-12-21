@@ -7,6 +7,15 @@ from django.db import transaction
 from django.utils import timezone
 import logging
 logger=logging.getLogger(__name__)
+
+class CurrencyListSerializer(serializers.ModelSerializer):
+    """Serializer for Currency model to fetch Current List"""
+    
+    class Meta:
+        model = Currency
+        fields = ['id','company','code', 'name', 'symbol', 'precision']
+        read_only_fields = ['id']
+
 class CurrencySerializer(serializers.ModelSerializer):
     """Serializer for Currency model"""
     
