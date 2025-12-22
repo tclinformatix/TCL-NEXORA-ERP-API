@@ -55,6 +55,7 @@ class JournalEntryUtils:
 
     def get_journal(self):
         """Returns the journals based on a company"""
+        from ..serializers import JournalSerializer
         company_uuid = self.request.query_params.get('company_id')
         if company_uuid:
             try:
