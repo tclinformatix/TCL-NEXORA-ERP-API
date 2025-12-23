@@ -240,9 +240,9 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Error archiving Journal with ID: {pk}.\n{e}",exc_info=True)
+            logger.error(f"Error retrieving Journal Entry History.\n{e}",exc_info=True)
             return Response(
-                {'error':f"Error archiving journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error':f"Error retrieving Journal Entry History. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
     
@@ -401,6 +401,34 @@ class JournalEntryViewset(viewsets.ViewSet):
             logger.error(f"Error submitting journal. {flatten_error(e)}",exc_info=True)
             return Response(
                 {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True,methods=['GET'],url_path='fetch-journal-line-history',permission_classes=[IsAuthenticated])
+    def fetch_journal_line_history(self,request,pk):
+        try:
+            journal_line_history=self.journal_entry_utils.get_journal_lines_history(pk)
+            if journal_line_history:
+                return Response(
+                    {
+                        'journal_line_history':journal_line_history
+                    },status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {
+                        'journal_line_history':[]
+                    },status=STATUS.HTTP_400_BAD_REQUEST
+                )
+                
+        except JournalEntry.DoesNotExist:
+            return Response(
+                {'error':f"Journal entry with ID: {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error retrieving Journal Line History.\n{e}",exc_info=True)
+            return Response(
+                {'error':f"Error retrieving Journal Line History. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
             
             

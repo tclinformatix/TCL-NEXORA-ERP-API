@@ -690,7 +690,7 @@ class JournalEntryUtils:
         except Exception:
             raise
     
-    def get_journal_entry_lines_history(self,pk):
+    def get_journal_lines_history(self,pk):
         try:
             journal_entry = JournalEntry.objects.get(pk=pk)
             response_data_list = []
