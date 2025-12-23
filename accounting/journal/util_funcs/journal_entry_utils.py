@@ -317,7 +317,7 @@ class JournalEntryUtils:
             "external_id":"CharField"
         }
         """
-        from ..serializers import JournalEntryCreateSerializer
+        from ..serializers import JournalEntrySerializer
         serializer = JournalEntryCreateSerializer(data=header_payload)
         serializer.is_valid(raise_exception=True)        
         entry: JournalEntry = serializer.save(doc_no=doc_no)
