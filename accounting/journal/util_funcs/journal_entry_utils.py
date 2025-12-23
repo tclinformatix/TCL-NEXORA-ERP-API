@@ -303,7 +303,7 @@ class JournalEntryUtils:
             except Exception:
                 raise ValidationError("Invalid 'date' filter value.")
 
-        return JournalEntrySerializer(qs,many=True,context={'request': self.request}).data
+        return JournalEntrySerializer(qs,many=True).data
     
     @transaction.atomic
     def create_draft_entry(self,header_payload:dict,doc_no:str,user_data:dict):
@@ -333,7 +333,7 @@ class JournalEntryUtils:
         # audit
         self.audit_logger.log_action(request=self.request, action='CREATE', instance=entry)
         
-        return JournalEntrySerializer(entry,context={'request': self.request}).data
+        return JournalEntrySerializer(entry).data
     
     @transaction.atomic
     def update_journal_entry(self, journal_entry: JournalEntry, payload: dict, partial: bool = False):
@@ -398,12 +398,12 @@ class JournalEntryUtils:
     @transaction.atomic
     def archive_journal_entry(self,entry:JournalEntry):
         try:
-            previous_data=JournalEntrySerializer(entry,context={'request': self.request}).data
+            previous_data=JournalEntrySerializer(entry).data
             # Only draft and submitted entries can be archived.
             if entry.status=='DRAFT' or entry.status=='SUBMITTED':
                 entry.status='ARCHIVED'
                 entry.save()
-                changed_data=JournalEntrySerializer(entry,context={'request': self.request}).data
+                changed_data=JournalEntrySerializer(entry).data
                 changes=self.audit_logger._get_changes(new_data=changed_data,old_data=previous_data)
                 self.audit_logger.log_action(
                     request=self.request,
@@ -415,6 +415,117 @@ class JournalEntryUtils:
             else:
                 return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} can not be archived. Entries only with Draft and Submitted status can be Archived"
         except Exception:
+            raise
+
+    def get_journal_entry_history(self,pk):
+        try:
+            journal_entry = JournalEntry.objects.select_related('company','journal','period','currency').get(pk=pk)
+            
+            history_queryset = CRUDLog.objects.for_object(journal_entry).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "id":str(journal_entry.pk),
+                    "company":journal_entry.company.company_name,
+                    "journal":journal_entry.journal.name,
+                    "doc_no":journal_entry.doc_no,
+                    "total_changes":0,
+                    "message":"No history available for this journal entry",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":log_entry.timestamp.isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        # Create human-readable field display
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Journal Entry created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Journal Entry deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "journal_entry_id": str(journal_entry.pk),
+                "company": journal_entry.company.company_name,
+                "journal_name": journal_entry.journal.name,
+                "doc_no": journal_entry.doc_no,
+                "status": journal_entry.status,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Journal Entry for the journal {journal_entry.journal.name}")
+            
+            return response_data
+        
+        except JournalEntry.DoesNotExist:
+            logger.warning(f"Journal Entry with ID {pk} does not exist.")
+            raise ValidationError(f"Journal Entry with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching journal entry history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching journal entry history: {str(e)}", exc_info=True)
             raise
     
     @transaction.atomic
@@ -577,117 +688,6 @@ class JournalEntryUtils:
             else:
                 return False,f"Can not submit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
         except Exception:
-            raise
-
-    def get_journal_entry_history(self,pk):
-        try:
-            journal_entry = JournalEntry.objects.select_related('company','journal','period','currency').get(pk=pk)
-            
-            history_queryset = CRUDLog.objects.for_object(journal_entry).order_by('-timestamp')
-
-            if not history_queryset.exists():
-                return{
-                    "id":str(journal_entry.pk),
-                    "company":journal_entry.company.company_name,
-                    "journal":journal_entry.journal.name,
-                    "doc_no":journal_entry.doc_no,
-                    "total_changes":0,
-                    "message":"No history available for this journal entry",
-                    "history":[]
-                }
-            
-            # formatted history
-            formatted_history=[]
-            
-            for log_entry in history_queryset:
-                # format each history entry
-                entry={
-                    "id":str(log_entry.id),
-                    "timestamp":log_entry.timestamp.isoformat(),
-                    "action":log_entry.action,
-                    "action_type":log_entry.get_action_display(),
-                    "performed_by":log_entry.user_display_name,
-                    "user_type": log_entry.get_user_type_display_verbose(),
-                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
-                    "ip_address": log_entry.ip_address or "Unknown",
-                }
-                # Process changes if any
-                changes_made=[]
-                if log_entry.changes:
-                    for field_name,change_data in log_entry.changes.items():
-                        old_value=change_data.get('old','N/A')
-                        new_value=change_data.get('new','N/A')
-                        
-                        # Create human-readable field display
-                        change_item = {
-                            "field": field_name,
-                            "field_name": _format_field_name(field_name),
-                            "old_value": str(old_value),
-                            "new_value": str(new_value),
-                            "display": _format_change_display(field_name, old_value, new_value)
-                        }
-                        changes_made.append(change_item)
-                
-                entry["changes_made"] = changes_made
-                entry["changes_count"] = len(changes_made)
-                
-                # Create summary
-                if log_entry.action == 'CREATE':
-                    entry["summary"] = "Journal Entry created"
-                elif log_entry.action == 'DELETE':
-                    entry["summary"] = "Journal Entry deleted"
-                elif log_entry.action == 'UPDATE':
-                    if changes_made:
-                        changed_fields = [c['field'] for c in changes_made]
-                        if len(changed_fields) == 1:
-                            entry["summary"] = f"Updated {changed_fields[0]}"
-                        else:
-                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
-                    else:
-                        entry["summary"] = "Updated (no changes recorded)"
-                else:
-                    entry["summary"] = log_entry.get_action_display()
-                
-                formatted_history.append(entry)
-            # Get creation and last modification info
-            creation_log = history_queryset.filter(action='CREATE').first()
-            last_modification = history_queryset.exclude(action='CREATE').first()
-            
-            # Build response
-            response_data = {
-                "journal_entry_id": str(journal_entry.pk),
-                "company": journal_entry.company.company_name,
-                "journal_name": journal_entry.journal.name,
-                "doc_no": journal_entry.doc_no,
-                "status": journal_entry.status,
-                "total_changes": history_queryset.count(),
-                "history": formatted_history
-            }
-            
-            # Add creation info if available
-            if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
-                response_data["created_by"] = creation_log.user_display_name
-                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
-            
-            # Add last modification info if available
-            if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
-                response_data["last_modified_by"] = last_modification.user_display_name
-                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
-            
-            logger.info(f"Retrieved {len(formatted_history)} history records for Journal Entry for the journal {journal_entry.journal.name}")
-            
-            return response_data
-        
-        except JournalEntry.DoesNotExist:
-            logger.warning(f"Journal Entry with ID {pk} does not exist.")
-            raise ValidationError(f"Journal Entry with ID {pk} does not exist.")
-        except DatabaseError as e:
-            logger.error(f"Database error fetching journal entry history: {str(e)}", exc_info=True)
-            raise
-        except Exception as e:
-            logger.error(f"Unexpected error fetching journal entry history: {str(e)}", exc_info=True)
             raise
     
     def get_journal_entry_lines_history(self,pk):

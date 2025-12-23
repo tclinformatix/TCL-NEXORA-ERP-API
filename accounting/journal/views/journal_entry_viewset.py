@@ -216,6 +216,35 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response(
                 {'error':f"Error archiving journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=True,methods=['GET'],url_path='fetch-journal-entry-history',permission_classes=[IsAuthenticated])
+    def fetch_journal_entry_history(self,request,pk):
+        try:
+            journal_entry_history=self.journal_entry_utils.get_journal_entry_history(pk)
+            if journal_entry_history:
+                return Response(
+                    {
+                        'journal_entry_history':journal_entry_history
+                    },status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {
+                        'journal_entry_history':[]
+                    },status=STATUS.HTTP_400_BAD_REQUEST
+                )
+                
+        except JournalEntry.DoesNotExist:
+            return Response(
+                {'error':f"Journal entry with ID: {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error archiving Journal with ID: {pk}.\n{e}",exc_info=True)
+            return Response(
+                {'error':f"Error archiving journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
     
     # ########## Journal Lines #########
     

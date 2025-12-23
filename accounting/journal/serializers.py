@@ -154,7 +154,6 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     lines = JournalLineSerializer(many=True, read_only=True)
-    journal_entry_history = serializers.SerializerMethodField()
 
     class Meta:
         model = JournalEntry
@@ -166,15 +165,9 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'external_id',
             'reversal_of',
             'coa_entity_type', 'coa_entity_id', 'reference_id',
-            'lines',
-            'journal_entry_history'
+            'lines'
         ]
         read_only_fields = [
             'id', 'doc_no', 'status',
             'journal_code', 'journal_name', 'currency_code', 'period_name',
         ]
-    
-    def get_journal_entry_history(self,obj):
-        request = self.context.get('request')
-        journal_entry_util = JournalEntryUtils(request)
-        return journal_entry_util.get_journal_entry_history(obj.pk)
