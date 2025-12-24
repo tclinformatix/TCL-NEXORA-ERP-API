@@ -547,25 +547,25 @@ class InventoryUtils:
     def get_category_summary(self, company):
         """Get summary statistics by category"""
         categories = ItemCategory.objects.filter(company=company).annotate(
-            total_items=Count('children_item_category__item'),
+            total_items=Count('subcategories__items'),
             active_items=Count(
-                'children_item_category__item',
-                filter=Q(children_item_category__item__is_active=True)
+                'subcategories__items',
+                filter=Q(subcategories__items__is_active=True)
             ),
             stock_items=Count(
-                'children_item_category__item',
-                filter=Q(children_item_category__item__is_stock_item=True)
+                'subcategories__items',
+                filter=Q(subcategories__items__is_stock_item=True)
             ),
             service_items=Count(
-                'children_item_category__item',
-                filter=Q(children_item_category__item__is_service=True)
+                'subcategories__items',
+                filter=Q(subcategories__items__is_service=True)
             )
         ).order_by('-total_items')
         
         return [{
-            'id': str(cat.id),
-            'code': cat.code,
-            'name': cat.name,
+            'category_id': str(cat.id),
+            'category_code': cat.code,
+            'category_name': cat.name,
             'total_items': cat.total_items,
             'active_items': cat.active_items,
             'stock_items': cat.stock_items,
