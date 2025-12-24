@@ -92,7 +92,7 @@ class UnitOfMeasureAdmin(admin.ModelAdmin):
         """Display shortened UUID"""
         return format_html(
             '<code style="font-size: 10px;">{}</code>',
-            str(obj.id)[:8]
+            str(obj.id)
         )
     
     def usage_stats(self, obj):
@@ -267,7 +267,7 @@ class ItemCategoryAdmin(admin.ModelAdmin):
     @admin.display(description='Sub-Categories')
     def subcategories_count(self, obj):
         """Count of subcategories"""
-        count = obj.itemsubcategory_set.count()
+        count = obj.subcategories.count()  # ✅ Fixed
         if count > 0:
             return format_html(
                 '<span style="background: #4CAF50; color: white; padding: 2px 8px; '
@@ -474,7 +474,7 @@ class ItemSubCategoryAdmin(admin.ModelAdmin):
     @admin.display(description='Items')
     def items_count(self, obj):
         """Count of items in this subcategory"""
-        count = obj.item_set.count()
+        count = obj.items.count()
         if count > 0:
             return format_html(
                 '<span style="background: #2196F3; color: white; padding: 2px 8px; '
@@ -486,7 +486,7 @@ class ItemSubCategoryAdmin(admin.ModelAdmin):
     @admin.display(description='Stock Items')
     def stock_items_count(self, obj):
         """Count of stock items"""
-        count = obj.item_set.filter(is_stock_item=True).count()
+        count = obj.items.filter(is_stock_item=True).count()
         if count > 0:
             return format_html('<span style="color: green;">{}</span>', count)
         return '-'
@@ -496,7 +496,7 @@ class ItemSubCategoryAdmin(admin.ModelAdmin):
         """Display shortened UUID"""
         return format_html(
             '<code style="font-size: 10px;">{}</code>',
-            str(obj.id)[:8]
+            str(obj.id)
         )
     
     def detailed_stats(self, obj):
