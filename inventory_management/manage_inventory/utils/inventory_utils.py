@@ -120,7 +120,7 @@ class InventoryUtils:
             'company', 'parent', 'inventory_account', 'cogs_account', 'adjustment_account'
         ).annotate(
             children_count=Count('children_item_category')
-        )
+        ).order_by('-category_priority')
     
     def get_categories(self, company):
         """Get all categories for a company with optional filters"""
