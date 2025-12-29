@@ -20,7 +20,7 @@ class Project(models.Model):
     project_code = models.CharField(
         primary_key=True, max_length=20, null=False, blank=False, default='', unique=True
     )
-    project_type = models.ForeignKey(ProjectType, on_delete=models.DO_NOTHING, null=False, blank=False)
+    project_type = models.ForeignKey(ProjectType, on_delete=models.DO_NOTHING, null=True, blank=True)
     project_location = models.ForeignKey(LocationModelSnapshot, on_delete=models.SET_NULL, null=True, blank=True)
     
     project_name = models.CharField(null=False, blank=False, max_length=100)
@@ -29,10 +29,10 @@ class Project(models.Model):
     )
     short_name = models.CharField(null=True, blank=True, max_length=50)
     
-    project_value = models.DecimalField(null=False, blank=False, max_digits=20, decimal_places=4)
+    project_value = models.DecimalField(null=True, blank=True, max_digits=20, decimal_places=4)
     
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True,null=True,blank=True)
+    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
     
     class Meta:
         verbose_name = 'Project'
@@ -88,7 +88,7 @@ class ProjectWorks(models.Model):
         default='pending'
     )
     
-    created_at = models.DateField(null=False, blank=False, auto_now_add=True)
+    created_at = models.DateField(null=True, blank=True, auto_now_add=True)
     expected_delivery_date = models.DateField(null=True, blank=True)
     
     class Meta:

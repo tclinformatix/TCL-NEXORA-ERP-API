@@ -35,7 +35,7 @@ class BOQHeader(models.Model):
     title = models.CharField(null=False, blank=False, max_length=100)
     version = models.IntegerField(null=False, blank=False, default=1)
     
-    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
     status = models.CharField(
