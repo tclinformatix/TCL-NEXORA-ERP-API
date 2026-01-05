@@ -36,7 +36,7 @@ class BOQHeader(models.Model):
     version = models.IntegerField(null=False, blank=False, default=1)
     
     created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
     
     status = models.CharField(
         choices=BOQHeader_STATUS_CHOICES, 
@@ -85,7 +85,7 @@ class BOQHeader(models.Model):
 
 class BOQHeaderLineItem(models.Model):
     boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT)
-    work_breakdown=models.ForeignKey(WorkBreakdown,null=False,blank=False,on_delete=models.PROTECT)
+    work_breakdown=models.ForeignKey(WorkBreakdown,null=True,blank=True,on_delete=models.PROTECT)
 
     description=models.TextField(null=False,blank=False)
     unit=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT)
@@ -100,4 +100,4 @@ class BOQHeaderLineItem(models.Model):
         verbose_name_plural="BOQ Header Line Items"
     
     def __str__(self):
-        return f'''BOQ Header Line Item: BOQ Header Code:{self.boq_header.code} | Work Breakdown Code: {self.work_breakdown.code} | Work Quantity: {self.quantity} | Rate: {self.rate} | Estimated Cost {self.estimated_cost}'''
+        return f'''BOQ Header Line Item: BOQ Header Code:{self.boq_header.code if self.boq_header else ''} | Work Breakdown Code: {self.work_breakdown.code if self.work_breakdown else ''} | Work Quantity: {self.quantity} | Rate: {self.rate} | Estimated Cost {self.estimated_cost}'''
