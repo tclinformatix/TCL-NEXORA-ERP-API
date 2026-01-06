@@ -9,7 +9,7 @@ class UnitOfMeasure(models.Model):
     id=models.UUIDField(primary_key=True,null=False,blank=False,default=uuid.uuid4)
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
     name=models.CharField(null=False,blank=False,max_length=100)
-    symbol=models.CharField(null=False,blank=False,max_length=20)
+    symbol=models.CharField(null=False,blank=False,max_length=100)
     
     class Meta:
         verbose_name='Unit of Measure'
@@ -61,7 +61,7 @@ class ItemCategory(models.Model):
     
 class ItemSubCategory(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
-    category=models.ForeignKey(ItemCategory,null=False,blank=False,on_delete=models.PROTECT)
+    category=models.ForeignKey(ItemCategory,null=False,blank=False,on_delete=models.PROTECT,related_name='subcategories')
     name=models.CharField(max_length=100)
     
     class Meta:
@@ -77,7 +77,7 @@ class Item(models.Model):
     id=models.UUIDField(primary_key=True,null=False,blank=False,default=uuid.uuid4)
     sku=models.CharField(null=False,blank=False,max_length=30)
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
-    sub_category=models.ForeignKey(ItemSubCategory,null=False,blank=False,on_delete=models.PROTECT)
+    sub_category=models.ForeignKey(ItemSubCategory,null=False,blank=False,on_delete=models.PROTECT,related_name='items')
         
     name=models.CharField(null=False,blank=False,max_length=200)
     
