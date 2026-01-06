@@ -52,10 +52,14 @@ INSTALLED_APPS = [
     'accounting',
     'business_company',
     'sync_consumer',
+    
     'project_management',
     'project_management.boq_management',
     'project_management.budgeting_and_estimation',
+    
     'inventory_management',
+    'inventory_management.warehouse_management',
+    
     'procurement',
 ]
 
