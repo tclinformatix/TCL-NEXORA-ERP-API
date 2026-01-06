@@ -554,6 +554,7 @@ class ItemAdmin(admin.ModelAdmin):
     
     # List Display
     list_display = [
+        'id',
         'sku',
         'name',
         'company_name',
@@ -581,6 +582,7 @@ class ItemAdmin(admin.ModelAdmin):
     
     # Search
     search_fields = [
+        'id',
         'sku',
         'name',
         'company__company_name',

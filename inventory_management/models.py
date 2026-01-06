@@ -9,7 +9,7 @@ class UnitOfMeasure(models.Model):
     id=models.UUIDField(primary_key=True,null=False,blank=False,default=uuid.uuid4)
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
     name=models.CharField(null=False,blank=False,max_length=100)
-    symbol=models.CharField(null=False,blank=False,max_length=20)
+    symbol=models.CharField(null=False,blank=False,max_length=100)
     
     class Meta:
         verbose_name='Unit of Measure'

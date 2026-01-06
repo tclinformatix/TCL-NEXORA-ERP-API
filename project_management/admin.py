@@ -763,3 +763,674 @@ class BOQHeaderLineItemAdmin(admin.ModelAdmin):
         #     obj.estimated_cost = obj.quantity * obj.rate
         
         super().save_model(request, obj, form, change)
+        
+
+from django.contrib import admin
+from django.utils.html import format_html
+from django.urls import reverse
+from django.db.models import Sum, Count, Q
+from decimal import Decimal
+from .budgeting_and_estimation.models import BOQBudgetingHeader, BOQBudgetVersion, BOQBudgetingLine
+
+
+# ==================== Inline Admin for Budget Versions ====================
+
+class BOQBudgetVersionInline(admin.TabularInline):
+    """Inline admin for BOQ Budget Versions"""
+    model = BOQBudgetVersion
+    extra = 0
+    fields = ['version_no', 'description', 'created_by', 'created_at']
+    readonly_fields = ['created_at']
+    
+    def get_readonly_fields(self, request, obj=None):
+        """Make fields readonly for existing versions"""
+        if obj:  # Editing existing
+            return ['version_no', 'created_by', 'created_at']
+        return ['created_at']
+
+
+# ==================== Inline Admin for Budget Lines ====================
+
+class BOQBudgetingLineInline(admin.TabularInline):
+    """Inline admin for BOQ Budgeting Lines"""
+    model = BOQBudgetingLine
+    extra = 1
+    fields = [
+        'version_id', 'boq_item', 'planned_quantity', 'unit', 
+        'planned_rate', 'planned_cost', 'consumption'
+    ]
+    readonly_fields = []
+    autocomplete_fields = ['boq_item']
+    
+    max_num = 200
+    
+    def get_readonly_fields(self, request, obj=None):
+        """Make planned_cost readonly if auto-calculating"""
+        # Uncomment to make planned_cost auto-calculated
+        # return ['planned_cost']
+        return []
+
+
+# ==================== BOQ Budgeting Header Admin ====================
+
+@admin.register(BOQBudgetingHeader)
+class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
+    """Admin configuration for BOQ Budgeting Header"""
+    
+    # List display
+    list_display = [
+        'id_short',
+        'title',
+        'boq_header_link',
+        'project_info',
+        'status_badge',
+        'versions_count',
+        'lines_count',
+        'total_planned_cost',
+        'total_consumption',
+        'created_by_name',
+        'created_at',
+    ]
+    
+    # List filters
+    list_filter = [
+        'status',
+        'created_at',
+        ('boq_header', admin.RelatedOnlyFieldListFilter),
+        ('created_by', admin.RelatedOnlyFieldListFilter),
+    ]
+    
+    # Search fields
+    search_fields = [
+        'id',
+        'title',
+        'boq_header__code',
+        'boq_header__title',
+        'boq_header__project__project_code',
+        'boq_header__project__project_name',
+        'created_by__employee_full_name',
+    ]
+    
+    # Readonly fields
+    readonly_fields = [
+        'id',
+        'created_at',
+        'budget_summary',
+        'version_summary',
+    ]
+    
+    # Ordering
+    ordering = ['-created_at']
+    
+    # Date hierarchy
+    date_hierarchy = 'created_at'
+    
+    # Items per page
+    list_per_page = 25
+    
+    # Fields to display in detail view
+    fieldsets = (
+        ('Budget Information', {
+            'fields': (
+                'id',
+                'boq_header',
+                'title',
+                'status',
+            )
+        }),
+        ('Creator Information', {
+            'fields': (
+                'created_by',
+                'created_at',
+            )
+        }),
+        ('Summary', {
+            'fields': (
+                'budget_summary',
+                'version_summary',
+            ),
+            'classes': ('collapse',),
+        }),
+    )
+    
+    # Inline models
+    inlines = [BOQBudgetVersionInline, BOQBudgetingLineInline]
+    
+    # Actions
+    actions = [
+        'approve_budgets',
+        'submit_budgets',
+        'reject_budgets',
+        'set_to_draft',
+        'duplicate_budget',
+    ]
+    
+    # ==================== Custom Methods ====================
+    
+    def id_short(self, obj):
+        """Display shortened UUID"""
+        return str(obj.id)[:8] + '...'
+    id_short.short_description = 'ID'
+    
+    def boq_header_link(self, obj):
+        """Display BOQ Header as clickable link"""
+        if obj.boq_header:
+            url = reverse('admin:boq_management_boqheader_change', args=[obj.boq_header.pk])
+            return format_html(
+                '<a href="{}">{}</a>',
+                url,
+                obj.boq_header.code
+            )
+        return '-'
+    boq_header_link.short_description = 'BOQ Header'
+    boq_header_link.admin_order_field = 'boq_header__code'
+    
+    def project_info(self, obj):
+        """Display project information"""
+        if obj.boq_header and obj.boq_header.project:
+            project = obj.boq_header.project
+            return format_html(
+                '<span title="{}">{}</span>',
+                project.project_name,
+                project.project_code
+            )
+        return '-'
+    project_info.short_description = 'Project'
+    
+    def status_badge(self, obj):
+        """Display status with colored badge"""
+        colors = {
+            'draft': '#6c757d',      # Gray
+            'submitted': '#007bff',  # Blue
+            'approved': '#28a745',   # Green
+            'rejected': '#dc3545',   # Red
+        }
+        return format_html(
+            '<span style="background-color: {}; color: white; padding: 3px 10px; '
+            'border-radius: 3px; font-weight: bold;">{}</span>',
+            colors.get(obj.status, '#6c757d'),
+            obj.get_status_display()
+        )
+    status_badge.short_description = 'Status'
+    status_badge.admin_order_field = 'status'
+    
+    def versions_count(self, obj):
+        """Count of budget versions"""
+        count = obj.boqbudgetversion_set.count()
+        return format_html('<strong>{}</strong>', count)
+    versions_count.short_description = 'Versions'
+    
+    def lines_count(self, obj):
+        """Count of budget lines"""
+        count = obj.boqbudgetingline_set.count()
+        return format_html('<strong>{}</strong>', count)
+    lines_count.short_description = 'Lines'
+    
+    def total_planned_cost(self, obj):
+        """Total planned cost from all lines"""
+        total = obj.boqbudgetingline_set.aggregate(
+            total=Sum('planned_cost')
+        )['total'] or 0
+        formatted_total = f'৳ {total:,.2f}'
+        return format_html('<strong>{}</strong>', formatted_total)
+    total_planned_cost.short_description = 'Total Cost'
+    
+    def total_consumption(self, obj):
+        """Total consumption from all lines"""
+        total = obj.boqbudgetingline_set.aggregate(
+            total=Sum('consumption')
+        )['total'] or 0
+        formatted_total = f'{total:,.4f}'
+        return format_html('<strong>{}</strong>', formatted_total)
+    total_consumption.short_description = 'Total Consumption'
+    
+    def created_by_name(self, obj):
+        """Display creator name"""
+        if obj.created_by:
+            return obj.created_by.employee_full_name
+        return '-'
+    created_by_name.short_description = 'Created By'
+    created_by_name.admin_order_field = 'created_by__employee_full_name'
+    
+    def budget_summary(self, obj):
+        """Budget summary for detail view"""
+        if obj.pk:
+            lines = obj.boqbudgetingline_set.all()
+            total_lines = lines.count()
+            total_cost = lines.aggregate(total=Sum('planned_cost'))['total'] or 0
+            total_consumption = lines.aggregate(total=Sum('consumption'))['total'] or 0
+            
+            formatted_cost = f'৳ {total_cost:,.2f}'
+            formatted_consumption = f'{total_consumption:,.4f}'
+            
+            return format_html(
+                '<div style="line-height: 1.8;">'
+                '<strong>Total Lines:</strong> {}<br>'
+                '<strong>Total Planned Cost:</strong> {}<br>'
+                '<strong>Total Consumption:</strong> {}'
+                '</div>',
+                total_lines,
+                formatted_cost,
+                formatted_consumption
+            )
+        return "Save to see summary"
+    budget_summary.short_description = 'Budget Summary'
+    
+    def version_summary(self, obj):
+        """Version summary for detail view"""
+        if obj.pk:
+            versions = obj.boqbudgetversion_set.all().order_by('-version_no')
+            if versions.exists():
+                summary = []
+                for version in versions[:5]:  # Show last 5 versions
+                    summary.append(
+                        f"V{version.version_no}: {version.description or 'No description'} "
+                        f"(by {version.created_by.employee_full_name})"
+                    )
+                return format_html('<br>'.join(summary))
+            return "No versions yet"
+        return "Save to see versions"
+    version_summary.short_description = 'Version History'
+    
+    # ==================== Custom Actions ====================
+    
+    @admin.action(description='Approve selected budgets')
+    def approve_budgets(self, request, queryset):
+        """Approve selected budgets"""
+        updated = queryset.filter(status='submitted').update(status='approved')
+        self.message_user(
+            request,
+            f'{updated} budget(s) approved successfully.',
+            level='success'
+        )
+    
+    @admin.action(description='Submit selected budgets')
+    def submit_budgets(self, request, queryset):
+        """Submit budgets for approval"""
+        updated = queryset.filter(status='draft').update(status='submitted')
+        self.message_user(
+            request,
+            f'{updated} budget(s) submitted successfully.',
+            level='success'
+        )
+    
+    @admin.action(description='Reject selected budgets')
+    def reject_budgets(self, request, queryset):
+        """Reject selected budgets"""
+        updated = queryset.filter(status='submitted').update(status='rejected')
+        self.message_user(
+            request,
+            f'{updated} budget(s) rejected.',
+            level='warning'
+        )
+    
+    @admin.action(description='Set to Draft')
+    def set_to_draft(self, request, queryset):
+        """Set budgets to draft status"""
+        updated = queryset.filter(
+            Q(status='draft') | Q(status='rejected')
+        ).update(status='draft')
+        self.message_user(
+            request,
+            f'{updated} budget(s) set to draft.',
+            level='success'
+        )
+    
+    @admin.action(description='Duplicate selected budget')
+    def duplicate_budget(self, request, queryset):
+        """Duplicate selected budgets"""
+        count = 0
+        for budget in queryset:
+            # Get all versions and lines
+            versions = list(budget.boqbudgetversion_set.all())
+            lines = list(budget.boqbudgetingline_set.all())
+            
+            # Create duplicate
+            budget.pk = None
+            budget.id = None
+            budget.status = 'draft'
+            budget.title = f"{budget.title} (Copy)"
+            budget.created_by = request.user.employeemodelssnapshot if hasattr(request.user, 'employeemodelssnapshot') else budget.created_by
+            budget.save()
+            
+            # Duplicate versions
+            version_mapping = {}
+            for version in versions:
+                old_id = version.pk
+                version.pk = None
+                version.budget_header = budget
+                version.created_by = request.user.employeemodelssnapshot if hasattr(request.user, 'employeemodelssnapshot') else version.created_by
+                version.save()
+                version_mapping[old_id] = version
+            
+            # Duplicate lines
+            for line in lines:
+                old_version_id = line.version_id_id
+                line.pk = None
+                line.id = None
+                line.boq_budgeting_header = budget
+                line.version_id = version_mapping.get(old_version_id)
+                line.save()
+            
+            count += 1
+        
+        self.message_user(
+            request,
+            f'{count} budget(s) duplicated successfully.',
+            level='success'
+        )
+    
+    # ==================== Other Customizations ====================
+    
+    def get_queryset(self, request):
+        """Optimize queryset"""
+        qs = super().get_queryset(request)
+        return qs.select_related(
+            'boq_header',
+            'boq_header__project',
+            'boq_header__project__project_type',
+            'created_by',
+        ).prefetch_related(
+            'boqbudgetversion_set',
+            'boqbudgetingline_set',
+            'boqbudgetingline_set__boq_item',
+            'boqbudgetingline_set__unit',
+        )
+    
+    def has_delete_permission(self, request, obj=None):
+        """Prevent deletion of approved budgets"""
+        if obj and obj.status == 'approved':
+            return False
+        return super().has_delete_permission(request, obj)
+
+
+# ==================== BOQ Budget Version Admin ====================
+
+@admin.register(BOQBudgetVersion)
+class BOQBudgetVersionAdmin(admin.ModelAdmin):
+    """Admin configuration for BOQ Budget Version"""
+    
+    # List display
+    list_display = [
+        'id',
+        'budget_header_link',
+        'version_no',
+        'description_short',
+        'lines_count',
+        'created_by_name',
+        'created_at',
+    ]
+    
+    # List filters
+    list_filter = [
+        'version_no',
+        'created_at',
+        ('budget_header', admin.RelatedOnlyFieldListFilter),
+        ('created_by', admin.RelatedOnlyFieldListFilter),
+    ]
+    
+    # Search fields
+    search_fields = [
+        'budget_header__title',
+        'budget_header__id',
+        'description',
+        'created_by__employee_full_name',
+    ]
+    
+    # Readonly fields
+    readonly_fields = ['created_at']
+    
+    # Ordering
+    ordering = ['-created_at', '-version_no']
+    
+    # Items per page
+    list_per_page = 50
+    
+    # Fields
+    fields = [
+        'budget_header',
+        'version_no',
+        'description',
+        'created_by',
+        'created_at',
+    ]
+    
+    # ==================== Custom Methods ====================
+    
+    def budget_header_link(self, obj):
+        """Display budget header as link"""
+        if obj.budget_header:
+            url = reverse('admin:budgeting_and_estimation_boqbudgetingheader_change', args=[obj.budget_header.pk])
+            return format_html(
+                '<a href="{}">{}</a>',
+                url,
+                str(obj.budget_header.id)[:8] + '...'
+            )
+        return '-'
+    budget_header_link.short_description = 'Budget Header'
+    
+    def description_short(self, obj):
+        """Truncated description"""
+        if obj.description:
+            if len(obj.description) > 50:
+                return f"{obj.description[:50]}..."
+            return obj.description
+        return '-'
+    description_short.short_description = 'Description'
+    
+    def lines_count(self, obj):
+        """Count of lines for this version"""
+        count = obj.boqbudgetingline_set.count()
+        return format_html('<strong>{}</strong>', count)
+    lines_count.short_description = 'Lines'
+    
+    def created_by_name(self, obj):
+        """Display creator name"""
+        if obj.created_by:
+            return obj.created_by.employee_full_name
+        return '-'
+    created_by_name.short_description = 'Created By'
+    
+    # ==================== Other Customizations ====================
+    
+    def get_queryset(self, request):
+        """Optimize queryset"""
+        qs = super().get_queryset(request)
+        return qs.select_related(
+            'budget_header',
+            'budget_header__boq_header',
+            'created_by',
+        ).prefetch_related(
+            'boqbudgetingline_set',
+        )
+
+
+# ==================== BOQ Budgeting Line Admin ====================
+
+@admin.register(BOQBudgetingLine)
+class BOQBudgetingLineAdmin(admin.ModelAdmin):
+    """Admin configuration for BOQ Budgeting Line"""
+    
+    # List display
+    list_display = [
+        'id_short',
+        'budget_header_link',
+        'version_link',
+        'item_name',
+        'planned_quantity',
+        'unit__name',
+        'planned_rate',
+        'planned_cost_formatted',
+        'consumption',
+        'consumption_percentage',
+    ]
+    
+    # List filters
+    list_filter = [
+        ('boq_budgeting_header', admin.RelatedOnlyFieldListFilter),
+        ('version_id', admin.RelatedOnlyFieldListFilter),
+        ('boq_item', admin.RelatedOnlyFieldListFilter),
+        ('unit', admin.RelatedOnlyFieldListFilter),
+    ]
+    
+    # Search fields
+    search_fields = [
+        'id',
+        'boq_item__name',
+        'boq_item__code',
+        'boq_budgeting_header__title',
+        'version_id__version_no',
+    ]
+    
+    # Readonly fields
+    readonly_fields = [
+        'id',
+        'calculated_cost',
+    ]
+    
+    # Ordering
+    ordering = ['-boq_item__sub_category__category__category_priority']
+    
+    # Items per page
+    list_per_page = 50
+    
+    # Autocomplete
+    autocomplete_fields = ['boq_item']
+    
+    # Fields
+    fieldsets = (
+        ('Budget Reference', {
+            'fields': (
+                'id',
+                'boq_budgeting_header',
+                'version_id',
+            )
+        }),
+        ('Item Information', {
+            'fields': (
+                'boq_item',
+                'unit',
+            )
+        }),
+        ('Planning Details', {
+            'fields': (
+                'planned_quantity',
+                'planned_rate',
+                'planned_cost',
+                'calculated_cost',
+            )
+        }),
+        ('Consumption', {
+            'fields': (
+                'consumption',
+            )
+        }),
+    )
+    
+    # ==================== Custom Methods ====================
+    
+    def id_short(self, obj):
+        """Display shortened UUID"""
+        return str(obj.id)[:8] + '...'
+    id_short.short_description = 'ID'
+    
+    def budget_header_link(self, obj):
+        """Display budget header as link"""
+        if obj.boq_budgeting_header:
+            url = reverse('admin:budgeting_and_estimation_boqbudgetingheader_change', args=[obj.boq_budgeting_header.pk])
+            return format_html(
+                '<a href="{}">{}</a>',
+                url,
+                str(obj.boq_budgeting_header.id)[:8] + '...'
+            )
+        return '-'
+    budget_header_link.short_description = 'Budget'
+    
+    def version_link(self, obj):
+        """Display version as link"""
+        if obj.version_id:
+            url = reverse('admin:budgeting_and_estimation_boqbudgetversion_change', args=[obj.version_id.pk])
+            return format_html(
+                '<a href="{}">V{}</a>',
+                url,
+                obj.version_id.version_no
+            )
+        return '-'
+    version_link.short_description = 'Version'
+    
+    def item_name(self, obj):
+        """Display item name"""
+        if obj.boq_item:
+            return obj.boq_item.name
+        return '-'
+    item_name.short_description = 'Item'
+    item_name.admin_order_field = 'boq_item__name'
+    
+    def unit_name(self, obj):
+        """Display unit name"""
+        if obj.unit:
+            return obj.unit.unit_name
+        return '-'
+    unit_name.short_description = 'Unit'
+    
+    def planned_cost_formatted(self, obj):
+        """Format planned cost"""
+        formatted_cost = f'৳ {obj.planned_cost:,.2f}'
+        return format_html('<strong>{}</strong>', formatted_cost)
+    planned_cost_formatted.short_description = 'Planned Cost'
+    planned_cost_formatted.admin_order_field = 'planned_cost'
+    
+    def consumption_percentage(self, obj):
+        """Calculate consumption percentage"""
+        if obj.planned_quantity and obj.planned_quantity > 0:
+            percentage = (obj.consumption / obj.planned_quantity) * 100
+            color = 'green' if percentage <= 100 else 'red'
+            return format_html(
+                '<span style="color: {};">{}%</span>',
+                color,
+                f'{percentage:.2f}'  # Format the number first
+            )
+        return '-'
+    consumption_percentage.short_description = 'Consumption %'
+    
+    def calculated_cost(self, obj):
+        """Calculate cost from quantity × rate"""
+        if obj.planned_quantity and obj.planned_rate:
+            calc = obj.planned_quantity * obj.planned_rate
+            formatted_calc = f'৳ {calc:,.2f}'
+            return format_html(
+                '{} <span style="color: gray;">(Qty × Rate)</span>',
+                formatted_calc
+            )
+        return '-'
+    calculated_cost.short_description = 'Calculated Cost'
+    
+    # ==================== Other Customizations ====================
+    
+    def get_queryset(self, request):
+        """Optimize queryset"""
+        qs = super().get_queryset(request)
+        return qs.select_related(
+            'boq_budgeting_header',
+            'version_id',
+            'boq_item',
+            'boq_item__sub_category',
+            'boq_item__sub_category__category',
+            'unit',
+        )
+    
+    def save_model(self, request, obj, form, change):
+        """Auto-calculate planned_cost if needed"""
+        # Uncomment to auto-calculate planned_cost
+        # if obj.planned_quantity and obj.planned_rate:
+        #     obj.planned_cost = obj.planned_quantity * obj.planned_rate
+        
+        super().save_model(request, obj, form, change)
+
+
+# ==================== Admin Site Customization ====================
+
+# Uncomment to customize admin site headers
+# admin.site.site_header = "BOQ Budgeting Management"
+# admin.site.site_title = "BOQ Budgeting Admin"
+# admin.site.index_title = "Welcome to BOQ Budgeting Management"
