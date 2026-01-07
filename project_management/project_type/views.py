@@ -11,7 +11,9 @@ from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 from ..project_type.utils import ProjectTypeUtils
-from ..models import ProjectType, Project, ProjectWorks
+from ..models import ProjectType
+from django.db import DatabaseError
+from audit.utils import get_model_class_history
 
 import logging
 
@@ -164,5 +166,51 @@ class ProjectTypeViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting project type with ID: {pk}.\n{e}", exc_info=True)
             return Response(
                 {'error': f"Error deleting project type. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True,methods=['GET'],url_path='get-project-type-history', permission_classes=[IsAuthenticated])
+    def get_project_type_history(self, request, pk=None):
+        try:
+            history = self.project_type_utils.get_project_type_history(pk=pk)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except ProjectType.DoesNotExist:
+            logger.warning(f"Project Type with ID {pk} does not exist.")
+            return Response(
+                {"error": f"Project Type with ID {pk} does not exist."},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Project Type history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Project Type history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Project Type history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-project-type-model-history', permission_classes=[IsAuthenticated])
+    def get_project_type_model_history(self,request):
+        try:
+            project_type_model_history = get_model_class_history(ProjectType)
+            return Response(project_type_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Project Type model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Project Type model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Project Type model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
