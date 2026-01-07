@@ -11,7 +11,9 @@ from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 from .utils import ProjectWorkUtils
-from ..models import ProjectType, Project, ProjectWorks
+from ..models import ProjectType,ProjectWorks
+from django.db import DatabaseError
+from audit.utils import get_model_class_history
 
 import logging
 
@@ -41,6 +43,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @require_hrm_permission('project-works', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-project-works', permission_classes=[IsAuthenticated])
     def fetch_project_works(self, request):
         """Fetch all project works with optional filters"""
@@ -63,6 +66,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('project-works', 'view')
     @action(detail=True, methods=['GET'], url_path='get-project-work', permission_classes=[IsAuthenticated])
     def get_project_work_detail(self, request, pk):
         """Get detailed information about a specific project work"""
@@ -81,7 +85,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('project', 'create')
+    @require_hrm_permission('project-works', 'create')
     @action(detail=False, methods=['POST'], url_path='create-project-work', permission_classes=[IsAuthenticated])
     def create_project_work(self, request):
         """Create a new project work"""
@@ -108,7 +112,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('project', 'update')
+    @require_hrm_permission('project-works', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-project-work', permission_classes=[IsAuthenticated])
     def update_project_work(self, request, pk):
         """Update an existing project work"""
@@ -143,7 +147,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('project', 'delete')
+    @require_hrm_permission('project-works', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-project-work', permission_classes=[IsAuthenticated])
     def delete_project_work(self, request, pk):
         """Delete a project work"""
@@ -179,7 +183,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('project', 'update')
+    @require_hrm_permission('project-works', 'update')
     @action(detail=True, methods=['POST'], url_path='change-status', permission_classes=[IsAuthenticated])
     def change_work_status(self, request, pk):
         """Change the status of a project work"""
@@ -215,6 +219,54 @@ class ProjectWorksViewSet(viewsets.ViewSet):
             logger.error(f"Error changing status for work with ID: {pk}", exc_info=True)
             return Response(
                 {'error': f"Error changing work status. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @require_hrm_permission('project-works', 'view')
+    @action(detail=True,methods=['GET'],url_path='get-project-works-history', permission_classes=[IsAuthenticated])
+    def get_project_works_history(self, request, pk=None):
+        try:
+            history = self.project_work_utils.get_project_works_history(pk=pk)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except ProjectWorks.DoesNotExist:
+            logger.warning(f"Project Works with ID {pk} does not exist.")
+            return Response(
+                {"error": f"Project Works with ID {pk} does not exist."},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Project Works history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Project Type history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Project works history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('project-works', 'view')  
+    @action(detail=False,methods=['GET'],url_path='get-project-works-model-history', permission_classes=[IsAuthenticated])
+    def get_project_works_model_history(self,request):
+        try:
+            project_works_model_history = get_model_class_history(ProjectWorks)
+            return Response(project_works_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Project works model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Project Works model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Project Works model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
