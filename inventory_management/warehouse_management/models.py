@@ -30,7 +30,7 @@ class Warehouse(models.Model):
     is_active = models.BooleanField(default=True)
 
     def __str__(self):
-        return f"Warehouse:{self.code} - {self.name} | Project: {self.project.project_name} | Cost Center: {self.cost_center.cost_center_name}"
+        return f"Warehouse:{self.code} - {self.name} | Project: {self.project.project_name if self.project else ''} | Cost Center: {self.cost_center.cost_center_name if self.cost_center else ''}"
 
 class BinLocation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
