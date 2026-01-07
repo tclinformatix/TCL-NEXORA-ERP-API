@@ -183,7 +183,7 @@ class UserHandler:
             user: User instance
             
         Returns:
-            dict: Dictionary containing user_type, user_content_type, user_id, and user_display_name
+            dict: Dictionary containing user_type, user_content_type, user_id, user_display_name and user_company
         """
         if user is None:
             return {
@@ -197,7 +197,8 @@ class UserHandler:
             'user_type': UserHandler.get_user_type(user),
             'user_content_type': UserHandler.get_user_content_type(user),
             'user_id': UserHandler.get_user_id(user),
-            'user_display_name': UserHandler.get_user_display_name(user)
+            'user_display_name': UserHandler.get_user_display_name(user),
+            'user_company': UserHandler.get_HRM_user_company(user)[0]
         }
     
     @staticmethod
@@ -236,8 +237,8 @@ class UserHandler:
             company_ids = None
         
         try:
-            user_permission_companies = CompanyModelSnapShot.objects.filter(reference_id__in=company_ids,reference_source='hrm')
-            user_company = CompanyModelSnapShot.objects.filter(reference_id = user.company_reference_id).first()
+            user_permission_companies = CompanyModelSnapShot.objects.filter(reference_id__in=company_ids,reference_source='hrm',health='active')
+            user_company = CompanyModelSnapShot.objects.filter(reference_id = user.company_reference_id,health='active').first()
         except Exception as e:
             user_permission_companies = []
             user_company = None
@@ -268,8 +269,8 @@ class UserHandler:
             location_ids = None
         
         try:
-            user_permission_location = LocationModelSnapshot.objects.filter(reference_id__in=location_ids,reference_source='hrm')
-            user_location = LocationModelSnapshot.objects.filter(reference_id = user.location_reference_id).first()
+            user_permission_location = LocationModelSnapshot.objects.filter(reference_id__in=location_ids,reference_source='hrm',health='active')
+            user_location = LocationModelSnapshot.objects.filter(reference_id = user.location_reference_id,health='active').first()
         except Exception as e:
             user_permission_location = []
             user_location = None

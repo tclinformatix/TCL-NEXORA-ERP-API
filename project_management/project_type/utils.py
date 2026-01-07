@@ -27,11 +27,9 @@ class ProjectTypeUtils:
         """Get the user's company from request"""
         try:
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
-            company_id = user_data.get('company_id')
-            if not company_id:
+            company = user_data.get('user_company')
+            if not company:
                 raise ValidationError("User company not found.")
-            
-            company = CompanyModelSnapShot.objects.get(reference_id=company_id, health='active')
             return company
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")

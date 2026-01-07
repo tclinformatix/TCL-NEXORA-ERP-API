@@ -42,6 +42,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @require_hrm_permission('project', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-project-types', permission_classes=[IsAuthenticated])
     def fetch_project_types(self, request):
         """Fetch all project types for the user's company"""
@@ -55,13 +56,14 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('project', 'view')
     @action(detail=True, methods=['GET'], url_path='get-project-type', permission_classes=[IsAuthenticated])
     def get_project_type_detail(self, request, pk):
         """Get detailed information about a specific project type"""
         try:
             data = self.project_type_utils.get_project_type_detail(pk)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except ValidationError as e:
+        except DjangoValidationError as e:
             return Response(
                 {'error': str(e)},
                 status=STATUS.HTTP_404_NOT_FOUND
