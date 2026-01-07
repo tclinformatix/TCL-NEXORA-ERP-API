@@ -84,7 +84,7 @@ class BOQHeader(models.Model):
         return f"BOQ Header | {self.code} | {self.title} | Version: {self.version} | Status: {self.get_status_display()}"
 
 class BOQHeaderLineItem(models.Model):
-    boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT)
+    boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT,related_name='boq_header_lineitems')
     work_breakdown=models.ForeignKey(WorkBreakdown,null=True,blank=True,on_delete=models.PROTECT)
 
     description=models.TextField(null=False,blank=False)

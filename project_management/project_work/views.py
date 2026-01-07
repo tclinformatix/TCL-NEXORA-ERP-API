@@ -238,7 +238,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Database error in get Project Works history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Project Type history.{message}"},
+                {"error": f"Database error occurred while fetching Project Works history.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
