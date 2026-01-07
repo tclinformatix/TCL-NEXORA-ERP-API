@@ -146,7 +146,7 @@ class ProjectTypeUtils:
                     "company_id": project_type.company.pk,
                     "company_reference_id":project_type.company.reference_id,
                     "total_changes":0,
-                    "message":"No history available for this fiscal period",
+                    "message":"No history available for this project type",
                     "history":[]
                 }
             

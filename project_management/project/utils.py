@@ -6,6 +6,9 @@ from ..models import Project
 from snapshot.models import CompanyModelSnapShot
 from ..serializers.project_serializers import *
 from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name,_format_change_display
+from django.db import DatabaseError
 
 import logging
 logger = logging.getLogger(__name__)
@@ -26,11 +29,9 @@ class ProjectUtils:
         """Get the user's company from request"""
         try:
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
-            company_id = user_data.get('company_id')
-            if not company_id:
+            company = user_data.get('user_company')
+            if not company:
                 raise ValidationError("User company not found.")
-            
-            company = CompanyModelSnapShot.objects.get(reference_id=company_id, health='active')
             return company
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
@@ -182,4 +183,119 @@ class ProjectUtils:
         except Project.DoesNotExist:
             raise ValidationError(f"Project with code {project_code} not found.")
         except Exception:
+            raise
+
+    def get_project_history(self,pk):
+        try:
+            project=Project.objects.get(pk=pk)
+            
+            history_queryset = CRUDLog.objects.for_object(project).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "project_code":str(project.project_code),
+                    "project_type":str(project.project_type.type_name) if project.project_type else "",
+                    "project_location":str(project.project_location.location_name) if project.project_location else "",
+                    "project_name": str(project.project_name),
+                    "project_manager":str(project.manager.employee_full_name) if project.manager else "",
+                    "project_short_name":str(project.short_name) if project.short_name else "",
+                    "project_value":str(project.project_value) if project.project_value else "",
+                    "total_changes":0,
+                    "message":"No history available for this project",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":log_entry.timestamp.isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Project created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Project deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "project_code":str(project.project_code),
+                "project_type":str(project.project_type.type_name) if project.project_type else "",
+                "project_location":str(project.project_location.location_name) if project.project_location else "",
+                "project_name": str(project.project_name),
+                "project_manager":str(project.manager.employee_full_name) if project.manager else "",
+                "project_short_name":str(project.short_name) if project.short_name else "",
+                "project_value":str(project.project_value) if project.project_value else "",
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Project")
+            
+            return response_data
+        
+        except Project.DoesNotExist:
+            logger.warning(f"Project with ID {pk} does not exist.")
+            raise ValidationError(f"Project with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Project history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Project history: {str(e)}", exc_info=True)
             raise

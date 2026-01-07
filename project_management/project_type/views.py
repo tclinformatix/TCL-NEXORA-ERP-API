@@ -44,7 +44,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
-    @require_hrm_permission('project', 'view')
+    @require_hrm_permission('project-type', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-project-types', permission_classes=[IsAuthenticated])
     def fetch_project_types(self, request):
         """Fetch all project types for the user's company"""
@@ -58,7 +58,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('project', 'view')
+    @require_hrm_permission('project-type', 'view')
     @action(detail=True, methods=['GET'], url_path='get-project-type', permission_classes=[IsAuthenticated])
     def get_project_type_detail(self, request, pk):
         """Get detailed information about a specific project type"""
@@ -77,7 +77,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('project', 'create')
+    @require_hrm_permission('project-type', 'create')
     @action(detail=False, methods=['POST'], url_path='create-project-type', permission_classes=[IsAuthenticated])
     def create_project_type(self, request):
         """Create a new project type"""
@@ -98,7 +98,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('project', 'update')
+    @require_hrm_permission('project-type', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-project-type', permission_classes=[IsAuthenticated])
     def update_project_type(self, request, pk):
         """Update an existing project type"""
@@ -133,7 +133,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('project', 'delete')
+    @require_hrm_permission('project-type', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-project-type', permission_classes=[IsAuthenticated])
     def delete_project_type(self, request, pk):
         """Delete a project type"""
@@ -168,7 +168,8 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting project type. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+    
+    @require_hrm_permission('project-type', 'view')
     @action(detail=True,methods=['GET'],url_path='get-project-type-history', permission_classes=[IsAuthenticated])
     def get_project_type_history(self, request, pk=None):
         try:
@@ -194,7 +195,8 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+
+    @require_hrm_permission('project-type', 'view')  
     @action(detail=False,methods=['GET'],url_path='get-project-type-model-history', permission_classes=[IsAuthenticated])
     def get_project_type_model_history(self,request):
         try:
