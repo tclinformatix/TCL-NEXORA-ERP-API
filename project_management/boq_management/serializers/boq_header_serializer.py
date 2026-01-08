@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import BOQHeader
+from ..models import BOQHeader
 from project_management.models import Project, ProjectWorks
 from django.utils import timezone
 
@@ -240,7 +240,7 @@ class BOQHeaderCodePreviewSerializer(serializers.Serializer):
     
     def get_preview_code(self):
         """Generate and return preview code"""
-        from .utils import generate_boq_header_code
+        from ..utils import generate_boq_header_code
         
         # Create a temporary instance without saving
         temp_instance = BOQHeader(

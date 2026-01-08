@@ -1,0 +1,249 @@
+from django.utils import timezone
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Q
+from snapshot.models import CompanyModelSnapShot
+from ..serializers.boq_header_lineitem_serializer import *
+from ..models import BOQHeader
+from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name,_format_change_display
+from django.db import DatabaseError
+
+import logging
+logger = logging.getLogger(__name__)
+
+class BOQHeaderLineItemsUtils:
+    """Utils for BOQ Header Line Items operations"""
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+
+    @property
+    def user_handler(self):
+        from authentication.user_handler import UserHandler
+        return UserHandler(self.request)
+
+    def _get_user_company(self):
+        """Get the user's company from request"""
+        try:
+            user_data = self.user_handler.prepare_user_data(user=self.request.user)
+            company = user_data.get('user_company')
+            if not company:
+                raise ValidationError("User company not found.")
+            return company
+        except CompanyModelSnapShot.DoesNotExist:
+            raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
+    
+    def fetch_boq_header_line_items(self, boq_header_pk=None,boq_header_code=None):
+        """Fetch boq headers line items"""
+        try:
+            try:
+                boq_header_instance = BOQHeader.objects.get(pk=boq_header_pk)
+            except BOQHeader.DoesNotExist:
+                boq_header_instance = BOQHeader.objects.get(code=boq_header_code)
+            queryset = BOQHeaderLineItem.objects.select_related(
+                'boq_header','work_breakdown'
+            ).filter(boq_header = boq_header_instance)
+            
+            queryset = queryset.order_by('created_at')
+            serializer = BOQHeaderLineItemsListSerializer(queryset, many=True)
+            return serializer.data
+        except Exception:
+            raise
+
+    def get_boq_header_line_item_detail(self, pk):
+        """Get detailed information about a boq header line item"""
+        try:
+            boq_header_lineitems = BOQHeaderLineItem.objects.select_related(
+                'boq_header','work_breakdown'
+            ).get(pk=pk)
+            
+            serializer = BOQHeaderLineItemsDetailSerializer(boq_header_lineitems)
+            return serializer.data
+        except BOQHeaderLineItem.DoesNotExist:
+            raise ValidationError(f"BOQ Header Line Item with ID {pk} not found.")
+        except Exception:
+            raise
+    
+
+    @transaction.atomic
+    def create_boq_header_line_items(self, payload):
+        """Create a new boq header line item"""
+        try:
+            serializer = BOQHeaderLineItemsCreateSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+            
+            # Log audit action
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=instance
+            )
+            
+            return BOQHeaderLineItemsDetailSerializer(instance).data
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def update_boq_header_line_item(self, boq_header_line_item, payload):
+        """Update an existing boq header line item"""
+        try:
+            previous_data = BOQHeaderLineItemsDetailSerializer(boq_header_line_item).data
+            
+            serializer = BOQHeaderLineItemsUpdateSerializer(boq_header_line_item, data=payload, partial=True)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+            
+            # Log audit action
+            changed_data = BOQHeaderLineItemsDetailSerializer(instance).data
+            changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=instance,
+                changes=changes
+            )
+            
+            return True, "BOQ Header Line Item updated successfully.", BOQHeaderLineItemsDetailSerializer(instance).data
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def delete_boq_header_line_item(self, boq_header_line_item):
+        """Delete a boq header line items"""
+        try: 
+            # Log before deletion
+            self.audit_logger.log_action(
+                request=self.request,
+                action='DELETE',
+                instance=boq_header_line_item
+            )
+            
+            boq_header_line_item.delete()
+            return True, "BOQ Header Line Item deleted successfully."
+        except Exception:
+            raise
+
+    def get_boq_header_line_items_history(self,pk):
+        try:
+            boq_header_lineitem=BOQHeaderLineItem.objects.select_related('boq_header','work_breakdown').get(pk=pk)
+            
+            history_queryset = CRUDLog.objects.for_object(boq_header_lineitem).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "boq_header_title":boq_header_lineitem.boq_header.title,
+                    "boq_header_version":boq_header_lineitem.boq_header.version,
+                    "description":boq_header_lineitem.description,
+                    "unit":boq_header_lineitem.unit,
+                    "quantity":boq_header_lineitem.quantity,
+                    "rate":boq_header_lineitem.rate,
+                    "estimated_cost":boq_header_lineitem.estimated_cost,
+                    "total_changes":0,
+                    "message":"No history available for this boq header",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":log_entry.timestamp.isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "BOQ Header Line Item created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "BOQ Header Line Item deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "boq_header_title":boq_header_lineitem.boq_header.title,
+                "boq_header_version":boq_header_lineitem.boq_header.version,
+                "description":boq_header_lineitem.description,
+                "unit":boq_header_lineitem.unit,
+                "quantity":boq_header_lineitem.quantity,
+                "rate":boq_header_lineitem.rate,
+                "estimated_cost":boq_header_lineitem.estimated_cost,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for BOQ Header Line Item")
+            
+            return response_data
+        
+        except BOQHeaderLineItem.DoesNotExist:
+            logger.warning(f"BOQ Header Line Item with ID {pk} does not exist.")
+            raise ValidationError(f"BOQ Header Line Item  with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching BOQ Header Line Item history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching BOQ Header Line Item history: {str(e)}", exc_info=True)
+            raise
