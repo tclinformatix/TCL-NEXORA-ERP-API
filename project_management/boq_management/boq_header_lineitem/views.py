@@ -48,7 +48,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
         try:
             boq_header_pk = request.query_params.get('boq_header_pk',None)
             boq_header_code = request.query_params.get('boq_header_code',None)
-            if not boq_header_pk or not boq_header_code:
+            if not (boq_header_pk or boq_header_code):
                 return Response({'error':'Either boq header ID or Code has to be provided'},status=STATUS.HTTP_400_BAD_REQUEST)
 
             data = self.boq_header_line_items_utils.fetch_boq_header_line_items(boq_header_pk,boq_header_code)
@@ -204,7 +204,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-boq-header-line-item-model-history', permission_classes=[IsAuthenticated])
     def get_boq_header_line_item_model_history(self,request):
         try:
-            boq_header_line_item_model_history = get_model_class_history(BOQHeader)
+            boq_header_line_item_model_history = get_model_class_history(BOQHeaderLineItem)
             return Response(boq_header_line_item_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

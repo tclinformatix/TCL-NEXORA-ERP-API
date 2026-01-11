@@ -94,6 +94,9 @@ class BOQHeaderLineItem(models.Model):
     rate=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
     
     estimated_cost=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
+
+    created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
     
     class Meta:
         verbose_name="BOQ Header Line Item"

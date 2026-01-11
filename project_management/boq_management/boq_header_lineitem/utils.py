@@ -9,6 +9,7 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
+from inventory_management.manage_inventory.serializers import UnitOfMeasureListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -144,7 +145,7 @@ class BOQHeaderLineItemsUtils:
                     "boq_header_title":boq_header_lineitem.boq_header.title,
                     "boq_header_version":boq_header_lineitem.boq_header.version,
                     "description":boq_header_lineitem.description,
-                    "unit":boq_header_lineitem.unit,
+                    "unit":UnitOfMeasureListSerializer(boq_header_lineitem.unit).data,
                     "quantity":boq_header_lineitem.quantity,
                     "rate":boq_header_lineitem.rate,
                     "estimated_cost":boq_header_lineitem.estimated_cost,
@@ -214,7 +215,7 @@ class BOQHeaderLineItemsUtils:
                 "boq_header_title":boq_header_lineitem.boq_header.title,
                 "boq_header_version":boq_header_lineitem.boq_header.version,
                 "description":boq_header_lineitem.description,
-                "unit":boq_header_lineitem.unit,
+                "unit":UnitOfMeasureListSerializer(boq_header_lineitem.unit).data,
                 "quantity":boq_header_lineitem.quantity,
                 "rate":boq_header_lineitem.rate,
                 "estimated_cost":boq_header_lineitem.estimated_cost,
