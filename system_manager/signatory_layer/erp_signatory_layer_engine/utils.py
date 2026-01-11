@@ -1,8 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
-
-from ..models import Project
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
 from ...serializers.signatory_layer_serializer import *
 from audit.mixins import AuditLogMixin
@@ -168,7 +166,7 @@ class ERPSignatoryEngineUtils:
                     "name":erp_signatory_engine.name,
                     "description":erp_signatory_engine.description,
                     "total_changes":0,
-                    "message":"No history available for this project",
+                    "message":f"No history available for this {MODEL_NAME}",
                     "history":[]
                 }
             
@@ -251,11 +249,11 @@ class ERPSignatoryEngineUtils:
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             
-            logger.info(f"Retrieved {len(formatted_history)} history records for Project")
+            logger.info(f"Retrieved {len(formatted_history)} history records for {MODEL_NAME}")
             
             return response_data
         
-        except Project.DoesNotExist:
+        except ERPSignatoryEngine.DoesNotExist:
             logger.warning(f"{MODEL_NAME} with ID {pk} does not exist.")
             raise ValidationError(f"{MODEL_NAME} with ID {pk} does not exist.")
         except DatabaseError as e:
