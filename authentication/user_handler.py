@@ -198,7 +198,8 @@ class UserHandler:
             'user_content_type': UserHandler.get_user_content_type(user),
             'user_id': UserHandler.get_user_id(user),
             'user_display_name': UserHandler.get_user_display_name(user),
-            'user_company': UserHandler.get_HRM_user_company(user)[0]
+            'user_company': UserHandler.get_HRM_user_company(user)[0],
+            'user_location': UserHandler.get_HRM_user_location(user)[0]
         }
     
     @staticmethod

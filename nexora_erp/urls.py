@@ -25,5 +25,6 @@ urlpatterns = [
     path('api/accounting/', include('accounting.urls')),
     path('api/project-management/',view=include('project_management.urls')),
     path('api/inventory-management/',view=include('inventory_management.urls')),
+    path('api/system-manager/',view=include('system_manager.urls')),
     
 ]
