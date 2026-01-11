@@ -1,0 +1,477 @@
+import uuid
+from django.db import models
+from django.core.exceptions import ValidationError
+
+from inventory_management.warehouse_management.models import Warehouse
+from inventory_management.models import Item,UnitOfMeasure
+from cost_center.models import CostCenter
+from project_management.models import Project,ProjectWorks
+from snapshot.models import EmployeeModelSnapshot
+
+# Create your models here.
+
+class Requisition(models.Model):
+    
+    REQUISITION_STATUS=(
+        ('DRAFT','Draft'),
+        ('SUBMITTED','Submitted'),
+        ('REJECTED','Rejected'),
+        ('APPROVED','Approved'),
+        ('RECIEVED','Recieved')
+    )
+    
+    PRIORITY_CHOICES = (
+        ('LOW', 'Low'),
+        ('MEDIUM', 'Medium'),
+        ('HIGH', 'High'),
+        ('URGENT', 'Urgent')
+    )
+        
+    # Primary Fields
+    id = models.UUIDField(null=False, blank=False, default=uuid.uuid4, primary_key=True, editable=False)
+    requisition_no = models.CharField(
+        null=False, blank=False, max_length=100, unique=True,
+        help_text="Auto-generated requisition number"
+    )
+    
+    # Project & Cost Center
+    project = models.ForeignKey(
+        Project, null=False, blank=False, on_delete=models.PROTECT,
+        related_name='requisitions'
+    )
+    cost_center = models.ForeignKey(
+        CostCenter, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='requisitions'
+    )
+    
+    # Warehouse Details
+    from_store = models.ForeignKey(
+        Warehouse, null=False, blank=False, on_delete=models.PROTECT,
+        related_name='requisitions_from',
+        help_text="Source warehouse (issuing store)"
+    )
+    to_store = models.ForeignKey(
+        Warehouse, null=False, blank=False, on_delete=models.PROTECT,
+        related_name='requisitions_to',
+        help_text="Destination warehouse (receiving store)"
+    )
+    
+    # Requisition Details
+    priority = models.CharField(
+        choices=PRIORITY_CHOICES, max_length=10,
+        null=False, blank=False, default='MEDIUM'
+    )
+    description = models.TextField(null=True, blank=True)
+    remarks = models.TextField(null=True, blank=True)
+    
+    # Dates
+    required_by_date = models.DateField(
+        null=True, blank=True,
+        help_text="Date by which materials are required"
+    )
+    expected_delivery_date = models.DateField(
+        null=True, blank=True,
+        help_text="Expected date of delivery"
+    )
+    
+    # Creator & Requester
+    requested_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='requested_requisitions',
+        help_text="Person who needs the materials"
+    )
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='created_requisitions',
+        help_text="Person who created the requisition"
+    )
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    
+    # Updates
+    last_updated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='updated_requisitions'
+    )
+    last_updated_at = models.DateTimeField(null=False, blank=False, auto_now=True)
+    
+    # Status & Approval
+    requisition_status = models.CharField(
+        choices=REQUISITION_STATUS, max_length=20,
+        null=False, blank=False, default='DRAFT'
+    )
+    
+    submitted_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='submitted_requisitions'
+    )
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    
+    # Purchase Order Flag
+    raised_for_purchase_order = models.BooleanField(
+        null=False, blank=False, default=False,
+        help_text="Whether this requisition has been converted to a purchase order"
+    )
+    # to be updated after a purchase order is issued
+    purchase_order_no = models.CharField(
+        max_length=100, null=True, blank=True,
+        help_text="Purchase order number if created"
+    )
+    
+    # Financial Summary (calculated fields)
+    total_amount = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Total amount of all line items"
+    )
+    
+    class Meta:
+        verbose_name = 'Requisition'
+        verbose_name_plural = 'Requisitions'
+        ordering = ['-created_at', '-requisition_no']
+        indexes = [
+            models.Index(fields=['requisition_no']),
+            models.Index(fields=['requisition_status']),
+            models.Index(fields=['project', 'requisition_status']),
+            models.Index(fields=['created_at']),
+            models.Index(fields=['required_by_date']),
+        ]
+    
+    def clean(self):
+        """Validate requisition data"""
+        errors = {}
+        
+        # Validate from_store != to_store
+        if self.from_store and self.to_store:
+            if self.from_store == self.to_store:
+                errors['to_store'] = 'Destination warehouse must be different from source warehouse.'
+        
+        # Validate required_by_date
+        if self.required_by_date and self.created_at:
+            from django.utils import timezone
+            if self.required_by_date < timezone.now().date():
+                errors['required_by_date'] = 'Required by date cannot be in the past.'
+        
+        # Validate expected_delivery_date
+        if self.expected_delivery_date and self.required_by_date:
+            if self.expected_delivery_date > self.required_by_date:
+                errors['expected_delivery_date'] = 'Expected delivery date should be before or equal to required by date.'
+        
+        if errors:
+            raise ValidationError(errors)
+    
+    def save(self, *args, **kwargs):
+        """Auto-generate requisition_no if not provided"""
+        if not self.requisition_no:
+            self.requisition_no = self.generate_requisition_no()
+        
+        # If created_by is set but requested_by is not, set requested_by = created_by
+        if self.created_by and not self.requested_by:
+            self.requested_by = self.created_by
+        
+        self.full_clean()
+        super().save(*args, **kwargs)
+    
+    def generate_requisition_no(self):
+        """
+        Generate requisition number: {project_shortname}-REQ-{YYMMDD}-{serial}
+        Example: JSR.R-REQ-260111-11054
+        Serial number is project-based (each project has its own sequence)
+        """
+        from django.utils import timezone
+        now = timezone.now()
+        date_str = now.strftime('%y%m%d')  # YYMMDD format
+        
+        # Get project short name or code
+        if self.project:
+            project_prefix = self.project.short_name if self.project.short_name else self.project.project_code
+        else:
+            project_prefix = 'UNKNOWN'
+        
+        # Get the last requisition for this project (project-based serial)
+        last_req = Requisition.objects.filter(
+            project=self.project,
+            requisition_no__startswith=f'{project_prefix}-REQ-'
+        ).order_by('-created_at').first()
+        
+        if last_req:
+            try:
+                # Extract serial number from last requisition
+                # Format: PREFIX-REQ-DATE-SERIAL
+                serial_part = last_req.requisition_no.split('-')[-1]
+                last_serial = int(serial_part)
+                new_serial = last_serial + 1
+            except (ValueError, IndexError):
+                new_serial = 1
+        else:
+            # First requisition for this project
+            new_serial = 1
+        
+        return f'{project_prefix}-REQ-{date_str}-{new_serial}'
+    
+    def calculate_total_amount(self):
+        """Calculate total amount from all line items"""
+        from django.db.models import Sum, F
+        total = self.line_items.aggregate(
+            total=Sum(F('requisition_quantity') * F('unit_price'))
+        )['total'] or 0
+        self.total_amount = total
+        self.save(update_fields=['total_amount'])
+        return total
+    
+    def update_line_numbers(self):
+        """Update line numbers for all line items"""
+        line_items = self.line_items.all().order_by('id')
+        for index, item in enumerate(line_items, start=1):
+            if item.line_no != index:
+                item.line_no = index
+                item.save(update_fields=['line_no'])
+    
+    def get_line_item_count(self):
+        """Get total number of line items"""
+        return self.line_items.count()
+    
+    def get_total_quantity(self):
+        """Get total quantity across all line items"""
+        from django.db.models import Sum
+        return self.line_items.aggregate(total=Sum('requisition_quantity'))['total'] or 0
+    
+    def can_approve(self):
+        """Check if requisition can be approved"""
+        return self.requisition_status == 'SUBMITTED' and self.line_items.exists()
+    
+    def can_reject(self):
+        """Check if requisition can be rejected"""
+        return self.requisition_status == 'SUBMITTED'
+    
+    def can_edit(self):
+        """Check if requisition can be edited"""
+        return self.requisition_status in ['DRAFT', 'REJECTED']
+    
+    def can_delete(self):
+        """Check if requisition can be deleted"""
+        return self.requisition_status == 'DRAFT'
+    
+    def __str__(self):
+        project_name = self.project.project_name if self.project else 'No Project'
+        cost_center_name = self.cost_center.cost_center_name if self.cost_center else 'No Cost Center'
+        return f"Requisition: {self.requisition_no} | Project: {project_name} | Status: {self.get_requisition_status_display()}"
+
+
+class RequisitionLineItem(models.Model):
+    """
+    Requisition Line Item Model
+    Individual items requested in a requisition
+    """
+    
+    ITEM_TYPE = (
+        ('RAW_MATERIAL', 'Raw Material'),
+        ('SERVICE', 'Service'),
+        ('OVERHEAD', 'Overhead'),
+        ('CONSUMABLE', 'Consumable'),
+        ('EQUIPMENT', 'Equipment'),
+    )
+    
+    ITEM_ORDER_STATUS = (
+        ('NOT_ORDERED', 'Not Ordered Yet'),
+        ('PARTIALLY_ORDERED', 'Partially Ordered'),
+        ('FULLY_ORDERED', 'Fully Ordered')
+    )
+    
+    ITEM_RECEIVE_STATUS = (
+        ('NOT_RECEIVED', 'Not Received Yet'),
+        ('PARTIALLY_RECEIVED', 'Partially Received'),
+        ('FULLY_RECEIVED', 'Fully Received')
+    )
+    
+    # Primary Fields
+    id = models.UUIDField(null=False, blank=False, default=uuid.uuid4, primary_key=True, editable=False)
+    line_no = models.IntegerField(
+        null=False, blank=False, default=1,
+        help_text="Line number (auto-managed)"
+    )
+    project_work=models.ForeignKey(ProjectWorks,null=False,blank=False,on_delete=models.PROTECT,related_name='line_project_work')
+    requisition = models.ForeignKey(
+        Requisition, null=False, blank=False, on_delete=models.CASCADE,
+        related_name='line_items'
+    )
+    
+    # Item Details
+    requisition_item = models.ForeignKey(
+        Item, null=False, blank=False, on_delete=models.PROTECT,
+        related_name='requisition_lines'
+    )
+    requisition_item_type = models.CharField(
+        choices=ITEM_TYPE, max_length=20,
+        null=False, blank=False, default='RAW_MATERIAL'
+    )
+    
+    # Quantity & Pricing
+    requisition_quantity = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Requested quantity"
+    )
+    unit = models.ForeignKey(
+        UnitOfMeasure, null=False, blank=False, on_delete=models.PROTECT,
+        help_text="Unit of measurement"
+    )
+    unit_price = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Estimated unit price"
+    )
+    line_total = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Line total (quantity × unit_price)"
+    )
+    
+    # Budget and Inventory Tracking
+    total_consumed_quantity_on_requisition_date = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Total quantity consumed at time of requisition"
+    )
+    remaining_quantity_on_requisition_date = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Quantity remaining in stock at time of requisition"
+    )
+    available_quantity = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Currently available quantity in Inventory for the related project work"
+    )
+    
+    # Order & Receive Tracking
+    ordered_quantity = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Quantity ordered via purchase orders"
+    )
+    received_quantity = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Quantity actually received"
+    )
+    
+    order_status = models.CharField(
+        choices=ITEM_ORDER_STATUS, max_length=20,
+        null=False, blank=False, default='NOT_ORDERED'
+    )
+    receive_status = models.CharField(
+        choices=ITEM_RECEIVE_STATUS, max_length=20,
+        null=False, blank=False, default='NOT_RECEIVED'
+    )
+    
+    # Additional Details
+    requisition_remarks = models.TextField(
+        null=True, blank=True,
+        help_text="Specific remarks for this line item"
+    )
+    specification = models.TextField(
+        null=True, blank=True,
+        help_text="Technical specifications or requirements"
+    )
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        verbose_name = "Requisition Line Item"
+        verbose_name_plural = "Requisition Line Items"
+        ordering = ['requisition', 'line_no']
+        unique_together = [['requisition', 'line_no']]
+        indexes = [
+            models.Index(fields=['requisition', 'line_no']),
+            models.Index(fields=['requisition_item']),
+            models.Index(fields=['order_status']),
+            models.Index(fields=['receive_status']),
+        ]
+    
+    def clean(self):
+        """Validate line item data"""
+        errors = {}
+        
+        # Validate quantity is positive
+        if self.requisition_quantity <= 0:
+            errors['requisition_quantity'] = 'Quantity must be greater than zero.'
+        
+        # Validate unit price is non-negative
+        if self.unit_price < 0:
+            errors['unit_price'] = 'Unit price cannot be negative.'
+        
+        # Validate ordered quantity
+        if self.ordered_quantity > self.requisition_quantity:
+            errors['ordered_quantity'] = 'Ordered quantity cannot exceed requisition quantity.'
+        
+        # Validate received quantity
+        if self.received_quantity > self.ordered_quantity:
+            errors['received_quantity'] = 'Received quantity cannot exceed ordered quantity.'
+        
+        if errors:
+            raise ValidationError(errors)
+    
+    def save(self, *args, **kwargs):
+        """Auto-calculate line total and update statuses"""
+        # Calculate line total
+        self.line_total = self.requisition_quantity * self.unit_price
+        
+        # Update order status
+        if self.ordered_quantity == 0:
+            self.order_status = 'NOT_ORDERED'
+        elif self.ordered_quantity >= self.requisition_quantity:
+            self.order_status = 'FULLY_ORDERED'
+        else:
+            self.order_status = 'PARTIALLY_ORDERED'
+        
+        # Update receive status
+        if self.received_quantity == 0:
+            self.receive_status = 'NOT_RECEIVED'
+        elif self.received_quantity >= self.requisition_quantity:
+            self.receive_status = 'FULLY_RECEIVED'
+        else:
+            self.receive_status = 'PARTIALLY_RECEIVED'
+        
+        # Assign line number if this is a new item
+        if not self.pk and not self.line_no:
+            # Get the maximum line_no for this requisition
+            max_line = RequisitionLineItem.objects.filter(
+                requisition=self.requisition
+            ).aggregate(models.Max('line_no'))['line_no__max']
+            self.line_no = (max_line or 0) + 1
+        
+        self.full_clean()
+        super().save(*args, **kwargs)
+        
+        # Update parent requisition total
+        if self.requisition:
+            self.requisition.calculate_total_amount()
+    
+    def get_pending_quantity(self):
+        """Get quantity pending to be ordered"""
+        return self.requisition_quantity - self.ordered_quantity
+    
+    def get_pending_receive_quantity(self):
+        """Get quantity pending to be received"""
+        return self.ordered_quantity - self.received_quantity
+    
+    def __str__(self):
+        req_no = self.requisition.requisition_no if self.requisition else 'N/A'
+        item_name = self.requisition_item.name if self.requisition_item else 'N/A'
+        return f"Line {self.line_no}: {req_no} | {item_name} - Qty: {self.requisition_quantity} | Price: {self.unit_price}"
+
+
+# # ==================== SIGNALS FOR LINE NUMBER MANAGEMENT ====================
+
+# @receiver(post_save, sender=RequisitionLineItem)
+# def update_line_numbers_on_save(sender, instance, created, **kwargs):
+#     """Update line numbers after saving a line item"""
+#     if created:
+#         # Only update if this is a new item
+#         instance.requisition.update_line_numbers()
+
+
+# @receiver(post_delete, sender=RequisitionLineItem)
+# def update_line_numbers_on_delete(sender, instance, **kwargs):
+#     """Update line numbers after deleting a line item"""
+#     try:
+#         # Update line numbers for the parent requisition
+#         instance.requisition.update_line_numbers()
+#         # Update total amount
+#         instance.requisition.calculate_total_amount()
+#     except Requisition.DoesNotExist:
+#         # Requisition was already deleted
+#         pass

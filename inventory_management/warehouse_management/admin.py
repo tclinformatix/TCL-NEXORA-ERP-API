@@ -15,7 +15,7 @@ class WarehouseAdmin(admin.ModelAdmin):
         'id'
     ]
     list_filter=[
-        'project','cost_center','warehouse_type',
+        'warehouse_type','project','cost_center',
     ]
     search_fields=[
         'name','id','project__project_name',

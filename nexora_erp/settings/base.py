@@ -61,6 +61,9 @@ INSTALLED_APPS = [
     'inventory_management.warehouse_management',
     
     'procurement',
+    
+    'requisition_management',
+    
 ]
 
 AUTHENTICATION_BACKENDS = [
