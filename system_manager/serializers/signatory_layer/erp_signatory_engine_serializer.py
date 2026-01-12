@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.contrib.contenttypes.models import ContentType
-from ..signatory_layer.models import ERPSignatoryEngine
+from ...signatory_layer.models import ERPSignatoryEngine
 
 
 ################################## ERPSignatoryEngineList ####################################
@@ -81,7 +81,7 @@ class ERPSignatoryEngineCreateSerializer(serializers.ModelSerializer):
             task_content_type=task_content_type
         ).exists():
             raise serializers.ValidationError(
-                "A signatory engine with this company, location (optional), and task type already exists."
+                f"A signatory engine with this company, location (optional), and task type ({task_content_type}) already exists."
             )
 
         return attrs

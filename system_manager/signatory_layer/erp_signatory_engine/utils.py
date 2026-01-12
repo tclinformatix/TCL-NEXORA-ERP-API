@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
-from ...serializers.signatory_layer_serializer import *
+from ...serializers.signatory_layer.erp_signatory_engine_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display

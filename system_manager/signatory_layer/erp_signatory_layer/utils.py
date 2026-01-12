@@ -1,21 +1,22 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
-from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
-from ...serializers.signatory_layer_serializer import *
+from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot
+from ...serializers.signatory_layer.erp_signatory_layer_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
-from audit.utils import _format_field_name,_format_change_display
+from audit.utils import _format_field_name, _format_change_display
 from django.db import DatabaseError
-from ..models import ERPSignatoryEngine
+from ..models import ERPSignatoryEngine, ERPSignatoryLayer, ERPSignatoryApproval
 
 import logging
 logger = logging.getLogger(__name__)
 
 MODEL_NAME = 'ERP Signatory Layer'
 
+
 class ERPSignatoryLayerUtils:
-    """Utils for ERP Signatory Enginer"""
+    """Utils for ERP Signatory Layer"""
 
     def __init__(self, request):
         self.request = request
@@ -42,81 +43,94 @@ class ERPSignatoryLayerUtils:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
-    
-    def fetch_erp_signatory_engine(self, filters=None):
-        """Fetch all erp signatory engine with filtering """
+
+    def fetch_erp_signatory_layers(self, engine_pk, filters=None):
+        """Fetch all layers for a specific engine"""
         try:
-            user_informations = self._get_user_data()
+            engine = ERPSignatoryEngine.objects.get(pk=engine_pk)
             
-            queryset = ERPSignatoryEngine.objects.select_related('company','location').filter(
-                company = user_informations['company']
+            queryset = ERPSignatoryLayer.objects.select_related('engine').prefetch_related('signatories').filter(
+                engine=engine
             )
-            if user_informations['location']:
-                queryset.filter(location=user_informations['location'])
             
-            # Apply filters if provided
             if filters:
-                if filters.get('location'):
-                    queryset = queryset.filter(location__id=filters['location'])
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(
-                        Q(name__icontains=search_term) 
+                        Q(name__icontains=search_term)
                     )
             
-            queryset = queryset.order_by('-created_at')
-            serializer = ERPSignatoryEngineListSerializer(queryset, many=True)
+            queryset = queryset.order_by('layer_number')
+            serializer = ERPSignatoryLayerListSerializer(queryset, many=True)
             return serializer.data
+        except ERPSignatoryEngine.DoesNotExist:
+            raise ValidationError(f"ERP Signatory Engine with key: {engine_pk} not found.")
         except Exception:
             raise
 
-    def get_erp_signatory_engine_detail(self, pk):
-        """Get detailed information about an erp signatory engine"""
+    def get_erp_signatory_layer_detail(self, pk):
+        """Get detailed information about a layer"""
         try:
-            erp_signatory_engine = ERPSignatoryEngine.objects.select_related(
-                'company','location'
-            ).get(pk=pk)
+            layer = ERPSignatoryLayer.objects.select_related(
+                'engine', 'engine__company', 'engine__location'
+            ).prefetch_related('signatories').get(pk=pk)
             
-            serializer = ERPSignatoryEngineDetailsSerializer(erp_signatory_engine)
+            serializer = ERPSignatoryLayerDetailsSerializer(layer)
             return serializer.data
-        except ERPSignatoryEngine.DoesNotExist:
-            raise ValidationError(f"ERP Signatory Enginer with key: {pk} not found.")
+        except ERPSignatoryLayer.DoesNotExist:
+            raise ValidationError(f"{MODEL_NAME} with key: {pk} not found.")
         except Exception:
             raise
 
     @transaction.atomic
-    def create_erp_signatory_engine(self, payload):
-        """Create a new erp signatory enginer"""
+    def create_erp_signatory_layer(self,payload):
+        """Create a new layer for an engine"""
         try:
-            serializer = ERPSignatoryEngineCreateSerializer(data=payload)
+            engine = ERPSignatoryEngine.objects.get(pk=payload.get('engine'))
+            payload['engine'] = engine.pk
+            
+            # Auto set layer_number if not provided
+            if not payload.get('layer_number'):
+                payload['layer_number'] = engine.get_highest_layer_number() + 1
+            
+            serializer = ERPSignatoryLayerCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
             
-            # Log audit action
+            # Handle signatories if provided
+            signatories = payload.get('signatories', [])
+            if signatories:
+                instance.add_signatories(*signatories)
+            
             self.audit_logger.log_action(
                 request=self.request,
                 action='CREATE',
                 instance=instance
             )
             
-            return ERPSignatoryEngineDetailsSerializer(instance).data
+            return ERPSignatoryLayerDetailsSerializer(instance).data
+        except ERPSignatoryEngine.DoesNotExist:
+            raise ValidationError(f"ERP Signatory Engine with key: {engine_pk} not found.")
         except ValidationError:
             raise
         except Exception:
             raise
 
     @transaction.atomic
-    def update_erp_signatory_engine(self, erp_signatory_engine, payload):
-        """Update an existing erp signatory engine"""
+    def update_erp_signatory_layer(self, layer, payload):
+        """Update an existing layer"""
         try:
-            previous_data = ERPSignatoryEngineDetailsSerializer(erp_signatory_engine).data
+            previous_data = ERPSignatoryLayerDetailsSerializer(layer).data
             
-            serializer = ERPSignatoryEngineUpdateSerializer(erp_signatory_engine, data=payload, partial=True)
+            serializer = ERPSignatoryLayerUpdateSerializer(layer, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
             
-            # Log audit action
-            changed_data = ERPSignatoryEngineDetailsSerializer(instance).data
+            # Handle signatories if provided
+            if 'signatories' in payload:
+                instance.set_signatories(payload['signatories'])
+            
+            changed_data = ERPSignatoryLayerDetailsSerializer(instance).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -125,72 +139,109 @@ class ERPSignatoryLayerUtils:
                 changes=changes
             )
             
-            return True, "ERP signatory engine updated successfully.", ERPSignatoryEngineDetailsSerializer(instance).data
+            return True, f"{MODEL_NAME} updated successfully.", ERPSignatoryLayerDetailsSerializer(instance).data
         except ValidationError:
             raise
         except Exception:
             raise
 
     @transaction.atomic
-    def delete_erp_signatory_engine(self, erp_signatory_engine):
-        """Delete a erp signatory engine"""
+    def delete_erp_signatory_layer(self, layer):
+        """Delete a layer"""
         try:
+            approval_count = ERPSignatoryApproval.objects.filter(layer=layer).count()
+            if approval_count > 0:
+                return False, f"Cannot delete {MODEL_NAME}. {approval_count} approval(s) are associated with this layer."
             
-            engine_count = erp_signatory_engine.layers.count()
-            if engine_count > 0:
-                return False, f"Cannot delete erp signatory engine. {engine_count} signatory(s) are associated with this engine."
-            
-            # Log before deletion
             self.audit_logger.log_action(
                 request=self.request,
                 action='DELETE',
-                instance=erp_signatory_engine
+                instance=layer
             )
             
-            erp_signatory_engine.delete()
-            return True, "ERP signatory Engine deleted successfully."
+            layer.delete()
+            return True, f"{MODEL_NAME} deleted successfully."
         except Exception:
             raise
 
-    def get_erp_signatory_engine_history(self,pk):
+    @transaction.atomic
+    def add_signatories_to_layer(self, layer, employee_pks):
+        """Add signatories to a layer"""
         try:
-            erp_signatory_engine=ERPSignatoryEngine.objects.get(pk=pk)
+            from snapshot.models import EmployeeModelSnapshot
+            employees = EmployeeModelSnapshot.objects.filter(pk__in=employee_pks)
             
-            history_queryset = CRUDLog.objects.for_object(erp_signatory_engine).order_by('-timestamp')
+            if employees.count() != len(employee_pks):
+                raise ValidationError("One or more employees not found.")
+            
+            layer.add_signatories(*employees)
+            
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=layer,
+                changes={'signatories': {'old': 'N/A', 'new': f'Added {len(employee_pks)} signatory(ies)'}}
+            )
+            
+            return True, "Signatories added successfully.", ERPSignatoryLayerDetailsSerializer(layer).data
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def remove_signatories_from_layer(self, layer, employee_pks):
+
+        try:
+            layer.signatories.remove(*employee_pks)
+            
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=layer,
+                changes={'signatories': {'old': 'N/A', 'new': f'Removed {len(employee_pks)} signatory(ies)'}}
+            )
+            
+            return True, "Signatories removed successfully.", ERPSignatoryLayerDetailsSerializer(layer).data
+        except Exception:
+            raise
+
+    def get_erp_signatory_layer_history(self, pk):
+        try:
+            layer = ERPSignatoryLayer.objects.get(pk=pk)
+            
+            history_queryset = CRUDLog.objects.for_object(layer).order_by('-timestamp')
 
             if not history_queryset.exists():
-                return{
-                    "pk":erp_signatory_engine.pk,
-                    "company_name":erp_signatory_engine.company.company_name,
-                    "location_name":erp_signatory_engine.location.location_name if erp_signatory_engine.location else "",
-                    "name":erp_signatory_engine.name,
-                    "description":erp_signatory_engine.description,
-                    "total_changes":0,
-                    "message":f"No history available for this {MODEL_NAME}",
-                    "history":[]
+                return {
+                    "pk": layer.pk,
+                    "engine_name": str(layer.engine),
+                    "layer_number": layer.layer_number,
+                    "name": layer.name,
+                    "total_changes": 0,
+                    "message": f"No history available for this {MODEL_NAME}",
+                    "history": []
                 }
             
-            # formatted history
-            formatted_history=[]
+            formatted_history = []
             
             for log_entry in history_queryset:
-                # format each history entry
-                entry={
-                    "id":str(log_entry.id),
-                    "timestamp":log_entry.timestamp.isoformat(),
-                    "action":log_entry.action,
-                    "action_type":log_entry.get_action_display(),
-                    "performed_by":log_entry.user_display_name,
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": log_entry.timestamp.isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
                     "user_type": log_entry.get_user_type_display_verbose(),
                     "description": log_entry.operation or f"{log_entry.get_action_display()}",
                     "ip_address": log_entry.ip_address or "Unknown",
                 }
-                # Process changes if any
-                changes_made=[]
+                
+                changes_made = []
                 if log_entry.changes:
-                    for field_name,change_data in log_entry.changes.items():
-                        old_value=change_data.get('old','N/A')
-                        new_value=change_data.get('new','N/A')
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get('old', 'N/A')
+                        new_value = change_data.get('new', 'N/A')
                         
                         change_item = {
                             "field": field_name,
@@ -204,7 +255,6 @@ class ERPSignatoryLayerUtils:
                 entry["changes_made"] = changes_made
                 entry["changes_count"] = len(changes_made)
                 
-                # Create summary
                 if log_entry.action == 'CREATE':
                     entry["summary"] = f"{MODEL_NAME} created"
                 elif log_entry.action == 'DELETE':
@@ -222,28 +272,24 @@ class ERPSignatoryLayerUtils:
                     entry["summary"] = log_entry.get_action_display()
                 
                 formatted_history.append(entry)
-            # Get creation and last modification info
+            
             creation_log = history_queryset.filter(action='CREATE').first()
             last_modification = history_queryset.exclude(action='CREATE').first()
             
-            # Build response
             response_data = {
-                "pk":erp_signatory_engine.pk,
-                "company_name":erp_signatory_engine.company.company_name,
-                "location_name":erp_signatory_engine.location.location_name if erp_signatory_engine.location else "",
-                "name":erp_signatory_engine.name,
-                "description":erp_signatory_engine.description,
+                "pk": layer.pk,
+                "engine_name": str(layer.engine),
+                "layer_number": layer.layer_number,
+                "name": layer.name,
                 "total_changes": history_queryset.count(),
                 "history": formatted_history
             }
             
-            # Add creation info if available
             if creation_log:
                 response_data["created_at"] = creation_log.timestamp.isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
             
-            # Add last modification info if available
             if last_modification:
                 response_data["last_modified_at"] = last_modification.timestamp.isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
@@ -253,7 +299,7 @@ class ERPSignatoryLayerUtils:
             
             return response_data
         
-        except ERPSignatoryEngine.DoesNotExist:
+        except ERPSignatoryLayer.DoesNotExist:
             logger.warning(f"{MODEL_NAME} with ID {pk} does not exist.")
             raise ValidationError(f"{MODEL_NAME} with ID {pk} does not exist.")
         except DatabaseError as e:
