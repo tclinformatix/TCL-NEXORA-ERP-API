@@ -1,0 +1,444 @@
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.contrib.contenttypes.models import ContentType
+from snapshot.models import CompanyModelSnapShot
+from ...serializers.signatory_layer.erp_signatory_approval_serializer import *
+from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from django.db import DatabaseError
+from ..models import ERPSignatoryApproval, ERPSignatoryEngine
+from ...utils import SystemManager
+
+import logging
+logger = logging.getLogger(__name__)
+
+MODEL_NAME = 'ERP Signatory Approval'
+
+
+class ERPSignatoryApprovalUtils:
+    """Utils for ERP Signatory Approval"""
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+
+    @property
+    def user_handler(self):
+        from authentication.user_handler import UserHandler
+        return UserHandler(self.request)
+
+    def _get_user_data(self):
+        try:
+            informations = {}
+            user_data = self.user_handler.prepare_user_data(user=self.request.user)
+            company = user_data.get('user_company')
+            location = user_data.get('user_location')
+            employee = user_data.get('user_employee')
+            if not company:
+                raise ValidationError("User company not found.")
+            informations['company'] = company
+            informations['location'] = location
+            informations['employee'] = employee
+            return informations
+        except CompanyModelSnapShot.DoesNotExist:
+            raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
+
+    def _get_employee(self):
+        user_data = self._get_user_data()
+        employee = user_data.get('employee')
+        if not employee:
+            raise ValidationError("Employee not found for user.")
+        return employee
+    
+    def _prepare_context(self, engine, task_instance):
+        """Prepare context with role-based approvers (project managers, etc.)"""
+        context = {}
+        
+        # Add project managers if enabled
+        if engine.allow_project_manager_first_signatory:
+            pass
+        # Add more role-based approvers here as needed
+        
+        return context
+
+    def fetch_approvals_for_task(self, task_content_type_id, task_object_id,status='All'):
+        """Fetch all approvals for a specific task"""
+        try:
+            queryset = ERPSignatoryApproval.objects.select_related(
+                'layer', 'action_by'
+            ).prefetch_related('role_approvers').filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id
+            ).order_by('sequence')
+            
+            if status != 'All':
+                queryset = queryset.filter(status=status)
+            
+            serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
+            return serializer.data
+        except Exception:
+            raise
+
+    def fetch_approvals_for_employee_based_on_status(self, filters=None,status='All'):
+        """Fetch approvals where employee is an approver"""
+        try:
+            employee = self._get_employee()
+            
+            queryset = ERPSignatoryApproval.objects.select_related(
+                'layer', 'action_by'
+            ).prefetch_related('role_approvers').filter(
+                role_approvers=employee,
+            )
+
+            if status != 'All':
+                queryset = queryset.filter(status=status)
+            
+            if filters:
+                if filters.get('task_content_type'):
+                    queryset = queryset.filter(task_content_type_id=filters['task_content_type'])
+            
+            queryset = queryset.order_by('-created_at')
+            serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
+            return serializer.data
+        except Exception:
+            raise
+
+    def get_approval_detail(self, pk):
+        """Get detailed information about an approval"""
+        try:
+            approval = ERPSignatoryApproval.objects.select_related(
+                'layer', 'layer__engine', 'action_by'
+            ).prefetch_related('role_approvers').get(pk=pk)
+            
+            serializer = ERPSignatoryApprovalDetailsSerializer(approval)
+            return serializer.data
+        except ERPSignatoryApproval.DoesNotExist:
+            raise ValidationError(f"{MODEL_NAME} with key: {pk} not found.")
+        except Exception:
+            raise
+
+    def get_task_status(self, task_content_type_id, task_object_id):
+        """Get overall status for a task"""
+        try:
+            content_type = ContentType.objects.get(pk=task_content_type_id)
+            
+            # Create a dummy object to use static method
+            class DummyTask:
+                pk = task_object_id
+            
+            dummy = DummyTask()
+            dummy._meta = content_type.model_class()._meta
+            
+            status = ERPSignatoryApproval.get_task_status(dummy)
+            
+            approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id
+            ).order_by('sequence')
+            
+            return {
+                'status': status,
+                'total_layers': approvals.count(),
+                'approved_count': approvals.filter(status='Approved').count(),
+                'pending_count': approvals.filter(status='Pending').count(),
+                'rejected_count': approvals.filter(status='Rejected').count(),
+            }
+        except ContentType.DoesNotExist:
+            raise ValidationError("Invalid content type.")
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def approve(self, approval, comments=''):
+        """Approve an approval"""
+        try:
+            employee = self._get_employee()
+            
+            previous_status = approval.status
+            approval.approve(employee, comments)
+            
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=approval,
+                changes={'status': {'old': previous_status, 'new': 'Approved'}}
+            )
+            
+            return True, "Approved successfully.", ERPSignatoryApprovalDetailsSerializer(approval).data
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def reject(self, approval, comments=''):
+        """Reject an approval"""
+        try:
+            employee = self._get_employee()
+            
+            previous_status = approval.status
+            approval.reject(employee, comments)
+            
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=approval,
+                changes={'status': {'old': previous_status, 'new': 'Rejected'}}
+            )
+            
+            return True, "Rejected successfully.", ERPSignatoryApprovalDetailsSerializer(approval).data
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def override_approve(self, task_content_type_id, task_object_id, comments=''):
+        """Override approve - only last layer signatories"""
+        try:
+            employee = self._get_employee()
+            content_type = ContentType.objects.get(pk=task_content_type_id)
+            
+            # Get the task instance
+            task_model = content_type.model_class()
+            task = task_model.objects.get(pk=task_object_id)
+            
+            approval = ERPSignatoryApproval.override_approve(task, employee, comments)
+            
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=approval,
+                changes={'status': {'old': 'Pending', 'new': 'Approved (Override)'}}
+            )
+            
+            return True, "Override approved successfully.", ERPSignatoryApprovalDetailsSerializer(approval).data
+        except ValidationError:
+            raise
+        except ContentType.DoesNotExist:
+            raise ValidationError("Invalid content type.")
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def override_reject(self, task_content_type_id, task_object_id, comments=''):
+        """Override reject - only last layer signatories"""
+        try:
+            employee = self._get_employee()
+            content_type = ContentType.objects.get(pk=task_content_type_id)
+            
+            task_model = content_type.model_class()
+            task = task_model.objects.get(pk=task_object_id)
+            
+            approval = ERPSignatoryApproval.override_reject(task, employee, comments)
+            
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=approval,
+                changes={'status': {'old': 'Pending', 'new': 'Rejected (Override)'}}
+            )
+            
+            return True, "Override rejected successfully.", ERPSignatoryApprovalDetailsSerializer(approval).data
+        except ValidationError:
+            raise
+        except ContentType.DoesNotExist:
+            raise ValidationError("Invalid content type.")
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def create_approvals_for_task(self, payload):
+
+        try:
+            engine_pk = payload.get('signatory_engine_id')
+            task_object_id = payload.get('task_object_id')
+            model_name = payload.get('model_name')
+
+            engine = ERPSignatoryEngine.objects.prefetch_related('layers__signatories').get(pk=engine_pk)
+            content_type = SystemManager._get_content_type(model_name)
+            
+
+            if engine.task_content_type_id != content_type.id:
+                raise ValidationError(
+                    f"Signatory Engine is configured for '{engine.task_content_type.model}', not '{model_name}'."
+                )
+            
+            # Check if approvals already exist
+            existing = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(task_object_id)
+            ).exists()
+            if existing:
+                raise ValidationError("Approvals already exist for this task.")
+            
+            # Get task instance (optional - needed for context)
+            task_model = content_type.model_class()
+            try:
+                task_instance = task_model.objects.get(pk=task_object_id)
+            except task_model.DoesNotExist:
+                raise ValidationError(f"{model_name} with id {task_object_id} not found.")
+            
+            # Prepare context
+            context = self._prepare_context(engine, task_instance)
+            
+            # Create approvals
+            approvals = ERPSignatoryApproval.create_approvals_for_task(
+                task_instance, engine, context
+            )
+            
+            for approval in approvals:
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='CREATE',
+                    instance=approval
+                )
+            
+            return ERPSignatoryApprovalListSerializer(approvals, many=True).data
+        except ERPSignatoryEngine.DoesNotExist:
+            raise ValidationError(f"ERP Signatory Engine with key: {engine_pk} not found.")
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    def can_employee_action(self, approval_pk):
+        """Check if current employee can action an approval"""
+        try:
+            employee = self._get_employee()
+            approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
+            
+            return {
+                'can_action': approval.can_be_actioned_by(employee),
+                'is_approver': approval.role_approvers.filter(employee_id=employee.employee_id).exists(),
+                'is_pending': approval.status == 'Pending',
+                'is_previous_approved': approval.is_previous_approved(),
+            }
+        except ERPSignatoryApproval.DoesNotExist:
+            raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
+        except Exception:
+            raise
+
+    def can_employee_override(self, task_content_type_id, task_object_id):
+        """Check if current employee can override (is last layer signatory)"""
+        try:
+            employee = self._get_employee()
+            
+            last_approval = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id
+            ).order_by('-sequence').first()
+            
+            if not last_approval:
+                return {'can_override': False, 'reason': 'No approvals found.'}
+            
+            can_override = last_approval.role_approvers.filter(employee_id=employee.employee_id).exists()
+            
+            return {
+                'can_override': can_override,
+                'reason': None if can_override else 'Not a last layer signatory.'
+            }
+        except Exception:
+            raise
+
+    def get_approval_history(self, pk):
+        try:
+            approval = ERPSignatoryApproval.objects.get(pk=pk)
+            
+            history_queryset = CRUDLog.objects.for_object(approval).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return {
+                    "pk": approval.pk,
+                    "task_object_id": approval.task_object_id,
+                    "sequence": approval.sequence,
+                    "status": approval.status,
+                    "total_changes": 0,
+                    "message": f"No history available for this {MODEL_NAME}",
+                    "history": []
+                }
+            
+            formatted_history = []
+            
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": log_entry.timestamp.isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get('old', 'N/A')
+                        new_value = change_data.get('new', 'N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = f"{MODEL_NAME} created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = f"{MODEL_NAME} deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            
+            response_data = {
+                "pk": approval.pk,
+                "task_object_id": approval.task_object_id,
+                "sequence": approval.sequence,
+                "status": approval.status,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            if creation_log:
+                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+            
+            if last_modification:
+                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+            
+            return response_data
+        
+        except ERPSignatoryApproval.DoesNotExist:
+            raise ValidationError(f"{MODEL_NAME} with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching {MODEL_NAME} history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching {MODEL_NAME} history: {str(e)}", exc_info=True)
+            raise
+

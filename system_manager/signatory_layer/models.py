@@ -256,7 +256,7 @@ class ERPSignatoryApproval(models.Model):
         #notify user
 
     @staticmethod
-    def create_approvals_for_task(task, engine, context=None):
+    def create_approvals_for_task(task, engine,context):
         content_type = ContentType.objects.get_for_model(task)
         approvals = []
         context = context or {}
@@ -278,7 +278,7 @@ class ERPSignatoryApproval(models.Model):
             approvals.append(approval)
         
         # Layer-based approvals
-        if not engine.layers:
+        if not engine.layers.exists():
             raise ValidationError("No signatory layers created")
     
         for layer in engine.layers.order_by('layer_number'):
@@ -287,7 +287,7 @@ class ERPSignatoryApproval(models.Model):
                 task_content_type=content_type,
                 task_object_id=str(task.pk),
                 layer=layer,
-                role_type=None,
+                role_type='signatory',
                 sequence=sequence,
                 status='Pending'
             )
