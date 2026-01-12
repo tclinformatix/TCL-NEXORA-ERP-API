@@ -110,7 +110,7 @@ class ERPSignatoryLayerUtils:
             
             return ERPSignatoryLayerDetailsSerializer(instance).data
         except ERPSignatoryEngine.DoesNotExist:
-            raise ValidationError(f"ERP Signatory Engine with key: {engine_pk} not found.")
+            raise ValidationError(f"ERP Signatory Engine with key: {payload.get('engine')} not found.")
         except ValidationError:
             raise
         except Exception:
