@@ -106,6 +106,8 @@ class Requisition(models.Model):
     )
     submitted_at = models.DateTimeField(null=True, blank=True)
     
+    final_approval_at=models.DateTimeField(null=True, blank=True)
+    
     # Purchase Order Flag
     raised_for_purchase_order = models.BooleanField(
         null=False, blank=False, default=False,
@@ -288,7 +290,7 @@ class RequisitionLineItem(models.Model):
         null=False, blank=False, default=1,
         help_text="Line number (auto-managed)"
     )
-    project_work=models.ForeignKey(ProjectWorks,null=False,blank=False,on_delete=models.PROTECT,related_name='line_project_work')
+    project_work=models.ForeignKey(ProjectWorks,null=True,blank=True,on_delete=models.PROTECT,related_name='line_project_work')
     requisition = models.ForeignKey(
         Requisition, null=False, blank=False, on_delete=models.CASCADE,
         related_name='line_items'
@@ -324,15 +326,15 @@ class RequisitionLineItem(models.Model):
     
     # Budget and Inventory Tracking
     total_consumed_quantity_on_requisition_date = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
         help_text="Total quantity consumed at time of requisition"
     )
     remaining_quantity_on_requisition_date = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
         help_text="Quantity remaining in stock at time of requisition"
     )
     available_quantity = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
         help_text="Currently available quantity in Inventory for the related project work"
     )
     
