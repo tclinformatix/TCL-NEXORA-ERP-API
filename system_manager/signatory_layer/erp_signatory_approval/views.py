@@ -82,8 +82,9 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
     def fetch_task_approvals(self, request):
         """Fetch all approvals for a specific task"""
         try:
-            task_content_type_id = request.query_params.get('task_content_type')
+            task_content_type_id = request.query_params.get('task_content_type_id')
             task_object_id = request.query_params.get('task_object_id')
+            _status = request.query_params.get('status','All')
             
             if not task_content_type_id or not task_object_id:
                 return Response(
@@ -91,7 +92,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                     status=STATUS.HTTP_400_BAD_REQUEST
                 )
             
-            data = self.approval_utils.fetch_approvals_for_task(task_content_type_id, task_object_id)
+            data = self.approval_utils.fetch_approvals_for_task(task_content_type_id, task_object_id,_status)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error(f"Unexpected error while fetching {MODEL_NAME}", exc_info=True)
@@ -100,16 +101,17 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @action(detail=False, methods=['GET'], url_path='fetch-pending-approvals', permission_classes=[IsAuthenticated])
-    def fetch_pending_approvals(self, request):
-        """Fetch all pending approvals for current employee"""
+    @action(detail=False, methods=['GET'], url_path='fetch-employee-approvals', permission_classes=[IsAuthenticated])
+    def fetch_employee_approvals(self, request):
+        """Fetch all approvals for current employee"""
         try:
+            _status = request.query_params.get('status','All')
             filters = {
-                'task_content_type': request.query_params.get('task_content_type'),
+                'task_content_type': request.query_params.get('task_content_type_id'),
             }
             filters = {k: v for k, v in filters.items() if v}
             
-            data = self.approval_utils.fetch_pending_approvals_for_employee(filters)
+            data = self.approval_utils.fetch_approvals_for_employee_based_on_status(_status,filters)
             return Response(data, status=STATUS.HTTP_200_OK)
         except ValidationError as e:
             return Response(
@@ -145,7 +147,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
     def get_task_status(self, request):
         """Get overall status for a task"""
         try:
-            task_content_type_id = request.query_params.get('task_content_type')
+            task_content_type_id = request.query_params.get('task_content_type_id')
             task_object_id = request.query_params.get('task_object_id')
             
             if not task_content_type_id or not task_object_id:
@@ -254,7 +256,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
     def override_approve(self, request):
         """Override approve - only last layer signatories"""
         try:
-            task_content_type_id = request.data.get('task_content_type')
+            task_content_type_id = request.data.get('task_content_type_id')
             task_object_id = request.data.get('task_object_id')
             comments = request.data.get('comments', '')
             
@@ -299,7 +301,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
     def override_reject(self, request):
         """Override reject - only last layer signatories"""
         try:
-            task_content_type_id = request.data.get('task_content_type')
+            task_content_type_id = request.data.get('task_content_type_id')
             task_object_id = request.data.get('task_object_id')
             comments = request.data.get('comments', '')
             
@@ -362,7 +364,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
     def can_override(self, request):
         """Check if current employee can override"""
         try:
-            task_content_type_id = request.query_params.get('task_content_type')
+            task_content_type_id = request.query_params.get('task_content_type_id')
             task_object_id = request.query_params.get('task_object_id')
             
             if not task_content_type_id or not task_object_id:
@@ -405,10 +407,10 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @action(detail=True, methods=['GET'], url_path='get-approval-model-history', permission_classes=[IsAuthenticated])
-    def get_approval_model_history(self, request, pk=None):
+    @action(detail=False, methods=['GET'], url_path='get-approval-model-history', permission_classes=[IsAuthenticated])
+    def get_approval_model_history(self, request):
         try:
-            model_history = get_model_class_history(pk=pk)
+            model_history = get_model_class_history(ERPSignatoryApproval)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

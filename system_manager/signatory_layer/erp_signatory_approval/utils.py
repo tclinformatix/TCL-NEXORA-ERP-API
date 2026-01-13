@@ -1,7 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.contrib.contenttypes.models import ContentType
-from snapshot.models import CompanyModelSnapShot
+from snapshot.models import CompanyModelSnapShot,EmployeeModelSnapshot
 from ...serializers.signatory_layer.erp_signatory_approval_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -34,12 +34,10 @@ class ERPSignatoryApprovalUtils:
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
             company = user_data.get('user_company')
             location = user_data.get('user_location')
-            employee = user_data.get('user_employee')
             if not company:
                 raise ValidationError("User company not found.")
             informations['company'] = company
             informations['location'] = location
-            informations['employee'] = employee
             return informations
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
@@ -64,7 +62,7 @@ class ERPSignatoryApprovalUtils:
         
         return context
 
-    def fetch_approvals_for_task(self, task_content_type_id, task_object_id,status='All'):
+    def fetch_approvals_for_task(self, task_content_type_id, task_object_id,status):
         """Fetch all approvals for a specific task"""
         try:
             queryset = ERPSignatoryApproval.objects.select_related(
@@ -82,10 +80,10 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
-    def fetch_approvals_for_employee_based_on_status(self, filters=None,status='All'):
+    def fetch_approvals_for_employee_based_on_status(self,status,filters=None,):
         """Fetch approvals where employee is an approver"""
         try:
-            employee = self._get_employee()
+            employee = self.request.user.employee_id
             
             queryset = ERPSignatoryApproval.objects.select_related(
                 'layer', 'action_by'
@@ -99,6 +97,7 @@ class ERPSignatoryApprovalUtils:
             if filters:
                 if filters.get('task_content_type'):
                     queryset = queryset.filter(task_content_type_id=filters['task_content_type'])
+                
             
             queryset = queryset.order_by('-created_at')
             serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
@@ -152,10 +151,11 @@ class ERPSignatoryApprovalUtils:
             raise
 
     @transaction.atomic
-    def approve(self, approval, comments=''):
+    def approve(self, approval: ERPSignatoryApproval, comments=''):
         """Approve an approval"""
         try:
-            employee = self._get_employee()
+            employee = self.request.user.employee_id
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
             
             previous_status = approval.status
             approval.approve(employee, comments)
@@ -174,10 +174,11 @@ class ERPSignatoryApprovalUtils:
             raise
 
     @transaction.atomic
-    def reject(self, approval, comments=''):
+    def reject(self, approval: ERPSignatoryApproval, comments=''):
         """Reject an approval"""
         try:
-            employee = self._get_employee()
+            employee = self.request.user.employee_id
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
             
             previous_status = approval.status
             approval.reject(employee, comments)
@@ -199,7 +200,8 @@ class ERPSignatoryApprovalUtils:
     def override_approve(self, task_content_type_id, task_object_id, comments=''):
         """Override approve - only last layer signatories"""
         try:
-            employee = self._get_employee()
+            employee = self.request.user.employee_id
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
             content_type = ContentType.objects.get(pk=task_content_type_id)
             
             # Get the task instance
@@ -207,6 +209,8 @@ class ERPSignatoryApprovalUtils:
             task = task_model.objects.get(pk=task_object_id)
             
             approval = ERPSignatoryApproval.override_approve(task, employee, comments)
+
+            #TODO: notify logic here
             
             self.audit_logger.log_action(
                 request=self.request,
@@ -227,13 +231,16 @@ class ERPSignatoryApprovalUtils:
     def override_reject(self, task_content_type_id, task_object_id, comments=''):
         """Override reject - only last layer signatories"""
         try:
-            employee = self._get_employee()
+            employee = self.request.user.employee_id
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
             content_type = ContentType.objects.get(pk=task_content_type_id)
             
             task_model = content_type.model_class()
             task = task_model.objects.get(pk=task_object_id)
             
             approval = ERPSignatoryApproval.override_reject(task, employee, comments)
+
+            #TODO: notify logic here
             
             self.audit_logger.log_action(
                 request=self.request,
@@ -308,14 +315,12 @@ class ERPSignatoryApprovalUtils:
     def can_employee_action(self, approval_pk):
         """Check if current employee can action an approval"""
         try:
-            employee = self._get_employee()
+            employee = self.request.user.employee_id
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
             approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
             
             return {
-                'can_action': approval.can_be_actioned_by(employee),
-                'is_approver': approval.role_approvers.filter(employee_id=employee.employee_id).exists(),
-                'is_pending': approval.status == 'Pending',
-                'is_previous_approved': approval.is_previous_approved(),
+                'can_action': approval.can_be_actioned_by(employee)
             }
         except ERPSignatoryApproval.DoesNotExist:
             raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
@@ -325,21 +330,29 @@ class ERPSignatoryApprovalUtils:
     def can_employee_override(self, task_content_type_id, task_object_id):
         """Check if current employee can override (is last layer signatory)"""
         try:
-            employee = self._get_employee()
+            employee = self.request.user.employee_id
             
-            last_approval = ERPSignatoryApproval.objects.filter(
+            last_sequence_number = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
                 task_object_id=task_object_id
-            ).order_by('-sequence').first()
+            ).order_by('-sequence').first().sequence
+
+            last_approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id,
+                sequence = last_sequence_number
+            )
             
-            if not last_approval:
+            if not last_approvals:
                 return {'can_override': False, 'reason': 'No approvals found.'}
             
-            can_override = last_approval.role_approvers.filter(employee_id=employee.employee_id).exists()
+            can_override = last_approvals.filter(
+                role_approvers__employee_id=employee
+            ).exists()
             
             return {
                 'can_override': can_override,
-                'reason': None if can_override else 'Not a last layer signatory.'
+                'reason': "Is a last layer signatory" if can_override else 'Not a last layer signatory.'
             }
         except Exception:
             raise

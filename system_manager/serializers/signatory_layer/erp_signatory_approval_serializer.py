@@ -4,7 +4,6 @@ from ...signatory_layer.models import ERPSignatoryApproval
 
 class ERPSignatoryApprovalListSerializer(serializers.ModelSerializer):
     layer_name = serializers.CharField(source='layer.name', read_only=True, allow_null=True)
-    layer_number = serializers.IntegerField(source='layer.layer_number', read_only=True, allow_null=True)
     action_by_name = serializers.CharField(source='action_by.employee_full_name', read_only=True, allow_null=True)
     approvers_count = serializers.IntegerField(source='role_approvers.count', read_only=True)
     task_content_type_name = serializers.CharField(source='task_content_type.model', read_only=True)
@@ -13,7 +12,7 @@ class ERPSignatoryApprovalListSerializer(serializers.ModelSerializer):
         model = ERPSignatoryApproval
         fields = [
             'id', 'task_content_type', 'task_content_type_name', 'task_object_id',
-            'layer', 'layer_name', 'layer_number', 'role_type', 'sequence',
+            'layer', 'layer_name', 'role_type', 'sequence',
             'status', 'action_by', 'action_by_name', 'action_at',
             'approvers_count', 'created_at'
         ]
@@ -21,7 +20,6 @@ class ERPSignatoryApprovalListSerializer(serializers.ModelSerializer):
 
 class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
     layer_name = serializers.CharField(source='layer.name', read_only=True, allow_null=True)
-    layer_number = serializers.IntegerField(source='layer.layer_number', read_only=True, allow_null=True)
     engine_name = serializers.CharField(source='layer.engine.name', read_only=True, allow_null=True)
     action_by_name = serializers.CharField(source='action_by.employee_full_name', read_only=True, allow_null=True)
     task_content_type_name = serializers.CharField(source='task_content_type.model', read_only=True)
@@ -32,7 +30,7 @@ class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
         model = ERPSignatoryApproval
         fields = [
             'id', 'task_content_type', 'task_content_type_name', 'task_object_id',
-            'layer', 'layer_name', 'layer_number', 'engine_name',
+            'layer', 'layer_name', 'engine_name',
             'role_type', 'sequence', 'status', 'comments',
             'action_by', 'action_by_name', 'action_at',
             'role_approvers', 'meta_data', 'created_at', 'updated_at',
@@ -44,16 +42,27 @@ class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
             'id': emp.pk,
             'employee_id': emp.employee_id,
             'employee_full_name': emp.employee_full_name,
+            'role_type':obj.role_type
         } for emp in obj.role_approvers.all()]
     
     def get_history(self,obj):
-        ct = obj.task_content_type
-        model_class = ct.model_class()
-        history = {}
-        all_task_history = model_class.objects.select_related('layer','role_approvers','action_by').filter(task=obj.task).order_by('-sequence')
+        # ct = obj.task_content_type
+        # model_class = ct.model_class()
+        sequence_history = {}
+        all_task_history = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=obj.task_content_type,task_object_id=obj.task_object_id).order_by('sequence')
         for approver in all_task_history:
-            history[approver.sequence] = {
+            history = {}
+            history[f"{approver.role_approvers.first().employee_full_name}"] = {
                 'status':approver.status,
-                'role_type':approver.role_type
+                'role_type':approver.role_type,
+                'comments':approver.comments,
+                'meta_data':approver.meta_data,
             }
-        return history
+        
+            if f"Sequence {approver.sequence}" in sequence_history:
+                sequence_history[f"Sequence {approver.sequence}"].append(history)
+            else:
+                sequence_history[f"Sequence {approver.sequence}"] = []
+                sequence_history[f"Sequence {approver.sequence}"].append(history)
+            
+        return sequence_history
