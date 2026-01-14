@@ -1,0 +1,258 @@
+from rest_framework import viewsets
+from rest_framework import status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
+from system_manager.error_flattener import flatten_error
+from authentication.permissions import IsAuthenticated
+from authentication.user_handler import UserHandler
+from permission_manager.decorators import require_hrm_permission
+from .utils import BOQBudgetingHeaderUtils
+from ..models import BOQBudgetingHeader
+from django.db import DatabaseError
+from audit.utils import get_model_class_history
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _flatten_django_validation_error(e):
+    """Flatten Django validation errors into a readable string"""
+    if hasattr(e, "message_dict") and e.message_dict:
+        parts = []
+        for field, msgs in e.message_dict.items():
+            joined = "; ".join(str(m) for m in msgs)
+            parts.append(f"{field}: {joined}")
+        return " | ".join(parts)
+    if hasattr(e, "messages"):
+        return " ".join(str(m) for m in e.messages)
+    return str(e)
+
+class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
+    """ViewSet for BOQBudgetingHeader CRUD operations"""
+    
+    @property
+    def boq_budgeting_header_utils(self):
+        return BOQBudgetingHeaderUtils(self.request)
+    
+    @property
+    def user_handler(self):
+        return UserHandler(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='fetch-boq-budgeting-header', permission_classes=[IsAuthenticated])
+    def fetch_boq_budgeting_headers(self, request):
+        """Fetch all boq budgeting headers with optional filters"""
+        try:
+            boq_budgeting_header = request.query_params.get('boq_budgeting_header')
+            project_code = request.query_params.get('project_code')
+            filters = {
+                'status':request.query_params.get('status'),
+                'search': request.query_params.get('search'),
+            }
+            # Remove None values
+            filters = {k: v for k, v in filters.items() if v}
+            
+            data = self.boq_budgeting_header_utils.fetch_boq_budgeting_headers(boq_budgeting_header,project_code, filters)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception:
+            logger.error("Unexpected error while fetching boq budgeting headers", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while fetching boq budgeting headers"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['GET'], url_path='get-boq-budgeting-header', permission_classes=[IsAuthenticated])
+    def get_boq_budgeting_header_detail(self, request, pk):
+        """Get detailed information about a specific boq budgeting header"""
+        try:
+            data = self.boq_budgeting_header_utils.get_boq_budgeting_header_detail(pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception:
+            logger.error(f"Error fetching boq budgeting header with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching boq budgeting header with ID: {pk}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=False, methods=['POST'], url_path='create-boq-budgeting-header', permission_classes=[IsAuthenticated])
+    def create_boq_budgeting_header(self, request):
+        """Create a new boq budgeting header"""
+        try:
+            payload = request.data.copy()
+            data = self.boq_budgeting_header_utils.create_boq_budgeting_header(payload)
+            return Response(data, status=STATUS.HTTP_201_CREATED)
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting header create request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except DjangoValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting header data. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error("Unexpected error while creating boq budgeting header", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while creating boq budgeting header"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-budgeting-header', permission_classes=[IsAuthenticated])
+    def update_boq_budgeting_header(self, request, pk):
+        """Update an existing boq budgeting header"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            payload = request.data.copy()
+            
+            is_updated, message, data = self.boq_budgeting_header_utils.update_boq_budgeting_header(boq_budgeting_header, payload)
+            
+            if is_updated:
+                return Response(data, status=STATUS.HTTP_200_OK)
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingHeader.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting header update request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while updating boq budgeting header"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['PATCH','PUT'], url_path='delete-boq-budgeting-header', permission_classes=[IsAuthenticated])
+    def delete_boq_budgeting_header(self, request, pk):
+        """Delete a boq budgeting header"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.get(pk=pk)
+            is_deleted, message = self.boq_budgeting_header_utils.delete_boq_budgeting_header(boq_budgeting_header)
+            
+            if is_deleted:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingHeader.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error deleting BOQ Budgeting Header with ID: {pk}.\n{e}", exc_info=True)
+            return Response(
+                {'error': f"Error deleting BOQ Budgeting Header. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['POST'], url_path='change-status', permission_classes=[IsAuthenticated])
+    def change_boq_budgeting_header_status(self, request, pk):
+        """Change the status of a boq budgeting header"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.get(pk=pk)
+            new_status = request.data.get('status')
+            
+            if not new_status:
+                return Response(
+                    {'error': "Status is required"},
+                    status=STATUS.HTTP_400_BAD_REQUEST
+                )
+            
+            is_changed, message = self.boq_budgeting_header_utils.change_boq_budgeting_header_status(boq_budgeting_header, new_status)
+            
+            if is_changed:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingHeader.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error changing status for boq budgeting header with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error changing boq budgeting header status. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True,methods=['GET'],url_path='get-boq-budgeting-header-history', permission_classes=[IsAuthenticated])
+    def get_boq_budgeting_header_history(self, request, pk=None):
+        try:
+            history = self.boq_budgeting_header_utils.get_boq_budgeting_header_history(pk=pk)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except BOQBudgetingHeader.DoesNotExist:
+            logger.warning(f"BOQ Budgeting Header with ID {pk} does not exist.")
+            return Response(
+                {"error": f"BOQ Budgeting Header with ID {pk} does not exist."},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get BOQ Budgeting Header history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching BOQ Budgeting Header history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get BOQ Budgeting Header history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False,methods=['GET'],url_path='get-boq-budgeting-header-model-history', permission_classes=[IsAuthenticated])
+    def get_boq_budgeting_header_model_history(self,request):
+        try:
+            boq_budgeting_header_model_history = get_model_class_history(BOQBudgetingHeader)
+            return Response(boq_budgeting_header_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get BOQ Budgeting Header model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching BOQ Budgeting Header model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting BOQ Budgeting Header model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+

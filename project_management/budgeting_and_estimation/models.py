@@ -7,10 +7,12 @@ import uuid
 class BOQBudgetingHeader(models.Model):
     
     BOQ_BUDGETING_STATUS_CHOICES=(
-        ('draft', 'Draft'),
-        ('submitted','Submitted'),
+        ('draft', 'Draft'), #all edit
+        ('submitted','Submitted'), #view only here and after
+        ('pending','Pending'),
         ('approved', 'Approved'),
-        ('rejected','Rejected')
+        ('rejected','Rejected'),
+        ('deleted','Deleted')
     )
     
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
@@ -48,6 +50,12 @@ class BOQBudgetVersion(models.Model):
     
     def __str__(self):
         return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header.pk}"
+
+    def save(self, *args, **kwargs):
+        """Auto-generate version number"""
+        last_version = BOQBudgetVersion.objects.filter(budget_header=self.budget_header).last().version_no
+        self.version_no = last_version
+        super().save(*args, **kwargs)
 
 # TODO: DO Implement Multiple Signatory Layer Approval Process
 class BOQBudgetingLine(models.Model):
