@@ -1,0 +1,304 @@
+from rest_framework import serializers
+from requisition_management.models import RequisitionLineItem, Requisition
+from decimal import Decimal
+
+
+class LineItemListSerializer(serializers.ModelSerializer):
+    """Serializer for listing line items"""
+    
+    requisition_no = serializers.CharField(source='requisition.requisition_no', read_only=True)
+    item_name = serializers.CharField(source='requisition_item.name', read_only=True)
+    item_sku = serializers.CharField(source='requisition_item.sku', read_only=True)
+    item_category = serializers.CharField(source='requisition_item.sub_category.category.name', read_only=True)
+    item_sub_category = serializers.CharField(source='requisition_item.sub_category.name', read_only=True)
+    unit_name = serializers.CharField(source='unit.name', read_only=True)
+    unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
+    project_work_name = serializers.CharField(source='project_work.project_work_name', read_only=True, allow_null=True)
+    item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
+    order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
+    receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
+
+    class Meta:
+        model = RequisitionLineItem
+        fields = [
+            'id', 'line_no',
+            'requisition', 'requisition_no',
+            'requisition_item', 'item_name', 'item_sku',
+            'item_category', 'item_sub_category',
+            'requisition_item_type', 'item_type_display',
+            'project_work', 'project_work_name',
+            'requisition_quantity', 'unit', 'unit_name', 'unit_symbol',
+            'unit_price', 'line_total',
+            'available_quantity',
+            'ordered_quantity', 'received_quantity',
+            'order_status', 'order_status_display',
+            'receive_status', 'receive_status_display',
+            'requisition_remarks', 'specification',
+            'created_at', 'updated_at'
+        ]
+
+
+class LineItemDetailSerializer(serializers.ModelSerializer):
+    """Detailed serializer for single line item"""
+    
+    # Requisition details
+    requisition_no = serializers.CharField(source='requisition.requisition_no', read_only=True)
+    requisition_status = serializers.CharField(source='requisition.requisition_status', read_only=True)
+    project_code = serializers.CharField(source='requisition.project.project_code', read_only=True)
+    project_name = serializers.CharField(source='requisition.project.project_name', read_only=True)
+    
+    # Item details
+    item_name = serializers.CharField(source='requisition_item.name', read_only=True)
+    item_sku = serializers.CharField(source='requisition_item.sku', read_only=True)
+    item_category = serializers.CharField(source='requisition_item.sub_category.category.name', read_only=True)
+    item_sub_category = serializers.CharField(source='requisition_item.sub_category.name', read_only=True)
+    is_stock_item = serializers.BooleanField(source='requisition_item.is_stock_item', read_only=True)
+    is_service = serializers.BooleanField(source='requisition_item.is_service', read_only=True)
+    
+    # Unit details
+    unit_name = serializers.CharField(source='unit.name', read_only=True)
+    unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
+    
+    # Project work details
+    project_work_id = serializers.CharField(source='project_work.project_work_id', read_only=True, allow_null=True)
+    project_work_name = serializers.CharField(source='project_work.project_work_name', read_only=True, allow_null=True)
+    project_work_status = serializers.CharField(source='project_work.project_work_status', read_only=True, allow_null=True)
+    
+    # Display values
+    item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
+    order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
+    receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
+    
+    # Computed fields
+    pending_order_quantity = serializers.SerializerMethodField()
+    pending_receive_quantity = serializers.SerializerMethodField()
+    budget_info = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RequisitionLineItem
+        fields = [
+            'id', 'line_no',
+            # Requisition
+            'requisition', 'requisition_no', 'requisition_status',
+            'project_code', 'project_name',
+            # Item
+            'requisition_item', 'item_name', 'item_sku',
+            'item_category', 'item_sub_category',
+            'is_stock_item', 'is_service',
+            'requisition_item_type', 'item_type_display',
+            # Project work
+            'project_work', 'project_work_id', 'project_work_name', 'project_work_status',
+            # Quantity & Pricing
+            'requisition_quantity', 'unit', 'unit_name', 'unit_symbol',
+            'unit_price', 'line_total',
+            # Budget tracking
+            'total_consumed_quantity_on_requisition_date',
+            'remaining_quantity_on_requisition_date',
+            'available_quantity',
+            # Order tracking
+            'ordered_quantity', 'received_quantity',
+            'order_status', 'order_status_display',
+            'receive_status', 'receive_status_display',
+            'pending_order_quantity', 'pending_receive_quantity',
+            # Details
+            'requisition_remarks', 'specification',
+            # Budget info
+            'budget_info',
+            # Timestamps
+            'created_at', 'updated_at'
+        ]
+
+    def get_pending_order_quantity(self, obj):
+        return obj.get_pending_quantity()
+
+    def get_pending_receive_quantity(self, obj):
+        return obj.get_pending_receive_quantity()
+
+    def get_budget_info(self, obj):
+        """Get budget information from context if available"""
+        return self.context.get('budget_info', {}).get(str(obj.id), None)
+
+
+class LineItemCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating a new line item"""
+    
+    class Meta:
+        model = RequisitionLineItem
+        fields = [
+            'requisition', 'requisition_item', 'requisition_item_type',
+            'project_work', 'requisition_quantity', 'unit',
+            'unit_price', 'requisition_remarks', 'specification'
+        ]
+
+    def validate_requisition(self, value):
+        """Ensure requisition is editable"""
+        if not value.can_edit():
+            raise serializers.ValidationError(
+                f"Cannot add items to requisition with status '{value.get_requisition_status_display()}'."
+            )
+        return value
+
+    def validate_requisition_quantity(self, value):
+        """Ensure quantity is positive"""
+        if value <= 0:
+            raise serializers.ValidationError("Quantity must be greater than zero.")
+        return value
+
+    def validate_unit_price(self, value):
+        """Ensure unit price is non-negative"""
+        if value < 0:
+            raise serializers.ValidationError("Unit price cannot be negative.")
+        return value
+
+    def validate(self, attrs):
+        """Cross-field validation"""
+        requisition = attrs.get('requisition')
+        project_work = attrs.get('project_work')
+        
+        # Validate project_work belongs to same project as requisition
+        if project_work and requisition:
+            if project_work.project != requisition.project:
+                raise serializers.ValidationError({
+                    'project_work': 'Project work must belong to the same project as the requisition.'
+                })
+        
+        return attrs
+
+
+class LineItemUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for updating a line item"""
+    
+    class Meta:
+        model = RequisitionLineItem
+        fields = [
+            'requisition_item_type', 'project_work',
+            'requisition_quantity', 'unit', 'unit_price',
+            'requisition_remarks', 'specification'
+        ]
+
+    def validate(self, attrs):
+        instance = self.instance
+        
+        # Check if parent requisition can be edited
+        if instance and not instance.requisition.can_edit():
+            raise serializers.ValidationError(
+                f"Cannot edit items in requisition with status '{instance.requisition.get_requisition_status_display()}'."
+            )
+        
+        # Validate quantity
+        if 'requisition_quantity' in attrs and attrs['requisition_quantity'] <= 0:
+            raise serializers.ValidationError({
+                'requisition_quantity': 'Quantity must be greater than zero.'
+            })
+        
+        # Validate unit price
+        if 'unit_price' in attrs and attrs['unit_price'] < 0:
+            raise serializers.ValidationError({
+                'unit_price': 'Unit price cannot be negative.'
+            })
+        
+        # Validate project_work
+        project_work = attrs.get('project_work')
+        if project_work and instance:
+            if project_work.project != instance.requisition.project:
+                raise serializers.ValidationError({
+                    'project_work': 'Project work must belong to the same project as the requisition.'
+                })
+        
+        return attrs
+
+
+class LineItemBulkCreateSerializer(serializers.Serializer):
+    """Serializer for bulk creating line items"""
+    
+    requisition = serializers.UUIDField()
+    items = serializers.ListField(
+        child=serializers.DictField(),
+        min_length=1,
+        max_length=100
+    )
+
+    def validate_requisition(self, value):
+        """Validate requisition exists and is editable"""
+        try:
+            requisition = Requisition.objects.get(id=value)
+            if not requisition.can_edit():
+                raise serializers.ValidationError(
+                    f"Cannot add items to requisition with status '{requisition.get_requisition_status_display()}'."
+                )
+            return requisition
+        except Requisition.DoesNotExist:
+            raise serializers.ValidationError("Requisition not found.")
+
+    def validate_items(self, value):
+        """Validate each item in the list"""
+        required_fields = ['requisition_item', 'requisition_quantity', 'unit']
+        errors = []
+        
+        for idx, item in enumerate(value):
+            item_errors = {}
+            
+            # Check required fields
+            for field in required_fields:
+                if field not in item:
+                    item_errors[field] = f"This field is required."
+            
+            # Validate quantity
+            if 'requisition_quantity' in item:
+                try:
+                    qty = Decimal(str(item['requisition_quantity']))
+                    if qty <= 0:
+                        item_errors['requisition_quantity'] = "Quantity must be greater than zero."
+                except:
+                    item_errors['requisition_quantity'] = "Invalid quantity value."
+            
+            # Validate unit_price if provided
+            if 'unit_price' in item:
+                try:
+                    price = Decimal(str(item['unit_price']))
+                    if price < 0:
+                        item_errors['unit_price'] = "Unit price cannot be negative."
+                except:
+                    item_errors['unit_price'] = "Invalid unit price value."
+            
+            if item_errors:
+                errors.append({f"item_{idx}": item_errors})
+        
+        if errors:
+            raise serializers.ValidationError(errors)
+        
+        return value
+
+
+class LineItemBulkDeleteSerializer(serializers.Serializer):
+    """Serializer for bulk deleting line items"""
+    
+    requisition = serializers.UUIDField()
+    line_item_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        min_length=1,
+        max_length=100
+    )
+
+    def validate_requisition(self, value):
+        """Validate requisition exists and is editable"""
+        try:
+            requisition = Requisition.objects.get(id=value)
+            if not requisition.can_edit():
+                raise serializers.ValidationError(
+                    f"Cannot delete items from requisition with status '{requisition.get_requisition_status_display()}'."
+                )
+            return requisition
+        except Requisition.DoesNotExist:
+            raise serializers.ValidationError("Requisition not found.")
+
+
+class LineItemMinimalSerializer(serializers.ModelSerializer):
+    """Minimal serializer for references"""
+    
+    item_name = serializers.CharField(source='requisition_item.name', read_only=True)
+    unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
+
+    class Meta:
+        model = RequisitionLineItem
+        fields = ['id', 'line_no', 'item_name', 'requisition_quantity', 'unit_symbol', 'line_total']

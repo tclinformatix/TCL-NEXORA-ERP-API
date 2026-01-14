@@ -1,0 +1,17 @@
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+
+from .views.requisition_views import RequisitionViewSet
+from .views.line_item_views import LineItemViewSet
+from .views.analytics_views import RequisitionAnalyticsViewSet
+
+router = DefaultRouter()
+
+# Register viewsets with router
+router.register(r'requisitions', RequisitionViewSet, basename='requisition')
+router.register(r'line-items', LineItemViewSet, basename='line-item')
+router.register(r'analytics', RequisitionAnalyticsViewSet, basename='requisition-analytics')
+
+urlpatterns = [
+    path('', include(router.urls)),
+]

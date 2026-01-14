@@ -1,0 +1,524 @@
+from django.core.exceptions import ValidationError
+from django.db import transaction, DatabaseError
+from django.db.models import Q
+from decimal import Decimal
+
+from audit.mixins import AuditLogMixin
+from requisition_management.models import Requisition, RequisitionLineItem
+from requisition_management.serializers.line_item_serializers import (
+    LineItemListSerializer,
+    LineItemDetailSerializer,
+    LineItemCreateSerializer,
+    LineItemUpdateSerializer,
+    LineItemBulkCreateSerializer,
+    LineItemBulkDeleteSerializer
+)
+from requisition_management.filters import RequisitionLineItemFilter
+from inventory_management.models import Item, UnitOfMeasure
+from system_manager.user_data_utils import UserData
+from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+class LineItemUtils:
+    """Utils for Requisition Line Item operations"""
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+        self.user_data = UserData(request=self.request)
+
+    @property
+    def user_handler(self):
+        return self.user_data.user_handler
+
+    def _get_user_company(self):
+        """Get the user's company from request"""
+        return self.user_data._get_user_company()
+
+    def _get_base_queryset(self):
+        """Get base queryset with related data"""
+        company = self._get_user_company()
+        return RequisitionLineItem.objects.filter(
+            requisition__project__project_type__company=company
+        ).select_related(
+            'requisition', 'requisition__project',
+            'requisition_item', 'requisition_item__sub_category',
+            'requisition_item__sub_category__category',
+            'unit', 'project_work'
+        )
+
+    def fetch_line_items(self, requisition_id=None, params=None):
+        """
+        Fetch line items with optional filters.
+        
+        Args:
+            requisition_id: Optional UUID to filter by specific requisition
+            params: dict of filter parameters
+        
+        Returns:
+            queryset: Filtered line items
+        """
+        try:
+            queryset = self._get_base_queryset()
+            
+            # Filter by requisition if provided
+            if requisition_id:
+                queryset = queryset.filter(requisition__id=requisition_id)
+            
+            # Apply additional filters
+            if params:
+                filter_handler = RequisitionLineItemFilter(queryset, params)
+                queryset = filter_handler.apply_filters()
+            
+            # Order by line number
+            queryset = queryset.order_by('requisition', 'line_no')
+            
+            return queryset
+            
+        except Exception as e:
+            logger.error(f"Error fetching line items: {str(e)}", exc_info=True)
+            raise
+
+    def get_line_item_detail(self, line_item_id):
+        """
+        Get detailed information about a line item.
+        
+        Args:
+            line_item_id: UUID of the line item
+        
+        Returns:
+            dict: Serialized line item data with budget info
+        """
+        try:
+            line_item = self._get_base_queryset().get(id=line_item_id)
+            
+            # Get budget info
+            budget_check = BudgetUtils.check_budget_for_requisition_item(line_item)
+            
+            serializer = LineItemDetailSerializer(
+                line_item,
+                context={'budget_info': {str(line_item.id): budget_check.get('budget_info')}}
+            )
+            data = serializer.data
+            
+            # Add budget warning if any
+            if budget_check.get('warning'):
+                data['budget_warning'] = budget_check['warning']
+                data['is_over_budget'] = budget_check.get('is_over_budget', False)
+            
+            return data
+            
+        except RequisitionLineItem.DoesNotExist:
+            raise ValidationError(f"Line item with ID {line_item_id} not found.")
+        except Exception as e:
+            logger.error(f"Error getting line item detail: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def create_line_item(self, payload):
+        """
+        Create a new line item.
+        
+        Args:
+            payload: dict with line item data
+        
+        Returns:
+            tuple: (data, warnings)
+        """
+        try:
+            warnings = []
+            
+            serializer = LineItemCreateSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            
+            # Create line item
+            instance = serializer.save()
+            
+            # Update budget snapshot
+            BudgetUtils.update_line_item_budget_snapshot(instance)
+            instance.save(update_fields=[
+                'available_quantity',
+                'total_consumed_quantity_on_requisition_date',
+                'remaining_quantity_on_requisition_date'
+            ])
+            
+            # Check budget and add warning if needed
+            budget_check = BudgetUtils.check_budget_for_requisition_item(instance)
+            if budget_check.get('warning'):
+                warnings.append({
+                    'type': 'BUDGET_WARNING',
+                    'message': budget_check['warning'],
+                    'is_over_budget': budget_check.get('is_over_budget', False)
+                })
+            
+            # Log audit action
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=instance
+            )
+            
+            logger.info(f"Line item created: {instance.id} for requisition {instance.requisition.requisition_no}")
+            
+            return LineItemDetailSerializer(instance).data, warnings
+            
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error creating line item: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def update_line_item(self, line_item, payload):
+        """
+        Update an existing line item.
+        
+        Args:
+            line_item: RequisitionLineItem instance
+            payload: dict with update data
+        
+        Returns:
+            tuple: (success, message, data, warnings)
+        """
+        try:
+            warnings = []
+            
+            # Check if parent requisition can be edited
+            if not line_item.requisition.can_edit():
+                return False, f"Cannot edit items in requisition with status '{line_item.requisition.get_requisition_status_display()}'.", None, []
+            
+            # Store previous data for audit
+            previous_data = LineItemDetailSerializer(line_item).data
+            
+            serializer = LineItemUpdateSerializer(line_item, data=payload, partial=True)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+            
+            # Update budget snapshot
+            BudgetUtils.update_line_item_budget_snapshot(instance)
+            instance.save(update_fields=[
+                'available_quantity',
+                'total_consumed_quantity_on_requisition_date',
+                'remaining_quantity_on_requisition_date'
+            ])
+            
+            # Check budget and add warning
+            budget_check = BudgetUtils.check_budget_for_requisition_item(instance)
+            if budget_check.get('warning'):
+                warnings.append({
+                    'type': 'BUDGET_WARNING',
+                    'message': budget_check['warning'],
+                    'is_over_budget': budget_check.get('is_over_budget', False)
+                })
+            
+            # Log audit action
+            changed_data = LineItemDetailSerializer(instance).data
+            changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=instance,
+                changes=changes
+            )
+            
+            logger.info(f"Line item updated: {instance.id}")
+            
+            return True, "Line item updated successfully.", LineItemDetailSerializer(instance).data, warnings
+            
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error updating line item: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def delete_line_item(self, line_item):
+        """
+        Delete a line item.
+        
+        Args:
+            line_item: RequisitionLineItem instance
+        
+        Returns:
+            tuple: (success, message)
+        """
+        try:
+            # Check if parent requisition can be edited
+            if not line_item.requisition.can_edit():
+                return False, f"Cannot delete items from requisition with status '{line_item.requisition.get_requisition_status_display()}'."
+            
+            requisition = line_item.requisition
+            line_no = line_item.line_no
+            
+            # Log before deletion
+            self.audit_logger.log_action(
+                request=self.request,
+                action='DELETE',
+                instance=line_item
+            )
+            
+            # Delete the line item
+            line_item.delete()
+            
+            # Update line numbers for remaining items
+            requisition.update_line_numbers()
+            
+            # Recalculate requisition total
+            requisition.calculate_total_amount()
+            
+            logger.info(f"Line item deleted: line {line_no} from requisition {requisition.requisition_no}")
+            
+            return True, f"Line item {line_no} deleted successfully."
+            
+        except Exception as e:
+            logger.error(f"Error deleting line item: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def bulk_create_line_items(self, payload):
+        """
+        Bulk create line items.
+        
+        Args:
+            payload: dict with requisition ID and list of items
+        
+        Returns:
+            tuple: (success, message, data, warnings)
+        """
+        try:
+            warnings = []
+            
+            serializer = LineItemBulkCreateSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            
+            requisition = serializer.validated_data['requisition']
+            items_data = serializer.validated_data['items']
+            
+            created_items = []
+            
+            for item_data in items_data:
+                # Validate item exists
+                try:
+                    item = Item.objects.get(id=item_data['requisition_item'])
+                except Item.DoesNotExist:
+                    warnings.append({
+                        'type': 'ITEM_NOT_FOUND',
+                        'message': f"Item with ID {item_data['requisition_item']} not found. Skipped."
+                    })
+                    continue
+                
+                # Validate unit exists
+                try:
+                    unit = UnitOfMeasure.objects.get(id=item_data['unit'])
+                except UnitOfMeasure.DoesNotExist:
+                    warnings.append({
+                        'type': 'UNIT_NOT_FOUND',
+                        'message': f"Unit with ID {item_data['unit']} not found for item {item.name}. Skipped."
+                    })
+                    continue
+                
+                # Create line item
+                line_item = RequisitionLineItem(
+                    requisition=requisition,
+                    requisition_item=item,
+                    requisition_item_type=item_data.get('requisition_item_type', 'RAW_MATERIAL'),
+                    requisition_quantity=Decimal(str(item_data['requisition_quantity'])),
+                    unit=unit,
+                    unit_price=Decimal(str(item_data.get('unit_price', 0))),
+                    requisition_remarks=item_data.get('requisition_remarks'),
+                    specification=item_data.get('specification'),
+                    project_work_id=item_data.get('project_work')
+                )
+                
+                # Update budget snapshot
+                BudgetUtils.update_line_item_budget_snapshot(line_item)
+                
+                line_item.save()
+                
+                # Check budget warning
+                budget_check = BudgetUtils.check_budget_for_requisition_item(line_item)
+                if budget_check.get('warning'):
+                    warnings.append({
+                        'type': 'BUDGET_WARNING',
+                        'item_name': item.name,
+                        'message': budget_check['warning']
+                    })
+                
+                created_items.append(line_item)
+                
+                # Log audit
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='CREATE',
+                    instance=line_item
+                )
+            
+            # Recalculate requisition total
+            requisition.calculate_total_amount()
+            
+            logger.info(f"Bulk created {len(created_items)} line items for requisition {requisition.requisition_no}")
+            
+            return True, f"Successfully created {len(created_items)} line items.", LineItemListSerializer(created_items, many=True).data, warnings
+            
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error bulk creating line items: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def bulk_delete_line_items(self, payload):
+        """
+        Bulk delete line items.
+        
+        Args:
+            payload: dict with requisition ID and list of line item IDs
+        
+        Returns:
+            tuple: (success, message, deleted_count)
+        """
+        try:
+            serializer = LineItemBulkDeleteSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            
+            requisition = serializer.validated_data['requisition']
+            line_item_ids = serializer.validated_data['line_item_ids']
+            
+            # Get line items to delete
+            line_items = RequisitionLineItem.objects.filter(
+                id__in=line_item_ids,
+                requisition=requisition
+            )
+            
+            deleted_count = line_items.count()
+            
+            if deleted_count == 0:
+                return False, "No matching line items found to delete.", 0
+            
+            # Log audit for each item
+            for line_item in line_items:
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='DELETE',
+                    instance=line_item
+                )
+            
+            # Delete
+            line_items.delete()
+            
+            # Update line numbers
+            requisition.update_line_numbers()
+            
+            # Recalculate total
+            requisition.calculate_total_amount()
+            
+            logger.info(f"Bulk deleted {deleted_count} line items from requisition {requisition.requisition_no}")
+            
+            return True, f"Successfully deleted {deleted_count} line items.", deleted_count
+            
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error bulk deleting line items: {str(e)}", exc_info=True)
+            raise
+
+    def get_items_for_requisition(self, project_work_id=None):
+        """
+        Get available items for creating line items.
+        Optionally filter by project work to show budget info.
+        
+        Args:
+            project_work_id: Optional project work ID
+        
+        Returns:
+            list: Items with budget info
+        """
+        try:
+            company = self._get_user_company()
+            
+            items = Item.objects.filter(
+                company=company,
+                is_active=True
+            ).select_related(
+                'sub_category', 'sub_category__category',
+                'base_uom', 'purchase_uom'
+            ).order_by('sub_category__category__category_priority', 'name')
+            
+            result = []
+            
+            for item in items:
+                item_data = {
+                    'id': str(item.id),
+                    'sku': item.sku,
+                    'name': item.name,
+                    'category': item.sub_category.category.name,
+                    'sub_category': item.sub_category.name,
+                    'base_uom': {
+                        'id': str(item.base_uom.id),
+                        'name': item.base_uom.name,
+                        'symbol': item.base_uom.symbol
+                    },
+                    'is_stock_item': item.is_stock_item,
+                    'is_service': item.is_service
+                }
+                
+                # Add budget info if project_work is specified
+                if project_work_id:
+                    from project_management.models import ProjectWorks
+                    try:
+                        project_work = ProjectWorks.objects.get(project_work_id=project_work_id)
+                        budget_info = BudgetUtils.get_available_budget_quantity(project_work, item)
+                        if budget_info:
+                            item_data['budget_info'] = budget_info
+                    except ProjectWorks.DoesNotExist:
+                        pass
+                
+                result.append(item_data)
+            
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error getting items for requisition: {str(e)}", exc_info=True)
+            raise
+
+    def get_line_items_by_requisition(self, requisition_id):
+        """
+        Get all line items for a specific requisition with budget info.
+        
+        Args:
+            requisition_id: UUID of the requisition
+        
+        Returns:
+            dict: Line items data with budget summary
+        """
+        try:
+            requisition = Requisition.objects.get(id=requisition_id)
+            line_items = self._get_base_queryset().filter(
+                requisition=requisition
+            ).order_by('line_no')
+            
+            # Prepare budget info for each line item
+            budget_info_map = {}
+            for line_item in line_items:
+                budget_check = BudgetUtils.check_budget_for_requisition_item(line_item)
+                budget_info_map[str(line_item.id)] = budget_check.get('budget_info')
+            
+            serializer = LineItemListSerializer(line_items, many=True)
+            
+            return {
+                'requisition_id': str(requisition_id),
+                'requisition_no': requisition.requisition_no,
+                'line_items': serializer.data,
+                'total_items': line_items.count(),
+                'total_amount': float(requisition.total_amount)
+            }
+            
+        except Requisition.DoesNotExist:
+            raise ValidationError(f"Requisition with ID {requisition_id} not found.")
+        except Exception as e:
+            logger.error(f"Error getting line items by requisition: {str(e)}", exc_info=True)
+            raise

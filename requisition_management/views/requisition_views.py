@@ -1,0 +1,361 @@
+from rest_framework import viewsets
+from rest_framework import status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import ProtectedError
+from django.db import DatabaseError
+
+from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
+from system_manager.error_flattener import flatten_error
+from requisition_management.models import Requisition
+from requisition_management.utils.requisition_utils import RequisitionUtils
+from requisition_management.serializers.requisition_serializers import RequisitionListSerializer
+from requisition_management.pagination import CustomPageNumberPagination
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _flatten_validation_error(e):
+    """Flatten validation errors into a readable string"""
+    if hasattr(e, "message_dict") and e.message_dict:
+        parts = []
+        for field, msgs in e.message_dict.items():
+            joined = "; ".join(str(m) for m in msgs)
+            parts.append(f"{field}: {joined}")
+        return " | ".join(parts)
+    if hasattr(e, "messages"):
+        return " ".join(str(m) for m in e.messages)
+    if hasattr(e, "detail"):
+        if isinstance(e.detail, dict):
+            parts = []
+            for field, msgs in e.detail.items():
+                if isinstance(msgs, list):
+                    joined = "; ".join(str(m) for m in msgs)
+                else:
+                    joined = str(msgs)
+                parts.append(f"{field}: {joined}")
+            return " | ".join(parts)
+        return str(e.detail)
+    return str(e)
+
+
+class RequisitionViewSet(viewsets.ViewSet):
+    """ViewSet for Requisition CRUD operations"""
+    
+    pagination_class = CustomPageNumberPagination
+    
+    @property
+    def requisition_utils(self):
+        return RequisitionUtils(self.request)
+    
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+
+    @require_hrm_permission('requisition', 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-requisitions', permission_classes=[IsAuthenticated])
+    def fetch_requisitions(self, request):
+        """
+        Fetch all requisitions with filters and pagination.
+        
+        Query Parameters:
+            - project: Filter by project code
+            - cost_center: Filter by cost center ID
+            - status: Filter by status (comma-separated for multiple)
+            - priority: Filter by priority (comma-separated for multiple)
+            - from_store: Filter by source warehouse ID
+            - to_store: Filter by destination warehouse ID
+            - requested_by: Filter by requester employee ID
+            - created_by: Filter by creator employee ID
+            - search: Search in requisition_no, description, remarks
+            - date_from: Filter by created_at >= date (YYYY-MM-DD)
+            - date_to: Filter by created_at <= date (YYYY-MM-DD)
+            - required_by_from: Filter by required_by_date >= date
+            - required_by_to: Filter by required_by_date <= date
+            - raised_for_po: Filter by raised_for_purchase_order (true/false)
+            - page: Page number
+            - page_size: Items per page (max 100)
+        """
+        try:
+            # Collect filter params
+            params = {
+                'project': request.query_params.get('project'),
+                'cost_center': request.query_params.get('cost_center'),
+                'status': request.query_params.get('status'),
+                'priority': request.query_params.get('priority'),
+                'from_store': request.query_params.get('from_store'),
+                'to_store': request.query_params.get('to_store'),
+                'requested_by': request.query_params.get('requested_by'),
+                'created_by': request.query_params.get('created_by'),
+                'search': request.query_params.get('search'),
+                'date_from': request.query_params.get('date_from'),
+                'date_to': request.query_params.get('date_to'),
+                'required_by_from': request.query_params.get('required_by_from'),
+                'required_by_to': request.query_params.get('required_by_to'),
+                'raised_for_po': request.query_params.get('raised_for_po'),
+            }
+            # Remove None values
+            params = {k: v for k, v in params.items() if v is not None}
+            
+            queryset = self.requisition_utils.fetch_requisitions(params)
+            
+            # Paginate
+            page = self.paginator.paginate_queryset(queryset, request)
+            if page is not None:
+                serializer = RequisitionListSerializer(page, many=True)
+                return self.paginator.get_paginated_response(serializer.data)
+            
+            serializer = RequisitionListSerializer(queryset, many=True)
+            return Response(serializer.data, status=STATUS.HTTP_200_OK)
+            
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching requisitions: {message}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching requisitions. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('requisition', 'view')
+    @action(detail=True, methods=['GET'], url_path='get-requisition', permission_classes=[IsAuthenticated])
+    def get_requisition_detail(self, request, pk=None):
+        """Get detailed information about a specific requisition"""
+        try:
+            data = self.requisition_utils.get_requisition_detail(requisition_id=pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+            
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DjangoValidationError as e:
+            msg = _flatten_validation_error(e)
+            return Response(
+                {'error': msg},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching requisition: {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching requisition. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('requisition', 'view')
+    @action(detail=False, methods=['GET'], url_path='get-by-number/(?P<requisition_no>[^/.]+)', permission_classes=[IsAuthenticated])
+    def get_requisition_by_number(self, request, requisition_no=None):
+        """Get requisition by requisition number"""
+        try:
+            data = self.requisition_utils.get_requisition_by_no(requisition_no=requisition_no)
+            return Response(data, status=STATUS.HTTP_200_OK)
+            
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching requisition by number: {requisition_no}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching requisition. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('requisition', 'create')
+    @action(detail=False, methods=['POST'], url_path='create-requisition', permission_classes=[IsAuthenticated])
+    def create_requisition(self, request):
+        """Create a new requisition (in DRAFT status)"""
+        try:
+            payload = request.data.copy()
+            data = self.requisition_utils.create_requisition(payload)
+            return Response(data, status=STATUS.HTTP_201_CREATED)
+            
+        except ValidationError as e:
+            msg = _flatten_validation_error(e)
+            return Response(
+                {'error': f"Validation error. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except DjangoValidationError as e:
+            msg = _flatten_validation_error(e)
+            return Response(
+                {'error': f"Validation error. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error creating requisition: {message}", exc_info=True)
+            return Response(
+                {'error': f"Error creating requisition. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('requisition', 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-requisition', permission_classes=[IsAuthenticated])
+    def update_requisition(self, request, pk=None):
+        """Update an existing requisition"""
+        try:
+            requisition = Requisition.objects.select_related(
+                'project', 'cost_center', 'from_store', 'to_store',
+                'requested_by', 'created_by'
+            ).get(id=pk)
+            
+            payload = request.data.copy()
+            is_updated, message, data = self.requisition_utils.update_requisition(requisition, payload)
+            
+            if is_updated:
+                return Response(data, status=STATUS.HTTP_200_OK)
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except Requisition.DoesNotExist:
+            return Response(
+                {'error': f"Requisition not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_validation_error(e)
+            return Response(
+                {'error': f"Validation error. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error updating requisition: {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Error updating requisition. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('requisition', 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete-requisition', permission_classes=[IsAuthenticated])
+    def delete_requisition(self, request, pk=None):
+        """Delete a requisition (only DRAFT status)"""
+        try:
+            requisition = Requisition.objects.get(id=pk)
+            is_deleted, message = self.requisition_utils.delete_requisition(requisition)
+            
+            if is_deleted:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except Requisition.DoesNotExist:
+            return Response(
+                {'error': f"Requisition not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ProtectedError:
+            return Response(
+                {'error': "Cannot delete requisition. It has protected references."},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error deleting requisition: {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Error deleting requisition. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('requisition', 'update')
+    @action(detail=True, methods=['POST'], url_path='submit-requisition', permission_classes=[IsAuthenticated])
+    def submit_requisition(self, request, pk=None):
+        """Submit a requisition (DRAFT -> SUBMITTED)"""
+        try:
+            requisition = Requisition.objects.select_related(
+                'project', 'cost_center'
+            ).prefetch_related('line_items').get(id=pk)
+            
+            success, message, data, warnings = self.requisition_utils.submit_requisition(requisition)
+            
+            if success:
+                response_data = {
+                    'message': message,
+                    'data': data
+                }
+                if warnings:
+                    response_data['warnings'] = warnings
+                return Response(response_data, status=STATUS.HTTP_200_OK)
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except Requisition.DoesNotExist:
+            return Response(
+                {'error': f"Requisition not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error submitting requisition: {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Error submitting requisition. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('requisition', 'view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_requisition_history(self, request, pk=None):
+        """Get change history for a requisition"""
+        try:
+            data = self.requisition_utils.get_requisition_history(requisition_id=pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+            
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching requisition history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching requisition history: {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('requisition', 'view')
+    @action(detail=False, methods=['GET'], url_path='get-summary', permission_classes=[IsAuthenticated])
+    def get_requisitions_summary(self, request):
+        """Get summary statistics for requisitions"""
+        try:
+            project_code = request.query_params.get('project')
+            data = self.requisition_utils.get_requisitions_summary(project_code=project_code)
+            return Response(data, status=STATUS.HTTP_200_OK)
+            
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching requisitions summary: {message}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching summary. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

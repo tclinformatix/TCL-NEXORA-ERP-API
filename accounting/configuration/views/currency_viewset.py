@@ -167,6 +167,7 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
+            message=flatten_error(e)
             logger.error(f"Unexpected error in get currency history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred {message}"},

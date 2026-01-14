@@ -1,0 +1,494 @@
+from django.core.exceptions import ValidationError
+from django.db import transaction, DatabaseError
+from django.db.models import Q
+from django.utils import timezone
+
+from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from requisition_management.models import Requisition, RequisitionLineItem
+from requisition_management.serializers.requisition_serializers import (
+    RequisitionListSerializer,
+    RequisitionDetailSerializer,
+    RequisitionCreateSerializer,
+    RequisitionUpdateSerializer
+)
+from requisition_management.filters import RequisitionFilter
+from requisition_management.pagination import CustomPageNumberPagination
+from system_manager.user_data_utils import UserData
+from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+class RequisitionUtils:
+    """Utils for Requisition operations"""
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+        self.user_data = UserData(request=self.request)
+
+    @property
+    def user_handler(self):
+        return self.user_data.user_handler
+
+    def _get_user_company(self):
+        """Get the user's company from request"""
+        return self.user_data._get_user_company()
+
+    def _get_employee_snapshot(self):
+        """Get the current user's employee snapshot"""
+        try:
+            user_data = self.user_handler.prepare_user_data(user=self.request.user)
+            employee = user_data.get('employee_snapshot')
+            if not employee:
+                raise ValidationError("Employee snapshot not found for user.")
+            return employee
+        except Exception:
+            raise
+
+    def _get_base_queryset(self):
+        """Get base queryset filtered by user's company"""
+        company = self._get_user_company()
+        return Requisition.objects.filter(
+            project__project_type__company=company
+        ).select_related(
+            'project', 'cost_center',
+            'from_store', 'to_store',
+            'requested_by', 'created_by',
+            'last_updated_by', 'submitted_by'
+        ).prefetch_related('line_items')
+
+    def fetch_requisitions(self, params=None):
+        """
+        Fetch requisitions with optional filters.
+        Returns paginated results.
+        
+        Args:
+            params: dict of filter parameters
+        
+        Returns:
+            tuple: (queryset, paginator) for view to handle pagination
+        """
+        try:
+            queryset = self._get_base_queryset()
+            
+            # Apply filters
+            if params:
+                filter_handler = RequisitionFilter(queryset, params)
+                queryset = filter_handler.apply_filters()
+            
+            # Order by most recent
+            queryset = queryset.order_by('-created_at', '-requisition_no')
+            
+            return queryset
+            
+        except Exception as e:
+            logger.error(f"Error fetching requisitions: {str(e)}", exc_info=True)
+            raise
+
+    def get_requisition_detail(self, requisition_id):
+        """
+        Get detailed information about a requisition.
+        
+        Args:
+            requisition_id: UUID of the requisition
+        
+        Returns:
+            dict: Serialized requisition data with budget info
+        """
+        try:
+            requisition = self._get_base_queryset().get(id=requisition_id)
+            
+            serializer = RequisitionDetailSerializer(requisition)
+            data = serializer.data
+            
+            # Add budget summary
+            budget_summary = BudgetUtils.get_budget_summary_for_requisition(requisition)
+            data['budget_summary'] = budget_summary
+            
+            return data
+            
+        except Requisition.DoesNotExist:
+            raise ValidationError(f"Requisition with ID {requisition_id} not found.")
+        except Exception as e:
+            logger.error(f"Error getting requisition detail: {str(e)}", exc_info=True)
+            raise
+
+    def get_requisition_by_no(self, requisition_no):
+        """
+        Get requisition by requisition number.
+        
+        Args:
+            requisition_no: Requisition number string
+        
+        Returns:
+            dict: Serialized requisition data
+        """
+        try:
+            requisition = self._get_base_queryset().get(requisition_no=requisition_no)
+            serializer = RequisitionDetailSerializer(requisition)
+            return serializer.data
+            
+        except Requisition.DoesNotExist:
+            raise ValidationError(f"Requisition with number {requisition_no} not found.")
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def create_requisition(self, payload):
+        """
+        Create a new requisition in DRAFT status.
+        
+        Args:
+            payload: dict with requisition data
+        
+        Returns:
+            dict: Created requisition data
+        """
+        try:
+            # Get employee snapshot for created_by and requested_by
+            employee = self._get_employee_snapshot()
+            
+            serializer = RequisitionCreateSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            
+            # Create requisition with auto fields
+            instance = serializer.save(
+                created_by=employee,
+                requested_by=payload.get('requested_by', employee),
+                requisition_status='DRAFT'
+            )
+            
+            # Log audit action
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=instance
+            )
+            
+            logger.info(f"Requisition created: {instance.requisition_no}")
+            
+            return RequisitionDetailSerializer(instance).data
+            
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error creating requisition: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def update_requisition(self, requisition, payload):
+        """
+        Update an existing requisition.
+        
+        Args:
+            requisition: Requisition instance
+            payload: dict with update data
+        
+        Returns:
+            tuple: (success, message, data)
+        """
+        try:
+            # Check if requisition can be edited
+            if not requisition.can_edit():
+                return False, f"Requisition with status '{requisition.get_requisition_status_display()}' cannot be edited.", None
+            
+            # Store previous data for audit
+            previous_data = RequisitionDetailSerializer(requisition).data
+            
+            # Get employee for last_updated_by
+            employee = self._get_employee_snapshot()
+            
+            serializer = RequisitionUpdateSerializer(requisition, data=payload, partial=True)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save(last_updated_by=employee)
+            
+            # Log audit action
+            changed_data = RequisitionDetailSerializer(instance).data
+            changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=instance,
+                changes=changes
+            )
+            
+            logger.info(f"Requisition updated: {instance.requisition_no}")
+            
+            return True, "Requisition updated successfully.", RequisitionDetailSerializer(instance).data
+            
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error updating requisition: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def delete_requisition(self, requisition):
+        """
+        Delete a requisition.
+        
+        Args:
+            requisition: Requisition instance
+        
+        Returns:
+            tuple: (success, message)
+        """
+        try:
+            # Check if requisition can be deleted
+            if not requisition.can_delete():
+                return False, f"Requisition with status '{requisition.get_requisition_status_display()}' cannot be deleted."
+            
+            requisition_no = requisition.requisition_no
+            
+            # Log before deletion
+            self.audit_logger.log_action(
+                request=self.request,
+                action='DELETE',
+                instance=requisition
+            )
+            
+            # Delete (cascade will delete line items)
+            requisition.delete()
+            
+            logger.info(f"Requisition deleted: {requisition_no}")
+            
+            return True, f"Requisition {requisition_no} deleted successfully."
+            
+        except Exception as e:
+            logger.error(f"Error deleting requisition: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def submit_requisition(self, requisition):
+        """
+        Submit a requisition (DRAFT -> SUBMITTED).
+        
+        Args:
+            requisition: Requisition instance
+        
+        Returns:
+            tuple: (success, message, data, warnings)
+        """
+        try:
+            warnings = []
+            
+            # Validate current status
+            if requisition.requisition_status != 'DRAFT':
+                return False, f"Only DRAFT requisitions can be submitted. Current status: {requisition.get_requisition_status_display()}", None, []
+            
+            # Check if has line items
+            if not requisition.line_items.exists():
+                return False, "Cannot submit requisition without line items.", None, []
+            
+            # Get budget warnings
+            budget_summary = BudgetUtils.get_budget_summary_for_requisition(requisition)
+            
+            if budget_summary['has_budget_warnings']:
+                if budget_summary['over_budget_items_count'] > 0:
+                    warnings.append({
+                        'type': 'OVER_BUDGET',
+                        'message': f"{budget_summary['over_budget_items_count']} item(s) exceed available budget.",
+                        'items': budget_summary['over_budget_items']
+                    })
+                
+                if budget_summary['items_without_budget'] > 0:
+                    warnings.append({
+                        'type': 'NO_BUDGET',
+                        'message': f"{budget_summary['items_without_budget']} item(s) have no budget defined.",
+                        'items': budget_summary['items_without_budget_list']
+                    })
+            
+            # Get employee for submitted_by
+            employee = self._get_employee_snapshot()
+            
+            # Store previous data for audit
+            previous_data = RequisitionDetailSerializer(requisition).data
+            
+            # Update status
+            requisition.requisition_status = 'SUBMITTED'
+            requisition.submitted_by = employee
+            requisition.submitted_at = timezone.now()
+            requisition.last_updated_by = employee
+            requisition.save()
+            
+            # Log audit action
+            changed_data = RequisitionDetailSerializer(requisition).data
+            changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=requisition,
+                changes=changes,
+                operation='Requisition Submitted'
+            )
+            
+            logger.info(f"Requisition submitted: {requisition.requisition_no}")
+            
+            return True, "Requisition submitted successfully.", RequisitionDetailSerializer(requisition).data, warnings
+            
+        except Exception as e:
+            logger.error(f"Error submitting requisition: {str(e)}", exc_info=True)
+            raise
+
+    def get_requisition_history(self, requisition_id):
+        """
+        Get change history for a requisition.
+        
+        Args:
+            requisition_id: UUID of the requisition
+        
+        Returns:
+            dict: History data
+        """
+        try:
+            requisition = Requisition.objects.get(id=requisition_id)
+            
+            history_queryset = CRUDLog.objects.for_object(requisition).order_by('-timestamp')
+            
+            if not history_queryset.exists():
+                return {
+                    "requisition_no": requisition.requisition_no,
+                    "project_name": requisition.project.project_name if requisition.project else "",
+                    "total_changes": 0,
+                    "message": "No history available for this requisition",
+                    "history": []
+                }
+            
+            # Format history
+            formatted_history = []
+            
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": log_entry.timestamp.isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                
+                # Process changes
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get('old', 'N/A')
+                        new_value = change_data.get('new', 'N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Requisition created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Requisition deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            response_data = {
+                "requisition_no": requisition.requisition_no,
+                "requisition_status": requisition.requisition_status,
+                "project_name": requisition.project.project_name if requisition.project else "",
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            if creation_log:
+                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+            
+            if last_modification:
+                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+            
+            return response_data
+            
+        except Requisition.DoesNotExist:
+            raise ValidationError(f"Requisition with ID {requisition_id} not found.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching requisition history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching requisition history: {str(e)}", exc_info=True)
+            raise
+
+    def get_requisitions_summary(self, project_code=None):
+        """
+        Get summary statistics for requisitions.
+        
+        Args:
+            project_code: Optional project code to filter
+        
+        Returns:
+            dict: Summary statistics
+        """
+        try:
+            queryset = self._get_base_queryset()
+            
+            if project_code:
+                queryset = queryset.filter(project__project_code=project_code)
+            
+            # Status breakdown
+            status_breakdown = {}
+            for status, _ in Requisition.REQUISITION_STATUS:
+                count = queryset.filter(requisition_status=status).count()
+                status_breakdown[status] = count
+            
+            # Priority breakdown
+            priority_breakdown = {}
+            for priority, _ in Requisition.PRIORITY_CHOICES:
+                count = queryset.filter(priority=priority).count()
+                priority_breakdown[priority] = count
+            
+            # Calculate totals
+            from django.db.models import Sum, Count
+            
+            totals = queryset.aggregate(
+                total_count=Count('id'),
+                total_amount=Sum('total_amount')
+            )
+            
+            return {
+                'total_requisitions': totals['total_count'] or 0,
+                'total_amount': float(totals['total_amount'] or 0),
+                'status_breakdown': status_breakdown,
+                'priority_breakdown': priority_breakdown,
+                'project_code': project_code
+            }
+            
+        except Exception as e:
+            logger.error(f"Error getting requisitions summary: {str(e)}", exc_info=True)
+            raise
+    
+    
+

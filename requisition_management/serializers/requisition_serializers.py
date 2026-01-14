@@ -1,0 +1,194 @@
+from rest_framework import serializers
+from requisition_management.models import Requisition, RequisitionLineItem
+
+class RequisitionListSerializer(serializers.ModelSerializer):
+    """Serializer for listing requisitions with minimal nested data"""
+    
+    project_code = serializers.CharField(source='project.project_code', read_only=True)
+    project_name = serializers.CharField(source='project.project_name', read_only=True)
+    cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True, allow_null=True)
+    from_store_name = serializers.CharField(source='from_store.name', read_only=True)
+    to_store_name = serializers.CharField(source='to_store.name', read_only=True)
+    requested_by_name = serializers.CharField(source='requested_by.employee_full_name', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.employee_full_name', read_only=True)
+    status_display = serializers.CharField(source='get_requisition_status_display', read_only=True)
+    priority_display = serializers.CharField(source='get_priority_display', read_only=True)
+    line_item_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Requisition
+        fields = [
+            'id', 'requisition_no', 
+            'project', 'project_code', 'project_name',
+            'cost_center', 'cost_center_name',
+            'from_store', 'from_store_name',
+            'to_store', 'to_store_name',
+            'priority', 'priority_display',
+            'requisition_status', 'status_display',
+            'required_by_date', 'expected_delivery_date',
+            'requested_by', 'requested_by_name',
+            'created_by', 'created_by_name',
+            'created_at', 'total_amount',
+            'raised_for_purchase_order', 'purchase_order_no',
+            'line_item_count'
+        ]
+
+    def get_line_item_count(self, obj):
+        return obj.line_items.count()
+
+
+class RequisitionDetailSerializer(serializers.ModelSerializer):
+    """Detailed serializer for single requisition view"""
+    
+    # Project details
+    project_code = serializers.CharField(source='project.project_code', read_only=True)
+    project_name = serializers.CharField(source='project.project_name', read_only=True)
+    project_short_name = serializers.CharField(source='project.short_name', read_only=True, allow_null=True)
+    
+    # Cost center details
+    cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True, allow_null=True)
+    cost_center_short_name = serializers.CharField(source='cost_center.short_name', read_only=True, allow_null=True)
+    
+    # Warehouse details
+    from_store_code = serializers.CharField(source='from_store.code', read_only=True)
+    from_store_name = serializers.CharField(source='from_store.name', read_only=True)
+    from_store_type = serializers.CharField(source='from_store.warehouse_type', read_only=True)
+    to_store_code = serializers.CharField(source='to_store.code', read_only=True)
+    to_store_name = serializers.CharField(source='to_store.name', read_only=True)
+    to_store_type = serializers.CharField(source='to_store.warehouse_type', read_only=True)
+    
+    # Employee details
+    requested_by_id = serializers.CharField(source='requested_by.employee_id', read_only=True)
+    requested_by_name = serializers.CharField(source='requested_by.employee_full_name', read_only=True)
+    created_by_id = serializers.CharField(source='created_by.employee_id', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.employee_full_name', read_only=True)
+    last_updated_by_name = serializers.CharField(source='last_updated_by.employee_full_name', read_only=True, allow_null=True)
+    submitted_by_name = serializers.CharField(source='submitted_by.employee_full_name', read_only=True, allow_null=True)
+    
+    # Display values
+    status_display = serializers.CharField(source='get_requisition_status_display', read_only=True)
+    priority_display = serializers.CharField(source='get_priority_display', read_only=True)
+    
+    # Computed fields
+    line_item_count = serializers.SerializerMethodField()
+    total_quantity = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
+    can_submit = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Requisition
+        fields = [
+            'id', 'requisition_no',
+            # Project
+            'project', 'project_code', 'project_name', 'project_short_name',
+            # Cost Center
+            'cost_center', 'cost_center_name', 'cost_center_short_name',
+            # Warehouses
+            'from_store', 'from_store_code', 'from_store_name', 'from_store_type',
+            'to_store', 'to_store_code', 'to_store_name', 'to_store_type',
+            # Details
+            'priority', 'priority_display',
+            'description', 'remarks',
+            'required_by_date', 'expected_delivery_date',
+            # People
+            'requested_by', 'requested_by_id', 'requested_by_name',
+            'created_by', 'created_by_id', 'created_by_name',
+            'created_at',
+            'last_updated_by', 'last_updated_by_name', 'last_updated_at',
+            # Status
+            'requisition_status', 'status_display',
+            'submitted_by', 'submitted_by_name', 'submitted_at',
+            'final_approval_at',
+            # Purchase Order
+            'raised_for_purchase_order', 'purchase_order_no',
+            # Financials
+            'total_amount',
+            # Computed
+            'line_item_count', 'total_quantity',
+            'can_edit', 'can_delete', 'can_submit'
+        ]
+
+    def get_line_item_count(self, obj):
+        return obj.line_items.count()
+
+    def get_total_quantity(self, obj):
+        return obj.get_total_quantity()
+
+    def get_can_edit(self, obj):
+        return obj.can_edit()
+
+    def get_can_delete(self, obj):
+        return obj.can_delete()
+
+    def get_can_submit(self, obj):
+        return obj.requisition_status == 'DRAFT' and obj.line_items.exists()
+
+
+class RequisitionCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating a new requisition"""
+    
+    class Meta:
+        model = Requisition
+        fields = [
+            'project', 'cost_center',
+            'from_store', 'to_store',
+            'priority', 'description', 'remarks',
+            'required_by_date', 'expected_delivery_date'
+        ]
+
+    def validate(self, attrs):
+        # Validate from_store != to_store
+        from_store = attrs.get('from_store')
+        to_store = attrs.get('to_store')
+        
+        if from_store and to_store and from_store == to_store:
+            raise serializers.ValidationError({
+                'to_store': 'Destination warehouse must be different from source warehouse.'
+            })
+        
+        return attrs
+
+
+class RequisitionUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for updating an existing requisition"""
+    
+    class Meta:
+        model = Requisition
+        fields = [
+            'cost_center',
+            'from_store', 'to_store',
+            'priority', 'description', 'remarks',
+            'required_by_date', 'expected_delivery_date'
+        ]
+
+    def validate(self, attrs):
+        instance = self.instance
+        
+        # Check if requisition can be edited
+        if instance and not instance.can_edit():
+            raise serializers.ValidationError(
+                f"Requisition with status '{instance.get_requisition_status_display()}' cannot be edited."
+            )
+        
+        # Validate from_store != to_store
+        from_store = attrs.get('from_store', instance.from_store if instance else None)
+        to_store = attrs.get('to_store', instance.to_store if instance else None)
+        
+        if from_store and to_store and from_store == to_store:
+            raise serializers.ValidationError({
+                'to_store': 'Destination warehouse must be different from source warehouse.'
+            })
+        
+        return attrs
+
+
+class RequisitionMinimalSerializer(serializers.ModelSerializer):
+    """Minimal serializer for dropdowns and references"""
+    
+    project_name = serializers.CharField(source='project.project_name', read_only=True)
+    status_display = serializers.CharField(source='get_requisition_status_display', read_only=True)
+
+    class Meta:
+        model = Requisition
+        fields = ['id', 'requisition_no', 'project_name', 'requisition_status', 'status_display', 'total_amount']

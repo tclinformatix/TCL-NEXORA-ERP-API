@@ -171,7 +171,7 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
             # Step 3: Check permission with HRM
             try:
                 has_permission = HRMPermissionClient.check_user_permission(
-                    user_id=request.user.employee_id,
+                    user_id=request.user.username,
                     feature=feature,
                     action=action,
                     company_id=company_id,
@@ -226,7 +226,7 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
                         'event_type': 'permission_check_error',
                         'feature': feature,
                         'action': action,
-                        'user_id': request.user.employee_id
+                        'user_id': request.user.username
                     }
                 )
                 
