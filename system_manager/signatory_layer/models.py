@@ -5,6 +5,7 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot, EmployeeModelSnapshot
 
 
+
 class ERPSignatoryEngine(models.Model):
 
     company = models.ForeignKey(
@@ -214,6 +215,7 @@ class ERPSignatoryApproval(models.Model):
 
     def approve(self, employee, comments='',auto=False):
         from django.utils import timezone
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         if not self.can_be_actioned_by(employee):
             raise ValidationError("Not Authorized To Approve Now.")
@@ -234,8 +236,7 @@ class ERPSignatoryApproval(models.Model):
         self.save()
         self._auto_approve_same_layer(employee)
         if self.all_layers_approved():
-            #notify users
-            pass
+            ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id)
         #self.notify_next_layer() # use method to notify next layers
 
     def _auto_approve_same_layer(self, approved_by):
@@ -354,6 +355,7 @@ class ERPSignatoryApproval(models.Model):
     @classmethod
     def override_approve(cls, task, employee, comments=''):
         from django.utils import timezone
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         content_type = ContentType.objects.get_for_model(task)
         last_approval = cls.objects.filter(
@@ -386,13 +388,14 @@ class ERPSignatoryApproval(models.Model):
             'override_action': 'Approved',
         }
         last_approval.save()
-        
+        ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(content_type,str(task.pk))
         return last_approval
 
     @classmethod
     def override_reject(cls, task, employee, comments=''):
         """Override entire task to Rejected. Only last layer signatories can do this."""
         from django.utils import timezone
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         content_type = ContentType.objects.get_for_model(task)
         last_approval = cls.objects.filter(
@@ -424,9 +427,7 @@ class ERPSignatoryApproval(models.Model):
             'override_action': 'Rejected',
         }
         last_approval.save()
-
-        #TODO: notify user
-        
+        ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(content_type,str(task.pk))
         return last_approval
     
     @staticmethod

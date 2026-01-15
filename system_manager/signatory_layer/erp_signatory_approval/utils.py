@@ -455,3 +455,17 @@ class ERPSignatoryApprovalUtils:
             logger.error(f"Unexpected error fetching {MODEL_NAME} history: {str(e)}", exc_info=True)
             raise
 
+    @staticmethod
+    def post_signatory_approval_business_logic(task_content_type,task_object_id):
+        # TODO:
+        # add lgoic for business logic accoring to content type and sending notifiations to user
+        pass
+    
+    @staticmethod
+    def post_signatory_reject_business_logic(task_content_type,task_object_id):
+        # TODO:
+        # add lgoic for business logic accoring to content type and sending notifiations to user
+        # usually use this for rejection where previously entirely approved, but now rejecting and 
+        # need to do some logic changing after all
+        # can add notify user here FIRST
+        pass

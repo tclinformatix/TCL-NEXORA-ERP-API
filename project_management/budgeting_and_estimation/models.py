@@ -37,7 +37,7 @@ class BOQBudgetingHeader(models.Model):
         return f"{self.id}"
 
 class BOQBudgetVersion(models.Model):
-    budget_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.CASCADE)
+    budget_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.CASCADE,related_name='boq_budget_versions')
     version_no=models.IntegerField(null=False,blank=False,default=1)
     description=models.TextField(null=True,blank=True)
     
@@ -53,7 +53,10 @@ class BOQBudgetVersion(models.Model):
 
     def save(self, *args, **kwargs):
         """Auto-generate version number"""
-        last_version = BOQBudgetVersion.objects.filter(budget_header=self.budget_header).last().version_no
+        try:
+            last_version = BOQBudgetVersion.objects.filter(budget_header=self.budget_header).last().version_no
+        except:
+            last_version = 1
         self.version_no = last_version
         super().save(*args, **kwargs)
 

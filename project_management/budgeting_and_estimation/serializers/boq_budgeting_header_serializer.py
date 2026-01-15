@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from ..models import BOQBudgetingHeader
+from .boq_budgeting_version_serializer import (BOQBudgetVersionListSerializer,BOQBudgetVersionDetailSerializer)
 
 
 ############################## BOQBudgetingHeader List Serializer ###############################
@@ -8,13 +9,19 @@ class BOQBudgetingHeaderListSerializer(serializers.ModelSerializer):
     boq_header_code = serializers.CharField(source='boq_header.code',read_only=True)
     boq_header_project_code = serializers.CharField(source='boq_header.project.project_code')
     status_display = serializers.CharField(source='get_status_display', read_only=True)
+    boq_budget_versions = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingHeader
         fields = [
             'id','title','boq_header_code','boq_header_project_code',
-            'status_display','created_at'
+            'status_display','created_at','boq_budget_versions'
         ]
+    
+    def get_boq_budget_versions(self,obj):
+        if obj.boq_budget_versions:
+            all_versions = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no')
+            return BOQBudgetVersionListSerializer(all_versions,many=True).data
 
 ############################## BOQBudgetingHeader Detail Serializer ###############################
 class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
@@ -24,6 +31,7 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     boq_header_project_name = serializers.CharField(source='boq_header.project.project_name',read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     created_by = serializers.SerializerMethodField()
+    boq_budget_versions = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingHeader
@@ -39,6 +47,11 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
                 'employee_full_name':obj.created_by.employee_full_name,
                 'company_name':obj.created_by.company_name
             }
+    
+    def get_boq_budget_versions(self,obj):
+        if obj.boq_budget_versions:
+            all_versions = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no')
+            return BOQBudgetVersionDetailSerializer(all_versions,many=True).data
         
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):

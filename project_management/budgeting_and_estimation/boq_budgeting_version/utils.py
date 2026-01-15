@@ -120,7 +120,7 @@ class BOQBudgetVersionUtils:
 
     @transaction.atomic
     def delete_boq_budget_version(self, boq_budget_version: BOQBudgetVersion):
-        """Delete a boq budget version, i.e change status to 'Deleted' """
+        """Delete a boq budget version"""
         try:
             
             self.audit_logger.log_action(

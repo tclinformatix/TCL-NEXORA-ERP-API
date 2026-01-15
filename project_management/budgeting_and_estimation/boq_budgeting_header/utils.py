@@ -99,6 +99,29 @@ class BOQBudgetingHeaderUtils:
         except Exception:
             raise
 
+    # @transaction.atomic
+    # def create_boq_budget_version(self,payload,instance: BOQBudgetingHeader):
+    #     from ..models import BOQBudgetVersion
+    #     from snapshot.models import EmployeeModelSnapshot
+    #     try:
+    #         existing_boq_budgeting_versions = BOQBudgetVersion.objects.filter(budget_header=instance)
+    #         latest_version = 0
+    #         if existing_boq_budgeting_versions:
+    #             latest_version = existing_boq_budgeting_versions.last().version_no
+    #             BOQBudgetVersion.objects.create(
+    #                 budget_header=instance,
+    #                 version_no = latest_version + 1,
+    #                 created_by = EmployeeModelSnapshot.objects.get(employee_id=payload['created_by'])
+    #             )
+    #         else:
+    #             BOQBudgetVersion.objects.create(
+    #                 budget_header=instance,
+    #                 version_no = latest_version + 1,
+    #                 created_by = EmployeeModelSnapshot.objects.get(employee_id=payload['created_by'])
+    #             )
+    #     except Exception:
+    #         raise
+
     @transaction.atomic
     def update_boq_budgeting_header(self, boq_budgeting_header, payload):
         """Update an existing boq budgeting header"""

@@ -1,0 +1,220 @@
+from rest_framework import viewsets
+from rest_framework import status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
+from system_manager.error_flattener import flatten_error
+from authentication.permissions import IsAuthenticated
+from authentication.user_handler import UserHandler
+from permission_manager.decorators import require_hrm_permission
+from .utils import BOQBudgetingLineUtils
+from ..models import BOQBudgetingLine,BOQBudgetingHeader,BOQBudgetVersion
+from django.db import DatabaseError
+from audit.utils import get_model_class_history
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _flatten_django_validation_error(e):
+    """Flatten Django validation errors into a readable string"""
+    if hasattr(e, "message_dict") and e.message_dict:
+        parts = []
+        for field, msgs in e.message_dict.items():
+            joined = "; ".join(str(m) for m in msgs)
+            parts.append(f"{field}: {joined}")
+        return " | ".join(parts)
+    if hasattr(e, "messages"):
+        return " ".join(str(m) for m in e.messages)
+    return str(e)
+
+class BOQBudgetingLineViewSet(viewsets.ViewSet):
+    """ViewSet for BOQBudgetingLine CRUD operations"""
+    
+    @property
+    def boq_budgeting_line_utils(self):
+        return BOQBudgetingLineUtils(self.request)
+    
+    @property
+    def user_handler(self):
+        return UserHandler(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='fetch-boq-budgeting-line', permission_classes=[IsAuthenticated])
+    def fetch_boq_budgeting_line(self, request):
+        """Fetch all boq budgeting lines for boq budgeting header"""
+        try:
+            boq_budgeting_header_id = request.query_params.get('boq_budgeting_header_id')
+            version_id = request.query_params.get('version_id')
+            if not boq_budgeting_header_id:
+                return Response({'error':'BOQ Budgeting Header ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+            boq_budgeting_header = BOQBudgetingHeader.objects.get(id=boq_budgeting_header_id)
+            version = None
+            if version_id:
+                version = BOQBudgetVersion.objects.get(id=version_id)
+            data = self.boq_budgeting_line_utils.fetch_boq_budgeting_line(boq_budgeting_header,version)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception:
+            logger.error("Unexpected error while fetching boq budgeting line", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while fetching boq budgeting line"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['GET'], url_path='get-boq-budgeting-line', permission_classes=[IsAuthenticated])
+    def get_boq_budgeting_line_detail(self, request, pk):
+        """Get detailed information about a specific boq budgeting line"""
+        try:
+            data = self.boq_budgeting_line_utils.get_boq_budgeting_line_detail(pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception:
+            logger.error(f"Error fetching boq budgeting line with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching boq budgeting line with ID: {pk}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=False, methods=['POST'], url_path='create-boq-budgeting-line', permission_classes=[IsAuthenticated])
+    def create_boq_budgeting_line(self, request):
+        """Create a new boq budgeting line"""
+        try:
+            payload = request.data.copy()
+            data = self.boq_budgeting_line_utils.create_boq_budgeting_line(payload)
+            return Response(data, status=STATUS.HTTP_201_CREATED)
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting line create request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except DjangoValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting line data. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error("Unexpected error while creating boq budgeting line", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while creating boq budgeting line"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-budgeting-line', permission_classes=[IsAuthenticated])
+    def update_boq_budgeting_line(self, request, pk):
+        """Update an existing boq budgeting line """
+        try:
+            boq_budgeting_line = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','unit').get(pk=pk)
+            payload = request.data.copy()
+            
+            is_updated, message, data = self.boq_budgeting_line_utils.update_boq_budgeing_line(boq_budgeting_line, payload)
+            
+            if is_updated:
+                return Response(data, status=STATUS.HTTP_200_OK)
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingLine.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Line not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting line update request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Error updating boq budgeting line with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while updating boq budgeting line"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True, methods=['DELETE'], url_path='delete-boq-budgeting-line', permission_classes=[IsAuthenticated])
+    def delete_boq_budgeting_line(self, request, pk):
+        """Delete a boq budgeting line"""
+        try:
+            boq_budgeting_line = BOQBudgetingLine.objects.get(pk=pk)
+            is_deleted, message = self.boq_budgeting_line_utils.delete_boq_budgeting_line(boq_budgeting_line)
+            
+            if is_deleted:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingLine.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Line not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error deleting BOQ Budgeting Line with ID: {pk}.\n{e}", exc_info=True)
+            return Response(
+                {'error': f"Error deleting BOQ Budgeting Line. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        
+    @action(detail=True,methods=['GET'],url_path='get-boq-budgeting-line-history', permission_classes=[IsAuthenticated])
+    def get_boq_budgeting_line_history(self, request, pk=None):
+        try:
+            history = self.boq_budgeting_line_utils.get_boq_budgeting_line_history(pk=pk)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except BOQBudgetingLine.DoesNotExist:
+            logger.warning(f"BOQ Budgeting Line with ID {pk} does not exist.")
+            return Response(
+                {"error": f"BOQ Budgeting Line with ID {pk} does not exist."},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get BOQ Budgeting Line history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching BOQ Budgeting Line history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get BOQ Budgeting Line history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False,methods=['GET'],url_path='get-boq-budgeting-line-model-history', permission_classes=[IsAuthenticated])
+    def get_boq_budgeting_line_model_history(self,request):
+        try:
+            boq_budgeting_line_model_history = get_model_class_history(BOQBudgetingLine)
+            return Response(boq_budgeting_line_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get BOQ Budgeting Line model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching BOQ Budgeting Line model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting BOQ Budgeting Line model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
