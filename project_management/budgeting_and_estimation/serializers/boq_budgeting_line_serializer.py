@@ -116,6 +116,13 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
         if value < 0:
             raise serializers.ValidationError("Consumption cannot be negative")
         return value
+    
+    def validate(self, attrs):
+        boq_budgeting_header = attrs.get('boq_budgeting_header')
+        version_id = attrs.get('version_id')
+        if boq_budgeting_header != version_id.budget_header:
+            raise serializers.ValidationError("BOQ Budgeting Header does not match with its version number")
+        return attrs
 
 ############################## BOQBudgetingLine Update Serializer ###############################
 class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):

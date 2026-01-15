@@ -85,6 +85,7 @@ class BOQBudgetingHeaderUtils:
             serializer = BOQBudgetingHeaderCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            self.create_boq_budget_version(payload,instance)
             
             # Log audit action
             self.audit_logger.log_action(
@@ -99,28 +100,21 @@ class BOQBudgetingHeaderUtils:
         except Exception:
             raise
 
-    # @transaction.atomic
-    # def create_boq_budget_version(self,payload,instance: BOQBudgetingHeader):
-    #     from ..models import BOQBudgetVersion
-    #     from snapshot.models import EmployeeModelSnapshot
-    #     try:
-    #         existing_boq_budgeting_versions = BOQBudgetVersion.objects.filter(budget_header=instance)
-    #         latest_version = 0
-    #         if existing_boq_budgeting_versions:
-    #             latest_version = existing_boq_budgeting_versions.last().version_no
-    #             BOQBudgetVersion.objects.create(
-    #                 budget_header=instance,
-    #                 version_no = latest_version + 1,
-    #                 created_by = EmployeeModelSnapshot.objects.get(employee_id=payload['created_by'])
-    #             )
-    #         else:
-    #             BOQBudgetVersion.objects.create(
-    #                 budget_header=instance,
-    #                 version_no = latest_version + 1,
-    #                 created_by = EmployeeModelSnapshot.objects.get(employee_id=payload['created_by'])
-    #             )
-    #     except Exception:
-    #         raise
+    @transaction.atomic
+    def create_boq_budget_version(self,payload,instance: BOQBudgetingHeader):
+        from ..models import BOQBudgetVersion
+        from snapshot.models import EmployeeModelSnapshot
+        try:
+            existing_boq_budgeting_headers = BOQBudgetingHeader.objects.filter(boq_header=instance.boq_header,status='draft').exclude(pk=instance.pk)
+            if existing_boq_budgeting_headers.exists():
+                raise ValidationError("BOQ Budgeting Header already exists with Draft status")
+            BOQBudgetVersion.objects.create(
+                budget_header=instance,
+                version_no = 1,
+                created_by = EmployeeModelSnapshot.objects.get(employee_id=payload['created_by'])
+            )
+        except Exception:
+            raise
 
     @transaction.atomic
     def update_boq_budgeting_header(self, boq_budgeting_header, payload):
