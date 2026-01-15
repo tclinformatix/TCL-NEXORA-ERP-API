@@ -9,7 +9,6 @@ class BOQBudgetingHeader(models.Model):
     BOQ_BUDGETING_STATUS_CHOICES=(
         ('draft', 'Draft'), #all edit
         ('submitted','Submitted'), #view only here and after
-        ('pending','Pending'),
         ('approved', 'Approved'),
         ('rejected','Rejected'),
         ('deleted','Deleted')

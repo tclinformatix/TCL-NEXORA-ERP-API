@@ -8,6 +8,10 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
+from system_manager.utils import SystemManager
+from system_manager.signatory_layer.models import ERPSignatoryEngine
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from ..models import BOQBudgetVersion
 
 import logging
 logger = logging.getLogger(__name__)
@@ -18,6 +22,7 @@ class BOQBudgetingHeaderUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
 
     @property
     def user_handler(self):
@@ -137,6 +142,37 @@ class BOQBudgetingHeaderUtils:
             )
             
             return True, "BOQ Budgeting Header updated successfully.", BOQBudgetingHeaderDetailSerializer(instance).data
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def post_for_approval(self,boq_budgeting_header_version: BOQBudgetVersion):
+        """Post for signatory approval"""
+        try:
+            model = SystemManager._get_content_type("BOQBudgetVersion")
+            signatory_engine_pk = ERPSignatoryEngine.objects.get(company=boq_budgeting_header_version.budget_header.boq_header.project.project_type.company,task_content_type=model).pk
+            payload = {
+                "engine_pk":signatory_engine_pk,
+                "task_object_id":boq_budgeting_header_version.pk,
+                "model_name":"BOQBudgetVersion"
+            }
+            self.erp_signatory_approval_utils.create_approvals_for_task(payload)
+            boq_budgeting_header_version.budget_header.status = 'submitted'
+            boq_budgeting_header_version.save()
+            return True, "BOQ Budgeting Header submitted for approval"
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def request_for_edit(self,boq_budgeting_header: BOQBudgetingHeader):
+        """Request for new approval"""
+        try:
+            if boq_budgeting_header.status not in ['approved','rejected']:
+                raise ValidationError("Cannot apply for re-approval as not in approval status")
         except ValidationError:
             raise
         except Exception:
