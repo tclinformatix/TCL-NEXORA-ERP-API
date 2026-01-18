@@ -9,7 +9,7 @@ from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 from .utils import BOQBudgetingHeaderUtils
-from ..models import BOQBudgetingHeader
+from ..models import BOQBudgetingHeader,BOQBudgetVersion
 from django.db import DatabaseError
 from audit.utils import get_model_class_history
 
@@ -138,6 +138,70 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
             return Response(
                 {'error': "Unexpected error occurred while updating boq budgeting header"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True, methods=['POST'], url_path='submit-for-approval', permission_classes=[IsAuthenticated])
+    def submit_for_approval(self,request,pk=None):
+        """Post for approval for a BOQ Budgeting Header"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            latest_version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            
+            is_updated, message, data = self.boq_budgeting_header_utils.submit_for_approval(latest_version)
+            if is_updated:
+                return Response(data, status=STATUS.HTTP_200_OK)
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingHeader.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting header submit request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while submitting boq budgeting header"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True, methods=['POST'], url_path='unsubmit-for-approval', permission_classes=[IsAuthenticated])
+    def unsubmit_for_approval(self,request,pk=None):
+        """Unsubmit for approval for a BOQ Budgeting Header only if in no one approves it"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            latest_version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            
+            is_unsubmitted, message, data = self.boq_budgeting_header_utils.unsubmit_for_approval(latest_version)
+            if is_unsubmitted:
+                return Response(data, status=STATUS.HTTP_200_OK)
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingHeader.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting header unsubmit request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while unsubmitting boq budgeting header"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

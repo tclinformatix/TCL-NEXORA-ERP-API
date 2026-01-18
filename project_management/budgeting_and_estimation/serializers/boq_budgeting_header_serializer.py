@@ -96,6 +96,12 @@ class BOQBudgetingHeaderUpdateSerializer(serializers.ModelSerializer):
         if not value or not value.strip():
             raise serializers.ValidationError("Title cannot be empty.")
         return value.strip()
+    
+    def validate(self, attrs):
+
+        if self.instance.status != 'draft':
+            raise serializers.ValidationError(f"BOQ Budgeting Header cannot be edited as not in Draft Status.")
+        return attrs
 
 
     

@@ -687,17 +687,17 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
     status_badge.short_description = 'Status'
     
     def versions_count(self, obj):
-        count = obj.boqbudgetversion_set.count()
+        count = obj.boq_budget_versions.count()
         return format_html('<strong>{}</strong>', count)
     versions_count.short_description = 'Versions'
     
     def lines_count(self, obj):
-        count = obj.boqbudgetingline_set.count()
+        count = obj.boq_budgeting_header.count()
         return format_html('<strong>{}</strong>', count)
     lines_count.short_description = 'Lines'
     
     def total_planned_cost(self, obj):
-        total = obj.boqbudgetingline_set.aggregate(total=Sum('planned_cost'))['total'] or 0
+        total = obj.boq_budgeting_header.aggregate(total=Sum('planned_cost'))['total'] or 0
         formatted_total = f'৳ {total:,.2f}'
         return format_html('<strong>{}</strong>', formatted_total)
     total_planned_cost.short_description = 'Total Cost'
@@ -737,7 +737,7 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
             'boq_header',
             'boq_header__project',
             'created_by'
-        ).prefetch_related('boqbudgetversion_set', 'boqbudgetingline_set')
+        ).prefetch_related('boq_budget_versions', 'boq_budgeting_header')
 
 
 # ==================== BOQ BUDGET VERSION ADMIN ====================

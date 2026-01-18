@@ -266,6 +266,7 @@ class ERPSignatoryApproval(models.Model):
 
     def reject(self, employee, comments=''):
         from django.utils import timezone
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         if not self.can_be_actioned_by(employee):
             raise ValidationError("Not Authorized To Reject Now.")
@@ -283,8 +284,7 @@ class ERPSignatoryApproval(models.Model):
             'comment': comments,
         })
         self.save()
-        
-        #notify user
+        ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(self.task_content_type,self.task_object_id)
 
     @staticmethod
     def create_approvals_for_task(task, engine,context):
@@ -429,6 +429,23 @@ class ERPSignatoryApproval(models.Model):
         last_approval.save()
         ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(content_type,str(task.pk))
         return last_approval
+    
+    @staticmethod
+    def delete_all_approvals(task):
+        try:
+            content_type = ContentType.objects.get_for_model(task)
+            approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(task.pk)
+            )
+            if any(approval.status == 'Approved' for approval in approvals):
+                return False, "Some Layers has already Approved"
+            approvals.delete()
+            return True, "All Layers Deleted"
+        except ContentType.DoesNotExist:
+            return False, "No Content Type Found"
+        except Exception:
+            return False, "Error while deleting all approval"
     
     @staticmethod
     def get_task_status(task):

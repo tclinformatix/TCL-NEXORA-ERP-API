@@ -122,6 +122,8 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
         version_id = attrs.get('version_id')
         if boq_budgeting_header != version_id.budget_header:
             raise serializers.ValidationError("BOQ Budgeting Header does not match with its version number")
+        if boq_budgeting_header.status != 'draft':
+            raise serializers.ValidationError("BOQ Budgeting Header not in Draft Status. Cannot not add now.")
         return attrs
 
 ############################## BOQBudgetingLine Update Serializer ###############################
@@ -172,5 +174,9 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Consumption cannot be negative")
         return value
 
+    def validate(self, attrs):
+        if self.instance.boq_budgeting_header.status in ['approved','rejected']:
+            raise serializers.ValidationError(f"BOQ Budgeting Header {self.instance.boq_budgeting_header.status}. Cannot not edit now.")
+        return attrs
 
     

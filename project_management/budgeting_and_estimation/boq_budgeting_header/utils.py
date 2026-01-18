@@ -9,9 +9,9 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from system_manager.utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine
+from system_manager.signatory_layer.models import ERPSignatoryEngine,ERPSignatoryApproval
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-from ..models import BOQBudgetVersion
+from ..models import BOQBudgetVersion,BOQBudgetingLine
 
 import logging
 logger = logging.getLogger(__name__)
@@ -148,20 +148,57 @@ class BOQBudgetingHeaderUtils:
             raise
 
     @transaction.atomic
-    def post_for_approval(self,boq_budgeting_header_version: BOQBudgetVersion):
-        """Post for signatory approval"""
+    def submit_for_approval(self,boq_budgeting_header_version: BOQBudgetVersion):
+        """Submit for signatory approval"""
         try:
+            # Validation
+            returned_data = {}
+            boq_budgeting_header_line_items_count = BOQBudgetingLine.objects.filter(
+                    boq_budgeting_header=boq_budgeting_header_version.budget_header,
+                    version_id=boq_budgeting_header_version
+                ).count()
+            if boq_budgeting_header_line_items_count == 0:
+                return False,"BOQ Budgeting Header has no line items",returned_data 
+            
             model = SystemManager._get_content_type("BOQBudgetVersion")
             signatory_engine_pk = ERPSignatoryEngine.objects.get(company=boq_budgeting_header_version.budget_header.boq_header.project.project_type.company,task_content_type=model).pk
             payload = {
-                "engine_pk":signatory_engine_pk,
+                "signatory_engine_id":signatory_engine_pk,
                 "task_object_id":boq_budgeting_header_version.pk,
                 "model_name":"BOQBudgetVersion"
             }
             self.erp_signatory_approval_utils.create_approvals_for_task(payload)
             boq_budgeting_header_version.budget_header.status = 'submitted'
-            boq_budgeting_header_version.save()
-            return True, "BOQ Budgeting Header submitted for approval"
+            boq_budgeting_header_version.budget_header.save()
+            returned_data = {
+                "boq_budgeting_header_id": boq_budgeting_header_version.pk,
+                "boq_budgeting_version_number": boq_budgeting_header_version.version_no,
+                "approval_status": ERPSignatoryApproval.get_task_status(boq_budgeting_header_version)
+            }
+            return True, "BOQ Budgeting Header submitted for approval", returned_data 
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def unsubmit_for_approval(self,boq_budgeting_header_version: BOQBudgetVersion):
+        """UnSubmit for signatory approval"""
+        try:
+            # Validation
+            returned_data = {}
+            is_deleted, message = ERPSignatoryApproval.delete_all_approvals(boq_budgeting_header_version)
+            if is_deleted:
+                boq_budgeting_header_version.budget_header.status = 'draft'
+                boq_budgeting_header_version.budget_header.save()
+            returned_data = {
+                "boq_budgeting_header_id": boq_budgeting_header_version.pk,
+                "boq_budgeting_version_number": boq_budgeting_header_version.version_no,
+                "boq_budgeting_header_status": boq_budgeting_header_version.budget_header.status,
+                "is_unsubmitted":is_deleted,
+                "message":"BOQ Budgeting Header unsubmitted for approval" if is_deleted else "Some Layer has already Approved. Cannot Unsubmit Now."
+            }
+            return True, "BOQ Budgeting Header unsubmitted for approval", returned_data 
         except ValidationError:
             raise
         except Exception:
@@ -169,11 +206,45 @@ class BOQBudgetingHeaderUtils:
 
     @transaction.atomic
     def request_for_edit(self,boq_budgeting_header: BOQBudgetingHeader):
-        """Request for new approval"""
+        """Request for new approval after entire workfloq has been approved/rejected"""
         try:
             if boq_budgeting_header.status not in ['approved','rejected']:
-                raise ValidationError("Cannot apply for re-approval as not in approval status")
+                raise ValidationError("Cannot apply for re-approval as not in Approved or Rejected status")
         except ValidationError:
+            raise
+        except Exception:
+            raise
+    
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(boq_budget_version_id: BOQBudgetVersion):
+        """Worflow after BOQ Budgeting Header gets approved from signatories"""
+        try:
+            boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
+            boq_budget_header = boq_budget_version.budget_header
+            boq_budget_header.status = 'approved'
+            boq_budget_header.save()
+
+        except ValidationError:
+            raise
+        except BOQBudgetVersion.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(boq_budget_version_id: BOQBudgetVersion):
+        """Worflow after BOQ Budgeting Header gets rejected from signatories"""
+        try:
+            boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
+            boq_budget_header = boq_budget_version.budget_header
+            boq_budget_header.status = 'rejected'
+            boq_budget_header.save()
+            
+        except ValidationError:
+            raise
+        except BOQBudgetVersion.DoesNotExist:
             raise
         except Exception:
             raise

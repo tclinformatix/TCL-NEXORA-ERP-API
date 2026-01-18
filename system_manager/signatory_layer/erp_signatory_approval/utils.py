@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = 'ERP Signatory Approval'
 
+BOQ_BUDGET_VERSION = "boqbudgetversion"
+
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -264,7 +266,6 @@ class ERPSignatoryApprovalUtils:
             engine_pk = payload.get('signatory_engine_id')
             task_object_id = payload.get('task_object_id')
             model_name = payload.get('model_name')
-
             engine = ERPSignatoryEngine.objects.prefetch_related('layers__signatories').get(pk=engine_pk)
             content_type = SystemManager._get_content_type(model_name)
             
@@ -456,16 +457,29 @@ class ERPSignatoryApprovalUtils:
             raise
 
     @staticmethod
-    def post_signatory_approval_business_logic(task_content_type,task_object_id):
+    def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user
-        pass
+        if task_content_type.model == BOQ_BUDGET_VERSION:
+            #task object id here is id of boq budget version
+            from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
+            BOQBudgetingHeaderUtils.post_approval_logic(task_object_id)
+
+        #notify user
+        # notification_to_user_method()
     
     @staticmethod
-    def post_signatory_reject_business_logic(task_content_type,task_object_id):
+    def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user
         # usually use this for rejection where previously entirely approved, but now rejecting and 
         # need to do some logic changing after all
         # can add notify user here FIRST
-        pass
+
+        if task_content_type.model == BOQ_BUDGET_VERSION:
+            #task object id here is id of boq budget version
+            from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
+            BOQBudgetingHeaderUtils.post_rejection_logic(task_object_id)
+        
+        #notify user
+        # notification_to_user_method()
