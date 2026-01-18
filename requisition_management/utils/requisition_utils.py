@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
+from snapshot.models import EmployeeModelSnapshot
 from audit.utils import _format_field_name, _format_change_display
 from requisition_management.models import Requisition, RequisitionLineItem
 from requisition_management.serializers.requisition_serializers import (
@@ -42,7 +43,7 @@ class RequisitionUtils:
         """Get the current user's employee snapshot"""
         try:
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
-            employee = user_data.get('employee_snapshot')
+            employee = EmployeeModelSnapshot.objects.get(employee_id=user_data['user_id'])
             if not employee:
                 raise ValidationError("Employee snapshot not found for user.")
             return employee

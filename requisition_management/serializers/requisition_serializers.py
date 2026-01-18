@@ -137,19 +137,6 @@ class RequisitionCreateSerializer(serializers.ModelSerializer):
             'required_by_date', 'expected_delivery_date'
         ]
 
-    def validate(self, attrs):
-        # Validate from_store != to_store
-        from_store = attrs.get('from_store')
-        to_store = attrs.get('to_store')
-        
-        if from_store and to_store and from_store == to_store:
-            raise serializers.ValidationError({
-                'to_store': 'Destination warehouse must be different from source warehouse.'
-            })
-        
-        return attrs
-
-
 class RequisitionUpdateSerializer(serializers.ModelSerializer):
     """Serializer for updating an existing requisition"""
     
@@ -170,18 +157,6 @@ class RequisitionUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 f"Requisition with status '{instance.get_requisition_status_display()}' cannot be edited."
             )
-        
-        # Validate from_store != to_store
-        from_store = attrs.get('from_store', instance.from_store if instance else None)
-        to_store = attrs.get('to_store', instance.to_store if instance else None)
-        
-        if from_store and to_store and from_store == to_store:
-            raise serializers.ValidationError({
-                'to_store': 'Destination warehouse must be different from source warehouse.'
-            })
-        
-        return attrs
-
 
 class RequisitionMinimalSerializer(serializers.ModelSerializer):
     """Minimal serializer for dropdowns and references"""

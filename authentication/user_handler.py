@@ -101,7 +101,7 @@ class UserHandler:
         if user is None:
             return "Anonymous"
         
-        user_type = UserHandler.get_user_type(user)
+        user_type = UserHandler.get_user_type(user=user)
         
         if user_type == UserHandler.HRM_USER:
             # For HRM employees (EmployeeModelSnapshot)

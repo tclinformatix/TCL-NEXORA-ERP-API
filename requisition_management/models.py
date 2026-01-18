@@ -141,10 +141,12 @@ class Requisition(models.Model):
         """Validate requisition data"""
         errors = {}
         
-        # Validate from_store != to_store
-        if self.from_store and self.to_store:
-            if self.from_store == self.to_store:
-                errors['to_store'] = 'Destination warehouse must be different from source warehouse.'
+        project_of_requisition_cost_center=self.cost_center.cost_center_project
+        # check if the cost center belongs to the same project
+        if self.project and self.cost_center:
+            if self.project!=project_of_requisition_cost_center:
+                errors['cost_center']='Cost center can not belong to another project. Please select cost center of the requsition project'
+            
         
         # Validate required_by_date
         if self.required_by_date and self.created_at:
@@ -246,7 +248,7 @@ class Requisition(models.Model):
     
     def can_edit(self):
         """Check if requisition can be edited"""
-        return self.requisition_status in ['DRAFT', 'REJECTED']
+        return self.requisition_status in ['DRAFT']
     
     def can_delete(self):
         """Check if requisition can be deleted"""

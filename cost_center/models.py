@@ -1,5 +1,5 @@
 from django.db import models
-
+from project_management.models import Project
 from snapshot.models import *
 
 # Create your models here.
@@ -21,7 +21,8 @@ class CostCenterType(models.Model):
 class CostCenter(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4)
     cost_center_type=models.ForeignKey(CostCenterType,on_delete=models.SET_NULL,null=True,blank=True)
-    cost_center_location=models.ForeignKey(LocationModelSnapshot,on_delete=models.SET_NULL,null=True,blank=True)
+    cost_center_location=models.ForeignKey(LocationModelSnapshot,on_delete=models.SET_NULL,null=True,blank=True)    
+    cost_center_project=models.ForeignKey(Project,null=True,blank=True,on_delete=models.PROTECT)
     
     cost_center_name=models.CharField(null=False,blank=False,max_length=100)
     manager=models.ForeignKey(EmployeeModelSnapshot,on_delete=models.SET_NULL,null=True)
