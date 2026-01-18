@@ -64,6 +64,8 @@ INSTALLED_APPS = [
     
     'requisition_management',
     
+    'supplier_management',
+    
 ]
 
 AUTHENTICATION_BACKENDS = [
