@@ -146,7 +146,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
         """Post for approval for a BOQ Budgeting Header"""
         try:
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
-            latest_version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
             
             is_updated, message, data = self.boq_budgeting_header_utils.submit_for_approval(latest_version)
             if is_updated:
@@ -178,7 +178,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
         """Unsubmit for approval for a BOQ Budgeting Header only if in no one approves it"""
         try:
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
-            latest_version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
             
             is_unsubmitted, message, data = self.boq_budgeting_header_utils.unsubmit_for_approval(latest_version)
             if is_unsubmitted:
@@ -202,6 +202,73 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
             return Response(
                 {'error': "Unexpected error occurred while unsubmitting boq budgeting header"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True, methods=['GET'], url_path='can-resubmit-for-approval', permission_classes=[IsAuthenticated])
+    def can_resubmit_for_approval(self,request,pk=None):
+        """API to check if can user resubmit for approval"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            
+            can_resubmitted = self.boq_budgeting_header_utils.can_resubmit_for_approval(latest_version)
+            if can_resubmitted:
+                return Response({'can_resubmit': True}, status=STATUS.HTTP_200_OK)
+            return Response(
+                {'can_resubmit': False},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingHeader.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating whether boq budgeting header can be resubmit. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while checking if boq budgeting header can be resubmitted."},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True, methods=['POST'], url_path='resubmit-approval', permission_classes=[IsAuthenticated])
+    def resubmit_for_approval(self,request,pk=None):
+        """Resubmit for approval for a BOQ Budgeting Header only if previous one is approved or rejected"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+
+            if latest_version.version_status not in ['approved','rejected']:
+                return Response({'error':f"Cannot Resubmit as budget header of version {latest_version.version_no} is not approved/rejected"},status=STATUS.HTTP_400_BAD_REQUEST)
+            
+            is_resubmitted, message, data = self.boq_budgeting_header_utils.resubmit_for_approval(latest_version,boq_budgeting_header)
+            if is_resubmitted:
+                return Response(data, status=STATUS.HTTP_200_OK)
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingHeader.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating boq budgeting header resubmit request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Error resubmitting boq budgeting header with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while resubmitting boq budgeting header"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

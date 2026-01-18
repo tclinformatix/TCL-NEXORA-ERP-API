@@ -168,8 +168,11 @@ class BOQBudgetingHeaderUtils:
                 "model_name":"BOQBudgetVersion"
             }
             self.erp_signatory_approval_utils.create_approvals_for_task(payload)
-            boq_budgeting_header_version.budget_header.status = 'submitted'
-            boq_budgeting_header_version.budget_header.save()
+
+            if not BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header_version.budget_header).count() > 1:
+                boq_budgeting_header_version.budget_header.status = 'submitted'
+                boq_budgeting_header_version.budget_header.save()
+            
             returned_data = {
                 "boq_budgeting_header_id": boq_budgeting_header_version.pk,
                 "boq_budgeting_version_number": boq_budgeting_header_version.version_no,
@@ -205,25 +208,67 @@ class BOQBudgetingHeaderUtils:
             raise
 
     @transaction.atomic
-    def request_for_edit(self,boq_budgeting_header: BOQBudgetingHeader):
+    def resubmit_for_approval(self,latest_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
         """Request for new approval after entire workfloq has been approved/rejected"""
+        from snapshot.models import EmployeeModelSnapshot
         try:
-            if boq_budgeting_header.status not in ['approved','rejected']:
-                raise ValidationError("Cannot apply for re-approval as not in Approved or Rejected status")
+            laterst_version_number = latest_version.version_no
+            latest_version.version_status = 'revised'
+            latest_version.save()
+            user = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.username)
+            created_boq_version = BOQBudgetVersion.objects.create(
+                                budget_header = boq_budgeting_header,
+                                version_no = laterst_version_number+1,
+                                version_status='draft',
+                                created_by=user
+                            )
+            previous_line_items = BOQBudgetingLine.objects.filter(boq_budgeting_header=boq_budgeting_header,version_id=latest_version)
+            for item in previous_line_items:
+                BOQBudgetingLine.objects.create(
+                    boq_budgeting_header = boq_budgeting_header,
+                    version_id = created_boq_version,
+                    boq_item = item.boq_item,
+                    planned_quantity = item.planned_quantity,
+                    unit = item.unit,
+                    planned_rate = item.planned_rate,
+                    planned_cost = item.planned_cost,
+                    consumption = item.consumption,
+                )
+
+            return self.submit_for_approval(created_boq_version)
+            
         except ValidationError:
             raise
         except Exception:
             raise
-    
+
+    def can_resubmit_for_approval(self,boq_budget_version: BOQBudgetVersion):
+        """Checks if resubmitting is allowed"""
+        try:
+            if boq_budget_version.version_status in ['approved','rejected']:
+                return True
+            return False
+        except ValidationError:
+            return False
+        except Exception:
+            return False
+        
     @staticmethod
     @transaction.atomic
     def post_approval_logic(boq_budget_version_id: BOQBudgetVersion):
         """Worflow after BOQ Budgeting Header gets approved from signatories"""
         try:
             boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
+            boq_budget_version.version_status = 'approved'
+            boq_budget_version.save()
+
             boq_budget_header = boq_budget_version.budget_header
-            boq_budget_header.status = 'approved'
-            boq_budget_header.save()
+
+            if BOQBudgetVersion.objects.filter(budget_header=boq_budget_header).count() > 1:
+                pass
+            else:
+                boq_budget_header.status = 'approved'
+                boq_budget_header.save()
 
         except ValidationError:
             raise
@@ -238,9 +283,15 @@ class BOQBudgetingHeaderUtils:
         """Worflow after BOQ Budgeting Header gets rejected from signatories"""
         try:
             boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
+            boq_budget_version.version_status = 'rejected'
+            boq_budget_version.save()
+
             boq_budget_header = boq_budget_version.budget_header
-            boq_budget_header.status = 'rejected'
-            boq_budget_header.save()
+            if BOQBudgetVersion.objects.filter(budget_header=boq_budget_header).count() > 1:
+                pass
+            else:
+                boq_budget_header.status = 'rejected'
+                boq_budget_header.save()
             
         except ValidationError:
             raise

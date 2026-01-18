@@ -36,8 +36,19 @@ class BOQBudgetingHeader(models.Model):
         return f"{self.id}"
 
 class BOQBudgetVersion(models.Model):
+
+    BOQ_BUDGETING_VERSION_STATUS_CHOICES=(
+        ('draft', 'Draft'), #all edit
+        ('submitted','Submitted'), #view only here and after
+        ('approved', 'Approved'),
+        ('rejected','Rejected'),
+        ('deleted','Deleted'),
+        ('revised','Revised')
+    )
+
     budget_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.CASCADE,related_name='boq_budget_versions')
     version_no=models.IntegerField(null=False,blank=False,default=1)
+    version_status = models.CharField(choices=BOQ_BUDGETING_VERSION_STATUS_CHOICES, max_length=15,default='draft')
     description=models.TextField(null=True,blank=True)
     
     created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
@@ -50,14 +61,6 @@ class BOQBudgetVersion(models.Model):
     def __str__(self):
         return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header.pk}"
 
-    def save(self, *args, **kwargs):
-        """Auto-generate version number"""
-        try:
-            last_version = BOQBudgetVersion.objects.filter(budget_header=self.budget_header).last().version_no
-        except:
-            last_version = 1
-        self.version_no = last_version
-        super().save(*args, **kwargs)
 
 # TODO: DO Implement Multiple Signatory Layer Approval Process
 class BOQBudgetingLine(models.Model):

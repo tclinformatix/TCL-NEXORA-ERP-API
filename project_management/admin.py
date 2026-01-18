@@ -586,7 +586,7 @@ class BOQBudgetVersionInline(admin.TabularInline):
     """Inline for Budget Versions"""
     model = BOQBudgetVersion
     extra = 0
-    fields = ['version_no', 'description', 'created_by', 'created_at']
+    fields = ['version_status','version_no', 'description', 'created_by', 'created_at']
     readonly_fields = ['created_at']
 
 
@@ -746,18 +746,17 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
 class BOQBudgetVersionAdmin(admin.ModelAdmin):
     """Admin for Budget Version"""
     
-    list_display = ['id', 'budget_header_link', 'version_no', 'description_short', 'created_by_name', 'created_at']
+    list_display = ['id', 'budget_header_link', 'version_status','version_no', 'description_short', 'created_by_name', 'created_at']
     list_filter = ['version_no', 'created_at', ('budget_header', admin.RelatedOnlyFieldListFilter)]
-    search_fields = ['budget_header__title', 'description']
+    search_fields = ['budget_header__id','budget_header__title', 'description']
     ordering = ['-created_at', '-version_no']
     readonly_fields = ['created_at']
     
     def budget_header_link(self, obj):
         if obj.budget_header:
-            url = reverse('admin:boq_budgeting_boqbudgetingheader_change', args=[obj.budget_header.pk])
+            url = reverse('admin:budgeting_and_estimation_boqbudgetingheader_change', args=[obj.budget_header.pk])
             return format_html('<a href="{}">{}</a>', url, str(obj.budget_header.id)[:8] + '...')
         return '-'
-    budget_header_link.short_description = 'Budget'
     
     def description_short(self, obj):
         if obj.description and len(obj.description) > 50:
@@ -799,7 +798,7 @@ class BOQBudgetingLineAdmin(admin.ModelAdmin):
         ('boq_item', admin.RelatedOnlyFieldListFilter),
     ]
     
-    search_fields = ['boq_item__name', 'boq_budgeting_header__title']
+    search_fields = ['boq_budgeting_header__id','boq_item__name', 'boq_budgeting_header__title']
     ordering = ['-boq_item__sub_category__category__category_priority']
     readonly_fields = ['id']
     autocomplete_fields = ['boq_item']
