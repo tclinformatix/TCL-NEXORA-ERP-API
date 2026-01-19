@@ -49,7 +49,10 @@ INSTALLED_APPS = [
     'authentication',
     'cost_center',
     'snapshot',
+    
     'accounting',
+    'accounting.bank_management',
+    
     'business_company',
     'sync_consumer',
     

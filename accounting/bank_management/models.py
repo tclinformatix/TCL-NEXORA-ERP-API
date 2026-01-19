@@ -1,0 +1,59 @@
+import uuid
+from django.db import models
+from authentication.models import ERPUserModel
+from snapshot.models import CompanyModelSnapShot
+
+class Bank(models.Model):
+    id=models.UUIDField(null=False,blank=False,default=uuid.uuid4,primary_key=True)
+    company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
+    
+    name=models.CharField(null=False,blank=False,max_length=100)
+    short_name=models.CharField(null=False,blank=False,max_length=20)
+    
+    created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
+    created_by=models.ForeignKey(ERPUserModel,null=False,blank=False,on_delete=models.PROTECT)
+    
+    class Meta:
+        verbose_name='Bank'
+        verbose_name_plural='Banks'
+        ordering=['-created_at']
+    
+    def __str__(self):
+        return f"Bank: {self.name} | Company: {self.company.company_name}"
+
+class BankAccount(models.Model):
+    
+    ACCOUNT_TYPE_CHOICES=(
+        ('current_account','Current Account'),
+        ('checking_account','Checking Account'),
+        ('savings_account','Savings Account'),
+        ('salary_account','Salary Account'),
+        ('fdr_account','FDR Account'),
+        ('merchant_account','Merchant Account'),
+        ('awca','Al-Wadeeah Current Account (AWCA)'),
+        ('snd','Special/Short Notice Deposit Account (SND)')
+        
+    )
+    
+    id=models.UUIDField(null=False,blank=False,default=uuid.uuid4,primary_key=True)
+    bank=models.ForeignKey(Bank,null=False,blank=False,on_delete=models.PROTECT)
+    
+    branch_name=models.CharField(null=False,blank=False,max_length=100)
+    account_number=models.CharField(null=False,blank=False,max_length=35)
+    account_type=models.CharField(choices=ACCOUNT_TYPE_CHOICES,null=False,blank=False,default='current_account')
+    
+    address=models.TextField(null=False,blank=False)
+    city=models.CharField(null=False,blank=False,max_length=50)
+    zip_code=models.CharField(null=False,blank=False,max_length=50)
+    
+    created_at=models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        verbose_name='Bank Account'
+        verbose_name_plural='Bank Accounts'
+        ordering=['-created_at']
+    
+    def __str__(self):
+        return f"Bank Account: {self.account_type.get_account_type_status_display()} - {self.account_number} - Branch: {self.branch_name} | Company: {self.bank.company.company_name}"
+            
+            
