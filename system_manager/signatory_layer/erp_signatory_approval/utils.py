@@ -82,6 +82,22 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
+    def fetch_employee_override_approvals(self, task_content_type_id, task_object_id):
+        """Fetch all approvals for a specific task"""
+        try:
+            employee = self.request.user.employee_id
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
+            content_type = ContentType.objects.get(pk=task_content_type_id)
+
+            task = content_type.get_object_for_this_type(pk=task_object_id)
+            engine = ERPSignatoryEngine.objects.get(task_content_type=content_type,company__reference_id=employee.company_reference_id)
+
+            queryset = self.get_lower_layer_approvals_for_a_task(task,engine)
+            serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
+            return serializer.data
+        except Exception:
+            raise
+
     def fetch_approvals_for_employee_based_on_status(self,status,filters=None,):
         """Fetch approvals where employee is an approver"""
         try:
@@ -319,12 +335,25 @@ class ERPSignatoryApprovalUtils:
             employee = self.request.user.employee_id
             employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
             approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
+            approval_allowed = approval.can_be_actioned_by(employee)
             
             return {
-                'can_action': approval.can_be_actioned_by(employee)
+                'can_action': approval_allowed[0],
+                'message':approval_allowed[1]
             }
         except ERPSignatoryApproval.DoesNotExist:
             raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
+        except Exception:
+            raise
+
+    def get_lower_layer_approvals_for_a_task(self,task,engine: ERPSignatoryEngine):
+        """Returns the approvals of lower sequence than the current employees for a task"""
+        try:
+            employee = self.request.user.employee_id
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
+            if engine.allow_roles_to_override:
+                return ERPSignatoryApproval.get_pending_approvals_below_employee(employee,task)
+            return []
         except Exception:
             raise
 
@@ -483,3 +512,10 @@ class ERPSignatoryApprovalUtils:
         
         #notify user
         # notification_to_user_method()
+
+    @staticmethod
+    def get_main_status(task_content_type: ContentType,task_object_id):
+
+        if task_content_type.model == BOQ_BUDGET_VERSION:
+            from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
+            return BOQBudgetingHeaderUtils.get_status_of_boq_budget_version(task_object_id)

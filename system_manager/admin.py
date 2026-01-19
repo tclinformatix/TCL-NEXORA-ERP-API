@@ -31,11 +31,11 @@ class ERPSignatoryLayerInline(admin.TabularInline):
         return 0
     get_signatories_count.short_description = 'Signatories'
 
-
 @admin.register(ERPSignatoryEngine)
 class ERPSignatoryEngineAdmin(admin.ModelAdmin):
     list_display = [
         'id', 'name', 'company', 'location', 'get_task_model', 
+        'allow_time_limit', 'time_limit', 'allow_roles_to_override', 'allow_project_manager_override',
         'is_active', 'allow_project_manager_first_signatory', 
         'get_layers_count', 'created_at'
     ]
@@ -58,21 +58,58 @@ class ERPSignatoryEngineAdmin(admin.ModelAdmin):
     
     fieldsets = (
         ('Basic Information', {
-            'fields': ('name', 'description', 'is_active')
+            'fields': ('name', 'description', 'is_active'),
+            'description': (
+                'Configure the basic identity of this signatory engine. '
+                'The <b>name</b> helps identify this engine in lists. '
+                'Use <b>description</b> for internal notes. '
+                'Toggle <b>is_active</b> to enable or disable this engine without deleting it.'
+            )
         }),
         ('Company & Location', {
-            'fields': ('company', 'location')
-        }),
-        ('Task Configuration', {
-            'fields': ('task_content_type',)
+            'fields': ('company', 'location'),
+            'description': (
+                'Define the organizational scope for this signatory engine. '
+                '<b>Company</b> is required and determines which company this engine belongs to. '
+                '<b>Location</b> is optional — leave blank to apply company-wide, '
+                'or select a specific location to restrict this engine to that branch only.'
+            )
         }),
         ('Signatory Options', {
             'fields': ('allow_project_manager_first_signatory',),
             'description': 'Configure role-based approval options'
         }),
+        ('Task Configuration', {
+            'fields': ('task_content_type',),
+            'description': (
+                'Select the <b>Task Model</b> (content type) that this signatory engine will handle. '
+                'This determines which type of tasks/documents will use this approval workflow. '
+                'Each combination of Company + Location + Task Model must be unique.'
+            )
+        }),
+        ('Time Limit Settings', {
+            'fields': ('allow_time_limit', 'time_limit'),
+            'classes': ('collapse',),
+            'description': (
+                'Configure time-based restrictions for approval decisions. '
+                'Enable <b>Allow Time Limit</b> to enforce a deadline for signatories to change their decision. '
+                '<b>Time Limit</b> specifies the duration (e.g., "1 00:00:00" for 1 day, "0 02:00:00" for 2 hours), "0 00:00:45" for 45s '
+                'after which a signatory can no longer modify their approval/rejection.'
+            )
+        }),
+        ('Role Override Settings', {
+            'fields': ('allow_roles_to_override', 'allow_project_manager_override'),
+            'description': (
+                '<b>Allow Roles to Override:</b> When enabled, higher-level roles can override '
+                'pending statuses of lower levels.<br><br>'
+                '<b>Allow Project Manager Override:</b> When enabled, the Project Manager can override '
+                'any signatory decision, even if they are not the first signatory.<br><br>'
+            )
+        }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),
-            'classes': ('collapse',)
+            'classes': ('collapse',),
+            'description': 'System-generated timestamps. These fields are read-only.'
         }),
     )
 
@@ -90,7 +127,7 @@ class ERPSignatoryEngineAdmin(admin.ModelAdmin):
 @admin.register(ERPSignatoryLayer)
 class ERPSignatoryLayerAdmin(admin.ModelAdmin):
     list_display = [
-        'id', 'engine', 'layer_number', 'name', 
+        'id', 'engine', 'layer_number', 'name', 'can_override',
         'get_signatories_count', 'get_signatories_list', 'created_at'
     ]
     list_filter = [
@@ -115,7 +152,7 @@ class ERPSignatoryLayerAdmin(admin.ModelAdmin):
             'fields': ('engine', 'layer_number', 'name')
         }),
         ('Signatories', {
-            'fields': ('signatories', 'get_signatories_display')
+            'fields': ('signatories', 'get_signatories_display','can_override')
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),
@@ -247,3 +284,15 @@ class ERPSignatoryApprovalAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return request.user.is_superuser  
+
+
+@admin.register(ContentType)
+class ContentTypeAdmin(admin.ModelAdmin):
+    list_display = ['id', 'app_label', 'model', 'get_full_name']
+    list_filter = ['app_label']
+    search_fields = ['app_label', 'model']
+    ordering = ['app_label', 'model']
+    
+    def get_full_name(self, obj):
+        return f"{obj.app_label}.{obj.model}"
+    get_full_name.short_description = 'Full Name'

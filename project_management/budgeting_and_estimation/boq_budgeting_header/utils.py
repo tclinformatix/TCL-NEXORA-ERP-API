@@ -300,6 +300,20 @@ class BOQBudgetingHeaderUtils:
         except Exception:
             raise
 
+    @staticmethod
+    def get_status_of_boq_budget_version(boq_budget_version_id: BOQBudgetVersion):
+        try:
+            boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
+            print("inner most")
+            print(boq_budget_version.version_status)
+            return boq_budget_version.version_status
+        except ValidationError:
+            raise
+        except BOQBudgetVersion.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
     @transaction.atomic
     def delete_boq_budgeting_header(self, boq_budgeting_header: BOQBudgetingHeader):
         """Delete a boq header, i.e change status to 'Deleted' """
