@@ -76,6 +76,7 @@ class BOQBudgetingLine(models.Model):
     planned_cost=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
     
     consumption=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
+    created_at = models.DateTimeField(null=False,blank=False,auto_now_add=True)
     
     class Meta:
         verbose_name="BOQ Budgeting Line"
