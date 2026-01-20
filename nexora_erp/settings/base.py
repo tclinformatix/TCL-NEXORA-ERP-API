@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     
     'accounting',
     'accounting.bank_management',
+    'accounting.cheque_management',
     
     'business_company',
     'sync_consumer',
