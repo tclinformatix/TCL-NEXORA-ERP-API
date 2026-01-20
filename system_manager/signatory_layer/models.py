@@ -5,6 +5,7 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot, EmployeeModelSnapshot
 
 
+
 class ERPSignatoryEngine(models.Model):
 
     company = models.ForeignKey(
@@ -30,9 +31,19 @@ class ERPSignatoryEngine(models.Model):
     name = models.CharField(max_length=255, blank=True)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+
+    # time frame for each approval to change decision
+    allow_time_limit = models.BooleanField(default=False)
+    time_limit = models.DurationField(null=True,blank=True)
     
     # Configurable options which can be added for more
     allow_project_manager_first_signatory = models.BooleanField(default=False)
+
+    # settings for roles to override lower roles
+    allow_roles_to_override = models.BooleanField(default=False)
+
+    # Configurable options for project manager to allow override if not first
+    allow_project_manager_override = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -67,6 +78,7 @@ class ERPSignatoryLayer(models.Model):
         EmployeeModelSnapshot,
         related_name='signatory_layers'
     )
+    can_override = models.BooleanField(default=False)
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -124,6 +136,23 @@ class ERPSignatoryLayer(models.Model):
         self.validate_signatories_unique(employees)
         self.signatories.set(employees)
 
+    @staticmethod
+    def get_employee_layer(employee, engine):
+        """
+        Get the layer in which an employee is assigned for a given engine.
+        
+        Args:
+            employee: The EmployeeModelSnapshot instance
+            engine: The ERPSignatoryEngine instance
+            
+        Returns:
+            ERPSignatoryLayer instance if found, None otherwise
+        """
+        return ERPSignatoryLayer.objects.filter(
+            engine=engine,
+            signatories__employee_id=employee.employee_id
+        ).first()
+
 
 class ERPSignatoryApproval(models.Model):
     APPROVAL_STATUS_CHOICES = [
@@ -155,13 +184,147 @@ class ERPSignatoryApproval(models.Model):
     class Meta:
         ordering = ['sequence']
 
+    def _get_engine(self):
+        if self.layer:
+            return self.layer.engine
+        try:
+            return ERPSignatoryEngine.objects.filter(
+                task_content_type=self.task_content_type
+            ).first()
+        except:
+            return None
+
     def can_be_actioned_by(self, employee):
+        from django.utils import timezone
+        engine = self._get_engine()
+        if not engine:
+            return False, "No signatory engine found for this task."
+        
+        if self.status in ['Approved', 'Rejected'] and self.action_by:
+            if self.action_by.employee_id == employee.employee_id:
+                if engine.allow_time_limit and engine.time_limit:
+                    time_elapsed = timezone.now() - self.action_at
+                    if time_elapsed > engine.time_limit:
+                        return False, "Time limit to change decision has expired."
+                    
+                    # Check if next layer has acted
+                    if not self._is_next_layer_acted():
+                        return True, "Authorized to change decision within time limit."
+                    else:
+                        return False, "Cannot change decision. Next layer has already acted."
+                return False, f"Approval is already {self.status}."
+            return False, f"Approval is already {self.status}."
+        
+        # Check override capability for lower approvals (must approve in ascending order)
+        if engine.allow_roles_to_override and self.status == 'Pending':
+            employee_layer = ERPSignatoryLayer.get_employee_layer(employee, engine)
+            if employee_layer and employee_layer.can_override:
+                # Get employee's own approval sequence
+                employee_approval = ERPSignatoryApproval.objects.filter(
+                    task_content_type=self.task_content_type,
+                    task_object_id=self.task_object_id,
+                    role_approvers__employee_id=employee.employee_id
+                ).order_by('sequence').first()
+                
+                if employee_approval and self.sequence < employee_approval.sequence:
+                    # Must approve in ascending order - only allow if this is the first pending below employee
+                    first_pending_below = ERPSignatoryApproval.objects.filter(
+                        task_content_type=self.task_content_type,
+                        task_object_id=self.task_object_id,
+                        sequence__lt=employee_approval.sequence,
+                        status='Pending'
+                    ).order_by('sequence').first()
+                    
+                    if first_pending_below and first_pending_below.pk == self.pk:
+                        return True, "Authorized via override permission."
+                    elif first_pending_below:
+                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one."
+        
+        # Normal approval flow
         if self.status != 'Pending':
-            return False
+            return False, f"Approval is already {self.status}."
+        
         if not self.is_previous_approved():
+            return False, "Previous approval layer is not yet approved."
+        
+        is_approver = self.role_approvers.filter(employee_id=employee.employee_id).exists()
+        if not is_approver:
+            return False, "You are not an assigned approver for this layer."
+        
+        return True, "Authorized to approve."
+    
+    def _is_next_layer_acted(self):
+        """Check if the immediate next layer has been acted upon (Approved/Rejected)."""
+        next_sequence = ERPSignatoryApproval.objects.filter(
+            task_content_type=self.task_content_type,
+            task_object_id=self.task_object_id,
+            sequence__gt=self.sequence
+        ).order_by('sequence').values_list('sequence', flat=True).first()
+        
+        if next_sequence is None:
+            # This is the last layer, no next layer to check
             return False
         
-        return self.role_approvers.filter(employee_id=employee.employee_id).exists()
+        return ERPSignatoryApproval.objects.filter(
+            task_content_type=self.task_content_type,
+            task_object_id=self.task_object_id,
+            sequence=next_sequence,
+            status__in=['Approved', 'Rejected']
+        ).exists()
+    
+    def get_lower_approvals(self, status=None):
+
+        queryset = ERPSignatoryApproval.objects.filter(
+            task_content_type=self.task_content_type,
+            task_object_id=self.task_object_id,
+            sequence__lt=self.sequence
+        ).order_by('sequence')
+        
+        if status:
+            queryset = queryset.filter(status=status)
+        
+        return queryset.distinct()
+    
+    @staticmethod
+    def get_employee_approval(employee,task):
+        # Find the employee's approval sequence for this task
+        content_type = ContentType.objects.get_for_model(task)
+        employee_approval = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            role_approvers__employee_id=employee.employee_id
+        ).order_by('sequence').first()
+        return employee_approval
+    
+    @staticmethod
+    def get_pending_approvals_below_employee(employee, task):
+        """
+        Get pending approval entries below the employee's layer for a given task.
+        Does not include the employee's own layer.
+        
+        Args:
+            employee: The employee to check
+            task: The task object
+            
+        Returns:
+            QuerySet of pending ERPSignatoryApproval objects for layers below the employee's layer
+        """
+        content_type = ContentType.objects.get_for_model(task)
+        employee_approval = ERPSignatoryApproval.get_employee_approval(employee,task)
+        if not employee_approval:
+            return ERPSignatoryApproval.objects.none()
+        
+        employee_sequence = employee_approval.sequence
+        
+        # Get all pending approvals with lower sequence (excluding employee's own layer)
+        pending_below = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            sequence__lt=employee_sequence,
+            status='Pending'
+        ).order_by('sequence').distinct()
+        
+        return pending_below
     
     def is_previous_approved(self):
         prev_sequence = ERPSignatoryApproval.objects.filter(
@@ -214,28 +377,39 @@ class ERPSignatoryApproval(models.Model):
 
     def approve(self, employee, comments='',auto=False):
         from django.utils import timezone
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+        main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
+        if  main_status.lower() not in ['draft','pending']:
+            raise ValidationError(f"Already {main_status}")
         
-        if not self.can_be_actioned_by(employee):
-            raise ValidationError("Not Authorized To Approve Now.")
+        if self.status in ['Approved','Rejected']:
+            raise ValidationError(f"Already {self.status}")
         
+        can_action, message = self.can_be_actioned_by(employee)
+        if not can_action:
+            raise ValidationError(f"Not Authorized To Approve Now. {message}")
+        
+        previous_status = self.status
         self.status = 'Approved'
         self.action_by = employee
         self.action_at = timezone.now()
         self.comments = comments
-        self.meta_data.setdefault(f'{timezone.now()}', {}).update({
+        self.meta_data.setdefault(f'{timezone.now().isoformat()}', {}).update({
             'employee_id': employee.employee_id,
             'employee_name': employee.employee_full_name,
             'employee_company': employee.company_name,
-            'role_type':self.role_type,
-            'layer_number':self.sequence,
+            'role_type': self.role_type,
+            'layer_number': self.sequence,
             'comment': comments,
-            'auto':f"Auto Approved, as approved by other signatory in the same layer" if auto else "Not Auto Approved"
+            'auto': f"Auto Approved, as approved by other signatory in the same layer" if auto else "Not Auto Approved",
+            'changed_from': previous_status if previous_status != 'Pending' else None
         })
         self.save()
-        self._auto_approve_same_layer(employee)
+        if previous_status == 'Pending':
+            self._auto_approve_same_layer(employee)
         if self.all_layers_approved():
-            #notify users
-            pass
+            ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id)
         #self.notify_next_layer() # use method to notify next layers
 
     def _auto_approve_same_layer(self, approved_by):
@@ -265,10 +439,20 @@ class ERPSignatoryApproval(models.Model):
 
     def reject(self, employee, comments=''):
         from django.utils import timezone
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
-        if not self.can_be_actioned_by(employee):
-            raise ValidationError("Not Authorized To Reject Now.")
+        main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
+        if  main_status.lower() not in ['draft','pending']:
+            raise ValidationError(f"Already {main_status}")
         
+        if self.status == 'Rejected':
+            raise ValidationError(f"Already Rejected")
+        
+        can_action, message = self.can_be_actioned_by(employee)
+        if not can_action:
+            raise ValidationError(f"Not Authorized To Reject Now. {message}")
+                
+        previous_status = self.status
         self.status = 'Rejected'
         self.action_by = employee
         self.action_at = timezone.now()
@@ -277,13 +461,13 @@ class ERPSignatoryApproval(models.Model):
             'employee_id': employee.employee_id,
             'employee_name': employee.employee_full_name,
             'employee_company': employee.company_name,
-            'role_type':self.role_type,
-            'layer_number':self.sequence,
+            'role_type': self.role_type,
+            'layer_number': self.sequence,
             'comment': comments,
+            'changed_from': previous_status if previous_status != 'Pending' else None
         })
         self.save()
-        
-        #notify user
+        ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(self.task_content_type, self.task_object_id)
 
     @staticmethod
     def create_approvals_for_task(task, engine,context):
@@ -354,17 +538,25 @@ class ERPSignatoryApproval(models.Model):
     @classmethod
     def override_approve(cls, task, employee, comments=''):
         from django.utils import timezone
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         content_type = ContentType.objects.get_for_model(task)
         last_approval = cls.objects.filter(
             task_content_type=content_type,
             task_object_id=str(task.pk)
         ).order_by('-sequence').first()
-
         
         if not last_approval:
             raise ValidationError("No approvals found for this task.")
         
+        engine = last_approval._get_engine()
+
+        if last_approval.status in ['Approved', 'Rejected'] and last_approval.action_at:
+            if engine and engine.allow_time_limit and engine.time_limit:
+                time_elapsed = timezone.now() - last_approval.action_at
+                if time_elapsed > engine.time_limit:
+                    raise ValidationError("Time limit to override has expired.")
+                
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
         
@@ -386,13 +578,14 @@ class ERPSignatoryApproval(models.Model):
             'override_action': 'Approved',
         }
         last_approval.save()
-        
+        ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(content_type,str(task.pk))
         return last_approval
 
     @classmethod
     def override_reject(cls, task, employee, comments=''):
         """Override entire task to Rejected. Only last layer signatories can do this."""
         from django.utils import timezone
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         content_type = ContentType.objects.get_for_model(task)
         last_approval = cls.objects.filter(
@@ -402,6 +595,14 @@ class ERPSignatoryApproval(models.Model):
         
         if not last_approval:
             raise ValidationError("No approvals found for this task.")
+        
+        engine = last_approval._get_engine()
+
+        if last_approval.status in ['Approved', 'Rejected'] and last_approval.action_at:
+            if engine and engine.allow_time_limit and engine.time_limit:
+                time_elapsed = timezone.now() - last_approval.action_at
+                if time_elapsed > engine.time_limit:
+                    raise ValidationError("Time limit to override has expired.")
         
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
@@ -424,10 +625,25 @@ class ERPSignatoryApproval(models.Model):
             'override_action': 'Rejected',
         }
         last_approval.save()
-
-        #TODO: notify user
-        
+        ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(content_type,str(task.pk))
         return last_approval
+    
+    @staticmethod
+    def delete_all_approvals(task):
+        try:
+            content_type = ContentType.objects.get_for_model(task)
+            approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(task.pk)
+            )
+            if any(approval.status == 'Approved' for approval in approvals):
+                return False, "Some Layers has already Approved"
+            approvals.delete()
+            return True, "All Layers Deleted"
+        except ContentType.DoesNotExist:
+            return False, "No Content Type Found"
+        except Exception:
+            return False, "Error while deleting all approval"
     
     @staticmethod
     def get_task_status(task):

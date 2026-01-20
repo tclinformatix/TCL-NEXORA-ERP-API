@@ -7,10 +7,11 @@ import uuid
 class BOQBudgetingHeader(models.Model):
     
     BOQ_BUDGETING_STATUS_CHOICES=(
-        ('draft', 'Draft'),
-        ('submitted','Submitted'),
+        ('draft', 'Draft'), #all edit
+        ('submitted','Submitted'), #view only here and after
         ('approved', 'Approved'),
-        ('rejected','Rejected')
+        ('rejected','Rejected'),
+        ('deleted','Deleted')
     )
     
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
@@ -35,8 +36,19 @@ class BOQBudgetingHeader(models.Model):
         return f"{self.id}"
 
 class BOQBudgetVersion(models.Model):
-    budget_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.CASCADE)
+
+    BOQ_BUDGETING_VERSION_STATUS_CHOICES=(
+        ('draft', 'Draft'), #all edit
+        ('submitted','Submitted'), #view only here and after
+        ('approved', 'Approved'),
+        ('rejected','Rejected'),
+        ('deleted','Deleted'),
+        ('revised','Revised')
+    )
+
+    budget_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.CASCADE,related_name='boq_budget_versions')
     version_no=models.IntegerField(null=False,blank=False,default=1)
+    version_status = models.CharField(choices=BOQ_BUDGETING_VERSION_STATUS_CHOICES, max_length=15,default='draft')
     description=models.TextField(null=True,blank=True)
     
     created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
@@ -48,6 +60,7 @@ class BOQBudgetVersion(models.Model):
     
     def __str__(self):
         return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header.pk}"
+
 
 # TODO: DO Implement Multiple Signatory Layer Approval Process
 class BOQBudgetingLine(models.Model):
@@ -63,6 +76,7 @@ class BOQBudgetingLine(models.Model):
     planned_cost=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
     
     consumption=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
+    created_at = models.DateTimeField(null=False,blank=False,auto_now_add=True)
     
     class Meta:
         verbose_name="BOQ Budgeting Line"

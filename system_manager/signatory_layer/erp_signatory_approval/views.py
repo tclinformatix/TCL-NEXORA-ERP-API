@@ -124,6 +124,28 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                 {'error': f"Unexpected error occurred while fetching pending {MODEL_NAME}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=False, methods=['GET'], url_path='fetch-employee-override-approvals', permission_classes=[IsAuthenticated])
+    def fetch_employee_override_approvals(self, request):
+        """Fetch all override approvals for current employee"""
+        try:
+            task_content_type_id = request.query_params.get('task_content_type_id')
+            task_object_id = request.query_params.get('task_object_id')
+            if not task_content_type_id or not task_object_id:
+                return Response({'error':'Task Content ID and Task Object Id is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+            data = self.approval_utils.fetch_employee_override_approvals(task_content_type_id,task_object_id)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Unexpected error while fetching employee override approvals", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching employee override approvals"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     @action(detail=True, methods=['GET'], url_path='get-approval-detail', permission_classes=[IsAuthenticated])
     def get_approval_detail(self, request, pk=None):

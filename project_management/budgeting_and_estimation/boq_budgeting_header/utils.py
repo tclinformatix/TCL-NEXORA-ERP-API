@@ -1,0 +1,481 @@
+from django.utils import timezone
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Q
+from snapshot.models import CompanyModelSnapShot
+from ..serializers.boq_budgeting_header_serializer import *
+from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name,_format_change_display
+from django.db import DatabaseError
+from system_manager.utils import SystemManager
+from system_manager.signatory_layer.models import ERPSignatoryEngine,ERPSignatoryApproval
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from ..models import BOQBudgetVersion,BOQBudgetingLine
+
+import logging
+logger = logging.getLogger(__name__)
+
+class BOQBudgetingHeaderUtils:
+    """Utils for BOQ Budgeting Header operations"""
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
+
+    @property
+    def user_handler(self):
+        from authentication.user_handler import UserHandler
+        return UserHandler(self.request)
+
+    def _get_user_company(self):
+        """Get the user's company from request"""
+        try:
+            user_data = self.user_handler.prepare_user_data(user=self.request.user)
+            company = user_data.get('user_company')
+            if not company:
+                raise ValidationError("User company not found.")
+            return company
+        except CompanyModelSnapShot.DoesNotExist:
+            raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
+    
+    def fetch_boq_budgeting_headers(self, boq_header_code = None,project_code=None, filters=None):
+        """Fetch boq headers with optional filters"""
+        try:
+            queryset = BOQBudgetingHeader.objects.select_related('boq_header','boq_header__project','created_by').all()
+            company = self._get_user_company()
+            queryset = queryset.filter(boq_header__project__project_type__company=company)
+            if boq_header_code:
+                queryset = queryset.filter(boq_header__code=boq_header_code)
+            if project_code:
+                queryset = queryset.filter(boq_header__project__project_code=project_code)
+                 
+            # Apply additional filters
+            if filters:
+                if filters.get('status'):
+                    queryset = queryset.filter(status=filters['status'])
+                if filters.get('search'):
+                    search_term = filters['search']
+                    queryset = queryset.filter(
+                        Q(title__icontains=search_term)
+                    )
+            
+            queryset = queryset.order_by('created_at')
+            serializer = BOQBudgetingHeaderListSerializer(queryset, many=True)
+            return serializer.data
+        except Exception:
+            raise
+
+    def get_boq_budgeting_header_detail(self, pk):
+        """Get detailed information about a boq budgeting header"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related(
+                'boq_header','created_by','boq_header__project'
+            ).get(pk=pk)
+            
+            serializer = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header)
+            return serializer.data
+        except BOQBudgetingHeader.DoesNotExist:
+            raise ValidationError(f"BOQ Budgeting Header with ID {pk} not found.")
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def create_boq_budgeting_header(self, payload):
+        """Create a new boq budgeting header"""
+        try:
+            serializer = BOQBudgetingHeaderCreateSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+            self.create_boq_budget_version(payload,instance)
+            
+            # Log audit action
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=instance
+            )
+            
+            return BOQBudgetingHeaderDetailSerializer(instance).data
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def create_boq_budget_version(self,payload,instance: BOQBudgetingHeader):
+        from ..models import BOQBudgetVersion
+        from snapshot.models import EmployeeModelSnapshot
+        try:
+            existing_boq_budgeting_headers = BOQBudgetingHeader.objects.filter(boq_header=instance.boq_header,status='draft').exclude(pk=instance.pk)
+            if existing_boq_budgeting_headers.exists():
+                raise ValidationError("BOQ Budgeting Header already exists with Draft status")
+            BOQBudgetVersion.objects.create(
+                budget_header=instance,
+                version_no = 1,
+                created_by = EmployeeModelSnapshot.objects.get(employee_id=payload['created_by'])
+            )
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def update_boq_budgeting_header(self, boq_budgeting_header, payload):
+        """Update an existing boq budgeting header"""
+        try:
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            
+            serializer = BOQBudgetingHeaderUpdateSerializer(boq_budgeting_header, data=payload, partial=True)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+            
+            # Log audit action
+            changed_data = BOQBudgetingHeaderDetailSerializer(instance).data
+            changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=instance,
+                changes=changes
+            )
+            
+            return True, "BOQ Budgeting Header updated successfully.", BOQBudgetingHeaderDetailSerializer(instance).data
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def submit_for_approval(self,boq_budgeting_header_version: BOQBudgetVersion):
+        """Submit for signatory approval"""
+        try:
+            # Validation
+            returned_data = {}
+            boq_budgeting_header_line_items_count = BOQBudgetingLine.objects.filter(
+                    boq_budgeting_header=boq_budgeting_header_version.budget_header,
+                    version_id=boq_budgeting_header_version
+                ).count()
+            if boq_budgeting_header_line_items_count == 0:
+                return False,"BOQ Budgeting Header has no line items",returned_data 
+            
+            model = SystemManager._get_content_type("BOQBudgetVersion")
+            signatory_engine_pk = ERPSignatoryEngine.objects.get(company=boq_budgeting_header_version.budget_header.boq_header.project.project_type.company,task_content_type=model).pk
+            payload = {
+                "signatory_engine_id":signatory_engine_pk,
+                "task_object_id":boq_budgeting_header_version.pk,
+                "model_name":"BOQBudgetVersion"
+            }
+            self.erp_signatory_approval_utils.create_approvals_for_task(payload)
+
+            if not BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header_version.budget_header).count() > 1:
+                boq_budgeting_header_version.budget_header.status = 'submitted'
+                boq_budgeting_header_version.budget_header.save()
+            
+            returned_data = {
+                "boq_budgeting_header_id": boq_budgeting_header_version.pk,
+                "boq_budgeting_version_number": boq_budgeting_header_version.version_no,
+                "approval_status": ERPSignatoryApproval.get_task_status(boq_budgeting_header_version)
+            }
+            return True, "BOQ Budgeting Header submitted for approval", returned_data 
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def unsubmit_for_approval(self,boq_budgeting_header_version: BOQBudgetVersion):
+        """UnSubmit for signatory approval"""
+        try:
+            # Validation
+            returned_data = {}
+            is_deleted, message = ERPSignatoryApproval.delete_all_approvals(boq_budgeting_header_version)
+            if is_deleted:
+                boq_budgeting_header_version.budget_header.status = 'draft'
+                boq_budgeting_header_version.budget_header.save()
+            returned_data = {
+                "boq_budgeting_header_id": boq_budgeting_header_version.pk,
+                "boq_budgeting_version_number": boq_budgeting_header_version.version_no,
+                "boq_budgeting_header_status": boq_budgeting_header_version.budget_header.status,
+                "is_unsubmitted":is_deleted,
+                "message":"BOQ Budgeting Header unsubmitted for approval" if is_deleted else "Some Layer has already Approved. Cannot Unsubmit Now."
+            }
+            return True, "BOQ Budgeting Header unsubmitted for approval", returned_data 
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def resubmit_for_approval(self,latest_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
+        """Request for new approval after entire workfloq has been approved/rejected"""
+        from snapshot.models import EmployeeModelSnapshot
+        try:
+            laterst_version_number = latest_version.version_no
+            latest_version.version_status = 'revised'
+            latest_version.save()
+            user = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.username)
+            created_boq_version = BOQBudgetVersion.objects.create(
+                                budget_header = boq_budgeting_header,
+                                version_no = laterst_version_number+1,
+                                version_status='draft',
+                                created_by=user
+                            )
+            previous_line_items = BOQBudgetingLine.objects.filter(boq_budgeting_header=boq_budgeting_header,version_id=latest_version)
+            for item in previous_line_items:
+                BOQBudgetingLine.objects.create(
+                    boq_budgeting_header = boq_budgeting_header,
+                    version_id = created_boq_version,
+                    boq_item = item.boq_item,
+                    planned_quantity = item.planned_quantity,
+                    unit = item.unit,
+                    planned_rate = item.planned_rate,
+                    planned_cost = item.planned_cost,
+                    consumption = item.consumption,
+                )
+
+            return self.submit_for_approval(created_boq_version)
+            
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    def can_resubmit_for_approval(self,boq_budget_version: BOQBudgetVersion):
+        """Checks if resubmitting is allowed"""
+        try:
+            if boq_budget_version.version_status in ['approved','rejected']:
+                return True
+            return False
+        except ValidationError:
+            return False
+        except Exception:
+            return False
+        
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(boq_budget_version_id: BOQBudgetVersion):
+        """Worflow after BOQ Budgeting Header gets approved from signatories"""
+        try:
+            boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
+            boq_budget_version.version_status = 'approved'
+            boq_budget_version.save()
+
+            boq_budget_header = boq_budget_version.budget_header
+
+            if BOQBudgetVersion.objects.filter(budget_header=boq_budget_header).count() > 1:
+                pass
+            else:
+                boq_budget_header.status = 'approved'
+                boq_budget_header.save()
+
+        except ValidationError:
+            raise
+        except BOQBudgetVersion.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(boq_budget_version_id: BOQBudgetVersion):
+        """Worflow after BOQ Budgeting Header gets rejected from signatories"""
+        try:
+            boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
+            boq_budget_version.version_status = 'rejected'
+            boq_budget_version.save()
+
+            boq_budget_header = boq_budget_version.budget_header
+            if BOQBudgetVersion.objects.filter(budget_header=boq_budget_header).count() > 1:
+                pass
+            else:
+                boq_budget_header.status = 'rejected'
+                boq_budget_header.save()
+            
+        except ValidationError:
+            raise
+        except BOQBudgetVersion.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
+    def get_status_of_boq_budget_version(boq_budget_version_id: BOQBudgetVersion):
+        try:
+            boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
+            print("inner most")
+            print(boq_budget_version.version_status)
+            return boq_budget_version.version_status
+        except ValidationError:
+            raise
+        except BOQBudgetVersion.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def delete_boq_budgeting_header(self, boq_budgeting_header: BOQBudgetingHeader):
+        """Delete a boq header, i.e change status to 'Deleted' """
+        try:
+            # Check if there are boq line items under this boq header
+            # boq_budgeting_header_lineitems_count = boq_budgeting_header.boq_budgeting_header.count()
+            # if boq_budgeting_header_lineitems_count > 0:
+            #     return False, f"Cannot delete BOQ Budgeting Header. {boq_budgeting_header_lineitems_count} boq budgeting header lineitem(s) are under this boq budgeting header."
+            
+            if boq_budgeting_header.status == 'deleted':
+                raise BOQBudgetingHeader.DoesNotExist
+
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            boq_budgeting_header.status = 'deleted'
+            boq_budgeting_header.save()
+            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=boq_budgeting_header,
+                changes=changes
+            )
+            return True, "BOQ Budgeting Header deleted successfully."
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def change_boq_budgeting_header_status(self, boq_budgeting_header: BOQBudgetingHeader, new_status):
+        """Change the status of a BOQ Budgeting Header"""
+        try:
+            if new_status not in dict(BOQBudgetingHeader.BOQ_BUDGETING_STATUS_CHOICES):
+                return False, f"Invalid status: {new_status}"
+            
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            old_status = boq_budgeting_header.status
+            
+            boq_budgeting_header.status = new_status
+            boq_budgeting_header.save()
+            
+            # Log audit action
+            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=boq_budgeting_header,
+                changes=changes,
+                operation=f"Status change from {old_status} to {new_status} during approval workflow"
+            )
+            
+            return True, f"BOQ Budgeting Header status changed from {old_status} to {new_status} during approval workflow."
+        except Exception:
+            raise
+
+    def get_boq_budgeting_header_history(self,pk):
+        try:
+            boq_budgeting_header=BOQBudgetingHeader.objects.select_related('boq_header','boq_header__project').get(pk=pk)
+            
+            history_queryset = CRUDLog.objects.for_object(boq_budgeting_header).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "id":boq_budgeting_header.id,
+                    "boq_code":boq_budgeting_header.boq_header.code,
+                    "title":boq_budgeting_header.title,
+                    "status":boq_budgeting_header.status,
+                    "created_by":boq_budgeting_header.created_by.employee_full_name,
+                    "total_changes":0,
+                    "message":"No history available for this boq budgeting header",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":log_entry.timestamp.isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "BOQ Budgeting Header created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "BOQ Budgeting Header deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "id":boq_budgeting_header.id,
+                "boq_code":boq_budgeting_header.boq_header.code,
+                "title":boq_budgeting_header.title,
+                "status":boq_budgeting_header.status,
+                "created_by":boq_budgeting_header.created_by.employee_full_name,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for BOQ Budgeting Header")
+            
+            return response_data
+        
+        except BOQBudgetingHeader.DoesNotExist:
+            logger.warning(f"BOQ Budgeting Header with ID {pk} does not exist.")
+            raise ValidationError(f"BOQ Budgeting Header with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching BOQ Budgeting Header history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching BOQ Budgeting Header history: {str(e)}", exc_info=True)
+            raise

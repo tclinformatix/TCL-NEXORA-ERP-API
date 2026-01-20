@@ -1,0 +1,182 @@
+from rest_framework import serializers
+from ..models import BOQBudgetingLine
+from inventory_management.manage_inventory.serializers import (ItemListSerializer,ItemDetailSerializer,UnitOfMeasureListSerializer)
+
+
+############################## BOQBudgetingLine List Serializer ###############################
+class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
+
+    boq_budgeting_header_title = serializers.CharField(source='boq_budgeting_header.title',read_only=True)
+    boq_budgeting_header_version = serializers.CharField(source='version_id.version_no',read_only=True)
+    boq_item = serializers.SerializerMethodField()
+
+
+    class Meta:
+        model = BOQBudgetingLine
+        fields = [
+            'id','boq_budgeting_header_title','boq_budgeting_header_version',
+            'boq_item'
+        ]
+    
+    def get_boq_item(self,obj):
+        if obj.boq_item:
+            return ItemListSerializer(obj.boq_item).data
+        return {}
+
+############################## BOQBudgetingLine Detail Serializer ###############################
+class BOQBudgetingLineDetailSerializer(serializers.ModelSerializer):
+
+    boq_budgeting_header_title = serializers.CharField(source='boq_budgeting_header.title',read_only=True)
+    boq_budgeting_header_version = serializers.CharField(source='version_id.version_no',read_only=True)
+    boq_item = serializers.SerializerMethodField()
+    unit = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BOQBudgetingLine
+        fields = [
+            'id','boq_budgeting_header_title','boq_budgeting_header_version','boq_item','planned_quantity',
+            'unit','planned_rate','planned_cost','consumption'
+        ]
+
+    def get_boq_item(self,obj):
+        if obj.boq_item:
+            return ItemDetailSerializer(obj.boq_item).data
+        return {}  
+
+    def get_unit(self,obj):
+        if obj.unit:
+            return UnitOfMeasureListSerializer(obj.unit).data
+        return {}
+    
+    def validate(self, attrs):
+
+        version_id = attrs.get('version_id')
+        boq_budgeting_header = attrs.get('boq_budgeting_header')
+        if boq_budgeting_header != version_id.budget_header:
+            raise serializers.ValidationError("Version ID and BOQ Budgeting Header must be same")
+        return attrs
+    
+############################## BOQBudgetingLine Create Serializer ###############################
+class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BOQBudgetingLine
+        fields = [
+            'boq_budgeting_header','version_id','boq_item',
+            'planned_quantity','unit','planned_rate','planned_cost',
+            'consumption'
+        ]
+    
+    def validate_boq_budgeting_header(self,value):
+        """Validate header """
+        if not value:
+            raise serializers.ValidationError("BOQBudgeting Header is required")
+        return value
+    
+    def validate_version_id(self,value):
+        """Validate BOQ Budgeting Header version"""
+        if not value:
+            raise serializers.ValidationError("BOQBudgeting Header Version Number is required.")
+        return value
+    
+    def validate_boq_item(self,value):
+        """Validate BOQ item"""
+        if not value:
+            raise serializers.ValidationError("BOQBudgeting Item is required")
+        return value
+
+    def validate_planned_quantity(self,value):
+        if not value:
+            raise serializers.ValidationError("Planning Quantity is required")
+        if value < 0:
+            raise serializers.ValidationError("Planning Quantity cannot be negative")
+        return value
+
+    def validate_unit(self,value):
+        if not value:
+            raise serializers.ValidationError("Unit is required")
+        return value
+
+    def validate_planned_rate(self,value):
+        if not value:
+            raise serializers.ValidationError("Planning Rate is required")
+        if value < 0:
+            raise serializers.ValidationError("Planning Rate cannot be negative")
+        return value
+    
+    def validate_planned_cost(self,value):
+        if not value:
+            raise serializers.ValidationError("Planning Cost is required")
+        if value < 0:
+            raise serializers.ValidationError("Planning Cost cannot be negative")
+        return value
+    
+    def validate_consumption(self,value):
+        if not value:
+            raise serializers.ValidationError("Consumption is required")
+        if value < 0:
+            raise serializers.ValidationError("Consumption cannot be negative")
+        return value
+    
+    def validate(self, attrs):
+        boq_budgeting_header = attrs.get('boq_budgeting_header')
+        version_id = attrs.get('version_id')
+        if boq_budgeting_header != version_id.budget_header:
+            raise serializers.ValidationError("BOQ Budgeting Header does not match with its version number")
+        if boq_budgeting_header.status != 'draft':
+            raise serializers.ValidationError("BOQ Budgeting Header not in Draft Status. Cannot not add now.")
+        return attrs
+
+############################## BOQBudgetingLine Update Serializer ###############################
+class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BOQBudgetingLine
+        fields = [
+            'boq_item','planned_quantity','unit','planned_rate','planned_cost',
+            'consumption'
+        ]
+    
+    def validate_boq_item(self,value):
+        """Validate BOQ item"""
+        if not value:
+            raise serializers.ValidationError("BOQBudgeting Item is required")
+        return value
+
+    def validate_planned_quantity(self,value):
+        if not value:
+            raise serializers.ValidationError("Planning Quantity is required")
+        if value < 0:
+            raise serializers.ValidationError("Planning Quantity cannot be negative")
+        return value
+
+    def validate_unit(self,value):
+        if not value:
+            raise serializers.ValidationError("Unit is required")
+        return value
+
+    def validate_planned_rate(self,value):
+        if not value:
+            raise serializers.ValidationError("Planning Rate is required")
+        if value < 0:
+            raise serializers.ValidationError("Planning Rate cannot be negative")
+        return value
+    
+    def validate_planned_cost(self,value):
+        if not value:
+            raise serializers.ValidationError("Planning Cost is required")
+        if value < 0:
+            raise serializers.ValidationError("Planning Cost cannot be negative")
+        return value
+    
+    def validate_consumption(self,value):
+        if not value:
+            raise serializers.ValidationError("Consumption is required")
+        if value < 0:
+            raise serializers.ValidationError("Consumption cannot be negative")
+        return value
+
+    def validate(self, attrs):
+        if self.instance.boq_budgeting_header.status in ['approved','rejected']:
+            raise serializers.ValidationError(f"BOQ Budgeting Header {self.instance.boq_budgeting_header.status}. Cannot not edit now.")
+        return attrs
+
+    

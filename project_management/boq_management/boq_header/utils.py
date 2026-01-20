@@ -44,15 +44,13 @@ class BOQHeaderUtils:
                 'project', 'project__project_type',
                 'project_work'
             )
+            company = self._get_user_company()
+            queryset = queryset.filter(project__project_type__company=company)
             
             # Filter by project code if specified
             if project_code:
                 queryset = queryset.filter(project__project_code=project_code)
-            else:
-                # Filter by company
-                company = self._get_user_company()
-                queryset = queryset.filter(project__project_type__company=company)
-            
+
             # Apply additional filters
             if filters:
                 if filters.get('status'):

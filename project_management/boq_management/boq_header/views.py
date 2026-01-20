@@ -42,7 +42,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
-    @require_hrm_permission('boq-header', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-boq-header', permission_classes=[IsAuthenticated])
     def fetch_boq_headers(self, request):
         """Fetch all boq headers with optional filters"""
@@ -65,7 +64,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header', 'view')
     @action(detail=True, methods=['GET'], url_path='get-boq-header', permission_classes=[IsAuthenticated])
     def get_boq_header_detail(self, request, pk):
         """Get detailed information about a specific boq header"""
@@ -84,7 +82,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('boq-header', 'create')
     @action(detail=False, methods=['POST'], url_path='preview-boq-header-code', permission_classes=[IsAuthenticated])
     def preview_boq_header_code(self, request):
         """Preview boq header code before creation"""
@@ -111,7 +108,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header', 'create')
     @action(detail=False, methods=['POST'], url_path='create-boq-header', permission_classes=[IsAuthenticated])
     def create_boq_header(self, request):
         """Create a new boq header"""
@@ -138,7 +134,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-header', permission_classes=[IsAuthenticated])
     def update_boq_header(self, request, pk):
         """Update an existing boq header"""
@@ -173,7 +168,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-boq-header', permission_classes=[IsAuthenticated])
     def delete_boq_header(self, request, pk):
         """Delete a boq header"""
@@ -204,7 +198,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header', 'update')
     @action(detail=True, methods=['POST'], url_path='change-status', permission_classes=[IsAuthenticated])
     def change_boq_header_status(self, request, pk):
         """Change the status of a boq header"""
@@ -243,7 +236,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('boq-header', 'view')
     @action(detail=True,methods=['GET'],url_path='get-boq-header-history', permission_classes=[IsAuthenticated])
     def get_boq_header_history(self, request, pk=None):
         try:
@@ -270,7 +262,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('boq-header', 'view')  
     @action(detail=False,methods=['GET'],url_path='get-boq-header-model-history', permission_classes=[IsAuthenticated])
     def get_boq_header_model_history(self,request):
         try:

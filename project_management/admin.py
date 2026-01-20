@@ -586,7 +586,7 @@ class BOQBudgetVersionInline(admin.TabularInline):
     """Inline for Budget Versions"""
     model = BOQBudgetVersion
     extra = 0
-    fields = ['version_no', 'description', 'created_by', 'created_at']
+    fields = ['version_status','version_no', 'description', 'created_by', 'created_at']
     readonly_fields = ['created_at']
 
 
@@ -687,17 +687,17 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
     status_badge.short_description = 'Status'
     
     def versions_count(self, obj):
-        count = obj.boqbudgetversion_set.count()
+        count = obj.boq_budget_versions.count()
         return format_html('<strong>{}</strong>', count)
     versions_count.short_description = 'Versions'
     
     def lines_count(self, obj):
-        count = obj.boqbudgetingline_set.count()
+        count = obj.boq_budgeting_header.count()
         return format_html('<strong>{}</strong>', count)
     lines_count.short_description = 'Lines'
     
     def total_planned_cost(self, obj):
-        total = obj.boqbudgetingline_set.aggregate(total=Sum('planned_cost'))['total'] or 0
+        total = obj.boq_budgeting_header.aggregate(total=Sum('planned_cost'))['total'] or 0
         formatted_total = f'৳ {total:,.2f}'
         return format_html('<strong>{}</strong>', formatted_total)
     total_planned_cost.short_description = 'Total Cost'
@@ -737,7 +737,7 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
             'boq_header',
             'boq_header__project',
             'created_by'
-        ).prefetch_related('boqbudgetversion_set', 'boqbudgetingline_set')
+        ).prefetch_related('boq_budget_versions', 'boq_budgeting_header')
 
 
 # ==================== BOQ BUDGET VERSION ADMIN ====================
@@ -746,18 +746,17 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
 class BOQBudgetVersionAdmin(admin.ModelAdmin):
     """Admin for Budget Version"""
     
-    list_display = ['id', 'budget_header_link', 'version_no', 'description_short', 'created_by_name', 'created_at']
+    list_display = ['id', 'budget_header_link', 'version_status','version_no', 'description_short', 'created_by_name', 'created_at']
     list_filter = ['version_no', 'created_at', ('budget_header', admin.RelatedOnlyFieldListFilter)]
-    search_fields = ['budget_header__title', 'description']
+    search_fields = ['budget_header__id','budget_header__title', 'description']
     ordering = ['-created_at', '-version_no']
     readonly_fields = ['created_at']
     
     def budget_header_link(self, obj):
         if obj.budget_header:
-            url = reverse('admin:boq_budgeting_boqbudgetingheader_change', args=[obj.budget_header.pk])
+            url = reverse('admin:budgeting_and_estimation_boqbudgetingheader_change', args=[obj.budget_header.pk])
             return format_html('<a href="{}">{}</a>', url, str(obj.budget_header.id)[:8] + '...')
         return '-'
-    budget_header_link.short_description = 'Budget'
     
     def description_short(self, obj):
         if obj.description and len(obj.description) > 50:
@@ -799,7 +798,7 @@ class BOQBudgetingLineAdmin(admin.ModelAdmin):
         ('boq_item', admin.RelatedOnlyFieldListFilter),
     ]
     
-    search_fields = ['boq_item__name', 'boq_budgeting_header__title']
+    search_fields = ['boq_budgeting_header__id','boq_item__name', 'boq_budgeting_header__title']
     ordering = ['-boq_item__sub_category__category__category_priority']
     readonly_fields = ['id']
     autocomplete_fields = ['boq_item']
