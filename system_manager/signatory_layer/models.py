@@ -3,7 +3,8 @@ from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
 from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot, EmployeeModelSnapshot
-
+from django.utils.text import capfirst
+from sync_consumer.utils import HRMServiceClient
 
 
 class ERPSignatoryEngine(models.Model):
@@ -485,6 +486,27 @@ class ERPSignatoryApproval(models.Model):
         })
         self.save()
         ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(self.task_content_type, self.task_object_id)
+
+    def notify_current_layer(self):
+        hrm_server = HRMServiceClient()
+        current_approval_layer = self.get_current_layer_approval()
+        content_type = self.task_content_type
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f"Approval Required for {model_name}."
+        description = f"{model_name} requires approval."
+        link = ''
+        api_endpoint = 'api/sync_provider/send-notification/'
+        for current_layer in current_approval_layer:
+            people = current_layer.role_approvers.first()
+            approval_pk = current_layer.pk
+            payload = {
+                'employee_id':people.employee_id,
+                'company_id':people.company_reference_id,
+                'link':link,
+                'title':title,
+                'description':description
+            }
+            hrm_server.post(api_endpoint,payload)
 
     @staticmethod
     def create_approvals_for_task(task, engine,context):

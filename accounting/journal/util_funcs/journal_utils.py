@@ -203,6 +203,8 @@ class JournalUtils:
                 if not user_company:
                     raise ValidationError("User company not found.")
                 get_obj=self.get_queryset().get(id=pk,company=user_company)
+                if get_obj.lines.all().count() > 0:
+                    raise ValidationError(f"Journal has {get_obj.lines.all().count()} line items. Cannot be deleted before deleting them first.")
                 instance_data=JournalSerializer(get_obj).data
                 self.audit_logger.log_action(
                     request=self.request,

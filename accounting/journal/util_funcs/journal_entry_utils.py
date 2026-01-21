@@ -19,6 +19,10 @@ from ...utility_funcs.utils import AccountingUtils
 from audit.mixins import AuditLogMixin
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
+from system_manager.signatory_layer.models import (ERPSignatoryEngine,ERPSignatoryApproval)
+from system_manager.utils import SystemManager
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from django.contrib.contenttypes.models import ContentType
 
 import logging
 logger = logging.getLogger(__name__)
@@ -30,6 +34,7 @@ class JournalEntryUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
+        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
 
     @property
     def user_handler(self):
@@ -344,6 +349,7 @@ class JournalEntryUtils:
         external_id (immutable after creation).
 
         """
+        from ..serializers import JournalEntryUpdateSerializer
         # Prepare data for serializer - map payload keys
         serializer_data = {}
         
@@ -542,6 +548,7 @@ class JournalEntryUtils:
     
     @transaction.atomic
     def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit):
+        from ..serializers import JournalLineCreateSerializer,JournalLineSerializer
         try:
             payload={
                 'entry':entry,
@@ -676,17 +683,34 @@ class JournalEntryUtils:
                     # Rollback
                     transaction.set_rollback(True)
                     return False,f"Can not submit journal entry - {entry.doc_no} as system can not create submission information."
+                
+                if entry.lines.count() == 0:
+                    transaction.set_rollback(True)
+                    return False, f"Can not submit as journal entry has no line items added"
+                
+                #request to signtories
+                model = SystemManager._get_content_type("JournalEntry")
+                signatory_engine_pk = ERPSignatoryEngine.objects.get(company=entry.company,task_content_type=model).pk
+                payload = {
+                    "signatory_engine_id":signatory_engine_pk,
+                    "task_object_id":entry.pk,
+                    "model_name":"JournalEntry"
+                }
+                entry.status='SUBMITTED'
+                entry.save()
+                self.erp_signatory_approval_utils.create_approvals_for_task(payload)
+
                 self.audit_logger.log_action(
                     request=self.request,
                     action='UPDATE',
                     instance=entry,
                     operation="Journal Entry Submission"
                 )
-                entry.status='SUBMITTED'
-                entry.save()
-                return True, f"Journal Entry - {entry.doc_no} was submitted successfully."
+                return True, "Journal Entry submitted for approval."
             else:
                 return False,f"Can not submit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
+        except ERPSignatoryEngine.DoesNotExist:
+            raise
         except Exception:
             raise
     
@@ -808,4 +832,47 @@ class JournalEntryUtils:
             raise
         except Exception as e:
             logger.error(f"Unexpected error fetching journal entry history: {str(e)}", exc_info=True)
+            raise
+
+    @staticmethod
+    def get_status_of_journal_entry(journal_entry_id):
+        try:
+            journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
+            return journal_entry.status
+        except ValidationError:
+            raise
+        except JournalEntry.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
+    def post_approval_logic(journal_entry_id):
+        try:
+            journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
+            journal_entry.status = 'POSTED'
+            journal_entry.save()
+        except ValidationError:
+            raise
+        except JournalEntry.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
+    def post_rejection_logic(journal_entry_id):
+        try:
+            journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
+            journal_entry.status = 'DRAFT'
+            journal_entry.save()
+            content_type = ContentType.objects.get_for_model(journal_entry)
+            journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=journal_entry_id).order_by('sequence')
+            for signatory_approval in journal_entry_signatories:
+                signatory_approval.status = 'Pending'
+                signatory_approval.save()
+        except ValidationError:
+            raise
+        except JournalEntry.DoesNotExist:
+            raise
+        except Exception:
             raise

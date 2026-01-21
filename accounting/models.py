@@ -1195,7 +1195,7 @@ class JournalEntryDraftUpdateInfo(models.Model):
         verbose_name_plural="Journal Entry Draft Updated By Records"
     
     def __str__(self):
-        return f"Journal Entry: {self.journal_entry} draft updated by: {self.drafted_by_by_user_display_name} | User type: {self.drafted_by_user_type}" 
+        return f"Journal Entry: {self.journal_entry} draft updated by: {self.drafted_by_user_display_name} | User type: {self.drafted_by_user_type}" 
 
 
 class JournalEntrySubmittedBy(models.Model):

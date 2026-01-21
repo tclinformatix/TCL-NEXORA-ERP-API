@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 MODEL_NAME = 'ERP Signatory Approval'
 
 BOQ_BUDGET_VERSION = "boqbudgetversion"
+JOURNAL_ENTRY = 'journalentry'
 
 
 class ERPSignatoryApprovalUtils:
@@ -493,6 +494,9 @@ class ERPSignatoryApprovalUtils:
             #task object id here is id of boq budget version
             from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
             BOQBudgetingHeaderUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == JOURNAL_ENTRY:
+            from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+            JournalEntryUtils.post_approval_logic(task_object_id)
 
         #notify user
         # notification_to_user_method()
@@ -509,6 +513,9 @@ class ERPSignatoryApprovalUtils:
             #task object id here is id of boq budget version
             from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
             BOQBudgetingHeaderUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == JOURNAL_ENTRY:
+            from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+            JournalEntryUtils.post_rejection_logic(task_object_id)
         
         #notify user
         # notification_to_user_method()
@@ -519,3 +526,6 @@ class ERPSignatoryApprovalUtils:
         if task_content_type.model == BOQ_BUDGET_VERSION:
             from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
             return BOQBudgetingHeaderUtils.get_status_of_boq_budget_version(task_object_id)
+        elif task_content_type.model == JOURNAL_ENTRY:
+            from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+            return JournalEntryUtils.get_status_of_journal_entry(task_object_id)

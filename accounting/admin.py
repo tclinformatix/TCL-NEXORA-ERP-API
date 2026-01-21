@@ -1385,6 +1385,7 @@ class JournalLineInline(admin.TabularInline):
     )
     raw_id_fields = ('account', 'cost_center')
     ordering = ('line_no',)
+    search_fields = ['entry__id']
 
     # Auto-assign incremental line_no if left blank/new
     def save_new(self, form, commit=True):

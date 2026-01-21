@@ -59,7 +59,6 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response({'error': f"Unexpected error occurred while fetching journal entries: {str(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    @require_hrm_permission('journal','create')
     @action(detail=False, methods=['POST'], url_path='create-journal-entry', permission_classes=[IsAuthenticated])
     def create_draft_entry(self, request):
         """Create a DRAFT journal entry (header only)"""
