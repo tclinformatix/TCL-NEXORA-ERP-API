@@ -91,7 +91,7 @@ class BOQBudgetingLineUtils:
         try:
             previous_data = BOQBudgetingLineDetailSerializer(boq_budgeting_line).data
             
-            serializer = BOQBudgetingLineUpdateSerializer(boq_budgeting_line, data=payload, partial=True)
+            serializer = BOQBudgetingLineUpdateSerializer(boq_budgeting_line, data=payload, partial=True,context={'request':self.request})
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
             

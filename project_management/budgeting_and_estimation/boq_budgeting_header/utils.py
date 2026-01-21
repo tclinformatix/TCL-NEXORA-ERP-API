@@ -167,6 +167,8 @@ class BOQBudgetingHeaderUtils:
                 "task_object_id":boq_budgeting_header_version.pk,
                 "model_name":"BOQBudgetVersion"
             }
+            boq_budgeting_header_version.version_status = 'submitted'
+            boq_budgeting_header_version.save()
             self.erp_signatory_approval_utils.create_approvals_for_task(payload)
 
             if not BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header_version.budget_header).count() > 1:
@@ -222,6 +224,8 @@ class BOQBudgetingHeaderUtils:
                                 version_status='draft',
                                 created_by=user
                             )
+            created_boq_version.version_status = 'submitted'
+            created_boq_version.save()
             previous_line_items = BOQBudgetingLine.objects.filter(boq_budgeting_header=boq_budgeting_header,version_id=latest_version)
             for item in previous_line_items:
                 BOQBudgetingLine.objects.create(
@@ -304,8 +308,6 @@ class BOQBudgetingHeaderUtils:
     def get_status_of_boq_budget_version(boq_budget_version_id: BOQBudgetVersion):
         try:
             boq_budget_version = BOQBudgetVersion.objects.select_related('budget_header').get(pk=boq_budget_version_id)
-            print("inner most")
-            print(boq_budget_version.version_status)
             return boq_budget_version.version_status
         except ValidationError:
             raise

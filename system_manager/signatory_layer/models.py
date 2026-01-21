@@ -194,26 +194,27 @@ class ERPSignatoryApproval(models.Model):
         except:
             return None
 
-    def can_be_actioned_by(self, employee):
+    def can_be_actioned_by(self, employee,allow_time=True):
         from django.utils import timezone
         engine = self._get_engine()
         if not engine:
             return False, "No signatory engine found for this task."
         
-        if self.status in ['Approved', 'Rejected'] and self.action_by:
-            if self.action_by.employee_id == employee.employee_id:
-                if engine.allow_time_limit and engine.time_limit:
-                    time_elapsed = timezone.now() - self.action_at
-                    if time_elapsed > engine.time_limit:
-                        return False, "Time limit to change decision has expired."
-                    
-                    # Check if next layer has acted
-                    if not self._is_next_layer_acted():
-                        return True, "Authorized to change decision within time limit."
-                    else:
-                        return False, "Cannot change decision. Next layer has already acted."
+        if allow_time:
+            if self.status in ['Approved', 'Rejected'] and self.action_by:
+                if self.action_by.employee_id == employee.employee_id:
+                    if engine.allow_time_limit and engine.time_limit:
+                        time_elapsed = timezone.now() - self.action_at
+                        if time_elapsed > engine.time_limit:
+                            return False, "Time limit to change decision has expired."
+                        
+                        # Check if next layer has acted
+                        if not self._is_next_layer_acted():
+                            return True, "Authorized to change decision within time limit."
+                        else:
+                            return False, "Cannot change decision. Next layer has already acted."
+                    return False, f"Approval is already {self.status}."
                 return False, f"Approval is already {self.status}."
-            return False, f"Approval is already {self.status}."
         
         # Check override capability for lower approvals (must approve in ascending order)
         if engine.allow_roles_to_override and self.status == 'Pending':
@@ -252,6 +253,22 @@ class ERPSignatoryApproval(models.Model):
             return False, "You are not an assigned approver for this layer."
         
         return True, "Authorized to approve."
+    
+    @staticmethod
+    def can_employee_action_now(employee,task):
+        content_type = ContentType.objects.get_for_model(task)
+        queryset = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            role_approvers__employee_id=employee.employee_id
+        )
+        
+        for approval in queryset:
+            can_action, message = approval.can_be_actioned_by(employee,allow_time=False)
+            if can_action:
+                return True, message
+        
+        return False, "No approvals available for action at this time."
     
     def _is_next_layer_acted(self):
         """Check if the immediate next layer has been acted upon (Approved/Rejected)."""
@@ -380,7 +397,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending']:
+        if  main_status.lower() not in ['draft','pending','submitted']:
             raise ValidationError(f"Already {main_status}")
         
         if self.status in ['Approved','Rejected']:
@@ -442,7 +459,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending']:
+        if  main_status.lower() not in ['draft','pending','submitted']:
             raise ValidationError(f"Already {main_status}")
         
         if self.status == 'Rejected':
@@ -550,12 +567,7 @@ class ERPSignatoryApproval(models.Model):
             raise ValidationError("No approvals found for this task.")
         
         engine = last_approval._get_engine()
-
-        if last_approval.status in ['Approved', 'Rejected'] and last_approval.action_at:
-            if engine and engine.allow_time_limit and engine.time_limit:
-                time_elapsed = timezone.now() - last_approval.action_at
-                if time_elapsed > engine.time_limit:
-                    raise ValidationError("Time limit to override has expired.")
+        ERPSignatoryApproval.check_override_approve_time(last_approval,engine)
                 
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
@@ -597,12 +609,7 @@ class ERPSignatoryApproval(models.Model):
             raise ValidationError("No approvals found for this task.")
         
         engine = last_approval._get_engine()
-
-        if last_approval.status in ['Approved', 'Rejected'] and last_approval.action_at:
-            if engine and engine.allow_time_limit and engine.time_limit:
-                time_elapsed = timezone.now() - last_approval.action_at
-                if time_elapsed > engine.time_limit:
-                    raise ValidationError("Time limit to override has expired.")
+        ERPSignatoryApproval.check_override_approve_time(last_approval,engine)
         
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
@@ -627,6 +634,15 @@ class ERPSignatoryApproval(models.Model):
         last_approval.save()
         ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(content_type,str(task.pk))
         return last_approval
+    
+    @staticmethod
+    def check_override_approve_time(approval,engine):
+        from django.utils import timezone
+        if approval.status in ['Approved', 'Rejected'] and approval.action_at:
+            if engine and engine.allow_time_limit and engine.time_limit:
+                time_elapsed = timezone.now() - approval.action_at
+                if time_elapsed > engine.time_limit:
+                    raise ValidationError("Time limit to override has expired.")
     
     @staticmethod
     def delete_all_approvals(task):

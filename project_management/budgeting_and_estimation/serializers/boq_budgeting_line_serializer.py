@@ -1,6 +1,8 @@
 from rest_framework import serializers
 from ..models import BOQBudgetingLine
 from inventory_management.manage_inventory.serializers import (ItemListSerializer,ItemDetailSerializer,UnitOfMeasureListSerializer)
+from system_manager.signatory_layer.models import ERPSignatoryApproval
+from snapshot.models import EmployeeModelSnapshot
 
 
 ############################## BOQBudgetingLine List Serializer ###############################
@@ -175,8 +177,19 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        if self.instance.boq_budgeting_header.status in ['approved','rejected']:
-            raise serializers.ValidationError(f"BOQ Budgeting Header {self.instance.boq_budgeting_header.status}. Cannot not edit now.")
-        return attrs
+        version_status = self.instance.version_id.version_status
+        if version_status == 'draft':
+            return attrs
+        elif version_status in ['approved','rejected','revised','deleted']:
+            raise serializers.ValidationError(f"Line items cannot be eddited as BOQ Budgeting Version for the BOQ Budgeting Header is in {self.instance.version_id.version_status}.")
+        else:
+            #submitted status
+            request = self.context.get('request')
+            employee = EmployeeModelSnapshot.objects.filter(
+                employee_id=request.user.employee_id
+                ).first()
+            if ERPSignatoryApproval.can_employee_action_now(employee,self.instance.version_id)[0]:
+                return attrs
+            raise serializers.ValidationError(f"You are now allowed to edit now.")
 
     
