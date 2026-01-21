@@ -3,6 +3,7 @@ from ..models import CompanyAccountingConfig,Journal,JournalEntry,JournalLine
 from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
 
 
+################################## JournalLine Create Serializer ############################################
 class JournalSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name',read_only=True)
     default_currency_name = serializers.CharField(source='default_currency.name',read_only=True)
@@ -10,9 +11,10 @@ class JournalSerializer(serializers.ModelSerializer):
     class Meta:
         model=Journal
         fields=['id','company','company_name','code','name','category','allow_manual','sequence_prefix','default_currency',
-                'default_currency_name']
+                'default_currency_name','required_fields']
         read_only_fields = ['id', 'code', 'sequence_prefix']
 
+################################## JournalLine Create Serializer ############################################
 class JournalLineCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = JournalLine
@@ -35,6 +37,7 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Provide a debit or a credit amount.")
         return data
 
+################################## JournalLine Update Serializer ############################################
 class JournalLineUpdateSerializer(serializers.ModelSerializer):
     """Serializer for updating journal lines."""
     
@@ -60,6 +63,7 @@ class JournalLineUpdateSerializer(serializers.ModelSerializer):
         
         return data
 
+################################## JournalLine Serializer ############################################
 class JournalLineSerializer(serializers.ModelSerializer):
     account_code = serializers.CharField(source='account.code', read_only=True)
     account_name = serializers.CharField(source='account.name', read_only=True)
@@ -73,6 +77,8 @@ class JournalLineSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'account_code', 'account_name', 'cost_center_name']
 
+
+################################## JournalEntry Create Serializer ############################################
 class JournalEntryCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = JournalEntry
@@ -112,6 +118,7 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
         entry = JournalEntry.objects.create(**validated, status='DRAFT')
         return entry
 
+################################## JournalEntry Update Serializer ############################################
 class JournalEntryUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = JournalEntry
@@ -148,6 +155,7 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
         
         return data
 
+################################## JournalEntry Serializer ############################################
 class JournalEntrySerializer(serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
     journal_name = serializers.CharField(source='journal.name', read_only=True)

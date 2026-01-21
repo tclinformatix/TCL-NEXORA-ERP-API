@@ -1024,6 +1024,7 @@ class Journal(models.Model):
     # Behavior
     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='GENERAL')
     allow_manual = models.BooleanField(default=True)
+    required_fields = models.JSONField(default=dict,null=True,blank=True)
 
     # Numbering
     sequence_prefix = models.CharField(max_length=10, blank=True, default='GEN')
