@@ -177,6 +177,8 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        from django.contrib.contenttypes.models import ContentType
+
         version_status = self.instance.version_id.version_status
         if version_status == 'draft':
             return attrs
@@ -188,7 +190,8 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
             employee = EmployeeModelSnapshot.objects.filter(
                 employee_id=request.user.employee_id
                 ).first()
-            if ERPSignatoryApproval.can_employee_action_now(employee,self.instance.version_id)[0]:
+            content_type = ContentType.objects.get_for_model(self.instance.version_id)
+            if ERPSignatoryApproval.can_employee_action_now(employee,self.instance.version_id,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.version_id.pk):
                 return attrs
             raise serializers.ValidationError(f"You are now allowed to edit now.")
 

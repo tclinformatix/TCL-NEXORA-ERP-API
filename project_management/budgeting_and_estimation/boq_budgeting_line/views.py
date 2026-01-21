@@ -105,6 +105,38 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 {'error': "Unexpected error occurred while creating boq budgeting line"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=True, methods=['GET'], url_path='can-update-boq-budgeting-line', permission_classes=[IsAuthenticated])
+    def can_update_boq_budgeting_line(self, request, pk):
+        """check if exisiting boq budgeting line can be edited"""
+        try:
+            boq_budgeting_line = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','unit').get(pk=pk)
+            is_editable= self.boq_budgeting_line_utils.can_edit_boq_budgeting_line_items(boq_budgeting_line)
+            
+            if is_editable:
+                return Response({'Can Edit':is_editable}, status=STATUS.HTTP_200_OK)
+            
+            return Response(
+                {'Can Edit':False},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingLine.DoesNotExist:
+            return Response(
+                {'Can Edit':False},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'Can Edit':False},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error(f"Error updating boq budgeting line with ID: {pk}", exc_info=True)
+            return Response(
+                {'Can Edit':False},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def update_boq_budgeting_line(self, request, pk):

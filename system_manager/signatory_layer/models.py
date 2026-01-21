@@ -255,7 +255,7 @@ class ERPSignatoryApproval(models.Model):
         return True, "Authorized to approve."
     
     @staticmethod
-    def can_employee_action_now(employee,task):
+    def can_employee_action_now(employee,task,allow_time):
         content_type = ContentType.objects.get_for_model(task)
         queryset = ERPSignatoryApproval.objects.filter(
             task_content_type=content_type,
@@ -264,7 +264,7 @@ class ERPSignatoryApproval(models.Model):
         )
         
         for approval in queryset:
-            can_action, message = approval.can_be_actioned_by(employee,allow_time=False)
+            can_action, message = approval.can_be_actioned_by(employee,allow_time)
             if can_action:
                 return True, message
         

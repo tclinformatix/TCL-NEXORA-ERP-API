@@ -85,6 +85,21 @@ class BOQBudgetingLineUtils:
         except Exception:
             raise
 
+    def can_edit_boq_budgeting_line_items(self,boq_budgeting_line: BOQBudgetingLine):
+        try:
+            from django.contrib.contenttypes.models import ContentType
+
+            employee = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.employee_id)
+            content_type = ContentType.objects.get_for_model(boq_budgeting_line.version_id)
+            is_editable = ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,boq_budgeting_line.version_id.pk)
+            if not is_editable:
+                is_editable = ERPSignatoryApproval.can_employee_action_now(employee,boq_budgeting_line.version_id,allow_time=False)[0]
+            return is_editable
+        except ValidationError:
+            raise
+        except Exception:
+            raise 
+
     @transaction.atomic
     def update_boq_budgeing_line(self, boq_budgeting_line,payload):
         """Update an existing boq budgeting line"""
