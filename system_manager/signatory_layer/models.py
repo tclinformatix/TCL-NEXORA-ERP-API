@@ -6,6 +6,7 @@ from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot, Employe
 from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
 
+NOTIFICATION_APPROVAL_LINK_DICT = {}
 
 class ERPSignatoryEngine(models.Model):
 
@@ -368,7 +369,7 @@ class ERPSignatoryApproval(models.Model):
             task_content_type=content_type,
             task_object_id=str(task.pk),
             status='Pending'
-        ).order_by('sequence').first()
+        ).order_by('sequence')
     
     def get_next_approval(self):
         return ERPSignatoryApproval.objects.filter(
@@ -376,7 +377,7 @@ class ERPSignatoryApproval(models.Model):
             task_object_id=self.task_object_id,
             sequence__gt=self.sequence,
             status='Pending'
-        ).order_by('sequence').first()
+        ).order_by('sequence')
     
     def all_layers_approved(self):
         """Check if all layers for this task are approved."""
@@ -398,7 +399,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','submitted']:
+        if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
             raise ValidationError(f"Already {main_status}")
         
         if self.status in ['Approved','Rejected']:
@@ -428,7 +429,13 @@ class ERPSignatoryApproval(models.Model):
             self._auto_approve_same_layer(employee)
         if self.all_layers_approved():
             ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id)
-        #self.notify_next_layer() # use method to notify next layers
+
+        content_type = self.task_content_type
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f"Approval Required for {model_name}."
+        description = f"{model_name} requires approval."
+        link = NOTIFICATION_APPROVAL_LINK_DICT
+        ERPSignatoryApproval.notify_current_layer(self.task,title,description,link,)
 
     def _auto_approve_same_layer(self, approved_by):
         from django.utils import timezone
@@ -460,7 +467,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','submitted']:
+        if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
             raise ValidationError(f"Already {main_status}")
         
         if self.status == 'Rejected':
@@ -486,16 +493,15 @@ class ERPSignatoryApproval(models.Model):
         })
         self.save()
         ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(self.task_content_type, self.task_object_id)
+    
+    @staticmethod
+    def notify_current_layer(task,title,description,link):
 
-    def notify_current_layer(self):
+        # TODO: Add link after frontend connects
         hrm_server = HRMServiceClient()
-        current_approval_layer = self.get_current_layer_approval()
-        content_type = self.task_content_type
-        model_name = capfirst(content_type.model_class()._meta.verbose_name)
-        title = f"Approval Required for {model_name}."
-        description = f"{model_name} requires approval."
-        link = ''
-        api_endpoint = 'api/sync_provider/send-notification/'
+        current_approval_layer = ERPSignatoryApproval.get_current_layer_approval(task)
+
+        api_endpoint = 'sync_provider/send-notification/'
         for current_layer in current_approval_layer:
             people = current_layer.role_approvers.first()
             approval_pk = current_layer.pk
@@ -506,7 +512,9 @@ class ERPSignatoryApproval(models.Model):
                 'title':title,
                 'description':description
             }
-            hrm_server.post(api_endpoint,payload)
+            sent_notification = hrm_server.post(api_endpoint,payload)
+            if not sent_notification:
+                raise ValidationError("Notification not sent")
 
     @staticmethod
     def create_approvals_for_task(task, engine,context):
@@ -548,7 +556,12 @@ class ERPSignatoryApproval(models.Model):
                 )
                 approval.role_approvers.add(signatory)
                 approvals.append(approval)
-        
+
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f"Approval Required for {model_name}."
+        description = f"{model_name} requires approval."
+        link = NOTIFICATION_APPROVAL_LINK_DICT
+        ERPSignatoryApproval.notify_current_layer(task,title,description,link)
         return approvals
     
     @staticmethod

@@ -13,7 +13,7 @@ from ...models import (
 )
 from snapshot.serializers import CompanyModelSnapshotSerializer
 from accounting.serializers import (FiscalPeriodSerializer,CurrencyListSerializer)
-from snapshot.models import (CompanyModelSnapShot)
+from snapshot.models import (CompanyModelSnapShot,EmployeeModelSnapshot)
 from ..serializers import *
 from ...utility_funcs.utils import AccountingUtils
 from audit.mixins import AuditLogMixin
@@ -23,13 +23,18 @@ from system_manager.signatory_layer.models import (ERPSignatoryEngine,ERPSignato
 from system_manager.utils import SystemManager
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from sync_consumer.utils import HRMServiceClient
 
 import logging
 logger = logging.getLogger(__name__)
 
+NOTIFICATION_LINK_DICT = {}
+
 class JournalEntryUtils:
     """Utils for Journal Entry operations"""
 
+    hrm_server = HRMServiceClient()
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
@@ -688,6 +693,9 @@ class JournalEntryUtils:
                     transaction.set_rollback(True)
                     return False, f"Can not submit as journal entry has no line items added"
                 
+                if entry.status.lower() in ['submitted','resubmitted']:
+                    return False, f"Already in {entry.status}"
+                
                 #request to signtories
                 model = SystemManager._get_content_type("JournalEntry")
                 signatory_engine_pk = ERPSignatoryEngine.objects.get(company=entry.company,task_content_type=model).pk
@@ -709,6 +717,52 @@ class JournalEntryUtils:
                 return True, "Journal Entry submitted for approval."
             else:
                 return False,f"Can not submit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
+        except ERPSignatoryEngine.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def resubmit_journal(self,entry:JournalEntry):
+        try:
+            # First criteria of resubmitting a journal is to check if the debit-credit==0
+            if(self._is_journal_balanced(entry=entry)):
+                user_data=self.user_handler.prepare_user_data(user=self.request.user)
+                submitted_by=self._update_journal_submit_info(
+                    entry=entry,user_data=user_data
+                )
+                if submitted_by==False:
+                    # Rollback
+                    transaction.set_rollback(True)
+                    return False,f"Can not resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
+                
+                if entry.lines.count() == 0:
+                    transaction.set_rollback(True)
+                    return False, f"Can not resubmit as journal entry has no line items added"
+                
+                if entry.status.lower() in ['submitted','resubmitted']:
+                    transaction.set_rollback(True)
+                    return False, f"Can not resubmit as journal entry already resubmitted"
+                
+                #request to signtories
+                entry.status='RESUBMITTED'
+                entry.save()
+                content_type = ContentType.objects.get_for_model(entry)
+                model_name = capfirst(content_type.model_class()._meta.verbose_name)
+                title = f"Approval Required for {model_name}."
+                description = f"{model_name} requires approval."
+                link = NOTIFICATION_LINK_DICT
+                ERPSignatoryApproval.notify_current_layer(entry,title,description,link)
+                
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='UPDATE',
+                    instance=entry,
+                    operation="Journal Entry Resubmitted"
+                )
+                return True, "Journal Entry Resubmitted for approval."
+            else:
+                return False,f"Can not resubmit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
         except ERPSignatoryEngine.DoesNotExist:
             raise
         except Exception:
@@ -847,11 +901,38 @@ class JournalEntryUtils:
             raise
 
     @staticmethod
+    @transaction.atomic
     def post_approval_logic(journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
+            # TODO: BEfore posting check posting engine
             journal_entry.status = 'POSTED'
             journal_entry.save()
+
+
+
+            #notify submited by person.
+            submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
+            employee_id = submitted_by.submitted_by_user_id
+            people = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+
+            content_type = ContentType.objects.get_for_model(journal_entry)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approvals Approved for {model_name}."
+            description = f"{model_name} has been Approved."
+            link = NOTIFICATION_LINK_DICT
+            api_endpoint = 'sync_provider/send-notification/'
+            payload = {
+                'employee_id':people.employee_id,
+                'company_id':people.company_reference_id,
+                'link':link,
+                'title':title,
+                'description':description
+            }
+            sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
+            if not sent_notification:
+                raise ValidationError("Notification not sent")
+
         except ValidationError:
             raise
         except JournalEntry.DoesNotExist:
@@ -860,6 +941,7 @@ class JournalEntryUtils:
             raise
 
     @staticmethod
+    @transaction.atomic
     def post_rejection_logic(journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
@@ -869,7 +951,33 @@ class JournalEntryUtils:
             journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=journal_entry_id).order_by('sequence')
             for signatory_approval in journal_entry_signatories:
                 signatory_approval.status = 'Pending'
+                signatory_approval.action_at = None
+                signatory_approval.action_by = None
+                signatory_approval.comments = ''
                 signatory_approval.save()
+
+            #notify submited by person.
+            submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
+            employee_id = submitted_by.submitted_by_user_id
+            people = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+
+            content_type = ContentType.objects.get_for_model(journal_entry)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approvals Rejected for {model_name}."
+            description = f"{model_name} has been Rejected and reverted back to Draft status."
+            link = NOTIFICATION_LINK_DICT
+            api_endpoint = 'sync_provider/send-notification/'
+            payload = {
+                'employee_id':people.employee_id,
+                'company_id':people.company_reference_id,
+                'link':link,
+                'title':title,
+                'description':description
+            }
+            sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
+            if not sent_notification:
+                raise ValidationError("Notification not sent")
+
         except ValidationError:
             raise
         except JournalEntry.DoesNotExist:

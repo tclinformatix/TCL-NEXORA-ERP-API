@@ -12,13 +12,19 @@ from system_manager.utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine,ERPSignatoryApproval
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from ..models import BOQBudgetVersion,BOQBudgetingLine
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from sync_consumer.utils import HRMServiceClient
 
 import logging
 logger = logging.getLogger(__name__)
 
+NOTIFICATION_LINK_DICT = {}
+
 class BOQBudgetingHeaderUtils:
     """Utils for BOQ Budgeting Header operations"""
 
+    hrm_server = HRMServiceClient()
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
@@ -274,6 +280,25 @@ class BOQBudgetingHeaderUtils:
                 boq_budget_header.status = 'approved'
                 boq_budget_header.save()
 
+            #notify created by
+            created_by = boq_budget_version.created_by
+            content_type = ContentType.objects.get_for_model(boq_budget_version)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approvals Approved for {model_name}."
+            description = f"{model_name} has been Approved."
+            link = NOTIFICATION_LINK_DICT
+            api_endpoint = 'sync_provider/send-notification/'
+            payload = {
+                'employee_id':created_by.employee_id,
+                'company_id':created_by.company_reference_id,
+                'link':link,
+                'title':title,
+                'description':description
+            }
+            sent_notification = BOQBudgetingHeaderUtils.hrm_server.post(api_endpoint,payload)
+            if not sent_notification:
+                raise ValidationError("Notification not sent")
+
         except ValidationError:
             raise
         except BOQBudgetVersion.DoesNotExist:
@@ -296,6 +321,25 @@ class BOQBudgetingHeaderUtils:
             else:
                 boq_budget_header.status = 'rejected'
                 boq_budget_header.save()
+
+            #notify created by
+            created_by = boq_budget_version.created_by
+            content_type = ContentType.objects.get_for_model(boq_budget_version)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approval Rejected for {model_name}."
+            description = f"{model_name} has been Rejected. You can resubmit after adjustments"
+            link = NOTIFICATION_LINK_DICT
+            api_endpoint = 'sync_provider/send-notification/'
+            payload = {
+                'employee_id':created_by.employee_id,
+                'company_id':created_by.company_reference_id,
+                'link':link,
+                'title':title,
+                'description':description
+            }
+            sent_notification = BOQBudgetingHeaderUtils.hrm_server.post(api_endpoint,payload)
+            if not sent_notification:
+                raise ValidationError("Notification not sent")
             
         except ValidationError:
             raise

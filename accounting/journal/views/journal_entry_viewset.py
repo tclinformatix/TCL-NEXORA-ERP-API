@@ -402,6 +402,30 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @action(detail=True,methods=['POST'],url_path='resubmit-journal-entry',permission_classes=[IsAuthenticated])
+    def resubmit_journal(self,request,pk):
+        try:
+            journal_entry=JournalEntry.objects.get(id=pk)
+            resubmitted,message=self.journal_entry_utils.resubmit_journal(entry=journal_entry)
+            if resubmitted:
+                return Response(
+                    message,status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {'error':message},status=STATUS.HTTP_400_BAD_REQUEST
+                )
+        except JournalEntry.DoesNotExist:
+            logger.error(f"Error resubmitting journal entry. Journal entry with {pk} was not found.",exc_info=True)
+            return Response(
+               {'error':f"Error resubmitting journal entry. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Error resubmitting journal. {flatten_error(e)}",exc_info=True)
+            return Response(
+                {'error':f"Error resubmitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
     @action(detail=True,methods=['GET'],url_path='fetch-journal-line-history',permission_classes=[IsAuthenticated])
     def fetch_journal_line_history(self,request,pk):
         try:

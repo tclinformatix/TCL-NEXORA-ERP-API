@@ -1105,6 +1105,7 @@ class JournalEntry(models.Model):
     
     STATUS = [
         ('DRAFT','Draft'), 
+        ('RESUBMITTED','Resubmitted'),
         ('SUBMITTED','Submitted'),
         ('POSTED','Posted'), 
         ('REVERSED','Reversed'),
@@ -1126,7 +1127,7 @@ class JournalEntry(models.Model):
     
     # Numbering & status
     doc_no = models.CharField(max_length=30, blank=True, null=True)
-    status = models.CharField(max_length=10, choices=STATUS, default='DRAFT')
+    status = models.CharField(max_length=15, choices=STATUS, default='DRAFT')
     reference = models.CharField(max_length=255, blank=True, null=True)
     narration = models.TextField(blank=True, null=True)
     

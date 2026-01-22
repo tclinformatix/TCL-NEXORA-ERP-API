@@ -516,9 +516,6 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             JournalEntryUtils.post_rejection_logic(task_object_id)
-        
-        #notify user
-        # notification_to_user_method()
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
