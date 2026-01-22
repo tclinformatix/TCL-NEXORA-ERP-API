@@ -9,6 +9,9 @@ from .configuration.views.accounting_configuration_viewset import CompanyAccount
 from .accounts.views.account_viewset import AccountViewSet
 from .journal.views.journal_viewset import JournalViewset
 from .journal.views.journal_entry_viewset import JournalEntryViewset
+from .subsidiary_ledger_management.views.subsidiary_ledger_entity_viewset import SubsidiaryEntityViewSet
+from .subsidiary_ledger_management.views.subsidiary_ledger_policy_viewset import AccountSubLedgerPolicyViewSet
+from .subsidiary_ledger_management.views.subsidiary_ledger_report_viewset import SubsidiaryLedgerReportViewSet
 
 from .utility_funcs.utility_views import AccountingUtilityViewset
 
@@ -26,6 +29,38 @@ router.register(r'journal',viewset=JournalViewset,basename='journal')
 router.register(r'journal-entry',viewset=JournalEntryViewset,basename='journal-entry')
 
 router.register('accounting-utils',AccountingUtilityViewset,basename='accounting-utils')
+
+# =====================================================
+# Subsidiary Ledger Management Routes
+# =====================================================
+
+# CRUD API: AccountSubledgerPolicy
+# Endpoints:
+#   GET    /subledger-policy/fetch-policies/           - List policies
+#   GET    /subledger-policy/{id}/get-policy/          - Get policy detail
+#   GET    /subledger-policy/get-policy-for-account/{account_id}/ - Get policy for account
+#   POST   /subledger-policy/create-policy/            - Create policy
+#   PUT    /subledger-policy/{id}/update-policy/       - Update policy
+#   POST   /subledger-policy/{id}/deactivate-policy/   - Deactivate policy
+router.register(r'subledger-policy', AccountSubLedgerPolicyViewSet, basename='subledger-policy')
+
+# Read/search API: SubsidiaryEntity
+# Endpoints:
+#   GET    /subsidiary-entity/fetch-entities/          - List entities (with filters)
+#   GET    /subsidiary-entity/{id}/get-entity/         - Get entity detail
+#   POST   /subsidiary-entity/create-entity/           - Create entity
+#   PUT    /subsidiary-entity/{id}/update-entity/      - Update entity
+#   POST   /subsidiary-entity/{id}/deactivate-entity/  - Deactivate entity
+#   GET    /subsidiary-entity/entity-types/            - Get available entity types
+router.register(r'subsidiary-entity', SubsidiaryEntityViewSet, basename='subsidiary-entity')
+
+# Ledger Statement and Account Breakdown APIs
+# Using a dedicated viewset for ledger reports
+# Endpoints:
+#   GET    /ledger/subsidiary/{id}/statement/          - Ledger statement for entity
+#   GET    /ledger/account/{id}/breakdown/             - Account breakdown by entity
+router.register(r'ledger/subsidiary', SubsidiaryLedgerReportViewSet, basename='ledger-subsidiary')
+router.register(r'ledger/account', SubsidiaryLedgerReportViewSet, basename='ledger-account')
 
 urlpatterns = [
     path('', include(router.urls)),
