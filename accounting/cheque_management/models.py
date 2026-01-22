@@ -1,4 +1,6 @@
 import uuid
+from project_management.models import Project
+from accounting.models import Account, Journal
 from accounting.bank_management.models import BankAccount
 from django.db import models
 
@@ -37,7 +39,18 @@ class ChequeBook(models.Model):
     def save(self,*args, **kwargs):
         self.total_pages=self.calculate_total_pages()
         return super().save(*args, **kwargs)
+
+
+# class ChequeRegister(models.Model):
+
+#     id=models.UUIDField(null=False,blank=False,default=uuid.uuid4,primary_key=True)
     
+#     project=models.ForeignKey(Project,on_delete=models.PROTECT)
+#     account=models.ForeignKey(Account,on_delete=models.PROTECT)
+#     journal_type=models.ForeignKey(Journal,on_delete=models.PROTECT)
+#     bank_account=models.ForeignKey(BankAccount,on_delete=models.PROTECT)  
+    
+#     # issue
 
 
 
