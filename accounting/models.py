@@ -1330,7 +1330,7 @@ class JournalLine(models.Model):
             self.line_no=last_line_no['line_no']+1
         else:
             self.line_no=1
-        if self.subsidiary_entity.id:
+        if self.subsidiary_entity and self.subsidiary_entity.id:
             self.subsidiary_entity_type = self.subsidiary_entity.entity_type
             self.subsidiary_code = self.subsidiary_entity.code or ""
             self.subsidiary_name = self.subsidiary_entity.display_name or ""

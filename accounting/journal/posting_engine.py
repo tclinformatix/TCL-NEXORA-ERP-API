@@ -27,7 +27,7 @@ class PostingEngine:
         if round(float(debit), 2) != round(float(credit), 2):
             raise ValidationError(f"Unbalanced entry: debit {debit} != credit {credit}")
     
-    def _validate_coa_context(entry: JournalEntry):
+    def _validate_coa_context(self,entry: JournalEntry):
         """Ensure lines' accounts match entry's COA context (Mother vs Entity)."""
         mother = entry.is_mother_coa()
         for ln in entry.lines.select_related('account'):
@@ -41,7 +41,7 @@ class PostingEngine:
                     acc.reference_id != entry.reference_id):
                     raise ValidationError("Entry COA context and Account COA context must match.")
     
-    def _ensure_period_open(entry: JournalEntry):
+    def _ensure_period_open(self,entry: JournalEntry):
         if getattr(entry.period, 'status', 'OPEN') != 'OPEN':
             raise ValidationError("Fiscal period is not OPEN.")
     
@@ -63,7 +63,7 @@ class PostingEngine:
         self._ensure_period_open(entry)
         self._validate_coa_context(entry)
         self._validate_balanced(entry)
-        self.subledger_resolver.validate_journal_entry_subledger()
+        self.subledger_resolver.validate_journal_entry_subledger(entry)
         
         with transaction.atomic():
             # issue doc number
@@ -73,17 +73,19 @@ class PostingEngine:
             # ct = ContentType.objects.get_for_model(poster_user.__class__)
 
             entry.doc_no = doc_no
+            entry.save()
+            
             # entry.status = 'POSTED'
             # entry.posted_by_user_type = poster_user_type
             # entry.posted_by_user_content_type = ct
             # entry.posted_by_user_id = str(getattr(poster_user, 'pk', poster_user.id))
             # entry.posted_by_user_display_name = getattr(poster_user, 'get_full_name', lambda: str(poster_user))() or str(poster_user)
-            entry.save(update_fields=[
-                'doc_no'
-                #'status',
-                # 'posted_by_user_type', 'posted_by_user_content_type', 'posted_by_user_id',
-                # 'posted_by_user_display_name'
-            ])
+            # entry.save(update_fields=[
+            #     'doc_no'
+            #     #'status',
+            #     # 'posted_by_user_type', 'posted_by_user_content_type', 'posted_by_user_id',
+            #     # 'posted_by_user_display_name'
+            # ])
         return entry
     
     def reverse_entry(self,original: JournalEntry, reversal_date, *, poster_user, poster_user_type: str, reason: str = None):

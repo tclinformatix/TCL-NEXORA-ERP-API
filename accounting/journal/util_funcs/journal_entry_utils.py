@@ -258,6 +258,7 @@ class JournalEntryUtils:
                     submitted_by_user_display_name=user_data['user_display_name']
                 )
                 new_submission.save()
+                return True
             else:
                 get_last_submission_info.submitted_at=timezone.now()
                 get_last_submission_info.save()
@@ -384,7 +385,7 @@ class JournalEntryUtils:
         try:
             previous_data=JournalEntrySerializer(entry).data
             # Only draft and submitted entries can be archived.
-            if entry.status=='DRAFT' or entry.status=='SUBMITTED':
+            if entry.status.lower() in ['draft','submitted','resubmitted']:
                 entry.status='ARCHIVED'
                 entry.save()
                 changed_data=JournalEntrySerializer(entry).data
@@ -397,7 +398,28 @@ class JournalEntryUtils:
                 )
                 return True, f"Journal entry {entry.doc_no} was archived."
             else:
-                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} can not be archived. Entries only with Draft and Submitted status can be Archived"
+                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} can not be archived. Entries only with Draft, Submitted OR Resubmitted status can be Archived"
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def reverse_journal_entry(self,entry:JournalEntry):
+        try:
+            previous_data=JournalEntrySerializer(entry).data
+            # Only draft and submitted entries can be archived.
+            if entry.status.lower() in ['posted']:
+                self.posting_engine.reverse_entry()
+                changed_data=JournalEntrySerializer(entry).data
+                changes=self.audit_logger._get_changes(new_data=changed_data,old_data=previous_data)
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='UPDATE',
+                    instance=entry,
+                    changes=changes
+                )
+                return True, f"Journal entry {entry.doc_no} was archived."
+            else:
+                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} can not be reverted. Only Posted status can be Reversed"
         except Exception:
             raise
 
@@ -651,41 +673,39 @@ class JournalEntryUtils:
     @transaction.atomic
     def submit_journal(self,entry:JournalEntry):
         try:
-            if entry.status.lower() in ['submitted','resubmitted']:
+            if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
                 return False, f"Already {entry.status}"
             
             entry.status='SUBMITTED'
             entry.save()
 
-            # First criteria of submitting a journal is to check if the debit-credit==0
-            if(self.posting_engine.post_entry(entry)):
-                user_data=self.user_handler.prepare_user_data(user=self.request.user)
-                submitted_by=self._update_journal_submit_info(
-                    entry=entry,user_data=user_data
-                )
-                if submitted_by==False:
-                    transaction.set_rollback(True)
-                    return False,f"Can not submit journal entry - {entry.doc_no} as system can not create submission information."
+            entry = self.posting_engine.post_entry(entry)
+            user_data=self.user_handler.prepare_user_data(user=self.request.user)
+            submitted_by=self._update_journal_submit_info(
+                entry=entry,user_data=user_data
+            )
+            
+            if not submitted_by:
+                transaction.set_rollback(True)
+                return False,f"Can not submit journal entry - {entry.doc_no} as system can not create submission information."
 
-                #request to signtories
-                model = SystemManager._get_content_type("JournalEntry")
-                signatory_engine_pk = ERPSignatoryEngine.objects.get(company=entry.company,task_content_type=model).pk
-                payload = {
-                    "signatory_engine_id":signatory_engine_pk,
-                    "task_object_id":entry.pk,
-                    "model_name":"JournalEntry"
-                }
-                self.erp_signatory_approval_utils.create_approvals_for_task(payload)
+            #request to signtories
+            model = SystemManager._get_content_type("JournalEntry")
+            signatory_engine_pk = ERPSignatoryEngine.objects.get(company=entry.company,task_content_type=model).pk
+            payload = {
+                "signatory_engine_id":signatory_engine_pk,
+                "task_object_id":entry.pk,
+                "model_name":"JournalEntry"
+            }
+            self.erp_signatory_approval_utils.create_approvals_for_task(payload)
 
-                self.audit_logger.log_action(
-                    request=self.request,
-                    action='UPDATE',
-                    instance=entry,
-                    operation="Journal Entry Submission"
-                )
-                return True, "Journal Entry submitted for approval."
-            else:
-                return False,f"Can not submit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=entry,
+                operation="Journal Entry Submission"
+            )
+            return True, "Journal Entry submitted for approval."
         except ERPSignatoryEngine.DoesNotExist:
             raise
         except Exception:
@@ -694,7 +714,7 @@ class JournalEntryUtils:
     @transaction.atomic
     def resubmit_journal(self,entry:JournalEntry):
         try:
-            if entry.status.lower() in ['submitted','resubmitted']:
+            if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
                 return False, f"Already {entry.status}"
             
             entry.status='RESUBMITTED'
@@ -706,7 +726,7 @@ class JournalEntryUtils:
                 submitted_by=self._update_journal_submit_info(
                     entry=entry,user_data=user_data
                 )
-                if submitted_by==False:
+                if not submitted_by:
                     # Rollback
                     transaction.set_rollback(True)
                     return False,f"Can not resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
@@ -871,12 +891,8 @@ class JournalEntryUtils:
     def post_approval_logic(journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
-            # TODO: BEfore posting check posting engine
             journal_entry.status = 'POSTED'
             journal_entry.save()
-
-
-
             #notify submited by person.
             submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
             employee_id = submitted_by.submitted_by_user_id

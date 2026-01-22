@@ -49,7 +49,7 @@ class ResolversAndValidators:
         Run this right before POSTING.
         Ensures that REQUIRED policies are satisfied for every line.
         """
-        if entry.status not in ["DRAFT", "SUBMITTED"]:
+        if entry.status not in ["DRAFT", "SUBMITTED", "RESUBMITTED"]:
             # You can decide which statuses are allowed to validate from
             pass
         
