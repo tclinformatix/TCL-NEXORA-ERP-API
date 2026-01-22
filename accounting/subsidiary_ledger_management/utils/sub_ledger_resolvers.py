@@ -5,7 +5,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from subsidiary_ledger_management.models import *
+from ..models import *
 
 from accounting.models import JournalEntry
 

@@ -14,7 +14,7 @@ class PostingEngine:
     
     def __init__(self):
         self.subledger_resolver=ResolversAndValidators()
-    
+
     def _sum_sides(self,entry:JournalEntry):
         totals = entry.lines.aggregate(
             debit=Coalesce(Sum('debit'),  Decimal('0')),
@@ -45,7 +45,7 @@ class PostingEngine:
         if getattr(entry.period, 'status', 'OPEN') != 'OPEN':
             raise ValidationError("Fiscal period is not OPEN.")
     
-    def post_entry(self,entry: JournalEntry, *, poster_user, poster_user_type: str):
+    def post_entry(self,entry: JournalEntry):
         """
             Atomically validate and post a SUBMITTED entry:
             - period open
@@ -54,8 +54,11 @@ class PostingEngine:
             - assign doc_no from JournalSequence
             - set posted_by* fields
         """
-        if entry.status != 'SUBMITTED':
-            raise ValidationError("Only SUBMITTED entries can be posted.")
+        if entry.status.lower() not in ['submitted','resubmitted']:
+            raise ValidationError(f"Only {entry.status} entries can be posted.")
+        
+        if entry.lines.count() == 0:
+            raise ValidationError("Cannot Post as journal entry has no line items added")
         
         self._ensure_period_open(entry)
         self._validate_coa_context(entry)
@@ -67,18 +70,19 @@ class PostingEngine:
             doc_no = JournalSequence.next_doc_no(entry.journal, entry.date.year)
 
             # posted_by (GenericForeignKey)
-            ct = ContentType.objects.get_for_model(poster_user.__class__)
+            # ct = ContentType.objects.get_for_model(poster_user.__class__)
 
             entry.doc_no = doc_no
-            entry.status = 'POSTED'
-            entry.posted_by_user_type = poster_user_type
-            entry.posted_by_user_content_type = ct
-            entry.posted_by_user_id = str(getattr(poster_user, 'pk', poster_user.id))
-            entry.posted_by_user_display_name = getattr(poster_user, 'get_full_name', lambda: str(poster_user))() or str(poster_user)
+            # entry.status = 'POSTED'
+            # entry.posted_by_user_type = poster_user_type
+            # entry.posted_by_user_content_type = ct
+            # entry.posted_by_user_id = str(getattr(poster_user, 'pk', poster_user.id))
+            # entry.posted_by_user_display_name = getattr(poster_user, 'get_full_name', lambda: str(poster_user))() or str(poster_user)
             entry.save(update_fields=[
-                'doc_no', 'status',
-                'posted_by_user_type', 'posted_by_user_content_type', 'posted_by_user_id',
-                'posted_by_user_display_name'
+                'doc_no'
+                #'status',
+                # 'posted_by_user_type', 'posted_by_user_content_type', 'posted_by_user_id',
+                # 'posted_by_user_display_name'
             ])
         return entry
     

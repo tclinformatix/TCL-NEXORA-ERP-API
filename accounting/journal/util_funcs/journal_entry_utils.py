@@ -25,6 +25,7 @@ from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSigna
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
+from ..posting_engine import PostingEngine
 
 import logging
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class JournalEntryUtils:
         self.audit_logger = AuditLogMixin()
         self.accounting_utils = AccountingUtils(request)
         self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
+        self.posting_engine = PostingEngine()
 
     @property
     def user_handler(self):
@@ -158,37 +160,8 @@ class JournalEntryUtils:
             'submitted_by_user_id': u.get('user_content_type'),
             'submitted_by_user_display_name': u.get('user_content_type'),
         })
-        return payload
+        return payload    
 
-    def _apply_posted_by(self, entry: JournalEntry):
-        u = self.user_handler.prepare_user_data(user=self.request.user)
-        entry.posted_by_user_type = u.get('user_type')
-        entry.posted_by_user_content_type = u.get('user_content_type')
-        entry.posted_by_user_id = u.get('user_id')
-        entry.posted_by_user_display_name = u.get('user_display_name')
-    
-    def _get_total_debit(self,entry:JournalEntry):
-        try:
-            agg=entry.lines.aggregate(d=Coalesce(Sum('debit'),Decimal('0')))
-            return f"{agg['d']:.2f}"
-        except Exception:
-            raise
-    
-    def _get_total_credit(self,entry:JournalEntry):
-        try:
-            agg=entry.lines.aggregate(d=Coalesce(Sum('credit'),Decimal('0')))
-            return f"{agg['d']:.2f}"
-        except Exception:
-            raise
-    
-    def _is_journal_balanced(self,entry:JournalEntry):
-        
-        total_debit=self._get_total_debit(entry=entry)
-        total_credit=self._get_total_credit(entry=entry)
-        if total_debit==total_credit:
-            return True
-        else:
-            return False
                 
     
     def get_queryset(self):
@@ -678,24 +651,22 @@ class JournalEntryUtils:
     @transaction.atomic
     def submit_journal(self,entry:JournalEntry):
         try:
+            if entry.status.lower() in ['submitted','resubmitted']:
+                return False, f"Already {entry.status}"
+            
+            entry.status='SUBMITTED'
+            entry.save()
+
             # First criteria of submitting a journal is to check if the debit-credit==0
-            if(self._is_journal_balanced(entry=entry)):
+            if(self.posting_engine.post_entry(entry)):
                 user_data=self.user_handler.prepare_user_data(user=self.request.user)
                 submitted_by=self._update_journal_submit_info(
                     entry=entry,user_data=user_data
                 )
                 if submitted_by==False:
-                    # Rollback
                     transaction.set_rollback(True)
                     return False,f"Can not submit journal entry - {entry.doc_no} as system can not create submission information."
-                
-                if entry.lines.count() == 0:
-                    transaction.set_rollback(True)
-                    return False, f"Can not submit as journal entry has no line items added"
-                
-                if entry.status.lower() in ['submitted','resubmitted']:
-                    return False, f"Already in {entry.status}"
-                
+
                 #request to signtories
                 model = SystemManager._get_content_type("JournalEntry")
                 signatory_engine_pk = ERPSignatoryEngine.objects.get(company=entry.company,task_content_type=model).pk
@@ -704,8 +675,6 @@ class JournalEntryUtils:
                     "task_object_id":entry.pk,
                     "model_name":"JournalEntry"
                 }
-                entry.status='SUBMITTED'
-                entry.save()
                 self.erp_signatory_approval_utils.create_approvals_for_task(payload)
 
                 self.audit_logger.log_action(
@@ -725,8 +694,14 @@ class JournalEntryUtils:
     @transaction.atomic
     def resubmit_journal(self,entry:JournalEntry):
         try:
+            if entry.status.lower() in ['submitted','resubmitted']:
+                return False, f"Already {entry.status}"
+            
+            entry.status='RESUBMITTED'
+            entry.save()
+
             # First criteria of resubmitting a journal is to check if the debit-credit==0
-            if(self._is_journal_balanced(entry=entry)):
+            if(self.posting_engine.post_entry(entry)):
                 user_data=self.user_handler.prepare_user_data(user=self.request.user)
                 submitted_by=self._update_journal_submit_info(
                     entry=entry,user_data=user_data
@@ -735,18 +710,9 @@ class JournalEntryUtils:
                     # Rollback
                     transaction.set_rollback(True)
                     return False,f"Can not resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
-                
-                if entry.lines.count() == 0:
-                    transaction.set_rollback(True)
-                    return False, f"Can not resubmit as journal entry has no line items added"
-                
-                if entry.status.lower() in ['submitted','resubmitted']:
-                    transaction.set_rollback(True)
-                    return False, f"Can not resubmit as journal entry already resubmitted"
-                
-                #request to signtories
-                entry.status='RESUBMITTED'
-                entry.save()
+                # validation
+                self.posting_engine.post_entry(entry)
+
                 content_type = ContentType.objects.get_for_model(entry)
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
                 title = f"Approval Required for {model_name}."
@@ -762,7 +728,7 @@ class JournalEntryUtils:
                 )
                 return True, "Journal Entry Resubmitted for approval."
             else:
-                return False,f"Can not resubmit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
+                return False,f"Cannot resubmit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
         except ERPSignatoryEngine.DoesNotExist:
             raise
         except Exception:
