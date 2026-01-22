@@ -6,6 +6,7 @@ from django.core.validators import MinValueValidator, MaxValueValidator, RegexVa
 from django.forms import ValidationError
 
 from cost_center.models import CostCenter
+from accounting.subsidiary_ledger_management.models import SubLedgerStrictness,SubsidiaryEntity,AccountSubLedgerPolicy
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
 import uuid,re
 # Create your models here.
@@ -1242,6 +1243,19 @@ class JournalLine(models.Model):
     
     account=models.ForeignKey(Account,on_delete=models.PROTECT)
     
+    # Subsidiary Ledger Tags
+    subsidiary_entity = models.ForeignKey(
+        SubsidiaryEntity,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="journal_lines"
+    )
+    # Subsidiary history snapshot
+    subsidiary_entity_type = models.CharField(max_length=20, blank=True, default="")
+    subsidiary_code = models.CharField(max_length=50, blank=True, default="")
+    subsidiary_name = models.CharField(max_length=255, blank=True, default="")
+        
     # Analysis tags
     cost_center=models.ForeignKey(CostCenter,null=False,blank=False,on_delete=models.PROTECT)
 
@@ -1287,7 +1301,25 @@ class JournalLine(models.Model):
                 a.coa_entity_id != e.coa_entity_id or
                 a.reference_id != e.reference_id):
                 raise ValidationError("Entry COA context and Account COA context must match.")
-            
+        
+        policy=AccountSubLedgerPolicy.objects.filter(
+            company=e.company,
+            account=a,
+            is_active=True
+        ).first()
+        
+        if not policy:
+            return
+        if policy.strictness == SubLedgerStrictness.REQUIRED:
+            if not self.subsidiary_entity.id:
+                raise ValidationError("This account requires a subsidiary entity (subledger tag).")
+
+        if self.subsidiary_entity.id:
+            # Must match company and allowed types
+            policy.validate_entity(self.subsidiary_entity)
+
+            if not self.subsidiary_entity.is_active:
+                raise ValidationError("Selected subsidiary entity is inactive.")
             
     def save(self,*args, **kwargs):
         # Find lines for the journal by line no in descending order
@@ -1298,4 +1330,8 @@ class JournalLine(models.Model):
             self.line_no=last_line_no['line_no']+1
         else:
             self.line_no=1
+        if self.subsidiary_entity.id:
+            self.subsidiary_entity_type = self.subsidiary_entity.entity_type
+            self.subsidiary_code = self.subsidiary_entity.code or ""
+            self.subsidiary_name = self.subsidiary_entity.display_name or ""
         super().save(*args, **kwargs)

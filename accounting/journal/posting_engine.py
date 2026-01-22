@@ -8,11 +8,12 @@ from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 
 from ..models import Journal,JournalEntry,JournalLine,JournalSequence,FiscalPeriod,Account
+from ..subsidiary_ledger_management.utils.sub_ledger_resolvers import ResolversAndValidators
 
 class PostingEngine:
     
     def __init__(self):
-        pass
+        self.subledger_resolver=ResolversAndValidators()
     
     def _sum_sides(self,entry:JournalEntry):
         totals = entry.lines.aggregate(
@@ -46,19 +47,20 @@ class PostingEngine:
     
     def post_entry(self,entry: JournalEntry, *, poster_user, poster_user_type: str):
         """
-            Atomically validate and post a DRAFT entry:
+            Atomically validate and post a SUBMITTED entry:
             - period open
             - balanced
             - COA context consistent
             - assign doc_no from JournalSequence
             - set posted_by* fields
         """
-        if entry.status != 'DRAFT':
-            raise ValidationError("Only DRAFT entries can be posted.")
+        if entry.status != 'SUBMITTED':
+            raise ValidationError("Only SUBMITTED entries can be posted.")
         
         self._ensure_period_open(entry)
         self._validate_coa_context(entry)
         self._validate_balanced(entry)
+        self.subledger_resolver.validate_journal_entry_subledger()
         
         with transaction.atomic():
             # issue doc number
