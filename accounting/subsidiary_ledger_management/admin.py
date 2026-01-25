@@ -1,13 +1,11 @@
 from django.contrib import admin
 from django.utils.html import format_html
-from django.urls import reverse
-from django.db.models import Count, Sum, Q
+from django.db.models import Sum
 from django.utils.safestring import mark_safe
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse
 
 from .models import (
     SubsidiaryEntity,
-    SubsidiaryEntityType,
     AccountSubLedgerPolicy,
     SubLedgerStrictness,
 )
@@ -268,8 +266,8 @@ class SubsidiaryEntityAdmin(admin.ModelAdmin):
         balance_color = '#28a745' if net_balance >= 0 else '#dc3545'
         
         html = f'''
-        <div style="background: #fff3cd; padding: 15px; border-radius: 5px; border-left: 4px solid #ffc107;">
-            <h3 style="margin-top: 0; color: #856404;">Journal Lines Statistics</h3>
+        <div style="background: #0B779E; padding: 15px; border-radius: 5px;">
+            <h3 style="margin-top: 0; color: #fffff ;">Journal Lines Statistics</h3>
             
             <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 15px;">
                 <div style="background: white; padding: 10px; border-radius: 3px; text-align: center;">
@@ -281,7 +279,7 @@ class SubsidiaryEntityAdmin(admin.ModelAdmin):
                     <div style="color: #6c757d;">Posted</div>
                 </div>
                 <div style="background: white; padding: 10px; border-radius: 3px; text-align: center;">
-                    <div style="font-size: 24px; font-weight: bold; color: #ffc107;">{draft_lines}</div>
+                    <div style="font-size: 24px; font-weight: bold; color: #D9C716;">{draft_lines}</div>
                     <div style="color: #6c757d;">Draft</div>
                 </div>
             </div>
@@ -296,7 +294,7 @@ class SubsidiaryEntityAdmin(admin.ModelAdmin):
                     <td style="padding: 8px; font-weight: bold;">Total Credit:</td>
                     <td style="padding: 8px; text-align: right;">{total_credit:,.2f}</td>
                 </tr>
-                <tr style="background: #f8f9fa;">
+                <tr style="background: #6418C7;">
                     <td style="padding: 8px; font-weight: bold;">Net Balance:</td>
                     <td style="padding: 8px; text-align: right; font-weight: bold; color: {balance_color};">{net_balance:,.2f}</td>
                 </tr>
@@ -454,7 +452,7 @@ class AccountSubLedgerPolicyAdmin(admin.ModelAdmin):
         """Display account with code and name"""
         if obj.account:
             return format_html(
-                '<code style="background: #e9ecef; padding: 2px 6px; border-radius: 3px;">{}</code> {}',
+                '<code style="background: #6418C7; padding: 2px 6px; border-radius: 3px;">{}</code> {}',
                 obj.account.code,
                 obj.account.name
             )
@@ -574,7 +572,7 @@ class AccountSubLedgerPolicyAdmin(admin.ModelAdmin):
                 </tr>
             </table>
             
-            <div style="margin-top: 15px; padding: 10px; background: white; border-radius: 3px;">
+            <div style="margin-top: 15px; padding: 10px; background: purple; border-radius: 3px;">
                 <strong>Policy Rule:</strong><br/>
                 {'Subsidiary entity tagging is <strong style="color: #dc3545;">mandatory</strong> for journal lines using this account.' if obj.strictness == 'REQUIRED' else 'Subsidiary entity tagging is <strong>optional</strong> for journal lines using this account.'}
             </div>
