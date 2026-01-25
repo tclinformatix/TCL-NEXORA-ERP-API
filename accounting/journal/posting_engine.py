@@ -45,17 +45,17 @@ class PostingEngine:
         if getattr(entry.period, 'status', 'OPEN') != 'OPEN':
             raise ValidationError("Fiscal period is not OPEN.")
     
-    def post_entry(self,entry: JournalEntry):
+    def post_entry(self,entry: JournalEntry,reversing=False):
         """
             Atomically validate and post a SUBMITTED entry:
             - period open
             - balanced
             - COA context consistent
             - assign doc_no from JournalSequence
-            - set posted_by* fields
         """
-        if entry.status.lower() not in ['submitted','resubmitted']:
-            raise ValidationError(f"Only {entry.status} entries can be posted.")
+        if not reversing:
+            if entry.status.lower() not in ['submitted','resubmitted']:
+                raise ValidationError(f"Only {entry.status} entries can be posted.")
         
         if entry.lines.count() == 0:
             raise ValidationError("Cannot Post as journal entry has no line items added")
@@ -73,6 +73,8 @@ class PostingEngine:
             # ct = ContentType.objects.get_for_model(poster_user.__class__)
 
             entry.doc_no = doc_no
+            if reversing:
+                entry.status = 'POSTED'
             entry.save()
             
             # entry.status = 'POSTED'
@@ -88,7 +90,7 @@ class PostingEngine:
             # ])
         return entry
     
-    def reverse_entry(self,original: JournalEntry, reversal_date, *, poster_user, poster_user_type: str, reason: str = None):
+    def reverse_entry(self,original: JournalEntry, reversal_date, reason: str = None):
         """
         Full reversal:
         - create new entry with opposite lines
@@ -97,10 +99,13 @@ class PostingEngine:
         """
         if original.status != 'POSTED':
             raise ValidationError("Only POSTED entries can be reversed.")
+        
+        if not reversal_date:
+            raise ValidationError("Reversal Date is Required")
 
         # derive open period by date (simplified)
         period = FiscalPeriod.objects.filter(
-            company=original.company, start_date__lte=reversal_date, end_date__gte=reversal_date, status='OPEN'
+            fiscal_year__company=original.company, start_date__lte=reversal_date, end_date__gte=reversal_date, status='OPEN'
         ).first()
         if not period:
             raise ValidationError("No OPEN fiscal period found for the reversal date.")
@@ -120,6 +125,7 @@ class PostingEngine:
                 coa_entity_id=original.coa_entity_id,
                 reference_id=original.reference_id,
             )
+            rev.refresh_from_db()
 
             # mirror lines (swap debit/credit), keep analysis tags
             new_lines = []
@@ -132,7 +138,7 @@ class PostingEngine:
             JournalLine.objects.bulk_create(new_lines)
 
             # post the reversal
-            self.post_entry(rev, poster_user=poster_user, poster_user_type=poster_user_type)
+            self.post_entry(rev,reversing=True)
 
             # (policy) mark original as REVERSED
             original.status = 'REVERSED'

@@ -383,8 +383,9 @@ class JournalEntryUtils:
     @transaction.atomic
     def archive_journal_entry(self,entry:JournalEntry):
         try:
+            from ..serializers import JournalEntrySerializer
             previous_data=JournalEntrySerializer(entry).data
-            # Only draft and submitted entries can be archived.
+            # Only draft, submitted entries can be archived.
             if entry.status.lower() in ['draft','submitted','resubmitted']:
                 entry.status='ARCHIVED'
                 entry.save()
@@ -405,21 +406,22 @@ class JournalEntryUtils:
     @transaction.atomic
     def reverse_journal_entry(self,entry:JournalEntry):
         try:
+            from ..serializers import JournalEntrySerializer
             previous_data=JournalEntrySerializer(entry).data
-            # Only draft and submitted entries can be archived.
-            if entry.status.lower() in ['posted']:
-                self.posting_engine.reverse_entry()
-                changed_data=JournalEntrySerializer(entry).data
-                changes=self.audit_logger._get_changes(new_data=changed_data,old_data=previous_data)
-                self.audit_logger.log_action(
-                    request=self.request,
-                    action='UPDATE',
-                    instance=entry,
-                    changes=changes
-                )
-                return True, f"Journal entry {entry.doc_no} was archived."
-            else:
-                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} can not be reverted. Only Posted status can be Reversed"
+            data = self.request.data
+            reversal_date = data.get('reversal_date')
+            reason = data.get('reason','')
+
+            self.posting_engine.reverse_entry(entry,reversal_date,reason)
+            changed_data=JournalEntrySerializer(entry).data
+            changes=self.audit_logger._get_changes(new_data=changed_data,old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=entry,
+                changes=changes
+            )
+            return True, f"Journal entry {entry.doc_no} was reversed."
         except Exception:
             raise
 

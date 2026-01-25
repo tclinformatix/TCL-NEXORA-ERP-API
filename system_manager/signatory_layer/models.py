@@ -400,7 +400,7 @@ class ERPSignatoryApproval(models.Model):
 
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
         if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
-            raise ValidationError(f"Already {main_status}")
+            raise ValidationError(f"Already {main_status}. Cannot Approve Now")
         
         if self.status in ['Approved','Rejected']:
             raise ValidationError(f"Already {self.status}")
@@ -471,7 +471,7 @@ class ERPSignatoryApproval(models.Model):
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
         if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
-            raise ValidationError(f"Already {main_status}")
+            raise ValidationError(f"Already {main_status}. Cannot Reject now")
         
         if self.status == 'Rejected':
             raise ValidationError(f"Already Rejected")
