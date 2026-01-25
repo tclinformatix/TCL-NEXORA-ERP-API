@@ -675,6 +675,9 @@ class JournalEntryUtils:
     @transaction.atomic
     def submit_journal(self,entry:JournalEntry):
         try:
+            content_type = ContentType.objects.get_for_model(entry)
+            if ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).exists():
+                return False, f"You cannot submit now. you have to Resubmit"
             if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
                 return False, f"Already {entry.status}"
             
@@ -713,11 +716,28 @@ class JournalEntryUtils:
         except Exception:
             raise
 
+    def can_resubmit_journal(self,entry:JournalEntry):
+        try:
+            content_type = ContentType.objects.get_for_model(entry)
+            all_approvals = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id)
+            if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
+                return False, "Not in Draft Status"
+            elif all_approvals.exists():
+                if any(approval.status.lower() in ['approved','rejected'] for approval in all_approvals):
+                    return False, "Layers already approved/rejected"
+                return True, "Can Resubmit" 
+            else:
+                return False,"Cannot Resubmit"
+        except ContentType.DoesNotExist:
+            return False, "Content Type not found for this entry"
+
     @transaction.atomic
     def resubmit_journal(self,entry:JournalEntry):
         try:
-            if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
-                return False, f"Already {entry.status}"
+            content_type = ContentType.objects.get_for_model(entry)
+            can_resubmit,message = self.can_resubmit_journal(entry)
+            if not can_resubmit:
+                return can_resubmit,message
             
             entry.status='RESUBMITTED'
             entry.save()

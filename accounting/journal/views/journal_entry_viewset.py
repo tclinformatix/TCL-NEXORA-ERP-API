@@ -373,6 +373,30 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @action(detail=True,methods=['GET'],url_path='can-resubmit-journal-entry',permission_classes=[IsAuthenticated])
+    def can_resubmit_journal(self,request,pk):
+        try:
+            journal_entry=JournalEntry.objects.get(id=pk)
+            can_resubmit,message=self.journal_entry_utils.can_resubmit_journal(entry=journal_entry)
+            if can_resubmit:
+                return Response(
+                    {'can_resubmit':True,'message':message},status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {'can_resubmit':False,'message':message},status=STATUS.HTTP_400_BAD_REQUEST
+                )
+        except JournalEntry.DoesNotExist:
+            logger.error(f"Error varifying if journal entry can be resubmitted. Journal entry with {pk} was not found.",exc_info=True)
+            return Response(
+               {'error':f"Error varifying if journal entry can be resubmitted. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Error varifying if journal entry can be resubmitted. {flatten_error(e)}",exc_info=True)
+            return Response(
+                {'error':f"Error varifying if journal entry can be resubmitted. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
     @action(detail=True,methods=['POST'],url_path='resubmit-journal-entry',permission_classes=[IsAuthenticated])
     def resubmit_journal(self,request,pk):
         try:
