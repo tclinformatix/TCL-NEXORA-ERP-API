@@ -349,7 +349,8 @@ class JournalEntryUtils:
         serializer = JournalEntryUpdateSerializer(
             journal_entry,
             data=serializer_data,
-            partial=partial
+            partial=partial,
+            context={'request':self.request}
         )
         
         if not serializer.is_valid():
@@ -360,6 +361,8 @@ class JournalEntryUtils:
         
         # Save the instance
         instance = serializer.save()
+        # validation
+        self.posting_engine.post_entry(instance)
         
         # Log audit action
         self.audit_logger.log_action(
@@ -539,12 +542,14 @@ class JournalEntryUtils:
     @transaction.atomic
     def fetch_journal_lines(self,entry:JournalEntry):
         try:
+            from ..serializers import JournalLineSerializer
             get_all_lines_for_journal=JournalLine.objects.filter(
                 entry=entry
             ).order_by('line_no').all()
+            debit_total,credit_total = self.posting_engine._sum_sides(entry)
             if get_all_lines_for_journal:
                 data=JournalLineSerializer(get_all_lines_for_journal,many=True).data
-                return data
+                return data,debit_total,credit_total
         except Exception:
             raise
     
@@ -589,13 +594,14 @@ class JournalEntryUtils:
         Update journal line with validation.
         Lines are only updatable if Journal is in DRAFT status.
         """
-        # Early return if journal is not in DRAFT status
-        if journal_line.entry.status != 'DRAFT':
-            return False, (
-                f"Line no {journal_line.line_no} cannot be edited. "
-                f"Journal status is {journal_line.entry.get_status_display()}. "
-                "Journal lines can only be edited in DRAFT status."
-            )
+        from ..serializers import JournalLineUpdateSerializer
+        # # Early return if journal is not in DRAFT status
+        # if journal_line.entry.status != 'DRAFT':
+        #     return False, (
+        #         f"Line no {journal_line.line_no} cannot be edited. "
+        #         f"Journal status is {journal_line.entry.get_status_display()}. "
+        #         "Journal lines can only be edited in DRAFT status."
+        #     )
         
         # Prepare data for serializer - only include provided fields
         serializer_data = {}
@@ -615,7 +621,8 @@ class JournalEntryUtils:
         serializer = JournalLineUpdateSerializer(
             journal_line,
             data=serializer_data,
-            partial=True  # Allow partial updates
+            partial=True,  # Allow partial updates,
+            context= {'request':self.request}
         )
         
         if not serializer.is_valid():
@@ -626,6 +633,8 @@ class JournalEntryUtils:
         
         # Save the instance
         instance = serializer.save()
+        # validation
+        self.posting_engine.post_entry(instance.entry)
         
         # Log audit action
         self.audit_logger.log_action(
@@ -684,7 +693,7 @@ class JournalEntryUtils:
             entry.status='SUBMITTED'
             entry.save()
 
-            entry = self.posting_engine.post_entry(entry)
+            entry = self.posting_engine.post_entry(entry,create=True)
             user_data=self.user_handler.prepare_user_data(user=self.request.user)
             submitted_by=self._update_journal_submit_info(
                 entry=entry,user_data=user_data
@@ -718,13 +727,9 @@ class JournalEntryUtils:
 
     def can_resubmit_journal(self,entry:JournalEntry):
         try:
-            content_type = ContentType.objects.get_for_model(entry)
-            all_approvals = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id)
-            if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
+            if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']: # not in draft status
                 return False, "Not in Draft Status"
-            elif all_approvals.exists():
-                if any(approval.status.lower() in ['approved','rejected'] for approval in all_approvals):
-                    return False, "Layers already approved/rejected"
+            elif entry.can_resubmit:
                 return True, "Can Resubmit" 
             else:
                 return False,"Cannot Resubmit"
@@ -740,6 +745,7 @@ class JournalEntryUtils:
                 return can_resubmit,message
             
             entry.status='RESUBMITTED'
+            entry.can_resubmit = False
             entry.save()
 
             # First criteria of resubmitting a journal is to check if the debit-credit==0
@@ -752,8 +758,6 @@ class JournalEntryUtils:
                     # Rollback
                     transaction.set_rollback(True)
                     return False,f"Can not resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
-                # validation
-                self.posting_engine.post_entry(entry)
 
                 content_type = ContentType.objects.get_for_model(entry)
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
@@ -950,6 +954,7 @@ class JournalEntryUtils:
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'DRAFT'
+            journal_entry.can_resubmit = True
             journal_entry.save()
             content_type = ContentType.objects.get_for_model(journal_entry)
             journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=journal_entry_id).order_by('sequence')

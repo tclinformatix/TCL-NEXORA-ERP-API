@@ -13,6 +13,12 @@ router.register(r'signatory-layer', ERPSignatoryLayerViewSet, basename='signator
 router.register(r'signatory-layer-approval', ERPSignatoryApprovalViewSet, basename='signatory-layer-approval')
 
 
+
+# test export
+from system_manager.export.pdf.export_pdf.views import PDFExportView
+router.register(r'export',PDFExportView,basename='export')
+
+
 app_name = 'project_management'
 
 urlpatterns = [

@@ -44,8 +44,14 @@ class PostingEngine:
     def _ensure_period_open(self,entry: JournalEntry):
         if getattr(entry.period, 'status', 'OPEN') != 'OPEN':
             raise ValidationError("Fiscal period is not OPEN.")
+        
+    def _ensure_create_validation(self,entry):
+        if entry.status.lower() not in ['submitted']:
+                raise ValidationError(f"Only Submitted entries can be posted.")
+        if entry.lines.count() == 0:
+            raise ValidationError("Error: Journal entry has no line items added")
     
-    def post_entry(self,entry: JournalEntry,reversing=False):
+    def post_entry(self,entry: JournalEntry,create=False,update=False,reversing=False):
         """
             Atomically validate and post a SUBMITTED entry:
             - period open
@@ -53,13 +59,8 @@ class PostingEngine:
             - COA context consistent
             - assign doc_no from JournalSequence
         """
-        if not reversing:
-            if entry.status.lower() not in ['submitted','resubmitted']:
-                raise ValidationError(f"Only {entry.status} entries can be posted.")
-        
-        if entry.lines.count() == 0:
-            raise ValidationError("Cannot Post as journal entry has no line items added")
-        
+        if create:
+            self._ensure_create_validation(entry)
         self._ensure_period_open(entry)
         self._validate_coa_context(entry)
         self._validate_balanced(entry)
@@ -72,7 +73,8 @@ class PostingEngine:
             # posted_by (GenericForeignKey)
             # ct = ContentType.objects.get_for_model(poster_user.__class__)
 
-            entry.doc_no = doc_no
+            if create:
+                entry.doc_no = doc_no
             if reversing:
                 entry.status = 'POSTED'
             entry.save()

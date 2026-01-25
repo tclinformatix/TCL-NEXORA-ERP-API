@@ -1146,6 +1146,9 @@ class JournalEntry(models.Model):
     coa_entity_type = models.CharField(max_length=20,null=True, blank=True, default='')
     coa_entity_id = models.CharField(max_length=255,null=True, blank=True, default='')
     reference_id = models.CharField(max_length=20,null=True, blank=True, default='')
+
+    # field to track resubmit
+    can_resubmit = models.BooleanField(default=False)
         
     class Meta:
         verbose_name="Journal Entry"

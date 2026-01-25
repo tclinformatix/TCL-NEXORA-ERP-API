@@ -24,6 +24,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @property
     def user_handler(self):
         return UserHandler(self.request)
+
     
     @action(detail=False,methods=['GET'],url_path='get-next-journal-doc-no',permission_classes=[IsAuthenticated])
     def get_next_journal_doc_no(self,request):
@@ -222,9 +223,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     def fetch_journal_lines(self,request,pk):
         try:
             get_journal_entry=JournalEntry.objects.get(id=pk)
-            journal_lines=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
-            total_debit=self.journal_entry_utils._get_total_debit(entry=get_journal_entry)
-            total_credit=self.journal_entry_utils._get_total_credit(entry=get_journal_entry)
+            journal_lines,total_debit,total_credit=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
             return Response(
                 data=
                 {

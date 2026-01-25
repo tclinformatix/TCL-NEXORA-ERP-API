@@ -347,6 +347,19 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
+    def can_edit(self,instance):
+        try:
+            employee = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.employee_id)
+            content_type = ContentType.objects.get_for_model(instance)
+            is_editable = ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,instance.pk)
+            if not is_editable:
+                is_editable = ERPSignatoryApproval.can_employee_action_now(employee,instance,allow_time=False)[0]
+            return is_editable
+        except ValidationError:
+            raise
+        except Exception:
+            raise 
+
     def get_lower_layer_approvals_for_a_task(self,task,engine: ERPSignatoryEngine):
         """Returns the approvals of lower sequence than the current employees for a task"""
         try:

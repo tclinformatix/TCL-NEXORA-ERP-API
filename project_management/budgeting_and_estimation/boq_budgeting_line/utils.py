@@ -7,6 +7,7 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -18,6 +19,7 @@ class BOQBudgetingLineUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.erp_signatory_approval_util = ERPSignatoryApprovalUtils(self.request)
 
     @property
     def user_handler(self):
@@ -87,14 +89,7 @@ class BOQBudgetingLineUtils:
 
     def can_edit_boq_budgeting_line_items(self,boq_budgeting_line: BOQBudgetingLine):
         try:
-            from django.contrib.contenttypes.models import ContentType
-
-            employee = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.employee_id)
-            content_type = ContentType.objects.get_for_model(boq_budgeting_line.version_id)
-            is_editable = ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,boq_budgeting_line.version_id.pk)
-            if not is_editable:
-                is_editable = ERPSignatoryApproval.can_employee_action_now(employee,boq_budgeting_line.version_id,allow_time=False)[0]
-            return is_editable
+            return self.erp_signatory_approval_util.can_edit(boq_budgeting_line)
         except ValidationError:
             raise
         except Exception:
