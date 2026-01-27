@@ -1,5 +1,7 @@
 import uuid
 from django.db import models
+from django.core.exceptions import ValidationError
+from accounting.models import Account
 from authentication.models import ERPUserModel
 from snapshot.models import CompanyModelSnapShot
 
@@ -37,6 +39,7 @@ class BankAccount(models.Model):
     
     id=models.UUIDField(null=False,blank=False,default=uuid.uuid4,primary_key=True)
     bank=models.ForeignKey(Bank,null=False,blank=False,on_delete=models.PROTECT)
+    tagged_ledger_account=models.ForeignKey(Account,null=True,blank=True,on_delete=models.PROTECT)
     
     branch_name=models.CharField(null=False,blank=False,max_length=100)
     account_number=models.CharField(null=False,blank=False,max_length=35)
@@ -53,7 +56,15 @@ class BankAccount(models.Model):
         verbose_name_plural='Bank Accounts'
         ordering=['-created_at']
     
+    def validate(self):
+        if not self.tagged_ledger_account:
+            raise ValidationError("Bank account must be tagged with an Account in Chart of Accounts.")
+    
+    def save(self, *args, **kwargs):
+        self.validate()
+        return super().save(*args, **kwargs)
+    
     def __str__(self):
-        return f"Bank Account: {self.account_type.get_account_type_status_display()} - {self.account_number} - Branch: {self.branch_name} | Company: {self.bank.company.company_name}"
+        return f"Bank Account: {self.account_type.get_account_type_display()} - {self.account_number} - Branch: {self.branch_name} | Company: {self.bank.company.company_name}"
             
             

@@ -336,6 +336,10 @@ class CompanyAccountingConfig(models.Model):
         help_text='Enable multi-currency support'
     )
     
+    # Cheque Settings
+    enable_auto_page_select_for_cheques=models.BooleanField(null=False,blank=False,default=False)
+    
+    
     # Template Settings
     industry_template = models.CharField(
         max_length=50,
