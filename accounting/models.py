@@ -1244,7 +1244,7 @@ class JournalLine(models.Model):
     entry=models.ForeignKey(JournalEntry,on_delete=models.CASCADE,related_name='lines')
     line_no=models.PositiveIntegerField()
     
-    account=models.ForeignKey(Account,on_delete=models.PROTECT)
+    account=models.ForeignKey(Account,on_delete=models.PROTECT,related_name='journal_line')
     
     # Subsidiary Ledger Tags
     subsidiary_entity = models.ForeignKey(
