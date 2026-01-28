@@ -246,6 +246,28 @@ class AccountingMovementReportUtils:
         
         return table
     
+    def _build_sub_header(self, data) -> list:
+        """Creates account info section"""
+        styles = getSampleStyleSheet()
+        bold_style = ParagraphStyle(
+            'BoldLeft',
+            parent=styles['Normal'],
+            fontSize=10,
+            fontName='Helvetica-Bold',
+            textColor=colors.black,
+            alignment=TA_CENTER,
+        )
+        
+        main_info = data.get('main_account_information', {})
+        
+        return [
+            Paragraph(f"Account Name: {main_info.get('account_name', '')}", bold_style),
+            Spacer(1, 4),
+            Paragraph(f"Account Code: {main_info.get('account_code', '')}", bold_style),
+            Spacer(1, 15),
+        ]
+
+    
     def _generate_pdf(self, data: dict) -> BytesIO:
         """
         Main method to generate the complete PDF report with HeaderFooterCanvas
@@ -267,16 +289,16 @@ class AccountingMovementReportUtils:
         
         elements = []
         
-        # 1. Header with logos
         header = self._build_pdf_header(data)
         elements.append(header)
         elements.append(Spacer(1, 20))
+
+        sub_header_elements = self._build_sub_header(data)
+        elements.extend(sub_header_elements)
         
-        # 2. Main data table
         data_table = self._build_pdf_data_table(data)
         elements.append(data_table)
         
-        # Build PDF 
         doc.build(elements, canvasmaker=HeaderFooterCanvas)
         
         buffer.seek(0)
