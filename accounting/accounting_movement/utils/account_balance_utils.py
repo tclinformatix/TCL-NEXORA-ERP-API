@@ -5,8 +5,12 @@ from typing import Optional, Dict, Any, Set
 from django.db.models import Sum, DecimalField
 from django.db.models.functions import Coalesce
 from accounting.models import Account
-from accounting.models import JournalLine
+from accounting.models import (JournalLine,JournalEntry, JournalEntryDraftUpdateInfo,
+                               JournalEntrySubmittedBy)
 from snapshot.models import CompanyModelSnapShot
+from datetime import timedelta,datetime
+from num2words import num2words
+from urllib.parse import urlencode
 
 
 class AccountBalanceUtils:
@@ -22,11 +26,16 @@ class AccountBalanceUtils:
     Balance Aggregation:
     - Each account's balance includes transactions from itself AND all descendants
     - Only POSTED journal entries are considered
+
+    Logic Flow for separate methods:
+    -> Account Selected -> Will return Child Accounts and total balances (loops until an account has no children) for the date range
+    -> Account Selected (no Children) -> Will return the journal lines of that account for the date range with journal entries
+    -> Journal Entry Selected -> Wil return full journal lines of that journal entry
     """
     
     POSTED_STATUS = 'POSTED'
     
-    def __init__(self, company_id, start_date: date, end_date: date,
+    def __init__(self, request,company_id, start_date: date, end_date: date,
                  coa_entity_type: str = '', coa_entity_id: str = '', 
                  reference_id: str = ''):
         """
@@ -40,6 +49,7 @@ class AccountBalanceUtils:
             coa_entity_id: COA entity ID filter (empty for mother COA)
             reference_id: Reference ID filter (empty for mother COA)
         """
+        self.request = request
         self.company = CompanyModelSnapShot.objects.get(reference_id=company_id)
         self.start_date = start_date
         self.end_date = end_date
@@ -58,7 +68,7 @@ class AccountBalanceUtils:
             coa_entity_type=self.coa_entity_type,
             coa_entity_id=self.coa_entity_id,
             reference_id=self.reference_id,
-        )
+        ).order_by('code')
     
     def _get_all_descendant_ids(self, account) -> Set[int]:
         """
@@ -81,7 +91,7 @@ class AccountBalanceUtils:
             descendant_ids.update(child_descendants)
         
         self._descendant_cache[cache_key] = descendant_ids
-        return descendant_ids
+        return sorted(descendant_ids)
     
     def _get_posted_journal_line_querysets(self, account_ids: Set[int]):
         """
@@ -142,54 +152,61 @@ class AccountBalanceUtils:
         
         return (result['total_debit'],result['total_credit'])
     
-    def _get_posted_journal_lines(self,account):
+    def _get_posted_journal_lines(self,account,opening_balance):
         """
         Returns the journal lines in details for an account
         """
         data = {}
+        total = Decimal(opening_balance)
         journal_lines = self._get_posted_journal_line_querysets({account.id}).filter(
             entry__date__gte=self.start_date,
             entry__date__lte=self.end_date,
         ).order_by('entry__date')
-        for line in journal_lines:
+
+        for i,line in enumerate(journal_lines):
+            if line.debit > 0:
+                total += line.debit
+            else:
+                total -= line.credit
             temp_dictionary = {
-                'description':line.description,
+                'date':datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d %b %Y"),
+                'journal_doc_no':line.entry.doc_no,
+                'journal_pk':line.entry.pk,
+                'narration':line.entry.narration,
                 'debit_balance': line.debit,
                 'credit_balance': line.credit,
+                'balance':total
                 }
-            if line.subsidiary_entity:
-                temp_dictionary['subsidiary_entity_type'] = line.subsidiary_entity_type
-                temp_dictionary['subsidiary_code'] = line.subsidiary_code
-                temp_dictionary['subsidiary_name'] = line.subsidiary_name
-            data[f"{line.entry.date.day}-{line.entry.date.month}-{line.entry.date.year}"] = temp_dictionary
+            data[f"{i+1}"] = temp_dictionary
         return data
     
-    def _get_account_balance_information(self, account, include_journal_lines=False) -> Dict[str, Any]:
+    def _get_account_balance_information(self, account) -> Dict[str, Any]:
+
         """
-        Get balance for a single account including all its descendants.
+        This method is used when an account has child accounts
         """
+
         # Get all descendant IDs (including self)
         descendant_ids = self._get_all_descendant_ids(account)
+        descendant_ids.remove(account.id)
         
         # Calculate balances
         opening_balance = self._calculate_opening_balance(descendant_ids)
         total_debit, total_credit = self._calculate_period_movements(descendant_ids)
         closing_balance = opening_balance + total_debit - total_credit
+        immediate_child_account_balances = self._get_immediate_child_account_balances(descendant_ids)
 
-        if include_journal_lines:
-            journal_lines = self._get_posted_journal_lines(account)
-        
         return {
-            'account_information':
+            'main_account_information':
                 {
-                    'account_id': str(account.id),
+                    'title':'Accounting Movement',
                     'account_code': account.code,
                     'account_name': account.name,
-                    'account_type': account.account_type,
-                    'is_header': account.is_header,
-                    'is_active': account.is_active,
+                    'from': datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
+                    'to':datetime.strptime(self.end_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
+                    'company_name': self.company.company_name
                 },
-            'account_balances':
+            'main_account_balances_total':
                 {
                     'normal_balance': account.normal_balance,
                     'opening_balance': opening_balance,
@@ -197,199 +214,155 @@ class AccountBalanceUtils:
                     'total_credit': total_credit,
                     'closing_balance': closing_balance,
                 },
-            'account_journal_lines': journal_lines if include_journal_lines else None
+            'child_account_informations': immediate_child_account_balances[0],
+            'total_balances': immediate_child_account_balances[1]
+            
         }
     
-    def get_children_balances(self, parent_account_id: Optional[str] = None) -> Dict[str, Any]:
+    def _get_account_journal_lines(self,account:Account):
         """
-        Get balances for immediate children of the given account.
-        
-        Args:
-            parent_account_id: ID of the parent account. 
-                              If None, returns root-level accounts.
-        
-        Returns:
-            Dictionary containing:
-            - parent: Parent account balance data (None for root level)
-            - children: List of immediate children with their balances
-            - summary: Aggregated totals
+        This method is used when an account has no children
         """
-        
-        parent_account = None
-        parent_data = None
-        
-        if parent_account_id:
-            try:
-                parent_account = self._get_base_account_queryset().get(id=parent_account_id)
-                parent_data = self._get_account_balance_information(parent_account)['account_balances']
-            except Account.DoesNotExist:
-                raise ValueError(f"Account with ID {parent_account_id} not found")
-        
-        # Get immediate children
-        if parent_account:
-            children_qs = self._get_base_account_queryset().filter(
-                parent=parent_account
-            ).order_by('code')
-        else:
-            # Root level accounts (no parent)
-            children_qs = self._get_base_account_queryset().filter(
-                parent__isnull=True
-            ).order_by('code')
-        
-        children_data = []
-        summary = {
-            'total_opening_balance': Decimal('0.00'),
-            'total_debit': Decimal('0.00'),
-            'total_credit': Decimal('0.00'),
-            'total_closing_balance': Decimal('0.00'),
-        }
-        
-        for child in children_qs:
-            child_balance = self._get_account_balance_information(child)['account_balances']
-            children_data.append(child_balance)
-            
-            # Aggregate summary
-            summary['total_opening_balance'] += child_balance['opening_balance']
-            summary['total_debit'] += child_balance['total_debit']
-            summary['total_credit'] += child_balance['total_credit']
-            summary['total_closing_balance'] += child_balance['closing_balance']
-        
+
+        account_opening_balance = self._calculate_opening_balance({account.id})
+
+        journal_lines = self._get_posted_journal_lines(account,account_opening_balance)
+        total_debit, total_credit = self._calculate_period_movements({account.pk})
+        closing_balance = account_opening_balance + total_debit - total_credit
+
         return {
-            'parent': parent_data,
-            'children': children_data,
-            'summary': {
-                'total_opening_balance': summary['total_opening_balance'],
-                'total_debit': summary['total_debit'],
-                'total_credit': summary['total_credit'],
-                'total_closing_balance': summary['total_closing_balance'],
-                'children_count': len(children_data),
+            'main_account_informtions':
+            {
+                'title': 'Journal Entries',
+                'account_code': account.code,
+                'account_name':account.name,
+                'from':datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
+                'to':datetime.strptime(self.end_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
+                'company_name': self.company.company_name.title()
             },
-            'query_params': {
-                'start_date': self.start_date.isoformat(),
-                'end_date': self.end_date.isoformat(),
-                'coa_entity_type': self.coa_entity_type,
-                'coa_entity_id': self.coa_entity_id,
-                'reference_id': self.reference_id,
-            }
+            'main_account_balance_information':
+            {
+                'opening_date':(datetime.strptime(self.start_date,"%Y-%m-%d") - timedelta(days=1)).strftime("%d %b %Y"),
+                'opening_balance':account_opening_balance,
+                'total_debit':total_debit,
+                'total_credit':total_credit,
+                'closing_balance':closing_balance
+            },
+            'journal_lines': journal_lines,
+
         }
     
-    def get_single_account_balance(self, account_id: str) -> Dict[str, Any]:
+    def _get_journal_entry_information(self,journal_entry: JournalEntry):
         """
-        Get balance for a single account (with its descendants aggregated).
-        
-        Args:
-            account_id: ID of the account
-            
-        Returns:
-            Dictionary containing account balance data
+        Returns the journal entry information with the lines.
+        Use this when want to view journal
         """
-        
-        try:
-            account = self._get_base_account_queryset().get(id=account_id)
-        except Account.DoesNotExist:
-            raise ValueError(f"Account with ID {account_id} not found")
-        
-        balance_data = self._get_account_balance_information(account)['account_balances']
-        
-        return {
-            'account': balance_data,
-            'query_params': {
-                'start_date': self.start_date.isoformat(),
-                'end_date': self.end_date.isoformat(),
-                'coa_entity_type': self.coa_entity_type,
-                'coa_entity_id': self.coa_entity_id,
-                'reference_id': self.reference_id,
-            }
-        }
 
+        journal_created_by = JournalEntryDraftUpdateInfo.objects.get(journal_entry=journal_entry)
+        journal_submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
 
-class AccountBalanceUtilsFast(AccountBalanceUtils):
-    
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._balance_cache: Dict[int, Dict[str, Decimal]] = {}
-        self._prefetched = False
-    
-    def _prefetch_all_balances(self):
-        """
-        Prefetch all account balances in bulk queries.
-        """
-        if self._prefetched:
-            return
-        
-        # Get all accounts in this COA context
-        all_accounts = list(self._get_base_account_queryset().values_list('id', flat=True))
-        
-        # Opening balances (before start_date)
-        opening_qs = JournalLine.objects.filter(
-            entry__company=self.company,
-            entry__status=self.POSTED_STATUS,
-            entry__date__lt=self.start_date,
-            account_id__in=all_accounts,
-        ).values('account_id').annotate(
-            total_debit=Coalesce(Sum('debit'), Decimal('0.00'), output_field=DecimalField()),
-            total_credit=Coalesce(Sum('credit'), Decimal('0.00'), output_field=DecimalField()),
-        )
-        
-        # Period movements (within date range)
-        period_qs = JournalLine.objects.filter(
-            entry__company=self.company,
-            entry__status=self.POSTED_STATUS,
-            entry__date__gte=self.start_date,
-            entry__date__lte=self.end_date,
-            account_id__in=all_accounts,
-        ).values('account_id').annotate(
-            total_debit=Coalesce(Sum('debit'), Decimal('0.00'), output_field=DecimalField()),
-            total_credit=Coalesce(Sum('credit'), Decimal('0.00'), output_field=DecimalField()),
-        )
-        
-        # Initialize cache with zeros
-        for acc_id in all_accounts:
-            self._balance_cache[acc_id] = {
-                'opening_debit': Decimal('0.00'),
-                'opening_credit': Decimal('0.00'),
-                'period_debit': Decimal('0.00'),
-                'period_credit': Decimal('0.00'),
-            }
-        
-        # Fill opening balances
-        for row in opening_qs:
-            acc_id = row['account_id']
-            if acc_id in self._balance_cache:
-                self._balance_cache[acc_id]['opening_debit'] = row['total_debit']
-                self._balance_cache[acc_id]['opening_credit'] = row['total_credit']
-        
-        # Fill period movements
-        for row in period_qs:
-            acc_id = row['account_id']
-            if acc_id in self._balance_cache:
-                self._balance_cache[acc_id]['period_debit'] = row['total_debit']
-                self._balance_cache[acc_id]['period_credit'] = row['total_credit']
-        
-        self._prefetched = True
-    
-    def _calculate_opening_balance(self, account_ids: Set[int]) -> Decimal:
-        """Calculate opening balance from cache."""
-        self._prefetch_all_balances()
-        
-        total = Decimal('0.00')
-        for acc_id in account_ids:
-            if acc_id in self._balance_cache:
-                cache = self._balance_cache[acc_id]
-                total += cache['opening_debit'] - cache['opening_credit']
-        return total
-    
-    def _calculate_period_movements(self, account_ids: Set[int]) -> tuple:
-        """Calculate period movements from cache."""
-        self._prefetch_all_balances()
-        
+        data = {}
         total_debit = Decimal('0.00')
         total_credit = Decimal('0.00')
+        journal_lines = JournalLine.objects.filter(entry=journal_entry).select_related('account','subsidiary_entity','entry','account__parent','cost_center',
+                                                                                       'cost_center__cost_center_project')
+        for i,line in enumerate(journal_lines):
+            data[f"{i+1}"] = {
+                'control_head': line.account.parent.name,
+                'account_code': line.account.code,
+                'account_name': line.account.name,
+                'cost_center': line.cost_center.cost_center_project.project_name if line.cost_center.cost_center_project else '',
+                'particulars': line.description,
+                'subsidiary_entity_type':line.subsidiary_entity_type or '',
+                'subsidiary_code': line.subsidiary_code or '',
+                'subsidiary_name': line.subsidiary_name or '',
+                'debit_balance': line.debit,
+                'credit_balance': line.credit
+            }
+            total_debit += line.debit
+            total_credit += line.credit
+
+        return {
+            'main_account_information':
+            {
+                'company_name':self.company.company_name,
+                'journal_doc_no': journal_entry.doc_no,
+                'date': journal_entry.date.strftime("%d/%m/%Y"),
+                'created_by': f"{journal_created_by.drafted_by_user_display_name} ({journal_created_by.drafted_by_user_id})",
+                'submitted_by': f"{journal_submitted_by.submitted_by_user_display_name} ({journal_submitted_by.submitted_by_user_id})",
+                'narration': journal_entry.narration,
+            },
+            'journal_lines': data,
+            'main_account_balances':
+            {
+                'total_debit':total_debit,
+                'total_credit':total_credit,
+                'amount_in_words':num2words(total_debit).title() + " Only"
+            }
+
+        }
+
+    def _get_immediate_child_account_balances(self,account_ids):
+
+        # total balance dictionary is used for cross checking if it 
+        # matches with main accounts total balances. Can be removed later on
+        result,total_balances = {}, {}
+        total_debit_balance,total_credit_balance,total_opening_balance,total_closing_balance = 0,0,0,0
+        for account_id in account_ids:
+            account = Account.objects.get(id=account_id)
+            opening_balance = self._calculate_opening_balance({account_id})
+            total_debit, total_credit = self._calculate_period_movements({account_id})
+            closing_balance = opening_balance + total_debit - total_credit
+
+            total_opening_balance += opening_balance
+            total_debit_balance += total_debit
+            total_credit_balance += total_credit
+            total_closing_balance += closing_balance
+
+            result[f'{account.code}'] = {
+                    'account_information':
+                    {
+                        'account_pk':account.pk,
+                        'account_code': account.code,
+                        'account_name': account.name,
+                        'download_link':self._build_export_link(account.pk)
+                    },
+                    'account_balances_total':
+                    {
+                        'opening_balance': opening_balance,
+                        'total_debit': total_debit,
+                        'total_credit': total_credit,
+                        'closing_balance': closing_balance,
+                    }
+                }
+        total_balances = {
+            'total_opening_balance': total_opening_balance,
+            'total_debit_balance': total_debit_balance,
+            'total_credit_balance': total_credit_balance,
+            'total_closing_balance': total_closing_balance
+        }
+            
+        return (result,total_balances)
+    
+    def _build_export_link(self, account_id) -> str:
+        """
+        Build export link keeping current params but replacing account_id
+        """
+        params = self.request.query_params.copy()
+
+        params['account_id'] = account_id
+        if not params.get('company_reference_id'):
+            params['company_reference_id'] = self.company.reference_id
+        if not params.get('start_date'):
+            params['start_date'] = self.start_date
+        if not params.get('end_date'):
+            params['end_date'] = self.end_date
+        if not params.get('export_type'):
+            params['export_type'] = 'pdf'
         
-        for acc_id in account_ids:
-            if acc_id in self._balance_cache:
-                cache = self._balance_cache[acc_id]
-                total_debit += cache['period_debit']
-                total_credit += cache['period_credit']
+        # Build base URL
+        # Change to frontend url later
+        base_url = f"{self.request.scheme}://{self.request.get_host()}/api/accounting/report/movement/export-accounting-movement/"
         
-        return total_debit, total_credit
+        # Combine URL + params
+        return f"{base_url}?{urlencode(params)}"

@@ -74,3 +74,45 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 {'error': "Unexpected error occurred while fetching accounting movement"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=False, methods=['GET'], url_path='fetch-accounting-movement-journal-lines', permission_classes=[IsAuthenticated])
+    def fetch_account_journal_lines(self, request):
+        """
+        Fetch accounting movement journal lines for an account based on the company selected
+        """
+        try:
+            data = self.accounting_movement_utils.fetch_account_journal_lines()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': msg},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error("Unexpected error while fetching account journal lines", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while fetching account journal lines"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False, methods=['GET'], url_path='fetch-accounting-movement-journal-entry', permission_classes=[IsAuthenticated])
+    def fetch_account_journal_entry(self, request):
+        """
+        Fetch accounting movement journal entry based on the company
+        """
+        try:
+            data = self.accounting_movement_utils.fetch_journal_entry_information()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': msg},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.error("Unexpected error while fetching account journal entry", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while fetching account journal entry"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

@@ -1,9 +1,10 @@
 from accounting.serializers import AccountListSerializer
 from accounting.accounts.utility_funcs.account_funcs import AccountingUtils
-from ...models import Account
+from ...models import (Account,JournalEntry)
 from .account_balance_utils import AccountBalanceUtils
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from django.db.models import Exists, OuterRef
 
 import logging
 
@@ -18,7 +19,7 @@ class AccountingMovementUtils:
     def fetch_all_accounts_list(self):
         try:
             user_companies = self.accounting_utils.get_user_company()[1]
-            accounts = Account.objects.filter(company__in=user_companies,is_active=True)
+            accounts = Account.objects.filter(company__in=user_companies,is_active=True).annotate(has_children_db=Exists(Account.objects.filter(parent=OuterRef("pk")))).filter(has_children_db=True)
             return AccountListSerializer(accounts,many=True).data
         except Exception as e:
             logger.error(
@@ -36,28 +37,92 @@ class AccountingMovementUtils:
             start_date = self.request.query_params.get('start_date',None)
             end_date = self.request.query_params.get('end_date',timezone.now().date())
             account_id = self.request.query_params.get('account_id',None)
-            include_journal_lines = self.request.query_params.get('include_journal_lines',False)
 
-            if include_journal_lines == 'true':
-                include_journal_lines = True
-            else:
-                include_journal_lines = False
             if not company_id:
                 raise ValidationError("Company ID is required")
             if not start_date:
                 raise ValidationError("Start Date is required")
             if not account_id:
                 raise ValidationError("Account ID is required")
+            
             account = Account.objects.get(id=account_id)
-            accounting_balance_utils = AccountBalanceUtils(company_id=company_id,
+            if not account.has_children:
+                raise ValidationError("Account has no children. Try fetching its journal lines for information")
+            
+            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=company_id,
                                                            start_date=start_date,
                                                            end_date=end_date)
             
-            return accounting_balance_utils._get_account_balance_information(account,include_journal_lines)
-
+            return accounting_balance_utils._get_account_balance_information(account)
         except Exception as e:
             logger.error(
                 f"Error fetching accounting movement: {str(e)}",
+                exc_info=True
+            )
+            raise
+
+    def fetch_account_journal_lines(self):
+        """
+        Fetches the journal lines and total balances
+        """
+        try:
+
+            company_id = self.request.query_params.get('company_id',None)
+            start_date = self.request.query_params.get('start_date',None)
+            end_date = self.request.query_params.get('end_date',timezone.now().date())
+            account_id = self.request.query_params.get('account_id',None)
+
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            if not start_date:
+                raise ValidationError("Start Date is required")
+            if not account_id:
+                raise ValidationError("Account ID is required")
+            
+            account = Account.objects.get(id=account_id)
+            if account.has_children:
+                raise ValidationError("Account has children. Try fetching acconting movement first")
+            
+            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=company_id,
+                                                           start_date=start_date,
+                                                           end_date=end_date)
+            
+            return accounting_balance_utils._get_account_journal_lines(account)
+
+        except Exception as e:
+            logger.error(
+                f"Error fetching account journal lines: {str(e)}",
+                exc_info=True
+            )
+            raise
+
+    def fetch_journal_entry_information(self):
+        """
+        Fetches the journal entry information
+        """
+        try:
+            journal_entry_id = self.request.query_params.get('journal_entry_id',None)
+            company_id = self.request.query_params.get('company_id',None)
+            start_date = self.request.query_params.get('start_date',None)
+            end_date = self.request.query_params.get('end_date',timezone.now().date())
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            if not start_date:
+                raise ValidationError("Start Date is required")
+            if not journal_entry_id:
+                raise ValidationError("Jounral Entry ID is required")
+            
+            journl_entry = JournalEntry.objects.get(id=journal_entry_id)
+
+            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=company_id,
+                                                           start_date=start_date,
+                                                           end_date=end_date)
+    
+            
+            return accounting_balance_utils._get_journal_entry_information(journl_entry)
+        except Exception as e:
+            logger.error(
+                f"Error fetching journal entry information: {str(e)}",
                 exc_info=True
             )
             raise
