@@ -24,7 +24,7 @@ class AccountingMovementReportUtils:
 
     def __init__(self,
                  request,
-                 main_table_header_color = colors.HexColor("#d4d4d3"),
+                 main_table_header_color = colors.HexColor("#C0C0C0"),
                  inline_pdf=False
                  ):
         self.request = request
@@ -168,17 +168,22 @@ class AccountingMovementReportUtils:
             info = account_data.get('account_information', {})
             balances = account_data.get('account_balances_total', {})
 
-            download_link = info.get('download_link', '')
+            child_account_link = info.get('child_account_link', '')
+            has_children = info.get('has_children',False)
             account_name = str(info.get('account_name', ''))
             
-            if download_link:
+            if child_account_link and has_children:
                 # Clickable blue underlined link
                 account_name_cell = Paragraph(
-                    f'<a href="{download_link}" color="blue">{account_name}</a>',
+                    f'<a href="{child_account_link}" color="blue">{account_name}</a>',
                     link_style
                 )
             else:
-                account_name_cell = Paragraph(account_name, cell_style)
+                journal_lines_link = info.get('journal_lines_link','')
+                account_name_cell = Paragraph(
+                    f'<a href="{journal_lines_link}" color="blue">{account_name}</a>',
+                    link_style
+                )
             
             row = [
                 Paragraph(str(info.get('account_code', '')), cell_style),

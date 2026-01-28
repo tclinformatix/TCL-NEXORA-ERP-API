@@ -172,6 +172,7 @@ class AccountBalanceUtils:
                 'date':datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d %b %Y"),
                 'journal_doc_no':line.entry.doc_no,
                 'journal_pk':line.entry.pk,
+                'journal_entry_link':'', #self._build_export_link_for_journal_entry(account.pk),
                 'narration':line.entry.narration,
                 'debit_balance': line.debit,
                 'credit_balance': line.credit,
@@ -231,7 +232,7 @@ class AccountBalanceUtils:
         closing_balance = account_opening_balance + total_debit - total_credit
 
         return {
-            'main_account_informtions':
+            'main_account_information':
             {
                 'title': 'Journal Entries',
                 'account_code': account.code,
@@ -325,7 +326,10 @@ class AccountBalanceUtils:
                         'account_pk':account.pk,
                         'account_code': account.code,
                         'account_name': account.name,
-                        'download_link':self._build_export_link(account.pk)
+                        'child_account_link':self._build_export_link_for_account(account.pk),
+                        'has_children':account.has_children,
+                        'journal_lines_link':self._build_export_link_for_journal_lines(account.pk) if not account.has_children else ''
+                        
                     },
                     'account_balances_total':
                     {
@@ -344,7 +348,30 @@ class AccountBalanceUtils:
             
         return (result,total_balances)
     
-    def _build_export_link(self, account_id) -> str:
+    def _build_export_link_for_account(self, account_id) -> str:
+        """
+        Build export link keeping current params but replacing account_id
+        """
+        params = self.request.query_params.copy()
+
+        params['account_id'] = account_id
+        if not params.get('company_reference_id'):
+            params['company_reference_id'] = self.company.reference_id
+        if not params.get('start_date'):
+            params['start_date'] = self.start_date
+        if not params.get('end_date'):
+            params['end_date'] = self.end_date
+        if not params.get('export_type'):
+            params['export_type'] = 'pdf'
+        
+        # Build base URL
+        # Change to frontend url later
+        base_url = f"{self.request.scheme}://{self.request.get_host()}/api/accounting/report/movement/export-accounting-movement/"
+        
+        # Combine URL + params
+        return f"{base_url}?{urlencode(params)}"
+    
+    def _build_export_link_for_journal_lines(self, account_id) -> str:
         """
         Build export link keeping current params but replacing account_id
         """

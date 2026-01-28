@@ -14,6 +14,7 @@ from .subsidiary_ledger_management.views.subsidiary_ledger_policy_viewset import
 from .subsidiary_ledger_management.views.subsidiary_ledger_report_viewset import SubsidiaryLedgerReportViewSet
 from .accounting_movement.views.accounting_movement_views import AccountingMovementViewSet
 from .reports.accounting_movement.views.accounting_movement_report_viewset import AccountingMovementReportViewSet
+from .reports.accounting_movement.views.accounting_movement_journal_lines_viewset import AccountingMovementJournalLinesReportViewSet
 
 from .utility_funcs.utility_views import AccountingUtilityViewset
 
@@ -44,7 +45,7 @@ router.register(r'movement',viewset=AccountingMovementViewSet,basename='movement
 # Endpoints:
 #   GET    /accounting/report/movement/export-accounting-movement/           - Export Accounting Movement 
 router.register(f'report/movement',viewset=AccountingMovementReportViewSet,basename='report-movement')
-
+router.register(f'report/movement/journal-lines',viewset=AccountingMovementJournalLinesReportViewSet,basename='report-movement-journal-lines')
 
 
 
