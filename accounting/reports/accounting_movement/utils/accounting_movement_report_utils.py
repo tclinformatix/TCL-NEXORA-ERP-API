@@ -201,7 +201,7 @@ class AccountingMovementReportUtils:
         closing_color = '#38a169' if totals.get('total_closing_balance', 0) > 0 else '#e53e3e'
         total_row = [
             Paragraph('TOTAL', total_label_style),
-            Paragraph('', total_style),  # Empty cell for account name column
+            '',
             Paragraph(self._format_currency(totals.get('total_opening_balance', 0)), total_style),
             Paragraph(self._format_currency(totals.get('total_debit_balance', 0)), total_style),
             Paragraph(self._format_currency(totals.get('total_credit_balance', 0)), total_style),
@@ -238,6 +238,8 @@ class AccountingMovementReportUtils:
             ('BACKGROUND', (0, last_row_index), (-1, last_row_index), colors.HexColor('#edf2f7')),
             ('FONTNAME', (0, last_row_index), (-1, last_row_index), 'Helvetica-Bold'),
             ('FONTSIZE', (0, last_row_index), (-1, last_row_index), 9),
+            ('SPAN', (0, last_row_index), (1, last_row_index)),
+            ('ALIGN', (0, last_row_index), (1, last_row_index), 'RIGHT'),
 
             # Borders
             ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e0')),

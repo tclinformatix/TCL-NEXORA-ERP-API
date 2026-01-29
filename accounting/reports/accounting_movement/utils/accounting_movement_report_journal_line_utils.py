@@ -243,6 +243,8 @@ class AccountingMovementJournalLineReportUtils:
             ('BACKGROUND', (0, last_row_index), (-1, last_row_index), colors.HexColor('#edf2f7')),
             ('FONTNAME', (0, last_row_index), (-1, last_row_index), 'Helvetica-Bold'),
             ('FONTSIZE', (0, last_row_index), (-1, last_row_index), 9),
+            ('SPAN', (0, last_row_index), (2, last_row_index)),
+            ('ALIGN', (0, last_row_index), (2, last_row_index), 'RIGHT'),
 
             # Borders
             ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e0')),
