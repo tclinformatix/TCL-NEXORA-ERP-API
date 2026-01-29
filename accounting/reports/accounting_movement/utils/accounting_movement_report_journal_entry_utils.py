@@ -14,6 +14,9 @@ from reportlab.platypus import (
 from io import BytesIO
 from system_manager.export.pdf.pdf_header_footer.pdf_header_footer_utils import HeaderFooterCanvas
 from django.http import HttpResponse
+from system_manager.signatory_layer.models import (ERPSignatoryApproval)
+from datetime import datetime
+from django.contrib.contenttypes.models import ContentType
 
 import logging
 logger = logging.getLogger(__name__)
@@ -263,13 +266,9 @@ class AccountingMovementJournalEntryReportUtils:
         main_info = data.get('main_account_information', {})
         
         return [
-            Paragraph(f"Journal Doc No. : {main_info.get('journal_doc_no', '')}", bold_style),
+            Paragraph(f"Voucher No. : {main_info.get('journal_doc_no', '')}", bold_style),
             Spacer(1, 2),
             Paragraph(f"Date: {main_info.get('date', '')}", bold_style),
-            Spacer(1, 2),
-            Paragraph(f"Created By: {main_info.get('created_by', '')}", bold_style),
-            Spacer(1,2),
-            Paragraph(f"Submitted By: {main_info.get('submitted_by', '')}", bold_style),
             Spacer(1, 15),
         ]
     
@@ -308,6 +307,246 @@ class AccountingMovementJournalEntryReportUtils:
             ),
             Spacer(1, 10),
         ]
+    
+    def get_approval_action_history(self,approval):
+        """
+        Returns approval actions excluding auto approvals.
+        Distinguishes between normal approval and override.
+        """
+        history = []
+
+        for ts, meta in approval.meta_data.items():
+            if not isinstance(meta, dict):
+                continue
+            if "Auto Approved," in meta.get("auto"):
+                continue
+            history.append({
+                "timestamp": datetime.fromisoformat(ts),
+                "employee_id": meta.get("employee_id"),
+                "employee_name": meta.get("employee_name"),
+                "company": meta.get("employee_company"),
+                "layer": meta.get("layer_number"),
+                "role": meta.get("role_type"),
+                "role_approver_name":meta.get("role_approver"),
+                "role_approver_id":meta.get("role_approver_id"),
+                "comment": meta.get("comment"),
+                "is_override": meta.get("override") is True,
+            })
+        return sorted(history, key=lambda x: x["timestamp"])
+    
+    def _build_signatory_layer(self, data):
+    
+        main_account_information = data.get('main_account_information')
+        journal_entry_id = main_account_information.get('journal_id')
+        
+        journal_entry = JournalEntry.objects.get(id=journal_entry_id)
+        created_by = main_account_information.get('created_by', '')
+        submitted_by = main_account_information.get('submitted_by', '')
+        content_type = ContentType.objects.get_for_model(journal_entry)
+        
+        approvals = ERPSignatoryApproval.objects.select_related('action_by').filter(
+            task_content_type=content_type,
+            task_object_id=journal_entry_id
+        ).order_by('sequence')
+
+        
+        approval_result = {}
+        approval_result["-1"] = {
+            "approved_by": created_by,
+            "approved_at": "",
+            "status": "Created",
+            "override": False
+        }
+        approval_result["0"] = {
+            "approved_by": submitted_by,
+            "approved_at": "",
+            "status": "Submitted",
+            "override": False
+        }
+        
+        for approval in approvals:
+            history = self.get_approval_action_history(approval)
+            if not history:
+                continue
+            last_action = history[-1]
+            is_override = last_action.get('is_override', False)
+            approval_result[str(approval.sequence)] = {
+                # Person who actually took action
+                "action_by": f"{last_action['employee_name']} ({last_action['employee_id']})",
+                # Person who was supposed to approve (role approver)
+                "role_approver": f"{last_action['role_approver_name']} ({last_action['role_approver_id']})" if last_action.get('role_approver_name') else '',
+                "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
+                "status": approval.status,
+                "sequence_number": approval.sequence,
+                "override": is_override
+            }
+        
+        return approval_result
+    
+    def _build_signatory_section(self, data) -> list:
+    
+        styles = getSampleStyleSheet()
+        
+        # Styles
+        label_style = ParagraphStyle(
+            'LabelStyle',
+            parent=styles['Normal'],
+            fontSize=9,
+            fontName='Helvetica-Bold',
+            alignment=TA_CENTER,
+        )
+        
+        name_style = ParagraphStyle(
+            'NameStyle',
+            parent=styles['Normal'],
+            fontSize=9,
+            alignment=TA_CENTER,
+        )
+        
+        time_style = ParagraphStyle(
+            'TimeStyle',
+            parent=styles['Normal'],
+            fontSize=7,
+            alignment=TA_CENTER,
+            textColor=colors.HexColor('#666666'),
+        )
+        
+        section_header_style = ParagraphStyle(
+            'SectionHeader',
+            parent=styles['Normal'],
+            fontSize=11,
+            fontName='Helvetica-Bold',
+            alignment=TA_CENTER,
+        )
+        
+        status_style = ParagraphStyle(
+            'StatusStyle',
+            parent=styles['Normal'],
+            fontSize=11,
+            fontName='Helvetica-Bold',
+            alignment=TA_CENTER,
+        )
+
+        sequence_style = ParagraphStyle(
+            'SequenceStyle',
+            parent=styles['Normal'],
+            fontSize=8,
+            alignment=TA_CENTER,
+            textColor=colors.HexColor('#444444'),
+        )
+
+        override_by_style = ParagraphStyle(
+            'OverrideByStyle',
+            parent=styles['Normal'],
+            fontSize=8,
+            fontName='Helvetica-Oblique',  # Italic
+            alignment=TA_CENTER,
+            textColor=colors.HexColor('#555555'),
+            spaceAfter=0
+        )
+        
+        # Get approval data
+        approval_data = self._build_signatory_layer(data)
+        elements = []
+        
+        created_info = approval_data.get("-1", {})
+        submitted_info = approval_data.get("0", {})
+        
+        created_by_cell = [
+            Paragraph("Created By", label_style),
+            Spacer(1, 5),
+            Paragraph(created_info.get('approved_by', ''), name_style),
+            Paragraph("_" * 25, name_style),
+            Spacer(1, 3),
+        ]
+        
+        submitted_by_cell = [
+            Paragraph("Submitted By", label_style),
+            Spacer(1, 5),
+            Paragraph(submitted_info.get('approved_by', ''), name_style),
+            Paragraph("_" * 25, name_style),
+            Spacer(1, 3),
+        ]
+        
+        creator_table_data = [[created_by_cell, '', submitted_by_cell]]
+        creator_table = Table(creator_table_data, colWidths=[180, 175, 180])
+        creator_table.setStyle(TableStyle([
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ]))
+        
+        elements.append(Spacer(1, 20))
+        elements.append(creator_table)
+        elements.append(Spacer(1, 20))
+        
+        elements.append(Paragraph("Posting Approvals", section_header_style))
+        elements.append(Spacer(1, 15))
+        
+        approvers = {k: v for k, v in approval_data.items() if k not in ["-1", "0"]}
+        
+        if approvers:
+            approval_cells = []
+            
+            for seq, info in sorted(approvers.items(), key=lambda x: int(x[0])):
+                status = info.get('status', 'Pending')
+                action_by = info.get('action_by', '')
+                role_approver = info.get('role_approver', '')
+                timestamp = info.get('approved_at', '')
+                sequence_number = info.get('sequence_number', '')
+                is_override = info.get('override', False)
+                
+                if status.lower() == 'approved':
+                    status_color = '#38a169'  # Green
+                elif status.lower() == 'rejected':
+                    status_color = '#e53e3e'  # Red
+                else:
+                    status_color = '#718096'  # Pending
+                
+                if is_override:
+                    display_status = f"Override: {status}"
+                    approval_cell = [
+                        Paragraph(f'<font color="{status_color}">{display_status}</font>', status_style),
+                        Paragraph(f"by {action_by}", override_by_style),  # Who actually did it
+                        Spacer(1, 5),
+                        Paragraph("_" * 20, name_style),
+                        Spacer(1, 3),
+                        Paragraph(role_approver, name_style),  # Who should have done it
+                        Spacer(1, 3),
+                        Paragraph(f"Layer: {sequence_number}", sequence_style),
+                        Spacer(1, 2),
+                        Paragraph(timestamp, time_style),
+                    ]
+                else:
+                    approval_cell = [
+                        Paragraph(f'<font color="{status_color}">{status}</font>', status_style),
+                        Spacer(1, 20),
+                        Paragraph("_" * 20, name_style),
+                        Spacer(1, 3),
+                        Paragraph(action_by, name_style),
+                        Spacer(1, 3),
+                        Paragraph(f"Layer: {sequence_number}", sequence_style),
+                        Spacer(1, 2),
+                        Paragraph(timestamp, time_style),
+                    ]
+                
+                approval_cells.append(approval_cell)
+            
+            # Calculate column widths based on number of approvers
+            num_approvers = len(approval_cells)
+            if num_approvers > 0:
+                col_width = 535 // num_approvers
+                col_widths = [col_width] * num_approvers
+                
+                approval_table_data = [approval_cells]
+                approval_table = Table(approval_table_data, colWidths=col_widths)
+                approval_table.setStyle(TableStyle([
+                    ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                    ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                ]))
+                
+                elements.append(approval_table)
+        
+        return elements
 
     
     def _generate_pdf(self, data: dict) -> BytesIO:
@@ -343,6 +582,9 @@ class AccountingMovementJournalEntryReportUtils:
 
         footer_sub_elements = self._build_sub_footer(data)
         elements.extend(footer_sub_elements)
+
+        signatory_elements = self._build_signatory_section(data)
+        elements.extend(signatory_elements)
         
         doc.build(elements, canvasmaker=HeaderFooterCanvas)
         
@@ -364,7 +606,7 @@ class AccountingMovementJournalEntryReportUtils:
             journal_entry_id = self.request.query_params.get('journal_entry_id',None)
             company_id = self.request.query_params.get('company_reference_id',None)
             start_date = self.request.query_params.get('start_date',None)
-            end_date = self.request.query_params.get('end_date',timezone.now().date())
+            end_date = self.request.query_params.get('end_date',str(timezone.now().date()))
             export_type = self.request.query_params.get('export_type','PDF').lower()
 
             if not company_id:

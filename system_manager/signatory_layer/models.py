@@ -422,10 +422,13 @@ class ERPSignatoryApproval(models.Model):
             'layer_new_status':self.status,
             'main_approval_status':main_status,
             'role_type': self.role_type,
+            'role_approver':self.role_approvers.first().employee_full_name,
+            'role_approver_id':self.role_approvers.first().employee_id,
             'layer_number': self.sequence,
             'comment': comments,
             'auto': f"Auto Approved, as approved by other signatory in the same layer" if auto else "Not Auto Approved",
-            'changed_from': previous_status if previous_status != 'Pending' else None
+            'changed_from': previous_status if previous_status != 'Pending' else None,
+            'override': True if employee != self.role_approvers.first() else False
         })
         self.save()
         if previous_status == 'Pending':
@@ -493,9 +496,12 @@ class ERPSignatoryApproval(models.Model):
             'layer_new_status':self.status,
             'main_approval_status':main_status,
             'role_type': self.role_type,
+            'role_approver':self.role_approvers.first().employee_full_name,
+            'role_approver_id':self.role_approvers.first().employee_id,
             'layer_number': self.sequence,
             'comment': comments,
-            'changed_from': previous_status if previous_status != 'Pending' else None
+            'changed_from': previous_status if previous_status != 'Pending' else None,
+            'override': True if employee != self.role_approvers.first() else False
         })
         self.save()
         ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(self.task_content_type, self.task_object_id)
@@ -632,6 +638,8 @@ class ERPSignatoryApproval(models.Model):
             'layer_new_status':layer_new_status,
             'main_approval_status':main_status,
             'role_type': last_approval.role_type,
+            'role_approver':last_approval.role_approvers.first().employee_full_name,
+            'role_approver_id':last_approval.role_approvers.first().employee_id,
             'layer_number': last_approval.sequence,
             'comment': comments,
             'override': True,
@@ -681,6 +689,8 @@ class ERPSignatoryApproval(models.Model):
             'layer_new_status':layer_new_status,
             'main_approval_status':main_status,
             'role_type': last_approval.role_type,
+            'role_approver':last_approval.role_approvers.first().employee_full_name,
+            'role_approver_id':last_approval.role_approvers.first().employee_id,
             'layer_number': last_approval.sequence,
             'comment': comments,
             'override': True,

@@ -325,7 +325,7 @@ class AccountingMovementReportUtils:
         try:
             company_id = self.request.query_params.get('company_reference_id',None)
             start_date = self.request.query_params.get('start_date',None)
-            end_date = self.request.query_params.get('end_date',timezone.now().date())
+            end_date = self.request.query_params.get('end_date',str(timezone.now().date()))
             account_id = self.request.query_params.get('account_id',None)
             export_type = self.request.query_params.get('export_type','pdf').lower()
 

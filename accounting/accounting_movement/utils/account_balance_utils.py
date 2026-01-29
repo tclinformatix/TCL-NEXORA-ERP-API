@@ -169,7 +169,7 @@ class AccountBalanceUtils:
             else:
                 total -= line.credit
             temp_dictionary = {
-                'date':datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d %b %Y"),
+                'date':line.entry.date.strftime("%d %b %Y"),
                 'journal_doc_no':line.entry.doc_no,
                 'journal_pk':line.entry.pk,
                 'journal_entry_link':self._build_export_link_for_journal_entry(line.entry.id),
@@ -291,6 +291,7 @@ class AccountBalanceUtils:
             {
                 'company_name':self.company.company_name,
                 'journal_doc_no': journal_entry.doc_no,
+                'journal_id':journal_entry.id,
                 'title':f"Journal: {journal_entry.journal.name}",
                 'date': journal_entry.date.strftime("%d/%m/%Y"),
                 'created_by': f"{journal_created_by.drafted_by_user_display_name}",
