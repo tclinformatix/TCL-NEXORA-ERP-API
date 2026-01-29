@@ -1,5 +1,6 @@
 import uuid
 from authentication.models import ERPUserModel
+from cost_center.models import CostCenter
 from project_management.models import Project
 from accounting.models import Account, Journal, JournalEntry
 from accounting.bank_management.models import BankAccount
@@ -115,6 +116,7 @@ class Cheque(models.Model):
     direction = models.CharField(max_length=20, choices=ChequeDirection.choices)
         
     project=models.ForeignKey(Project,on_delete=models.PROTECT)
+    cost_center=models.ForeignKey(CostCenter,on_delete=models.PROTECT)
     account=models.ForeignKey(Account,on_delete=models.PROTECT)
     subsidiary_entity=models.ForeignKey(SubsidiaryEntity,null=True,blank=True,on_delete=models.PROTECT)
     
