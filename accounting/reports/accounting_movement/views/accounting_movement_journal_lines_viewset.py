@@ -12,7 +12,7 @@ from ..utils.accounting_movement_report_journal_line_utils import AccountingMove
 logger = logging.getLogger(__name__)
 
 class AccountingMovementJournalLinesReportViewSet(viewsets.ViewSet):
-    """ViewSet for Accounting Movement Report Export"""    
+    """ViewSet for Accounting Movement Journal Lines Report Export"""    
 
     @property
     def accounting_movement_journal_line_report_utils(self):

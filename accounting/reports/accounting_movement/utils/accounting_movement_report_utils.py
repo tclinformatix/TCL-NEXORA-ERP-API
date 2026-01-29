@@ -200,7 +200,7 @@ class AccountingMovementReportUtils:
         
         closing_color = '#38a169' if totals.get('total_closing_balance', 0) > 0 else '#e53e3e'
         total_row = [
-            Paragraph('TOTAL', total_label_style),
+            Paragraph('TOTAL:', total_label_style),
             '',
             Paragraph(self._format_currency(totals.get('total_opening_balance', 0)), total_style),
             Paragraph(self._format_currency(totals.get('total_debit_balance', 0)), total_style),
@@ -333,15 +333,15 @@ class AccountingMovementReportUtils:
                 raise ValidationError("Company ID is required")
             if not start_date:
                 raise ValidationError("Start Date is required")
-            if not account_id:
-                raise ValidationError("Account ID is required")
             
-            account = Account.objects.get(id=account_id)
+            account = None
+            if account_id:
+                account = Account.objects.get(id=account_id)
             accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=company_id,
                                                            start_date=start_date,
                                                            end_date=end_date)
             
-            movement_data = accounting_balance_utils._get_account_balance_information(account)
+            movement_data = accounting_balance_utils._get_account_balance_information(account=account)
             
             # export method call
             if export_type == "pdf":

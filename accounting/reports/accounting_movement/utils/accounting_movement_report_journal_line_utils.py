@@ -288,7 +288,7 @@ class AccountingMovementJournalLineReportUtils:
         company_name = data.get('main_account_information', {}).get('company_name')
         acc_code = data.get('main_account_information', {}).get('account_code')
         time = timezone.now().strftime("ExportDate_%d-%m-%y")
-        file_name = f"{company_name}_AccCode:{acc_code}_Journal_Entries_Report_{time}"
+        file_name = f"{company_name}_AccCode:{acc_code}_Journal_Lines_Report_{time}"
         doc = SimpleDocTemplate(
             buffer,
             pagesize=A4,

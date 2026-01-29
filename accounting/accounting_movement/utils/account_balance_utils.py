@@ -172,7 +172,7 @@ class AccountBalanceUtils:
                 'date':datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d %b %Y"),
                 'journal_doc_no':line.entry.doc_no,
                 'journal_pk':line.entry.pk,
-                'journal_entry_link':'', #self._build_export_link_for_journal_entry(account.pk),
+                'journal_entry_link':self._build_export_link_for_journal_entry(line.entry.id),
                 'narration':line.entry.narration,
                 'debit_balance': line.debit,
                 'credit_balance': line.credit,
@@ -181,15 +181,18 @@ class AccountBalanceUtils:
             data[f"{i+1}"] = temp_dictionary
         return data
     
-    def _get_account_balance_information(self, account) -> Dict[str, Any]:
+    def _get_account_balance_information(self, account=None) -> Dict[str, Any]:
 
         """
         This method is used when an account has child accounts
         """
 
         # Get all descendant IDs (including self)
-        descendant_ids = self._get_all_descendant_ids(account)
-        descendant_ids.remove(account.id)
+        if account:
+            descendant_ids = self._get_all_descendant_ids(account)
+            descendant_ids.remove(account.id)
+        else:
+            descendant_ids = self._get_all_descendant_ids(Account.objects.order_by('code').first())
         
         # Calculate balances
         opening_balance = self._calculate_opening_balance(descendant_ids)
@@ -200,16 +203,16 @@ class AccountBalanceUtils:
         return {
             'main_account_information':
                 {
-                    'title':'Accounting Movement',
-                    'account_code': account.code,
-                    'account_name': account.name,
+                    'title':'Accounting Movement Report',
+                    'account_code': account.code if account else '',
+                    'account_name': account.name if account else 'All Accounts',
                     'from': datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
                     'to':datetime.strptime(self.end_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
                     'company_name': self.company.company_name
                 },
             'main_account_balances_total':
                 {
-                    'normal_balance': account.normal_balance,
+                    'normal_balance': account.normal_balance if account else 'All Accounts',
                     'opening_balance': opening_balance,
                     'total_debit': total_debit,
                     'total_credit': total_credit,
@@ -288,9 +291,10 @@ class AccountBalanceUtils:
             {
                 'company_name':self.company.company_name,
                 'journal_doc_no': journal_entry.doc_no,
+                'title':f"Journal: {journal_entry.journal.name}",
                 'date': journal_entry.date.strftime("%d/%m/%Y"),
-                'created_by': f"{journal_created_by.drafted_by_user_display_name} ({journal_created_by.drafted_by_user_id})",
-                'submitted_by': f"{journal_submitted_by.submitted_by_user_display_name} ({journal_submitted_by.submitted_by_user_id})",
+                'created_by': f"{journal_created_by.drafted_by_user_display_name}",
+                'submitted_by': f"{journal_submitted_by.submitted_by_user_display_name}",
                 'narration': journal_entry.narration,
             },
             'journal_lines': data,
@@ -390,6 +394,32 @@ class AccountBalanceUtils:
         # Build base URL
         # Change to frontend url later
         base_url = f"{self.request.scheme}://{self.request.get_host()}/api/accounting/report/movement/export-accounting-movement/"
+        
+        # Combine URL + params
+        return f"{base_url}?{urlencode(params)}"
+    
+    def _build_export_link_for_journal_entry(self,journal_entry_id):
+        """
+        Build export link keeping current params but replacing account_id with journal_entry_id
+        """
+        params = self.request.query_params.copy()
+
+        if 'account_id' in params:
+            del params['account_id']
+
+        params['journal_entry_id'] = journal_entry_id
+        if not params.get('company_reference_id'):
+            params['company_reference_id'] = self.company.reference_id
+        if not params.get('start_date'):
+            params['start_date'] = self.start_date
+        if not params.get('end_date'):
+            params['end_date'] = self.end_date
+        if not params.get('export_type'):
+            params['export_type'] = 'pdf'
+        
+        # Build base URL
+        # Change to frontend url later
+        base_url = f"{self.request.scheme}://{self.request.get_host()}/api/accounting/report/movement/journal-entry/export-accounting-movement-journal_entry/"
         
         # Combine URL + params
         return f"{base_url}?{urlencode(params)}"
