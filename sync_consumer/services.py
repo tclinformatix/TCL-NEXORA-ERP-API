@@ -261,6 +261,10 @@ class SyncService:
                             'appointment_location_id': str(employee_data.get('appointment_location_id', '')) if employee_data.get('appointment_location_id') else None,
                             'working_location_id': str(employee_data.get('working_location_id', '')) if employee_data.get('working_location_id') else None,
                             'employee_joining_date': joining_date,
+                            'employee_department_id':str(employee_data.get('employee_department_id',None)),
+                            'employee_department_name':str(employee_data.get('employee_department_name',None)),
+                            'employee_designation_id':str(employee_data.get('employee_designation_id',None)),
+                            'employee_designation_title':str(employee_data.get('employee_designation_title',None)),
                             'last_updated_at': timezone.now(),
                             'health': 'active' if is_active else 'inactive'
                         }
