@@ -331,7 +331,7 @@ class PDFExportUtil:
             bottomMargin=self.bottom_margin
         )
         HeaderFooterCanvas.request = self.request
-        doc.build(elements, canvasmaker=HeaderFooterCanvas)
+        doc.build(elements, canvasmaker=lambda *args, **kwargs: HeaderFooterCanvas(*args,request=self.request,**kwargs))
         return buffer
 
     def generate_pdf(self,file_name):

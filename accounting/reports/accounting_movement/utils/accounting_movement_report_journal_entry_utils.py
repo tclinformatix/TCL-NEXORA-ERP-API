@@ -586,7 +586,7 @@ class AccountingMovementJournalEntryReportUtils:
         signatory_elements = self._build_signatory_section(data)
         elements.extend(signatory_elements)
         
-        doc.build(elements, canvasmaker=HeaderFooterCanvas)
+        doc.build(elements, canvasmaker=lambda *args, **kwargs: HeaderFooterCanvas(*args,request=self.request,**kwargs))
         
         buffer.seek(0)
         response = HttpResponse(

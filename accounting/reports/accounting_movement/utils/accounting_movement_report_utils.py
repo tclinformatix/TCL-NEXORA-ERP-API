@@ -306,7 +306,7 @@ class AccountingMovementReportUtils:
         data_table = self._build_pdf_data_table(data)
         elements.append(data_table)
         
-        doc.build(elements, canvasmaker=HeaderFooterCanvas)
+        doc.build(elements, canvasmaker=lambda *args, **kwargs: HeaderFooterCanvas(*args,request=self.request,**kwargs))
         
         buffer.seek(0)
         response = HttpResponse(
