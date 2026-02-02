@@ -12,6 +12,10 @@ from .journal.views.journal_entry_viewset import JournalEntryViewset
 from .subsidiary_ledger_management.views.subsidiary_ledger_entity_viewset import SubsidiaryEntityViewSet
 from .subsidiary_ledger_management.views.subsidiary_ledger_policy_viewset import AccountSubLedgerPolicyViewSet
 from .subsidiary_ledger_management.views.subsidiary_ledger_report_viewset import SubsidiaryLedgerReportViewSet
+from .accounting_movement.views.accounting_movement_views import AccountingMovementViewSet
+from .reports.accounting_movement.views.accounting_movement_report_viewset import AccountingMovementReportViewSet
+from .reports.accounting_movement.views.accounting_movement_journal_lines_viewset import AccountingMovementJournalLinesReportViewSet
+from .reports.accounting_movement.views.accounting_movement_report_journal_entry_viewset import AccountingMovementJournalEntryReportViewSet
 
 from .utility_funcs.utility_views import AccountingUtilityViewset
 
@@ -25,6 +29,32 @@ router.register(r'fiscal-year',FiscalYearViewSet,basename='fiscal-year')
 router.register(r'fiscal-period',FiscalPeriodViewSet,basename='fiscal-period')
 router.register(r'configuration',viewset=CompanyAccountingConfigViewSet,basename='configuration')
 router.register(r'account',viewset=AccountViewSet,basename='account')
+
+# =====================================================
+# Accounting Movement
+# =====================================================
+# API: AccountingMovementViewSet
+# Endpoints:
+#   GET    /accounting/movement/fetch-accounts/           - List of Accounts
+#   GET    /accounting/movement/fetch-accounting-movement/          - Get accounting movement for an account
+router.register(r'movement',viewset=AccountingMovementViewSet,basename='movement')
+
+# =====================================================
+# Accounting Movement Report Export
+# =====================================================
+# API: AccountingMovementReportViewset
+# Endpoints:
+#   GET    /accounting/report/movement/export-accounting-movement/           - Export Accounting Movement 
+router.register(r'report/movement',viewset=AccountingMovementReportViewSet,basename='report-movement')
+
+
+router.register(r'report/movement/journal-lines',viewset=AccountingMovementJournalLinesReportViewSet,basename='report-movement-journal-lines')
+
+
+router.register(r'report/movement/journal-entry',viewset=AccountingMovementJournalEntryReportViewSet,basename='report-movement-journal-entry')
+
+
+
 router.register(r'journal',viewset=JournalViewset,basename='journal')
 router.register(r'journal-entry',viewset=JournalEntryViewset,basename='journal-entry')
 

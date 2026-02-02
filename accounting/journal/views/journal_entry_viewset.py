@@ -24,6 +24,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @property
     def user_handler(self):
         return UserHandler(self.request)
+
     
     @action(detail=False,methods=['GET'],url_path='get-next-journal-doc-no',permission_classes=[IsAuthenticated])
     def get_next_journal_doc_no(self,request):
@@ -186,35 +187,6 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error': f"Error updating journal entry: {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
-    @action(detail=True,methods=['PATCH'],url_path='archive-journal-entry',permission_classes=[IsAuthenticated])
-    def archive_journal_entry(self,request,pk):
-        try:
-            journal_entry=JournalEntry.objects.get(id=pk)
-            is_archived,message=self.journal_entry_utils.archive_journal_entry(entry=journal_entry)
-            if is_archived:
-                return Response(
-                    {
-                        'message':message
-                    },status=STATUS.HTTP_200_OK
-                )
-            else:
-                return Response(
-                    {
-                        'message':message
-                    },status=STATUS.HTTP_400_BAD_REQUEST
-                )
-                
-        except JournalEntry.DoesNotExist:
-            return Response(
-                {'error':f"Journal entry with ID: {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
-            )
-        except Exception as e:
-            message=flatten_error(e)
-            logger.error(f"Error archiving Journal with ID: {pk}.\n{e}",exc_info=True)
-            return Response(
-                {'error':f"Error archiving journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
-            )
         
     @action(detail=True,methods=['GET'],url_path='fetch-journal-entry-history',permission_classes=[IsAuthenticated])
     def fetch_journal_entry_history(self,request,pk):
@@ -251,9 +223,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     def fetch_journal_lines(self,request,pk):
         try:
             get_journal_entry=JournalEntry.objects.get(id=pk)
-            journal_lines=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
-            total_debit=self.journal_entry_utils._get_total_debit(entry=get_journal_entry)
-            total_credit=self.journal_entry_utils._get_total_credit(entry=get_journal_entry)
+            journal_lines,total_debit,total_credit=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
             return Response(
                 data=
                 {
@@ -402,6 +372,30 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @action(detail=True,methods=['GET'],url_path='can-resubmit-journal-entry',permission_classes=[IsAuthenticated])
+    def can_resubmit_journal(self,request,pk):
+        try:
+            journal_entry=JournalEntry.objects.get(id=pk)
+            can_resubmit,message=self.journal_entry_utils.can_resubmit_journal(entry=journal_entry)
+            if can_resubmit:
+                return Response(
+                    {'can_resubmit':True,'message':message},status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {'can_resubmit':False,'message':message},status=STATUS.HTTP_400_BAD_REQUEST
+                )
+        except JournalEntry.DoesNotExist:
+            logger.error(f"Error varifying if journal entry can be resubmitted. Journal entry with {pk} was not found.",exc_info=True)
+            return Response(
+               {'error':f"Error varifying if journal entry can be resubmitted. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            logger.error(f"Error varifying if journal entry can be resubmitted. {flatten_error(e)}",exc_info=True)
+            return Response(
+                {'error':f"Error varifying if journal entry can be resubmitted. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
     @action(detail=True,methods=['POST'],url_path='resubmit-journal-entry',permission_classes=[IsAuthenticated])
     def resubmit_journal(self,request,pk):
         try:
@@ -424,6 +418,64 @@ class JournalEntryViewset(viewsets.ViewSet):
             logger.error(f"Error resubmitting journal. {flatten_error(e)}",exc_info=True)
             return Response(
                 {'error':f"Error resubmitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True,methods=['PATCH'],url_path='reverse-journal-entry',permission_classes=[IsAuthenticated])
+    def reverse_journal_entry(self,request,pk):
+        try:
+            journal_entry=JournalEntry.objects.get(id=pk)
+            is_reversed,message=self.journal_entry_utils.reverse_journal_entry(entry=journal_entry)
+            if is_reversed:
+                return Response(
+                    {
+                        'message':message
+                    },status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {
+                        'message':message
+                    },status=STATUS.HTTP_400_BAD_REQUEST
+                )
+                
+        except JournalEntry.DoesNotExist:
+            return Response(
+                {'error':f"Journal entry with ID: {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error reversing Journal with ID: {pk}.\n{e}",exc_info=True)
+            return Response(
+                {'error':f"Error reversing journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=True,methods=['PATCH'],url_path='archive-journal-entry',permission_classes=[IsAuthenticated])
+    def archive_journal_entry(self,request,pk):
+        try:
+            journal_entry=JournalEntry.objects.get(id=pk)
+            is_archived,message=self.journal_entry_utils.archive_journal_entry(entry=journal_entry)
+            if is_archived:
+                return Response(
+                    {
+                        'message':message
+                    },status=STATUS.HTTP_200_OK
+                )
+            else:
+                return Response(
+                    {
+                        'message':message
+                    },status=STATUS.HTTP_400_BAD_REQUEST
+                )
+                
+        except JournalEntry.DoesNotExist:
+            return Response(
+                {'error':f"Journal entry with ID: {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error archiving Journal with ID: {pk}.\n{e}",exc_info=True)
+            return Response(
+                {'error':f"Error archiving journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
     @action(detail=True,methods=['GET'],url_path='fetch-journal-line-history',permission_classes=[IsAuthenticated])

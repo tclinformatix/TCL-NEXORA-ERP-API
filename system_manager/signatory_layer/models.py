@@ -400,7 +400,7 @@ class ERPSignatoryApproval(models.Model):
 
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
         if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
-            raise ValidationError(f"Already {main_status}")
+            raise ValidationError(f"Already {main_status}. Cannot Approve Now")
         
         if self.status in ['Approved','Rejected']:
             raise ValidationError(f"Already {self.status}")
@@ -418,11 +418,17 @@ class ERPSignatoryApproval(models.Model):
             'employee_id': employee.employee_id,
             'employee_name': employee.employee_full_name,
             'employee_company': employee.company_name,
+            'layer_previous_status':previous_status,
+            'layer_new_status':self.status,
+            'main_approval_status':main_status,
             'role_type': self.role_type,
+            'role_approver':self.role_approvers.first().employee_full_name,
+            'role_approver_id':self.role_approvers.first().employee_id,
             'layer_number': self.sequence,
             'comment': comments,
             'auto': f"Auto Approved, as approved by other signatory in the same layer" if auto else "Not Auto Approved",
-            'changed_from': previous_status if previous_status != 'Pending' else None
+            'changed_from': previous_status if previous_status != 'Pending' else None,
+            'override': True if employee != self.role_approvers.first() else False
         })
         self.save()
         if previous_status == 'Pending':
@@ -468,7 +474,7 @@ class ERPSignatoryApproval(models.Model):
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
         if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
-            raise ValidationError(f"Already {main_status}")
+            raise ValidationError(f"Already {main_status}. Cannot Reject now")
         
         if self.status == 'Rejected':
             raise ValidationError(f"Already Rejected")
@@ -486,10 +492,16 @@ class ERPSignatoryApproval(models.Model):
             'employee_id': employee.employee_id,
             'employee_name': employee.employee_full_name,
             'employee_company': employee.company_name,
+            'layer_previous_status':previous_status,
+            'layer_new_status':self.status,
+            'main_approval_status':main_status,
             'role_type': self.role_type,
+            'role_approver':self.role_approvers.first().employee_full_name,
+            'role_approver_id':self.role_approvers.first().employee_id,
             'layer_number': self.sequence,
             'comment': comments,
-            'changed_from': previous_status if previous_status != 'Pending' else None
+            'changed_from': previous_status if previous_status != 'Pending' else None,
+            'override': True if employee != self.role_approvers.first() else False
         })
         self.save()
         ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(self.task_content_type, self.task_object_id)
@@ -610,6 +622,10 @@ class ERPSignatoryApproval(models.Model):
         if last_approval.status == 'Approved':
             raise ValidationError("Already Approved")
         
+        layer_previous_status = last_approval.status
+        layer_new_status = 'Approved'
+        main_status = ERPSignatoryApprovalUtils.get_main_status(content_type,str(task.pk))
+
         last_approval.status = 'Approved'
         last_approval.action_by = employee
         last_approval.action_at = timezone.now()
@@ -618,7 +634,12 @@ class ERPSignatoryApproval(models.Model):
             'employee_id': employee.employee_id,
             'employee_name': employee.employee_full_name,
             'employee_company': employee.company_name,
+            'layer_previous_status':layer_previous_status,
+            'layer_new_status':layer_new_status,
+            'main_approval_status':main_status,
             'role_type': last_approval.role_type,
+            'role_approver':last_approval.role_approvers.first().employee_full_name,
+            'role_approver_id':last_approval.role_approvers.first().employee_id,
             'layer_number': last_approval.sequence,
             'comment': comments,
             'override': True,
@@ -652,6 +673,10 @@ class ERPSignatoryApproval(models.Model):
         if last_approval.status == 'Rejected':
             raise ValidationError("Already Rejected")
         
+        layer_previous_status = last_approval.status
+        layer_new_status = 'Rejected'
+        main_status = ERPSignatoryApprovalUtils.get_main_status(content_type,str(task.pk))
+        
         last_approval.status = 'Rejected'
         last_approval.action_by = employee
         last_approval.action_at = timezone.now()
@@ -660,7 +685,12 @@ class ERPSignatoryApproval(models.Model):
             'employee_id': employee.employee_id,
             'employee_name': employee.employee_full_name,
             'employee_company': employee.company_name,
+            'layer_previous_status':layer_previous_status,
+            'layer_new_status':layer_new_status,
+            'main_approval_status':main_status,
             'role_type': last_approval.role_type,
+            'role_approver':last_approval.role_approvers.first().employee_full_name,
+            'role_approver_id':last_approval.role_approvers.first().employee_id,
             'layer_number': last_approval.sequence,
             'comment': comments,
             'override': True,

@@ -1150,6 +1150,9 @@ class JournalEntry(models.Model):
     coa_entity_type = models.CharField(max_length=20,null=True, blank=True, default='')
     coa_entity_id = models.CharField(max_length=255,null=True, blank=True, default='')
     reference_id = models.CharField(max_length=20,null=True, blank=True, default='')
+
+    # field to track resubmit
+    can_resubmit = models.BooleanField(default=False)
         
     class Meta:
         verbose_name="Journal Entry"
@@ -1245,7 +1248,7 @@ class JournalLine(models.Model):
     entry=models.ForeignKey(JournalEntry,on_delete=models.CASCADE,related_name='lines')
     line_no=models.PositiveIntegerField()
     
-    account=models.ForeignKey(Account,on_delete=models.PROTECT)
+    account=models.ForeignKey(Account,on_delete=models.PROTECT,related_name='journal_line')
     
     # Subsidiary Ledger Tags
     subsidiary_entity = models.ForeignKey(

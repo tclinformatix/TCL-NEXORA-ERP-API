@@ -1,6 +1,8 @@
 from rest_framework import serializers
 from ..models import CompanyAccountingConfig,Journal,JournalEntry,JournalLine
 from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+from snapshot.models import EmployeeModelSnapshot
+from system_manager.signatory_layer.models import ERPSignatoryApproval
 
 
 ################################## JournalLine Create Serializer ############################################
@@ -62,6 +64,23 @@ class JournalLineUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Either debit or credit amount must be provided.")
         
         return data
+    
+    def validate(self, attrs):
+        from django.contrib.contenttypes.models import ContentType
+
+        status = self.instance.entry.status.lower()
+        if status == 'draft':
+            return attrs
+        elif status in ['posted','reversed','archived']:
+            raise serializers.ValidationError(f"Journal Entry cannot be eddited as status is in {status}.")
+        else:
+            #submitted status
+            request = self.context.get('request')
+            employee = EmployeeModelSnapshot.objects.filter(employee_id=request.user.employee_id).first()
+            content_type = ContentType.objects.get_for_model(self.instance.entry)
+            if ERPSignatoryApproval.can_employee_action_now(employee,self.instance.entry,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.entry.pk):
+                return attrs
+            raise serializers.ValidationError(f"You are now allowed to edit now.")
 
 ################################## JournalLine Serializer ############################################
 class JournalLineSerializer(serializers.ModelSerializer):
@@ -154,6 +173,25 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
             )
         
         return data
+    
+    def validate(self, attrs):
+        from django.contrib.contenttypes.models import ContentType
+
+        status = self.instance.status.lower()
+        if status == 'draft':
+            return attrs
+        elif status in ['posted','reversed','archived']:
+            raise serializers.ValidationError(f"Journal Entry cannot be eddited as status is in {status}.")
+        else:
+            #submitted status
+            request = self.context.get('request')
+            employee = EmployeeModelSnapshot.objects.filter(
+                employee_id=request.user.employee_id
+                ).first()
+            content_type = ContentType.objects.get_for_model(self.instance)
+            if ERPSignatoryApproval.can_employee_action_now(employee,self.instance,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.pk):
+                return attrs
+            raise serializers.ValidationError(f"You are now allowed to edit now.")
 
 ################################## JournalEntry Serializer ############################################
 class JournalEntrySerializer(serializers.ModelSerializer):

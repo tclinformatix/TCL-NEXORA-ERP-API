@@ -107,6 +107,12 @@ class EmployeeModelSnapshot(models.Model):
     working_location_id = models.CharField(max_length=10, blank=True, null=True)
     
     employee_joining_date = models.DateField(blank=True, null=True)
+
+    employee_department_id = models.CharField(max_length=10, blank=True, null=True)
+    employee_department_name = models.CharField(max_length=255, blank=True, null=True)
+
+    employee_designation_id = models.CharField(max_length=10, blank=True, null=True)
+    employee_designation_title = models.CharField(max_length=255, blank=True, null=True)
     
     last_updated_at=models.DateTimeField(null=True,blank=True)
     last_synced_at = models.DateTimeField(auto_now=True)

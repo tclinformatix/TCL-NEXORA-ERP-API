@@ -718,3 +718,96 @@ class AccountUtils:
         except Exception as e:
             logger.error(f"Error fetching structured account hierarchy: {str(e)}",exc_info=True)
             raise
+
+    @staticmethod
+    def __build_tree(queryset):
+        root_accounts = queryset.filter(parent__isnull=True).order_by('code')
+
+        data = {
+            'Account Name': [],
+            'Code': [],
+            'Type': [],
+            'Balance': [],
+            'Status': []
+        }
+
+        def add_account(account):
+            level = account.get_level()
+            indent = '    ' * level
+            icon = '▸' if account.is_header else '  '
+
+            data['Account Name'].append(
+                f"{indent}{icon}{account.name} ({account.code})"
+            )
+            data['Code'].append(account.code)
+            data['Type'].append(account.get_account_type_display())
+            data['Balance'].append(account.normal_balance or '-')
+            data['Status'].append('Active' if account.is_active else 'Inactive')
+
+            for child in account.children.filter(pk__in=queryset).order_by('code'):
+                add_account(child)
+
+        for root in root_accounts:
+            add_account(root)
+
+        return data
+    
+    @staticmethod
+    def get_company_coa_hierarchies(company):
+        config = CompanyAccountingConfig.objects.get(company=company)
+
+        result = {}
+
+        if config.coa_type == 'SINGLE':
+            qs = Account.objects.filter(
+                company=company,
+                coa_entity_type='',
+                coa_entity_id=''
+            )
+            result['single'] = AccountUtils.__build_tree(qs)
+            return result
+
+        # Mother COA
+        mother_qs = Account.objects.filter(
+            company=company,
+            coa_entity_type='',
+            coa_entity_id=''
+        )
+        result['mother'] = AccountUtils.__build_tree(mother_qs)
+
+        entity_accounts = (
+            Account.objects
+            .filter(company=company)
+            .exclude(coa_entity_type='')
+            .values(
+                'coa_entity_type',
+                'coa_entity_id',
+                'reference_id',
+                'coa_entity_name'
+            )
+            .distinct()
+        )
+
+        entities = {}
+
+        for e in entity_accounts:
+            etype = e['coa_entity_type']
+            eid = e['coa_entity_id']
+            ref = e['reference_id']
+            name = e['coa_entity_name'] or ref
+
+            qs = Account.objects.filter(
+                company=company,
+                coa_entity_type=etype,
+                coa_entity_id=eid,
+                reference_id=ref
+            )
+
+            entities.setdefault(etype, {})
+            entities[etype][ref] = {
+                'entity_name': name,
+                'tree': AccountUtils.__build_tree(qs)
+            }
+
+        result['entities'] = entities
+        return result
