@@ -554,7 +554,7 @@ class JournalEntryUtils:
             raise
     
     @transaction.atomic
-    def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit):
+    def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit,subsidiary_entity_id=None):
         from ..serializers import JournalLineCreateSerializer,JournalLineSerializer
         try:
             payload={
@@ -562,16 +562,18 @@ class JournalEntryUtils:
                 'account':account_id,
                 'cost_center':cost_center_id,
                 'description':description,
+                'subsidiary_entity_id':subsidiary_entity_id,
                 'debit':debit,
                 'credit':credit
             }
+            print(payload)
             serializer=JournalLineCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             line:JournalLine=serializer.save()
-            
             # Update the JournalEntryUpdateInfo
             user_data=self.user_handler.prepare_user_data(self.request.user)
             try:
+                print(entry)
                 self._update_journal_update_info(
                     entry=JournalEntry.objects.get(id=entry),
                     user_data=user_data

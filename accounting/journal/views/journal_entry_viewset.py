@@ -12,19 +12,23 @@ from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
 from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,JournalEntry,JournalLine
-from ...utility_funcs.utils import AccountingUtils
+from ..util_funcs.journal_entry_line_utils import JournalEntryLineUtils
 
 import logging
 logger=logging.getLogger(__name__)
 
 class JournalEntryViewset(viewsets.ViewSet):
+
     @property
     def journal_entry_utils(self):
         return JournalEntryUtils(self.request)
     @property
+    def journal_entry_line_utils(self):
+        return JournalEntryLineUtils(self.request)
+    
+    @property
     def user_handler(self):
         return UserHandler(self.request)
-
     
     @action(detail=False,methods=['GET'],url_path='get-next-journal-doc-no',permission_classes=[IsAuthenticated])
     def get_next_journal_doc_no(self,request):
@@ -245,7 +249,51 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Unexpected error occured while fetching journal lines. {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
+        
+    @action(detail=False,methods=['GET'],url_path='download-journal-line-template',permission_classes=[IsAuthenticated])
+    def download_journal_line_template(self,request):
+        try:
+
+            journal_entry_id = self.request.query_params.get('journal_entry_id',None)
+            if not journal_entry_id:
+                return ValidationError("Jounral Entry ID is required")
+            
+            return self.journal_entry_line_utils.export_bulk_upload_journal_line_template(journal_entry_id)
+        
+        except ValidationError as e:
+            message=flatten_error(e)
+            logger.error(f"Error downloading journal entry line bulk upload template: {message}",exc_info=True)
+            return Response(
+                {'error':f"Error downloading journal entry line bulk upload template: {message}"},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error occured while downloading journal entry line bulk upload template: {message}",exc_info=True)
+            return Response(
+                {'error':f"Unexpected error occured while downloading journal entry line bulk upload template: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['POST'],url_path='bulk-upload-journal-line',permission_classes=[IsAuthenticated])
+    def bulk_upload_jounral_line(self,request):
+        try:
+            is_created,message = self.journal_entry_line_utils.add_journal_lines_from_bulk_upload()
+            if is_created:
+                return Response({'success':message},status=STATUS.HTTP_201_CREATED)
+            else:
+                return Response({'error':'Could not create journal lines'},status=STATUS.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            message=flatten_error(e)
+            logger.error(f"Error validating entry: {message}",exc_info=True)
+            return Response(
+                {'error':f"Error validating entry: {message}"},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error occured while bulk uploading journal lines: {message}",exc_info=True)
+            return Response(
+                {'error':f"Unexpected error occured while bulk uploading journal lines: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
     @action(detail=False, methods=['POST'], url_path='add-journal-line', permission_classes=[IsAuthenticated])
     def add_journal_line(self,request):
         try:
@@ -255,10 +303,13 @@ class JournalEntryViewset(viewsets.ViewSet):
             description=self.request.data.get('description')
             debit=self.request.data.get('debit')
             credit=self.request.data.get('credit')
+            # optional
+            subsidiary_entity_id = self.request.data.get('subsidiary_entity_id')
             
             line_data=self.journal_entry_utils.add_lines_to_journal_entry(
                 entry=entry,account_id=account_id,cost_center_id=cost_center_id,
-                description=description,debit=debit,credit=credit
+                description=description,debit=debit,credit=credit,
+                subsidiary_entity_id = subsidiary_entity_id
             )
             return Response(
                 line_data,status=STATUS.HTTP_201_CREATED
