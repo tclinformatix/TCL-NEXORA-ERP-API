@@ -44,7 +44,6 @@ class SupplierAdmin(admin.ModelAdmin):
     readonly_fields = [
         'id',
         'created_at',
-        'created_by',
     ]
 
     list_per_page = 50
@@ -90,7 +89,7 @@ class SupplierAdmin(admin.ModelAdmin):
         ('Audit Information', {
             'fields': (
                 'created_at',
-                'created_by',
+
             ),
             'classes': ('collapse',)
         }),
@@ -133,9 +132,7 @@ class SupplierAdmin(admin.ModelAdmin):
     foreign_badge.admin_order_field = 'is_a_foreign_supplier'
     
     def save_model(self, request, obj, form, change):
-        """Auto-set created_by when creating from admin"""
-        if not change:  # Only on create
-            obj.created_by = request.user
+        
         super().save_model(request, obj, form, change)
 
     def export_as_csv(self, request, queryset):
@@ -151,7 +148,7 @@ class SupplierAdmin(admin.ModelAdmin):
             'Bank Routing No', 'TIN No', 'BIN No', 'Created At', 'Created By'
         ])
 
-        for obj in queryset.select_related('company', 'created_by'):
+        for obj in queryset.select_related('company'):
             writer.writerow([
                 str(obj.id),
                 obj.company.company_name if obj.company else '',
@@ -170,7 +167,6 @@ class SupplierAdmin(admin.ModelAdmin):
                 obj.tin_no or '',
                 obj.bin_no or '',
                 obj.created_at.strftime('%Y-%m-%d %H:%M:%S') if obj.created_at else '',
-                obj.created_by.username if obj.created_by else '',
             ])
 
         return response

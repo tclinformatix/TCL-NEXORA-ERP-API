@@ -31,7 +31,6 @@ class BankAdmin(admin.ModelAdmin):
         'short_name',
         'company',
         'total_accounts',
-        'created_by',
         'created_at',
     )
     
@@ -61,12 +60,8 @@ class BankAdmin(admin.ModelAdmin):
             'fields': ('total_accounts', 'accounts_summary'),
             'classes': ('collapse',),
         }),
-        ('Audit Information', {
-            'fields': ('created_by', 'created_at'),
-        }),
     )
     
-    autocomplete_fields = ('company', 'created_by')
     
     def get_queryset(self, request):
         qs = super().get_queryset(request)

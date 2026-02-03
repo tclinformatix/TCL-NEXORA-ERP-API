@@ -525,7 +525,7 @@ class BOQHeaderLineItemAdmin(admin.ModelAdmin):
         'boq_header_link',
         'work_breakdown_link',
         'description_short',
-        'unit_name',
+        'unit__name',
         'quantity',
         'rate',
         'estimated_cost_formatted',

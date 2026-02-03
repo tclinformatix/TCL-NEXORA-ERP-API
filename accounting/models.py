@@ -1259,9 +1259,9 @@ class JournalLine(models.Model):
         related_name="journal_lines"
     )
     # Subsidiary history snapshot
-    subsidiary_entity_type = models.CharField(max_length=20, blank=True, default="")
-    subsidiary_code = models.CharField(max_length=50, blank=True, default="")
-    subsidiary_name = models.CharField(max_length=255, blank=True, default="")
+    subsidiary_entity_type = models.CharField(max_length=20, blank=True, null=True,default="")
+    subsidiary_code = models.CharField(max_length=50, blank=True, null=True,default="")
+    subsidiary_name = models.CharField(max_length=255, blank=True, null=True, default="")
         
     # Analysis tags
     cost_center=models.ForeignKey(CostCenter,null=False,blank=False,on_delete=models.PROTECT)
