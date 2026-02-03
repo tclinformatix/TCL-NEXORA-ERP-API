@@ -1139,8 +1139,11 @@ class JournalEntry(models.Model):
     # Currency
     currency = models.ForeignKey(Currency, on_delete=models.PROTECT)
 
-    # Idempotency
+    # External Integration with different model
+    external_model_content_type=models.ForeignKey(ContentType,on_delete=models.DO_NOTHING,related_name='external_integration',help_text='Content type of the External model',null=True,blank=True)
     external_id = models.CharField(max_length=120, blank=True, null=True, unique=True)
+    external_object=GenericForeignKey('external_model_content_type','external_id')
+    external_object_display=models.TextField(null=True,blank=True)
     
     # Reversal Information
     reversal_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='reversals')
@@ -1342,3 +1345,5 @@ class JournalLine(models.Model):
             self.subsidiary_code = self.subsidiary_entity.code or ""
             self.subsidiary_name = self.subsidiary_entity.display_name or ""
         super().save(*args, **kwargs)
+
+
