@@ -573,7 +573,6 @@ class JournalEntryUtils:
             # Update the JournalEntryUpdateInfo
             user_data=self.user_handler.prepare_user_data(self.request.user)
             try:
-                print(entry)
                 self._update_journal_update_info(
                     entry=JournalEntry.objects.get(id=entry),
                     user_data=user_data
