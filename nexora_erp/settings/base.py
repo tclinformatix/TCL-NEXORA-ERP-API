@@ -418,9 +418,4 @@ PERMISSION_CACHE_FALLBACK_TTL = 3600
 
 SYNC_NOTIFICATION_EMAIL = os.environ.get('SYNC_NOTIFICATION_EMAIL')
 FIXER_API_KEY=os.environ.get('FIXER_API_KEY')
-
-SERVICES = {
-    'hrm': {
-        'url': 'http://http://127.0.0.1:8000',
-    },
-}
+SERVICE_SECRET_HRM_TO_ERP=os.environ.get('SERVICE_SECRET_HRM_SERIVCE_TO_ERP')

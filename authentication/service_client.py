@@ -259,7 +259,6 @@ class WebhookReceiver(APIView):
         event_type = request.data.get('event_type')
         data = request.data.get('data', {})
         source = getattr(request, 'service_name', 'unknown')
-        
         handlers = _handlers.get(event_type, [])
         if not handlers:
             return Response({'status': 'no_handler', 'event': event_type})
