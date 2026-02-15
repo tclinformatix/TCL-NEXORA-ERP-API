@@ -14,6 +14,7 @@ from ...models import Currency
 from ...serializers import CurrencySerializer
 import logging
 from system_manager.error_flattener import flatten_error
+from audit.utils import get_model_class_history
 
 logger = logging.getLogger(__name__)
 
@@ -173,4 +174,23 @@ class CurrencyViewSet(BaseViewSet):
                 {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
+        
+    @action(detail=False,methods=['GET'],url_path='get-currency-model-history', permission_classes=[IsAuthenticated])
+    def get_currency_model_history(self, request, pk=None):
+        try:
+            history = get_model_class_history(Currency)
+            return Response(history, status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get currency model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching currency model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get currency model history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
