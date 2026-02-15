@@ -12,6 +12,7 @@ from authentication.permissions import (
 )
 import logging
 from system_manager.error_flattener import flatten_error
+from audit.utils import get_model_class_history
 
 logger=logging.getLogger(__name__)
 
@@ -165,6 +166,52 @@ class FxRateViewset(viewsets.ViewSet):
             logger.error(f"Unexpected error in delete FxRate: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error Foreign Exchange Rate. {message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True,methods=['GET'],url_path='get-fxrate-history', permission_classes=[IsAuthenticated])
+    def get_fx_rate_history(self, request, pk=None):
+        try:
+            history = self.fx_rate_funcs.get_fx_rate_history(pk=pk)
+            return Response(history, status=status.HTTP_200_OK)
+        except FxRate.DoesNotExist:
+            logger.warning(f"Fx Rate with ID {pk} does not exist.")
+            return Response(
+                {"error": f"Fx Rate with ID {pk} does not exist."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get fx rate history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching fx rate history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get fx rate history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred. {message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-fxrate-model-history', permission_classes=[IsAuthenticated])
+    def get_fx_rate_model_history(self,request):
+        try:
+            fx_rate_model_history = get_model_class_history(FxRate)
+            return Response(fx_rate_model_history,status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get fx rate model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching fx rate model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get fx rate model history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

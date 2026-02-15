@@ -40,6 +40,18 @@ router.register(r'currencies',CurrencyViewSet,basename='currency')
 
 
 
+# =====================================================
+# Fax Rate
+# =====================================================
+# API: FxRateViewse
+# Endpoints:
+#   GET    /accounting/fx-rate/get-fxrates/                          - List of all fax rates
+#   GET    /accounting/fx-rate/<id>/get-fxrate/        - Get fx rate with ID
+#   POST     /accounting/fx-rate/create-fxrate/         - Create FX rate
+#   PUT     /accounting/fx-rate/update-fxrate/<id>/         - Update FX rate
+#   DELETE     /accounting/fx-rate/<id>/delete-fxrate/        - Delete FX rate
+#   GET     /accounting//<id>/fx-rate/get-fx-rate-history/        - Get Fx Rate History with ID
+#   GET     /accounting/fx-rate/get-fx-rate-model-history/       - Get Fx Rate Model History
 router.register(r'fx-rate',viewset=FxRateViewset,basename='fx-rate')
 
 
@@ -59,6 +71,17 @@ router.register(r'fiscal-year',FiscalYearViewSet,basename='fiscal-year')
 
 
 
+# =====================================================
+# Fiscal Period
+# =====================================================
+# API: FiscalPeriodViewSet
+# Endpoints:
+#   GET    /accounting/fiscal-period/                          - List of all fiscal-periods
+#   POST    /accounting/fiscal-period/create-fiscal-year/        - Create fiscal-period
+#   PUT     /accounting/fiscal-period/update-fiscal-period/<id>/          - Update fiscal-period
+#   DELETE  /accounting/fiscal-period/delete-fiscal-period/<id>/         - Delete fiscal-period
+#   GET     /accounting/fiscal-period/get-fiscal-period-history/<id>/         - Get Fiscal Period History with ID
+#   GET     /accounting/fiscal-period/get-fiscal-period-model-history/       - Get Fiscal Period Model History
 router.register(r'fiscal-period',FiscalPeriodViewSet,basename='fiscal-period')
 
 
