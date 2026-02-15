@@ -27,7 +27,24 @@ router.register(r'currencies',CurrencyViewSet,basename='currency')
 router.register(r'fx-rate',viewset=FxRateViewset,basename='fx-rate')
 router.register(r'fiscal-year',FiscalYearViewSet,basename='fiscal-year')
 router.register(r'fiscal-period',FiscalPeriodViewSet,basename='fiscal-period')
+
+
+# =====================================================
+# Company Accounting Configuration
+# =====================================================
+# API: CompanyAccountingConfigViewSet
+# Endpoints:
+#   GET    /accounting/configuration/get-configs/           - List of all company accounting configuration
+#   GET    /accounting/configuration/<id>/get-config/         - Get a configuration with ID
+#   POST    /accounting/configuration/create-config/          - Create company accounting configuration
+#   PUT     /accounting/configuration/<id>/update-config/          - Update company accounting configuration
+#   DELETE  /accounting/configuration/<id>/delete-config/          - Delete company accounting configuration
 router.register(r'configuration',viewset=CompanyAccountingConfigViewSet,basename='configuration')
+
+
+
+
+
 router.register(r'account',viewset=AccountViewSet,basename='account')
 
 # =====================================================
