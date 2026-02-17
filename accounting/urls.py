@@ -102,7 +102,13 @@ router.register(r'configuration',viewset=CompanyAccountingConfigViewSet,basename
 
 
 
-
+# =====================================================
+# Account
+# =====================================================
+# API: AccountViewSet
+# Endpoints:
+#   GET     /accounting/account/<id>/get-account-history/        - Account History with PK
+#   GET     /accounting/account/get-account-model-history/               - Account Model History
 router.register(r'account',viewset=AccountViewSet,basename='account')
 
 # =====================================================

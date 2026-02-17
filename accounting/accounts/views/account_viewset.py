@@ -12,7 +12,7 @@ from ..utility_funcs.coa_sync_funcs import COASyncUtils
 from ...models import Account
 from ...utility_funcs.utils import AccountingUtils
 from system_manager.error_flattener import flatten_error
-
+from audit.utils import get_model_class_history
 import logging
 
 logger = logging.getLogger(__name__)
@@ -678,6 +678,52 @@ class AccountViewSet(viewsets.ViewSet):
             logger.error(f"Error getting sync status: {message}", exc_info=True)
             return Response(
                 {'error': f'An unexpected error occurred, {message}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True,methods=['GET'],url_path='get-account-history', permission_classes=[IsAuthenticated])
+    def get_account_history(self, request, pk=None):
+        try:
+            history = self.account_utils.get_account_history(request=request,pk=pk)
+            return Response(history, status=status.HTTP_200_OK)
+        except Account.DoesNotExist:
+            logger.warning(f"Account with ID {pk} does not exist.")
+            return Response(
+                {"error": f"Account with ID {pk} does not exist."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting account history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching account history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting account history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred {message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-account-model-history', permission_classes=[IsAuthenticated])
+    def get_account_model_history(self, request, pk=None):
+        try:
+            history = get_model_class_history(Account)
+            return Response(history, status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting account model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching account model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting account model history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
