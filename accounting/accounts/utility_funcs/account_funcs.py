@@ -842,7 +842,7 @@ class AccountUtils:
                     "action_type":log_entry.get_action_display(),
                     "performed_by":log_entry.user_display_name,
                     "user_type": log_entry.get_user_type_display_verbose(),
-                    "description": log_entry.operation or f"{log_entry.get_action_display()} acoount: {account.code}",
+                    "description": log_entry.operation or f"{log_entry.get_action_display()} account: {account.code}",
                     "ip_address": log_entry.ip_address or "Unknown",
                 }
                 # Process changes if any

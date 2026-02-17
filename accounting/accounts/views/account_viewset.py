@@ -708,7 +708,7 @@ class AccountViewSet(viewsets.ViewSet):
             )
         
     @action(detail=False,methods=['GET'],url_path='get-account-model-history', permission_classes=[IsAuthenticated])
-    def get_account_model_history(self, request, pk=None):
+    def get_account_model_history(self, request):
         try:
             history = get_model_class_history(Account)
             return Response(history, status=status.HTTP_200_OK)
