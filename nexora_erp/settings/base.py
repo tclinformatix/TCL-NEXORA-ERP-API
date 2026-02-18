@@ -73,6 +73,8 @@ INSTALLED_APPS = [
     
     'data_migrator',
     
+    'asset_management',
+    
 ]
 
 AUTHENTICATION_BACKENDS = [
