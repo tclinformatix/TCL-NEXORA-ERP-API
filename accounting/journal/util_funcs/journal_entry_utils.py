@@ -686,7 +686,7 @@ class JournalEntryUtils:
         try:
             content_type = ContentType.objects.get_for_model(entry)
             if ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).exists():
-                return False, f"You cannot submit now. you have to Resubmit"
+                return False, f"You cannot submit now. You have to Resubmit"
             if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
                 return False, f"Already {entry.status}"
             
