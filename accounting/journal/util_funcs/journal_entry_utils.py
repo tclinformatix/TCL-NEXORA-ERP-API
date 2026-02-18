@@ -402,7 +402,7 @@ class JournalEntryUtils:
                 )
                 return True, f"Journal entry {entry.doc_no} was archived."
             else:
-                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} can not be archived. Entries only with Draft, Submitted OR Resubmitted status can be Archived"
+                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} cannot be archived. Entries only with Draft, Submitted OR Resubmitted status can be Archived"
         except Exception:
             raise
 
@@ -686,7 +686,7 @@ class JournalEntryUtils:
         try:
             content_type = ContentType.objects.get_for_model(entry)
             if ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).exists():
-                return False, f"You cannot submit now. You have to Resubmit"
+                return False, f"Cannot Submit Journl Entry Now. Can be Resubmitted"
             if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
                 return False, f"Already {entry.status}"
             
@@ -701,7 +701,7 @@ class JournalEntryUtils:
             
             if not submitted_by:
                 transaction.set_rollback(True)
-                return False,f"Can not submit journal entry - {entry.doc_no} as system can not create submission information."
+                return False,f"Cannot submit journal entry - {entry.doc_no} as system can not create submission information."
 
             #request to signtories
             model = SystemManager._get_content_type("JournalEntry")
@@ -757,7 +757,7 @@ class JournalEntryUtils:
                 if not submitted_by:
                     # Rollback
                     transaction.set_rollback(True)
-                    return False,f"Can not resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
+                    return False,f"Cannot resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
 
                 content_type = ContentType.objects.get_for_model(entry)
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)

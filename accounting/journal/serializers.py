@@ -13,8 +13,39 @@ class JournalSerializer(serializers.ModelSerializer):
     class Meta:
         model=Journal
         fields=['id','company','company_name','code','name','category','allow_manual','sequence_prefix','default_currency',
-                'default_currency_name','required_fields']
+                'default_currency_name','required_fields','required_fields_values']
         read_only_fields = ['id', 'code', 'sequence_prefix']
+
+    def validate(self, attrs):
+        schema = attrs.get('required_fields') or (self.instance.required_fields if self.instance else {})
+        values = attrs.get('required_fields_values') or (self.instance.required_fields_values if self.instance else {})
+
+        if schema and not values:
+            raise serializers.ValidationError({"For required field category, corresponding value is required"})
+        if schema and values:
+            for field, ftype in schema.items():
+                val = values.get(field)
+                if val is None:
+                    raise serializers.ValidationError(
+                        {"required_fields_values": f"'{field}' has no value provided."}
+                    )
+                if ftype == 'int' and not isinstance(val, int):
+                    raise serializers.ValidationError(
+                        {"required_fields_values": f"'{field}' must be an integer."}
+                    )
+                elif ftype == 'float' and not isinstance(val, float):
+                    raise serializers.ValidationError(
+                        {"required_fields_values": f"'{field}' must be of {ftype}."}
+                    )
+                elif isinstance(ftype, list) and val not in ftype:
+                    raise serializers.ValidationError(
+                        {"required_fields_values": f"'{field}' must be one of {ftype}."}
+                    )
+                elif ftype == 'string' and isinstance(val, str):
+                    raise serializers.ValidationError(
+                        {"required_fields_values": f"'{field}' must be of {ftype}."}
+                    )
+        return attrs
 
 ################################## JournalLine Create Serializer ############################################
 class JournalLineCreateSerializer(serializers.ModelSerializer):
