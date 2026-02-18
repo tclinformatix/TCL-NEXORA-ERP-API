@@ -410,8 +410,12 @@ def get_model_class_history(model_class, start_date=None, end_date=None):
         changes_made = []
         if log_entry.changes:
             for field_name, change_data in log_entry.changes.items():
-                old_value = change_data.get('old', 'N/A')
-                new_value = change_data.get('new', 'N/A')
+                if isinstance(change_data, dict):
+                    old_value = change_data.get('old', 'N/A')
+                    new_value = change_data.get('new', 'N/A')
+                else:
+                    old_value = 'N/A'
+                    new_value = change_data
                 
                 change_item = {
                     "field": field_name,

@@ -1379,13 +1379,20 @@ class JournalLineInline(admin.TabularInline):
     extra = 1
     fields = (
         'line_no',
-        'account', 'cost_center',
+        'account', 
+        'cost_center',
+        'subsidiary_entity',
         'description',
         'debit', 'credit',
     )
-    raw_id_fields = ('account', 'cost_center')
+    raw_id_fields = ('account', 'cost_center','subsidiary_entity')
+    readonly_fields = ('subsidiary_entity_type', 'subsidiary_code', 'subsidiary_name')
     ordering = ('line_no',)
     search_fields = ['entry__id']
+    
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs.select_related('account', 'cost_center', 'subsidiary_entity')
 
     # Auto-assign incremental line_no if left blank/new
     def save_new(self, form, commit=True):
@@ -1543,25 +1550,208 @@ class JournalEntryAdmin(ReadOnlyAfterPostMixin, admin.ModelAdmin):
 
 @admin.register(JournalLine)
 class JournalLineAdmin(admin.ModelAdmin):
-    list_display = ('id',
-        'entry', 'line_no',
-        'account', 'cost_center',
-        'debit', 'credit', 'description_short',
+    list_display = (
+        'id',
+        'entry_display',
+        'line_no',
+        'account_display',
+        'subsidiary_entity_display',  # Added
+        'cost_center',
+        'debit', 
+        'credit', 
+        'description_short',
     )
-    list_filter = ('entry__company','cost_center', 'entry__journal')
+    list_filter = (
+        'entry__company',
+        'cost_center', 
+        'entry__journal',
+        'subsidiary_entity__entity_type',  # Added
+        'entry__status',
+    )
     search_fields = (
-        'entry__doc_no', 'description',
-        'account__code', 'account__name',
-        'cost_center__cost_center_name'
+        'entry__doc_no', 
+        'description',
+        'account__code', 
+        'account__name',
+        'cost_center__cost_center_name',
+        'subsidiary_entity__code',  # Added
+        'subsidiary_entity__display_name',  # Added
+        'subsidiary_code',
+        'subsidiary_name',
     )
-    raw_id_fields = ('entry', 'account', 'cost_center')
+    raw_id_fields = ('entry', 'account', 'cost_center', 'subsidiary_entity')
+    readonly_fields = (
+        'id',
+        'subsidiary_entity_type',
+        'subsidiary_code', 
+        'subsidiary_name',
+        'subsidiary_details_panel',
+    )
     ordering = ('entry', 'line_no')
+    
+    fieldsets = (
+        ('Journal Entry', {
+            'fields': ('entry', 'line_no')
+        }),
+        ('Account & Analysis', {
+            'fields': ('account', 'cost_center', 'description')
+        }),
+        ('Subsidiary Entity', {
+            'fields': (
+                'subsidiary_entity',
+                'subsidiary_entity_type',
+                'subsidiary_code',
+                'subsidiary_name',
+            ),
+            'description': 'Subsidiary ledger tagging (for AP/AR tracking by supplier, customer, etc.)'
+        }),
+        ('Amounts', {
+            'fields': ('debit', 'credit')
+        }),
+        ('Subsidiary Details', {
+            'fields': ('subsidiary_details_panel',),
+            'classes': ('collapse',)
+        }),
+    )
+
+    def entry_display(self, obj):
+        """Display entry with link"""
+        if obj.entry:
+            url = reverse('admin:accounting_journalentry_change', args=[obj.entry.pk])
+            status_colors = {
+                'DRAFT': '#ffc107',
+                'SUBMITTED': '#17a2b8',
+                'POSTED': '#28a745',
+                'REVERSED': '#dc3545',
+            }
+            color = status_colors.get(obj.entry.status, '#6c757d')
+            return format_html(
+                '<a href="{}">{}</a> <span style="color: {};">●</span>',
+                url,
+                obj.entry.doc_no or str(obj.entry.id)[:8],
+                color
+            )
+        return '-'
+    entry_display.short_description = 'Entry'
+    entry_display.admin_order_field = 'entry__doc_no'
+
+    def account_display(self, obj):
+        """Display account code and name"""
+        if obj.account:
+            return format_html(
+                '<code>{}</code> {}',
+                obj.account.code,
+                obj.account.name[:20] + '...' if len(obj.account.name) > 20 else obj.account.name
+            )
+        return '-'
+    account_display.short_description = 'Account'
+    account_display.admin_order_field = 'account__code'
+
+    def subsidiary_entity_display(self, obj):
+        """Display subsidiary entity with type badge"""
+        if obj.subsidiary_entity:
+            colors_map = {
+                'SUPPLIER': '#28a745',
+                'CUSTOMER': '#007bff',
+                'EMPLOYEE': '#6610f2',
+                'PROJECT': '#fd7e14',
+                'EQUIPMENT': '#17a2b8',
+            }
+            entity = obj.subsidiary_entity
+            color = colors_map.get(entity.entity_type, '#6c757d')
+            
+            return format_html(
+                '<span style="background-color: {}; color: white; padding: 2px 5px; '
+                'border-radius: 3px; font-size: 10px; margin-right: 4px;">{}</span>'
+                '<span title="{}">{}</span>',
+                color,
+                entity.entity_type[:3],
+                entity.display_name or entity.code,
+                entity.code or str(entity.id)[:8]
+            )
+        # Show snapshot data if entity was deleted/unlinked
+        elif obj.subsidiary_code or obj.subsidiary_name:
+            return format_html(
+                '<span style="color: #6c757d;" title="Snapshot: {} - {}">'
+                '📸 {} ({})</span>',
+                obj.subsidiary_entity_type,
+                obj.subsidiary_name,
+                obj.subsidiary_code or '—',
+                obj.subsidiary_entity_type[:3] if obj.subsidiary_entity_type else '—'
+            )
+        return format_html('<span style="color: #6c757d;">—</span>')
+    subsidiary_entity_display.short_description = 'Subsidiary'
 
     def description_short(self, obj):
         if not obj.description:
             return ''
-        return (obj.description[:60] + '…') if len(obj.description) > 60 else obj.description
+        return (obj.description[:40] + '…') if len(obj.description) > 40 else obj.description
     description_short.short_description = "Description"
+
+    def subsidiary_details_panel(self, obj):
+        """Display subsidiary entity details panel"""
+        if not obj.subsidiary_entity and not obj.subsidiary_code:
+            return mark_safe('<span style="color: #6c757d;">No subsidiary entity assigned</span>')
+        
+        if obj.subsidiary_entity:
+            entity = obj.subsidiary_entity
+            html = f'''
+            <div style="background: #e7f3ff; padding: 15px; border-radius: 5px; border-left: 4px solid #007bff;">
+                <h4 style="margin-top: 0; color: #0056b3;">Linked Subsidiary Entity</h4>
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 6px; font-weight: bold; width: 30%;">Entity ID:</td>
+                        <td style="padding: 6px;"><code>{entity.id}</code></td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 6px; font-weight: bold;">Type:</td>
+                        <td style="padding: 6px;">{entity.get_entity_type_display()}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 6px; font-weight: bold;">Code:</td>
+                        <td style="padding: 6px;">{entity.code or '—'}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 6px; font-weight: bold;">Display Name:</td>
+                        <td style="padding: 6px;">{entity.display_name or '—'}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 6px; font-weight: bold;">Status:</td>
+                        <td style="padding: 6px;">
+                            <span style="color: {'#28a745' if entity.is_active else '#dc3545'};">
+                                {'● Active' if entity.is_active else '● Inactive'}
+                            </span>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+            '''
+        else:
+            html = f'''
+            <div style="background: #fff3cd; padding: 15px; border-radius: 5px; border-left: 4px solid #ffc107;">
+                <h4 style="margin-top: 0; color: #856404;">📸 Snapshot Data (Entity Unlinked)</h4>
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 6px; font-weight: bold; width: 30%;">Type:</td>
+                        <td style="padding: 6px;">{obj.subsidiary_entity_type or '—'}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 6px; font-weight: bold;">Code:</td>
+                        <td style="padding: 6px;">{obj.subsidiary_code or '—'}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid #dee2e6;">
+                        <td style="padding: 6px; font-weight: bold;">Name:</td>
+                        <td style="padding: 6px;">{obj.subsidiary_name or '—'}</td>
+                    </tr>
+                </table>
+                <p style="color: #856404; margin-bottom: 0; font-size: 12px;">
+                    <em>This is historical snapshot data preserved when the journal line was created.</em>
+                </p>
+            </div>
+            '''
+        
+        return mark_safe(html)
+    subsidiary_details_panel.short_description = 'Subsidiary Details'
 
 
 @admin.register(JournalEntryDraftUpdateInfo)

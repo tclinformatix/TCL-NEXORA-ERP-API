@@ -57,6 +57,8 @@ class SubsidiaryEntity(models.Model):
                 name="uq_subentity_company_type_object"
             )
         ]
+        verbose_name="Subsidiary Entity"
+        verbose_name_plural="Subsidiary Entities"
 
     def __str__(self) -> str:
         label = self.display_name or self.code or str(self.id)
@@ -109,6 +111,9 @@ class AccountSubLedgerPolicy(models.Model):
                 name="uq_policy_company_account"
             )
         ]
+        verbose_name="Account Sub-Ledger Policy"
+        verbose_name_plural="Account Sub-Ledger Policies"
+
     
     def allowed_types(self) -> set[str]:
         allowed = set()

@@ -180,6 +180,10 @@ class WebhookService:
                     'company_name': data.get('company_name', ''),
                     'appointment_location_id': str(data.get('appointment_location_id', '')) if data.get('appointment_location_id') else None,
                     'working_location_id': str(data.get('working_location_id', '')) if data.get('working_location_id') else None,
+                    'employee_department_id':str(data.get('employee_department_id',None)),
+                    'employee_department_name':str(data.get('employee_department_name',None)),
+                    'employee_designation_id':str(data.get('employee_designation_id',None)),
+                    'employee_designation_title':str(data.get('employee_designation_title',None)),
                     'employee_joining_date': joining_date,
                     'last_updated_at': timezone.now(),
                     'health': 'active' if is_active else 'inactive'

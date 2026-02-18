@@ -8,9 +8,10 @@ from accounting.serializers import CurrencyListSerializer
 from ...models import Journal,Currency,CompanyModelSnapShot
 from ...utility_funcs.utils import AccountingUtils
 from snapshot.serializers import CompanyModelSnapshotSerializer
-
-
+from audit.models import CRUDLog
+from audit.utils import _format_field_name,_format_change_display
 import logging
+from django.db import DatabaseError
 
 logger=logging.getLogger(__name__)
 
@@ -218,3 +219,115 @@ class JournalUtils:
             except Exception as e:
                 logger.error(f"Error deleting journal: {str(e)}",exc_info=True)
                 raise
+
+    def get_journal_history(self,request,pk):
+        try:
+            journal = Journal.objects.select_related('company').get(pk=pk)
+            
+            history_queryset = CRUDLog.objects.for_object(journal).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "id":str(journal.pk),
+                    "journal_code":journal.code,
+                    "journal_name":journal.name,
+                    "journal_sequence_prefix":journal.sequence_prefix,
+                    "company_name":journal.company.company_name,
+                    "total_changes":0,
+                    "message":"No history available for this journal",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":log_entry.timestamp.isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()} journal: {journal.code}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        # Create human-readable field display
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Journal created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Journal deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "id":str(journal.pk),
+                "journal_code":journal.code,
+                "journal_name":journal.name,
+                "journal_sequence_prefix":journal.sequence_prefix,
+                "company_name":journal.company.company_name,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Journal {journal.code}")
+            
+            return response_data
+        
+        except Journal.DoesNotExist:
+            logger.warning(f"Journal with ID {pk} does not exist.")
+            raise ValidationError(f"Journal with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching account history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching account history: {str(e)}", exc_info=True)
+            raise

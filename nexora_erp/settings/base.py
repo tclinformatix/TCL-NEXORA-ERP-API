@@ -403,6 +403,9 @@ LOGGING_TIMEZONE = 'Asia/Dhaka'  # Use UTC for consistency across servers
 
 
 SERVICE_NAME = os.environ.get('SERVICE_NAME')
+_raw_services=_as_list(os.getenv('ALLOWED_SERVICES'))
+ALLOWED_SERVICES = [h for h in _raw_services if h]
+
 SERVICE_AUTH_SECRET = os.environ.get('SERVICE_AUTH_SECRET')
 
 # CACHE TTLs and Timeouts (Seconds)
@@ -415,3 +418,4 @@ PERMISSION_CACHE_FALLBACK_TTL = 3600
 
 SYNC_NOTIFICATION_EMAIL = os.environ.get('SYNC_NOTIFICATION_EMAIL')
 FIXER_API_KEY=os.environ.get('FIXER_API_KEY')
+SERVICE_SECRET_HRM_TO_ERP=os.environ.get('SERVICE_SECRET_HRM_SERIVCE_TO_ERP')

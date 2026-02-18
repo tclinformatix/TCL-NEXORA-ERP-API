@@ -402,7 +402,7 @@ class JournalEntryUtils:
                 )
                 return True, f"Journal entry {entry.doc_no} was archived."
             else:
-                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} can not be archived. Entries only with Draft, Submitted OR Resubmitted status can be Archived"
+                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} cannot be archived. Entries only with Draft, Submitted OR Resubmitted status can be Archived"
         except Exception:
             raise
 
@@ -431,7 +431,6 @@ class JournalEntryUtils:
     def get_journal_entry_history(self,pk):
         try:
             journal_entry = JournalEntry.objects.select_related('company','journal','period','currency').get(pk=pk)
-            
             history_queryset = CRUDLog.objects.for_object(journal_entry).order_by('-timestamp')
 
             if not history_queryset.exists():
@@ -554,7 +553,7 @@ class JournalEntryUtils:
             raise
     
     @transaction.atomic
-    def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit):
+    def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit,subsidiary_entity_id=None):
         from ..serializers import JournalLineCreateSerializer,JournalLineSerializer
         try:
             payload={
@@ -562,13 +561,14 @@ class JournalEntryUtils:
                 'account':account_id,
                 'cost_center':cost_center_id,
                 'description':description,
+                'subsidiary_entity_id':subsidiary_entity_id,
                 'debit':debit,
                 'credit':credit
             }
+            print(payload)
             serializer=JournalLineCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             line:JournalLine=serializer.save()
-            
             # Update the JournalEntryUpdateInfo
             user_data=self.user_handler.prepare_user_data(self.request.user)
             try:
@@ -686,7 +686,7 @@ class JournalEntryUtils:
         try:
             content_type = ContentType.objects.get_for_model(entry)
             if ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).exists():
-                return False, f"You cannot submit now. you have to Resubmit"
+                return False, f"Cannot Submit Journl Entry Now. Can be Resubmitted"
             if entry.status.lower() in ['submitted','resubmitted','posted','reversed','archived']:
                 return False, f"Already {entry.status}"
             
@@ -701,7 +701,7 @@ class JournalEntryUtils:
             
             if not submitted_by:
                 transaction.set_rollback(True)
-                return False,f"Can not submit journal entry - {entry.doc_no} as system can not create submission information."
+                return False,f"Cannot submit journal entry - {entry.doc_no} as system can not create submission information."
 
             #request to signtories
             model = SystemManager._get_content_type("JournalEntry")
@@ -757,7 +757,7 @@ class JournalEntryUtils:
                 if not submitted_by:
                     # Rollback
                     transaction.set_rollback(True)
-                    return False,f"Can not resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
+                    return False,f"Cannot resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
 
                 content_type = ContentType.objects.get_for_model(entry)
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
@@ -778,126 +778,6 @@ class JournalEntryUtils:
         except ERPSignatoryEngine.DoesNotExist:
             raise
         except Exception:
-            raise
-    
-    def get_journal_lines_history(self,pk):
-        try:
-            journal_entry = JournalEntry.objects.get(pk=pk)
-            response_data_list = []
-            journal_entry_lines = JournalLine.objects.select_related('entry','account','cost_center').filter(entry=journal_entry)
-            
-            for jr_entr_line in journal_entry_lines:
-                
-                history_queryset = CRUDLog.objects.for_object(jr_entr_line).order_by('-timestamp')
-
-                if not history_queryset.exists():
-                    return{
-                        "id":str(journal_entry.pk),
-                        "company":journal_entry.company.company_name,
-                        "journal":journal_entry.journal.name,
-                        "doc_no":journal_entry.doc_no,
-                        "total_changes":0,
-                        "message":"No journal entry lines history available for this journal entry",
-                        "history":[]
-                    }
-                
-                # formatted history
-                formatted_history=[]
-                
-                for log_entry in history_queryset:
-                    # format each history entry
-                    entry={
-                        "id":str(log_entry.id),
-                        "timestamp":log_entry.timestamp.isoformat(),
-                        "action":log_entry.action,
-                        "action_type":log_entry.get_action_display(),
-                        "performed_by":log_entry.user_display_name,
-                        "user_type": log_entry.get_user_type_display_verbose(),
-                        "description": log_entry.operation or f"{log_entry.get_action_display()}",
-                        "ip_address": log_entry.ip_address or "Unknown",
-                    }
-                    # Process changes if any
-                    changes_made=[]
-                    if log_entry.changes:
-                        for field_name,change_data in log_entry.changes.items():
-                            old_value=change_data.get('old','N/A')
-                            new_value=change_data.get('new','N/A')
-                            
-                            # Create human-readable field display
-                            change_item = {
-                                "field": field_name,
-                                "field_name": _format_field_name(field_name),
-                                "old_value": str(old_value),
-                                "new_value": str(new_value),
-                                "display": _format_change_display(field_name, old_value, new_value)
-                            }
-                            changes_made.append(change_item)
-                    
-                    entry["changes_made"] = changes_made
-                    entry["changes_count"] = len(changes_made)
-                    
-                    # Create summary
-                    if log_entry.action == 'CREATE':
-                        entry["summary"] = "Journal Entry Lines created"
-                    elif log_entry.action == 'DELETE':
-                        entry["summary"] = "Journal Entry Lines deleted"
-                    elif log_entry.action == 'UPDATE':
-                        if changes_made:
-                            changed_fields = [c['field'] for c in changes_made]
-                            if len(changed_fields) == 1:
-                                entry["summary"] = f"Updated {changed_fields[0]}"
-                            else:
-                                entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
-                        else:
-                            entry["summary"] = "Updated (no changes recorded)"
-                    else:
-                        entry["summary"] = log_entry.get_action_display()
-                    
-                    formatted_history.append(entry)
-                # Get creation and last modification info
-                creation_log = history_queryset.filter(action='CREATE').first()
-                last_modification = history_queryset.exclude(action='CREATE').first()
-                
-                # Build response
-                response_data = {
-                    "journal_entry_id": str(journal_entry.pk),
-                    "company": journal_entry.company.company_name,
-                    "journal_name": journal_entry.journal.name,
-                    "doc_no": journal_entry.doc_no,
-                    "status": journal_entry.status,
-                    "total_changes": history_queryset.count(),
-                    "history": formatted_history
-                }
-                
-                # Add creation info if available
-                if creation_log:
-                    response_data["created_at"] = creation_log.timestamp.isoformat()
-                    response_data["created_by"] = creation_log.user_display_name
-                    response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
-                
-                # Add last modification info if available
-                if last_modification:
-                    response_data["last_modified_at"] = last_modification.timestamp.isoformat()
-                    response_data["last_modified_by"] = last_modification.user_display_name
-                    response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
-                
-                logger.info(f"Retrieved {len(formatted_history)} history records for Journal Entry Lines for the Journal Entry {journal_entry.doc_no}")
-                
-                response_data_list.append(response_data)
-            
-            return response_data_list
-        
-        except JournalEntry.DoesNotExist:
-            logger.warning(f"Journal Entry with ID {pk} does not exist.")
-            raise ValidationError(f"Journal Entry with ID {pk} does not exist.")
-        except JournalLine.DoesNotExist:
-            logger.warning(f"Journal Line does not exist.")
-            raise ValidationError(f"Journal Line with ID {pk} does not exist.")
-        except DatabaseError as e:
-            logger.error(f"Database error fetching journal entry history: {str(e)}", exc_info=True)
-            raise
-        except Exception as e:
-            logger.error(f"Unexpected error fetching journal entry history: {str(e)}", exc_info=True)
             raise
 
     @staticmethod

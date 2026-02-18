@@ -336,6 +336,10 @@ class CompanyAccountingConfig(models.Model):
         help_text='Enable multi-currency support'
     )
     
+    # Cheque Settings
+    enable_auto_page_select_for_cheques=models.BooleanField(null=False,blank=False,default=False)
+    
+    
     # Template Settings
     industry_template = models.CharField(
         max_length=50,
@@ -1025,7 +1029,10 @@ class Journal(models.Model):
     # Behavior
     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='GENERAL')
     allow_manual = models.BooleanField(default=True)
-    required_fields = models.JSONField(default=dict,null=True,blank=True)
+
+    # Fields = float,int,list,string
+    required_fields = models.JSONField(default=dict,null=True,blank=True) # Schema: {"Balance": "int", "Menu": "list", "Menu_Options": ["opt1", "opt2"]}
+    required_fields_values = models.JSONField(default=dict, null=True, blank=True) # Actual values: {"Balance": 4000, "Menu": "opt1", "Menu_Options": "opt2"}
 
     # Numbering
     sequence_prefix = models.CharField(max_length=10, blank=True, default='GEN')
@@ -1244,7 +1251,7 @@ class JournalLine(models.Model):
     entry=models.ForeignKey(JournalEntry,on_delete=models.CASCADE,related_name='lines')
     line_no=models.PositiveIntegerField()
     
-    account=models.ForeignKey(Account,on_delete=models.PROTECT)
+    account=models.ForeignKey(Account,on_delete=models.PROTECT,related_name='journal_line')
     
     # Subsidiary Ledger Tags
     subsidiary_entity = models.ForeignKey(
@@ -1255,9 +1262,9 @@ class JournalLine(models.Model):
         related_name="journal_lines"
     )
     # Subsidiary history snapshot
-    subsidiary_entity_type = models.CharField(max_length=20, blank=True, default="")
-    subsidiary_code = models.CharField(max_length=50, blank=True, default="")
-    subsidiary_name = models.CharField(max_length=255, blank=True, default="")
+    subsidiary_entity_type = models.CharField(max_length=20, blank=True, null=True,default="")
+    subsidiary_code = models.CharField(max_length=50, blank=True, null=True,default="")
+    subsidiary_name = models.CharField(max_length=255, blank=True, null=True, default="")
         
     # Analysis tags
     cost_center=models.ForeignKey(CostCenter,null=False,blank=False,on_delete=models.PROTECT)
@@ -1314,10 +1321,10 @@ class JournalLine(models.Model):
         if not policy:
             return
         if policy.strictness == SubLedgerStrictness.REQUIRED:
-            if not self.subsidiary_entity.id:
+            if not self.subsidiary_entity:
                 raise ValidationError("This account requires a subsidiary entity (subledger tag).")
 
-        if self.subsidiary_entity.id:
+        if self.subsidiary_entity:
             # Must match company and allowed types
             policy.validate_entity(self.subsidiary_entity)
 
@@ -1333,7 +1340,7 @@ class JournalLine(models.Model):
             self.line_no=last_line_no['line_no']+1
         else:
             self.line_no=1
-        if self.subsidiary_entity and self.subsidiary_entity.id:
+        if self.subsidiary_entity:
             self.subsidiary_entity_type = self.subsidiary_entity.entity_type
             self.subsidiary_code = self.subsidiary_entity.code or ""
             self.subsidiary_name = self.subsidiary_entity.display_name or ""

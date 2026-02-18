@@ -9,7 +9,8 @@ from ...models import Journal
 from ..serializers import JournalSerializer
 from ..util_funcs.journal_utils import JournalUtils
 from system_manager.error_flattener import flatten_error
-
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
 import logging
 
 logger=logging.getLogger(__name__)
@@ -109,5 +110,51 @@ class JournalViewset(viewsets.ViewSet):
             logger.error(f'Error deleting journal with ID: {pk}: {str(e)}', exc_info=True)
             return Response(
                 {'error':f'Error deleting journal with ID: {pk},{message}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True,methods=['GET'],url_path='get-journal-history', permission_classes=[IsAuthenticated])
+    def get_journal_history(self, request, pk=None):
+        try:
+            history = self.journal_utils.get_journal_history(request=request,pk=pk)
+            return Response(history, status=status.HTTP_200_OK)
+        except Journal.DoesNotExist:
+            logger.warning(f"Journal with ID {pk} does not exist.")
+            return Response(
+                {"error": f"Journal with ID {pk} does not exist."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting journal history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching journal history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting journal history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred {message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-journal-model-history', permission_classes=[IsAuthenticated])
+    def get_journal_model_history(self, request):
+        try:
+            history = get_model_class_history(Journal)
+            return Response(history, status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting journal model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching journal model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting journal model history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

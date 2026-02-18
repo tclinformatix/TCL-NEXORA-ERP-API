@@ -12,19 +12,26 @@ from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
 from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,JournalEntry,JournalLine
-from ...utility_funcs.utils import AccountingUtils
+from ..util_funcs.journal_entry_line_utils import JournalEntryLineUtils
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
+
 
 import logging
 logger=logging.getLogger(__name__)
 
 class JournalEntryViewset(viewsets.ViewSet):
+
     @property
     def journal_entry_utils(self):
         return JournalEntryUtils(self.request)
     @property
+    def journal_entry_line_utils(self):
+        return JournalEntryLineUtils(self.request)
+    
+    @property
     def user_handler(self):
         return UserHandler(self.request)
-
     
     @action(detail=False,methods=['GET'],url_path='get-next-journal-doc-no',permission_classes=[IsAuthenticated])
     def get_next_journal_doc_no(self,request):
@@ -191,31 +198,48 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='fetch-journal-entry-history',permission_classes=[IsAuthenticated])
     def fetch_journal_entry_history(self,request,pk):
         try:
-            journal_entry_history=self.journal_entry_utils.get_journal_entry_history(pk)
-            if journal_entry_history:
-                return Response(
-                    {
-                        'journal_entry_history':journal_entry_history
-                    },status=STATUS.HTTP_200_OK
-                )
-            else:
-                return Response(
-                    {
-                        'journal_entry_history':[]
-                    },status=STATUS.HTTP_400_BAD_REQUEST
-                )
-                
+            history = self.journal_entry_utils.get_journal_entry_history(request=request,pk=pk)
+            return Response(history, status=STATUS.HTTP_200_OK)
         except JournalEntry.DoesNotExist:
+            logger.warning(f"Journal Entry with ID {pk} does not exist.")
             return Response(
-                {'error':f"Journal entry with ID: {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+                {"error": f"Journal Entry with ID {pk} does not exist."},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting journal entry history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching journal entry history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Error retrieving Journal Entry History.\n{e}",exc_info=True)
+            logger.error(f"Unexpected error in getting journal entry history: {message}", exc_info=True)
             return Response(
-                {'error':f"Error retrieving Journal Entry History. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+                {"error": f"An unexpected error occurred {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @action(detail=False,methods=['GET'],url_path='fetch-journal-entry-model-history',permission_classes=[IsAuthenticated])
+    def fetch_journal_entry_model_history(self,request):
+        try:
+            history = get_model_class_history(JournalEntry)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting journal entry model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching journal entry model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting journal entry model history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     # ########## Journal Lines #########
     
@@ -245,7 +269,51 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Unexpected error occured while fetching journal lines. {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
+        
+    @action(detail=False,methods=['GET'],url_path='download-journal-line-template',permission_classes=[IsAuthenticated])
+    def download_journal_line_template(self,request):
+        try:
+
+            journal_entry_id = self.request.query_params.get('journal_entry_id',None)
+            if not journal_entry_id:
+                return ValidationError("Jounral Entry ID is required")
+            
+            return self.journal_entry_line_utils.export_bulk_upload_journal_line_template(journal_entry_id)
+        
+        except ValidationError as e:
+            message=flatten_error(e)
+            logger.error(f"Error downloading journal entry line bulk upload template: {message}",exc_info=True)
+            return Response(
+                {'error':f"Error downloading journal entry line bulk upload template: {message}"},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error occured while downloading journal entry line bulk upload template: {message}",exc_info=True)
+            return Response(
+                {'error':f"Unexpected error occured while downloading journal entry line bulk upload template: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['POST'],url_path='bulk-upload-journal-line',permission_classes=[IsAuthenticated])
+    def bulk_upload_jounral_line(self,request):
+        try:
+            is_created,message = self.journal_entry_line_utils.add_journal_lines_from_bulk_upload()
+            if is_created:
+                return Response({'success':message},status=STATUS.HTTP_201_CREATED)
+            else:
+                return Response({'error':'Could not create journal lines'},status=STATUS.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            message=flatten_error(e)
+            logger.error(f"Error validating entry: {message}",exc_info=True)
+            return Response(
+                {'error':f"Error validating entry: {message}"},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error occured while bulk uploading journal lines: {message}",exc_info=True)
+            return Response(
+                {'error':f"Unexpected error occured while bulk uploading journal lines: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
     @action(detail=False, methods=['POST'], url_path='add-journal-line', permission_classes=[IsAuthenticated])
     def add_journal_line(self,request):
         try:
@@ -255,10 +323,13 @@ class JournalEntryViewset(viewsets.ViewSet):
             description=self.request.data.get('description')
             debit=self.request.data.get('debit')
             credit=self.request.data.get('credit')
+            # optional
+            subsidiary_entity_id = self.request.data.get('subsidiary_entity_id')
             
             line_data=self.journal_entry_utils.add_lines_to_journal_entry(
                 entry=entry,account_id=account_id,cost_center_id=cost_center_id,
-                description=description,debit=debit,credit=credit
+                description=description,debit=debit,credit=credit,
+                subsidiary_entity_id = subsidiary_entity_id
             )
             return Response(
                 line_data,status=STATUS.HTTP_201_CREATED
@@ -481,29 +552,47 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='fetch-journal-line-history',permission_classes=[IsAuthenticated])
     def fetch_journal_line_history(self,request,pk):
         try:
-            journal_line_history=self.journal_entry_utils.get_journal_lines_history(pk)
-            if journal_line_history:
-                return Response(
-                    {
-                        'journal_line_history':journal_line_history
-                    },status=STATUS.HTTP_200_OK
-                )
-            else:
-                return Response(
-                    {
-                        'journal_line_history':[]
-                    },status=STATUS.HTTP_400_BAD_REQUEST
-                )
-                
-        except JournalEntry.DoesNotExist:
+            history = self.journal_entry_line_utils.get_journal_line_history(pk)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except JournalLine.DoesNotExist:
+            logger.warning(f"Journal Line with ID {pk} does not exist.")
             return Response(
-                {'error':f"Journal entry with ID: {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+                {"error": f"Journal Line with ID {pk} does not exist."},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting journal lines history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching journal lines history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Error retrieving Journal Line History.\n{e}",exc_info=True)
+            logger.error(f"Unexpected error in getting journal lines history: {message}", exc_info=True)
             return Response(
-                {'error':f"Error retrieving Journal Line History. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+                {"error": f"An unexpected error occurred {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='fetch-journal-line-model-history',permission_classes=[IsAuthenticated])
+    def fetch_journal_line_model_history(self,request):
+        try:
+            history = get_model_class_history(JournalLine)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting journal line model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching journal line model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting journal line model history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
             
             

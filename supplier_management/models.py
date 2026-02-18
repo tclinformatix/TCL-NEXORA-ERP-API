@@ -11,8 +11,8 @@ class Supplier(models.Model):
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
     
     # Supplier Contact Information
-    supplier_name=models.CharField(null=False,blank=False,unique=True,max_length=200)
-    contact_no=models.CharField(null=True,blank=True,max_length=20)
+    supplier_name=models.CharField(null=False,blank=False,max_length=200)
+    contact_no=models.CharField(null=True,blank=True,max_length=30)
     email=models.EmailField(null=True,blank=True)
     representative=models.CharField(null=True,blank=True,max_length=50)
     country=models.CharField(null=True,blank=True,max_length=50)
@@ -31,7 +31,6 @@ class Supplier(models.Model):
     bin_no=models.CharField(null=True,blank=True,max_length=100)
     
     created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
-    created_by=models.ForeignKey(ERPUserModel,null=False,blank=False,on_delete=models.PROTECT)
     
     class Meta:
         verbose_name="Supplier Information"
