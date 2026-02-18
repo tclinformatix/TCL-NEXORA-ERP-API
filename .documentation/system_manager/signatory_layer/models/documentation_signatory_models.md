@@ -1,5 +1,3 @@
-
-
 # ERPSignatoryEngine Model
 
 - company: The company for which this engine is
@@ -24,15 +22,15 @@ This model only stores signatories from layer 1. Doesn't store Project Manager o
 
 - engine: The signatory engine for which this signatory engine is.
 - layer_number: The layer number. Layer numbers must in sequential order starting from 1 which has been restricted.
-- signatories: The signatories (like employee with ID: TCL10105, TCL10104, TCL10097) who are assigned to this layer having layer number 1 (for instance). Multiple people are assinged to same layer so when it's their turn to approve/reject, all people in this layer would be notified. And, if any one approves others gets auto approve. Like if TCL10104 approves the for TCL10105 and TCL10097 gets auto approved. But, if anyone rejects then his status gets rejected, but other's remains pending.
-- can_override: Whether this layer can override previous/lower latyer approvals which are Pending.
+- signatories: The signatories (like employee with ID: TCL10105, TCL10104, TCL10097) who are assigned to this layer having layer number 1 (for instance). Multiple people are assigned to same layer so when it's their turn to approve/reject, all people in this layer would be notified. And, if any one approves others gets auto approve. Like if TCL10104 approves the for TCL10105 and TCL10097 gets auto approved. But, if anyone rejects then his status gets rejected, but other's remains pending.
+- can_override: Whether this layer can override previous/lower layer approvals which are Pending.
 
 
 # ERPSignatoryApproval
 
 - task_content_type: The task/model for which this signatory approval is for.
 - task_object_id: The object ID of the model.
-- task: Stores the generic foregin key pair.
+- task: Stores the generic foreign key pair.
 
 - layer: Link to which approval layer it is in the ERPSignatoryLayer
 - role_type: Role Type of the approval, whether Signatory OR Project Manager
