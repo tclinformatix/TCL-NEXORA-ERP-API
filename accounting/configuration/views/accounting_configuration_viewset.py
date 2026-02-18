@@ -10,6 +10,7 @@ from ..utility_funcs.accounting_config_funcs import CompanyAccountingConfigUtils
 from authentication.permissions import IsAuthenticated
 import logging
 from system_manager.error_flattener import flatten_error
+from audit.utils import get_model_class_history
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +179,52 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             logger.error(f"Unexpected error in delete config: {str(flatten_error(e))}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True,methods=['GET'],url_path='get-company-accounting-configuration-history', permission_classes=[IsAuthenticated])
+    def get_company_accounting_configuration_history(self, request, pk=None):
+        try:
+            history = self.config_utils.get_company_accounting_config_history(pk=pk)
+            return Response(history, status=status.HTTP_200_OK)
+        except CompanyAccountingConfig.DoesNotExist:
+            logger.warning(f"Company Accounting Configuration with ID {pk} does not exist.")
+            return Response(
+                {"error": f"Company Accounting Configuration with ID {pk} does not exist."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get company accounting configuration history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching company accounting configuration history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get company accounting configuration history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred. {message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-company-accounting-configuration-model-history', permission_classes=[IsAuthenticated])
+    def get_company_accounting_configuration_model_history(self,request):
+        try:
+            company_accounting_configuration_model_history = get_model_class_history(CompanyAccountingConfig)
+            return Response(company_accounting_configuration_model_history,status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get company accounting configuration model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching company accounting configuration model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get company accounting configuration model history: {str(e)}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

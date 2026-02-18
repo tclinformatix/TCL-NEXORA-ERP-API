@@ -23,11 +23,92 @@ router=DefaultRouter()
 
 app_name='accounting'
 
+
+# =====================================================
+# Currency
+# =====================================================
+# API: CurrencyViewSet
+# Endpoints:
+#   GET    /accounting/currencies/                          - List of all currencies
+#   POST    /accounting/currencies/create-currency/        - Create currency
+#   PUT     /accounting/currencies/update-currency/<id>/          - Update currency
+#   DELETE  /accounting/currencies/delete-currency/<id>/         - Delete currency
+#   GET     /accounting/currencies/get-currency-history/<id>/         - Curreny History with ID
+#   GET     /accounting/currencies/get-currency-model-history/        - Currency Model History
 router.register(r'currencies',CurrencyViewSet,basename='currency')
+
+
+
+
+# =====================================================
+# Fax Rate
+# =====================================================
+# API: FxRateViewse
+# Endpoints:
+#   GET    /accounting/fx-rate/get-fxrates/                          - List of all fax rates
+#   GET    /accounting/fx-rate/<id>/get-fxrate/        - Get fx rate with ID
+#   POST     /accounting/fx-rate/create-fxrate/         - Create FX rate
+#   PUT     /accounting/fx-rate/update-fxrate/<id>/         - Update FX rate
+#   DELETE     /accounting/fx-rate/<id>/delete-fxrate/        - Delete FX rate
+#   GET     /accounting//<id>/fx-rate/get-fx-rate-history/        - Get Fx Rate History with ID
+#   GET     /accounting/fx-rate/get-fx-rate-model-history/       - Get Fx Rate Model History
 router.register(r'fx-rate',viewset=FxRateViewset,basename='fx-rate')
+
+
+
+# =====================================================
+# Fiscal Year
+# =====================================================
+# API: FiscalYearViewSet
+# Endpoints:
+#   GET    /accounting/fiscal-year/                          - List of all fiscal-year
+#   POST    /accounting/fiscal-year/create-fiscal-year/        - Create fiscal-year
+#   PUT     /accounting/fiscal-year/update-fiscal-year/<id>/          - Update fiscal-year
+#   DELETE  /accounting/fiscal-year/delete-fiscal-year/<id>/         - Delete fiscal-year
+#   GET     /accounting/fiscal-year/get-fiscal-year-history/<id>/         - Get Fiscal Year History with ID
+#   GET     /accounting/fiscal-year/get-fiscal-year-model-history/       - Get Fiscal Year Model History
 router.register(r'fiscal-year',FiscalYearViewSet,basename='fiscal-year')
+
+
+
+# =====================================================
+# Fiscal Period
+# =====================================================
+# API: FiscalPeriodViewSet
+# Endpoints:
+#   GET    /accounting/fiscal-period/                          - List of all fiscal-periods
+#   POST    /accounting/fiscal-period/create-fiscal-year/        - Create fiscal-period
+#   PUT     /accounting/fiscal-period/update-fiscal-period/<id>/          - Update fiscal-period
+#   DELETE  /accounting/fiscal-period/delete-fiscal-period/<id>/         - Delete fiscal-period
+#   GET     /accounting/fiscal-period/get-fiscal-period-history/<id>/         - Get Fiscal Period History with ID
+#   GET     /accounting/fiscal-period/get-fiscal-period-model-history/       - Get Fiscal Period Model History
 router.register(r'fiscal-period',FiscalPeriodViewSet,basename='fiscal-period')
+
+
+# =====================================================
+# Company Accounting Configuration
+# =====================================================
+# API: CompanyAccountingConfigViewSet
+# Endpoints:
+#   GET    /accounting/configuration/get-configs/           - List of all company accounting configuration
+#   GET    /accounting/configuration/<id>/get-config/         - Get a configuration with ID
+#   POST    /accounting/configuration/create-config/          - Create company accounting configuration
+#   PUT     /accounting/configuration/update-config/<id>/        - Update company accounting configuration
+#   DELETE  /accounting/configuration/<id>/delete-config/          - Delete company accounting configuration
+#   GET     /accounting/configuration/<id>/get-company-accounting-configuration-history/        - Company Accounting Configuration History with PK
+#   GET     /accounting/configuration/get-company-accounting-configuration-model-history/        - Company Accounting Configuration Model History
 router.register(r'configuration',viewset=CompanyAccountingConfigViewSet,basename='configuration')
+
+
+
+
+# =====================================================
+# Account
+# =====================================================
+# API: AccountViewSet
+# Endpoints:
+#   GET     /accounting/account/<id>/get-account-history/        - Account History with PK
+#   GET     /accounting/account/get-account-model-history/               - Account Model History
 router.register(r'account',viewset=AccountViewSet,basename='account')
 
 # =====================================================

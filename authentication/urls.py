@@ -1,6 +1,7 @@
 from django.urls import path
 from . import views
 from .views import ServiceHealthCheck
+from .service_client import WebhookReceiver
 
 urlpatterns = [
     # Health check
@@ -10,4 +11,5 @@ urlpatterns = [
     
     # User endpoints
     path('user/profile/', views.user_profile, name='user_profile'),
+    path('webhook/',WebhookReceiver.as_view(),name='webhook')
 ]
