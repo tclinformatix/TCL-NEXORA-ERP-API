@@ -41,7 +41,7 @@ class JournalSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {"required_fields_values": f"'{field}' must be one of {ftype}."}
                     )
-                elif ftype == 'string' and isinstance(val, str):
+                elif ftype == 'string' and not isinstance(val, str):
                     raise serializers.ValidationError(
                         {"required_fields_values": f"'{field}' must be of {ftype}."}
                     )
