@@ -8,6 +8,7 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryEngine
+from django.contrib.contenttypes.models import ContentType
 
 import logging
 logger = logging.getLogger(__name__)
@@ -41,6 +42,17 @@ class ERPSignatoryEngineUtils:
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
         except Exception:
+            raise
+
+    def utils(self):
+        try:
+            data = []
+            all_content_types = ContentType.objects.all()
+            for content in all_content_types:
+                data.append({'id':content.id,'model_name':content.model})
+            return data
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from ERP Signatory Engine Utils: {str(e)}",exc_info=True)
             raise
     
     def fetch_erp_signatory_engine(self, filters=None):
