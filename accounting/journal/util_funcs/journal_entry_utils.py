@@ -53,7 +53,7 @@ class JournalEntryUtils:
         informations = {}
         try:
             all_statuses = list(map(lambda x:x[1],JournalEntry.STATUS))
-            all_company = CompanyModelSnapShot.objects.all()
+            all_company = self.accounting_utils.get_user_company()[1]
             informations['journal_entry_statuses'] = all_statuses
             informations['companies'] = CompanyModelSnapshotSerializer(all_company,many=True).data
             informations['company_journals'] = self.get_journal()

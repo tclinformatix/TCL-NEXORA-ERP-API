@@ -71,6 +71,10 @@ INSTALLED_APPS = [
     
     'supplier_management',
     
+    'data_migrator',
+    
+    'asset_management',
+    
 ]
 
 AUTHENTICATION_BACKENDS = [
