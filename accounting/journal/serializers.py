@@ -134,7 +134,8 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
         model = JournalEntry
         fields = [
             'id', 'company', 'journal', 'date', 'period', 'currency',
-            'reference', 'narration', 'external_id',
+            'reference', 'narration', 
+            'external_model_content_type', 'external_id', 'external_object_display',  # Updated
             'coa_entity_type', 'coa_entity_id', 'reference_id',
         ]
         read_only_fields = ['id']
@@ -161,6 +162,19 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
         elif cfg and cfg.coa_type=='MULTIPLE':
             if data['coa_entity_type'] == '' or data['coa_entity_id'] == '' or data['reference_id'] == '':
                 raise serializers.ValidationError("COA context is necessary as company follows multiple COA configuration.")
+
+        # Validate external integration fields  # NEW
+        external_ct = data.get('external_model_content_type')
+        external_id = data.get('external_id')
+        
+        if external_ct and not external_id:
+            raise serializers.ValidationError(
+                "external_id is required when external_model_content_type is provided"
+            )
+        if external_id and not external_ct:
+            raise serializers.ValidationError(
+                "external_model_content_type is required when external_id is provided"
+            )
 
         return data
 
@@ -231,6 +245,9 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     lines = JournalLineSerializer(many=True, read_only=True)
+    
+    # Add display field for external model  # NEW
+    external_model_name = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = JournalEntry
@@ -239,7 +256,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'date', 'period', 'period_name',
             'doc_no', 'status', 'reference', 'narration',
             'currency', 'currency_code',
-            'external_id',
+            'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'reversal_of',
             'coa_entity_type', 'coa_entity_id', 'reference_id',
             'lines'
@@ -247,4 +264,11 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         read_only_fields = [
             'id', 'doc_no', 'status',
             'journal_code', 'journal_name', 'currency_code', 'period_name',
+            'external_model_name',  # NEW
         ]
+    
+    def get_external_model_name(self, obj):  # NEW
+        """Get human-readable name of external model"""
+        if obj.external_model_content_type:
+            return obj.external_model_content_type.model
+        return None
