@@ -18,7 +18,6 @@ class CurrencyUtils:
     def __init__(self, request):
         self.request = request
         self.accounting_utils = AccountingUtils(request)
-        self.user_handler = UserHandler(request)
 
     queryset = Currency.objects.all().select_related('company')
     audit_logger = AuditLogMixin()
@@ -26,8 +25,6 @@ class CurrencyUtils:
     def utility_informations(self):
         informations={}
         try:
-            print(self.request.user)
-            print(self.user_handler.get_HRM_user_company(self.request.user))
             companies= self.accounting_utils.get_user_company()[1]
             informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
             return informations

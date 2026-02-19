@@ -25,7 +25,8 @@ class FiscalPeriodUtils:
     def utility_informations(self):
         informations={}
         try:
-            fiscal_years = FiscalYear.objects.all().select_related('company')
+            all_companies = self.accounting_utils.get_user_company()[1]
+            fiscal_years = FiscalYear.objects.all(company__in=all_companies).select_related('company')
             informations['fiscal_years']= FiscalYearSerializer(fiscal_years,many=True).data
             return informations
         except Exception as e:
