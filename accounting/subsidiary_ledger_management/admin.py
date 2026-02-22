@@ -12,7 +12,7 @@ from .models import (
 
 import csv
 from datetime import datetime
-
+from django.utils.timezone import localtime, now
 
 # =====================================================
 # SubsidiaryEntity Admin
@@ -329,7 +329,7 @@ class SubsidiaryEntityAdmin(admin.ModelAdmin):
     def export_as_csv(self, request, queryset):
         """Export selected entities as CSV"""
         response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename=subsidiary_entities_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        response['Content-Disposition'] = f'attachment; filename=subsidiary_entities_{localtime(now()).strftime("%Y%m%d_%H%M%S")}.csv'
         
         writer = csv.writer(response)
         writer.writerow([
@@ -625,7 +625,7 @@ class AccountSubLedgerPolicyAdmin(admin.ModelAdmin):
     def export_as_csv(self, request, queryset):
         """Export selected policies as CSV"""
         response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename=subledger_policies_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        response['Content-Disposition'] = f'attachment; filename=subledger_policies_{localtime(now()).strftime("%Y%m%d_%H%M%S")}.csv'
         
         writer = csv.writer(response)
         writer.writerow([

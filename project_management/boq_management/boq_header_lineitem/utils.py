@@ -10,6 +10,7 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from inventory_management.manage_inventory.serializers import UnitOfMeasureListSerializer
+from django.utils.timezone import localtime
 
 import logging
 logger = logging.getLogger(__name__)
@@ -161,7 +162,7 @@ class BOQHeaderLineItemsUtils:
                 # format each history entry
                 entry={
                     "id":str(log_entry.id),
-                    "timestamp":log_entry.timestamp.isoformat(),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
                     "action":log_entry.action,
                     "action_type":log_entry.get_action_display(),
                     "performed_by":log_entry.user_display_name,
@@ -225,13 +226,13 @@ class BOQHeaderLineItemsUtils:
             
             # Add creation info if available
             if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
             
             # Add last modification info if available
             if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             

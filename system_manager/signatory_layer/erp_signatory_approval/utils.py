@@ -9,7 +9,7 @@ from audit.utils import _format_field_name, _format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryApproval, ERPSignatoryEngine
 from ...utils import SystemManager
-
+from django.utils.timezone import localtime
 import logging
 logger = logging.getLogger(__name__)
 
@@ -423,7 +423,7 @@ class ERPSignatoryApprovalUtils:
             for log_entry in history_queryset:
                 entry = {
                     "id": str(log_entry.id),
-                    "timestamp": log_entry.timestamp.isoformat(),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
                     "action": log_entry.action,
                     "action_type": log_entry.get_action_display(),
                     "performed_by": log_entry.user_display_name,
@@ -481,11 +481,11 @@ class ERPSignatoryApprovalUtils:
             last_modification = history_queryset.exclude(action='CREATE').first()
             
             if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
             
             if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
             
             return response_data
