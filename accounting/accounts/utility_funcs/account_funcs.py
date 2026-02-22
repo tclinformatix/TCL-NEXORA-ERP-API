@@ -211,6 +211,7 @@ class AccountUtils:
                 raise DRFValidationError("User company context is required")
             
             data = request.data.copy()
+            data['account_type'] = data['account_type'].upper()
             
             # Handle COA entity
             coa_entity_type = data.get('coa_entity_type', '')

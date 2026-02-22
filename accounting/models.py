@@ -731,7 +731,6 @@ class Account(models.Model):
             else:
                 # First account of this type in this COA
                 new_code = f"{prefix}{type_prefix}000"
-        
         return new_code
 
     def clean(self):
