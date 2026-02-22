@@ -5,6 +5,7 @@ from migration_mapper import BankingMigrationMapper
 from ..config import DataMigratorConfiguration
 from accounting.bank_management.models import Bank
 from django.db import transaction
+from django.utils.timezone import localtime, now
 
 class BankMigrator:
     """Migrates Bank records from old database to new database"""
@@ -99,7 +100,7 @@ class BankMigrator:
             # Map fields from old to new
             name = (old_bank.get('Name') or '').strip()
             short_name = (old_bank.get('ShortName') or '').strip()
-            created_at=(old_bank.get('CreatedDate')or datetime.now())
+            created_at=(old_bank.get('CreatedDate')or localtime(now()))
             
             # Validate required fields
             if not name:

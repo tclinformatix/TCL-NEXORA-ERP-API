@@ -20,6 +20,7 @@ from openpyxl.formatting.rule import FormulaRule
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from audit.models import CRUDLog
+from django.utils.timezone import localtime, now
 
 import logging
 logger = logging.getLogger(__name__)
@@ -206,7 +207,7 @@ class JournalEntryLineUtils:
             wb.save(buffer)
             buffer.seek(0)
 
-            time = timezone.now().strftime("ExportDate_%d-%m-%y")
+            time = localtime(now()).strftime("ExportDate_%d-%m-%y")
             filename = f"Journal_Entry_{journal_entry_id}_Lines_{time}.xlsx"
             
             response = HttpResponse(
@@ -362,7 +363,7 @@ class JournalEntryLineUtils:
                 # format each history entry
                 entry={
                     "id":str(log_entry.id),
-                    "timestamp":log_entry.timestamp.isoformat(),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
                     "action":log_entry.action,
                     "action_type":log_entry.get_action_display(),
                     "performed_by":log_entry.user_display_name,
@@ -423,13 +424,13 @@ class JournalEntryLineUtils:
             
             # Add creation info if available
             if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
             
             # Add last modification info if available
             if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             

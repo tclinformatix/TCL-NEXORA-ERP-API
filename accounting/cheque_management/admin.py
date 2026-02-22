@@ -22,7 +22,7 @@ from django.urls import reverse
 from django.http import HttpResponse
 from django.utils import timezone
 from django.contrib import messages
-
+from django.utils.timezone import localtime, now
 from .models import (
     ChequeBook, ChequeBookStatus,
     ChequeLeaf, ChequeLeafStatus,
@@ -747,7 +747,7 @@ class ChequeAdmin(admin.ModelAdmin):
     def export_to_csv(self, request, queryset):
         """Export selected cheques to CSV file."""
         response = HttpResponse(content_type='text/csv')
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        timestamp = localtime(now()).strftime('%Y%m%d_%H%M%S')
         response['Content-Disposition'] = f'attachment; filename="cheques_export_{timestamp}.csv"'
         
         writer = csv.writer(response)
@@ -849,7 +849,7 @@ class ChequeAdmin(admin.ModelAdmin):
         )
         elements.append(Paragraph('Cheque Export Report', title_style))
         elements.append(Paragraph(
-            f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} | Total: {queryset.count()} cheques',
+            f'Generated: {localtime(now()).strftime("%Y-%m-%d %H:%M:%S")} | Total: {queryset.count()} cheques',
             styles['Normal']
         ))
         elements.append(Spacer(1, 20))
@@ -927,7 +927,7 @@ class ChequeAdmin(admin.ModelAdmin):
         
         buffer.seek(0)
         response = HttpResponse(buffer.getvalue(), content_type='application/pdf')
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        timestamp = localtime(now()).strftime('%Y%m%d_%H%M%S')
         response['Content-Disposition'] = f'attachment; filename="cheques_export_{timestamp}.pdf"'
         
         self.message_user(

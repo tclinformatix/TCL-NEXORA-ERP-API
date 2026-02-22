@@ -19,7 +19,7 @@ import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 from django.conf import settings
-
+from django.utils.timezone import localtime, now
 
 def get_log_files_info():
     """
@@ -121,7 +121,7 @@ def compress_old_logs():
         return compressed_count
     
     # Calculate cutoff date (7 days ago from now)
-    cutoff_date = datetime.now() - timedelta(days=7)
+    cutoff_date = now() - timedelta(days=7)
     
     # Find all rotated log files (files with numeric extensions)
     for log_file in logs_dir.glob('*.log.*'):  # Pattern: requests.log.1, errors.log.2, etc.
@@ -201,7 +201,7 @@ def clean_old_compressed_logs():
         return removed_count
     
     # Calculate cutoff date (30 days ago from now)
-    cutoff_date = datetime.now() - timedelta(days=30)
+    cutoff_date = now() - timedelta(days=30)
     
     # Find all compressed log files (.gz extension)
     for gz_file in logs_dir.glob('*.gz'):
@@ -275,7 +275,7 @@ def get_recent_errors(hours=24, max_lines=100):
         return []
     
     # Calculate cutoff time for recent errors (not currently used in filtering)
-    cutoff_time = datetime.now() - timedelta(hours=hours)
+    cutoff_time = now() - timedelta(hours=hours)
     recent_errors = []
     
     try:
