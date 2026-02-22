@@ -270,6 +270,10 @@ class AccountUtils:
                 raise DRFValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
             old_data = AccountDetailSerializer(instance).data
+
+            data = request.data.copy()
+            data['account_type'] = data['account_type'].upper()
+            
             serializer = AccountCreateUpdateSerializer(
                 instance,
                 data=request.data,
