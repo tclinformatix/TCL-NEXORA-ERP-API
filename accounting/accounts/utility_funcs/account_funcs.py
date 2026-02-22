@@ -216,6 +216,7 @@ class AccountUtils:
             coa_entity_type = data.get('coa_entity_type', '')
             coa_entity_id = data.get('coa_entity_id', '')
             
+            print("123123")
             serializer = AccountCreateUpdateSerializer(
                 data=data, 
                 context={'company': user_company, 'request': self.request}
