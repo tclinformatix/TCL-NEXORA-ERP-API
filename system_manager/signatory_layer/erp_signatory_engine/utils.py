@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
+from snapshot.serializers import CompanyModelSnapshotSerializer
 from ...serializers.signatory_layer.erp_signatory_engine_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -9,6 +10,7 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryEngine
 from django.contrib.contenttypes.models import ContentType
+from ..utils.utils import ERPSignatoryUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -26,6 +28,11 @@ class ERPSignatoryEngineUtils:
     def user_handler(self):
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
+    
+    @property
+    def erp_signatory_utils(self):
+        return ERPSignatoryUtils(self.request)
+
 
     def _get_user_data(self):
         """Get the user's company from request"""
@@ -46,11 +53,22 @@ class ERPSignatoryEngineUtils:
 
     def utils(self):
         try:
-            data = []
+            information = {}
+            
+            contents  = []
             all_content_types = ContentType.objects.all()
             for content in all_content_types:
-                data.append({'id':content.id,'model_name':content.model})
-            return data
+                contents.append({'id':content.id,'model_name':content.model})
+
+            all_companies = self.erp_signatory_utils.get_user_company()[1]
+            companies = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            
+
+            information['contents'] = contents
+            information['companies'] = companies
+
+            return information
+            
         except Exception as e:
             logger.error(f"Error getting Utility Informations from ERP Signatory Engine Utils: {str(e)}",exc_info=True)
             raise

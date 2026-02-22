@@ -2,7 +2,7 @@ from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from authentication.permissions import (IsAuthenticated)
-from .erp_signatory_engine.utils import ERPSignatoryEngineUtils
+from ..erp_signatory_engine.utils import ERPSignatoryEngineUtils
 import logging
 
 logger=logging.getLogger(__name__)
