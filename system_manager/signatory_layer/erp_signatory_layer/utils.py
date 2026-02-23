@@ -37,12 +37,6 @@ class ERPSignatoryLayerUtils:
 
     def utils(self):
         try:
-            engine_filters = {
-                'location': self.request.query_params.get('location'),
-                'search': self.request.query_params.get('search'),
-            }
-            engine_filters = {k: v for k, v in engine_filters.items() if v}
-            
             information = {}
 
             company = self.erp_signatory_common_utils.get_user_company()[1]
