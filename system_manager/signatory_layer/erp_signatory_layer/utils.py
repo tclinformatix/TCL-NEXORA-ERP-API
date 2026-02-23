@@ -9,6 +9,7 @@ from audit.utils import _format_field_name, _format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryEngine, ERPSignatoryLayer, ERPSignatoryApproval
 from django.utils.timezone import localtime
+from ..erp_signatory_engine.utils import ERPSignatoryEngineUtils
 import logging
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,27 @@ class ERPSignatoryLayerUtils:
     def user_handler(self):
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
+
+    @property
+    def erp_signatory_engine_utils(self):
+        return ERPSignatoryEngineUtils(self.request)
+
+    def utils(self):
+        try:
+            engine_filters = {
+                'location': self.request.query_params.get('location'),
+                'search': self.request.query_params.get('search'),
+            }
+            engine_filters = {k: v for k, v in engine_filters.items() if v}
+            
+            information = {}
+            engine = self.erp_signatory_engine_utils.fetch_erp_signatory_engine(engine_filters)
+            
+            information['engines'] = engine
+            return information
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)
+            raise
 
     def _get_user_data(self):
         """Get the user's company from request"""
