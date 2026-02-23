@@ -1,0 +1,97 @@
+from rest_framework import serializers
+from .models import (
+    AssetCategory,AssetSubCategory,Asset,
+    AssetAssignment,
+    AssetAccountingProfile
+)
+
+class AssetCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model=AssetCategory
+        fields=[
+            'id','company','name','code_prefix','description',
+            'default_useful_life_months','default_residual_value',
+            'depreciation_method','depreciation_rate_annual',
+        ]
+        read_only_fields = ["id"]
+
+class AssetCategoryListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for dropdown / list views."""
+    class Meta:
+        model = AssetCategory
+        fields = ["id", "name", "code_prefix", "depreciation_method"]
+
+class AssetSubCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model=AssetSubCategory
+        fields=[
+            "id","category","name","code_prefix","description"
+        ]
+
+class AssetSubCategoryListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for dropdown / list views."""
+    class Meta:
+        model=AssetSubCategory
+        fields=[
+            "id","category","name","code_prefix"
+        ]
+
+class AssetSerializer(serializers.ModelSerializer):
+    category_name=serializers.CharField(source="category.name",read_only=True)
+    company_name=serializers.CharField(source="company.company_name",read_only=True)
+    
+    effective_useful_life=serializers.IntegerField(source="effective_useful_life_months",read_only=True)
+    effective_residual_value  = serializers.DecimalField(
+        source="effective_residual_value", max_digits=14, decimal_places=2, read_only=True
+    )
+    effective_depreciation_method = serializers.CharField(
+        source="effective_depreciation_method", read_only=True
+    )
+    class Meta:
+        model = Asset
+        fields = [
+            "id", "company", "company_name",
+            "asset_code", "name", "category", "category_name",
+            "status",
+            "brand", "model", "serial_no", "chassis_no",
+            "purchase_date", "purchase_cost", "warranty_end_date",
+            "useful_life_months", "residual_value",
+            "depreciation_method", "depreciation_rate_annual",
+            "effective_useful_life", "effective_residual_value", "effective_depreciation_method",
+            "current_location", "project", "custodian",
+            "created_at",
+        ]
+        read_only_fields = ["id", "asset_code", "company", "created_at"]
+
+class AssetListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for list / table views."""
+    category_name = serializers.CharField(source="category.name", read_only=True)
+
+    class Meta:
+        model = Asset
+        fields = [
+            "id", "asset_code", "name", "category", "category_name",
+            "status", "purchase_cost", "purchase_date",
+            "current_location", "custodian",
+        ]
+
+class AssetAssignmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AssetAssignment
+        fields = [
+            "id", "asset", "assigned_from", "assigned_to",
+            "location", "project", "operator", "notes",
+        ]
+        read_only_fields = ["id", "assigned_from"]
+
+class AssetAccountingProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AssetAccountingProfile
+        fields = [
+            "id", "category",
+            "fixed_asset_account", "accumulated_depreciation_account",
+            "depreciation_expense_account", "maintenance_expense_account",
+            "fuel_expense_account", "gain_on_disposal_account",
+            "loss_on_disposal_account", "is_active",
+        ]
+        read_only_fields = ["id"]

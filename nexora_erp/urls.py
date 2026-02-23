@@ -27,6 +27,7 @@ urlpatterns = [
     path('api/inventory-management/',view=include('inventory_management.urls')),
     path('api/system-manager/',view=include('system_manager.urls')),
     path('api/requisition-management/',view=include('requisition_management.urls')),
+    path('api/asset-management/',view=include('asset_management.urls'))
     # path('api/supplier-management/',view=include('supplier_management.urls')),
     
 ]
