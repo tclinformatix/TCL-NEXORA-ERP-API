@@ -88,6 +88,7 @@ from rest_framework_nested import routers as nested_routers
 from .views.asset_category_viewset import AssetCategoryViewset
 from .views.asset_subcategory_viewset import AssetSubCategoryViewset
 from .views.asset_field_requirement_viewset import AssetFieldRequirementViewSet
+from .views.asset_viewset import AssetViewSet
 
 app_name='asset_management'
 
@@ -112,8 +113,18 @@ category_router.register(
     basename="asset-field-requirement",
 )
 
+root_router.register(r"asset",    AssetViewSet,         basename="asset")
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NESTED UNDER /asset/{asset_pk}/
+# ─────────────────────────────────────────────────────────────────────────────
+asset_router = nested_routers.NestedDefaultRouter(root_router, r"asset", lookup="asset")
+
+
 urlpatterns = [
-    path("",include(root_router.urls))
+    path("",include(root_router.urls)),
+    path("", include(category_router.urls)),
+    path("", include(asset_router.urls)),
 ]
 
 
