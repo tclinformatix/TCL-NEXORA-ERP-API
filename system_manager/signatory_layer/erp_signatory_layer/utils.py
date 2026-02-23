@@ -48,15 +48,11 @@ class ERPSignatoryLayerUtils:
                 except CompanyModelSnapShot.DoesNotExist:
                     logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)
                     raise
-                try:
-                    engine = ERPSignatoryEngine.objects.get(company=company_inst)
-                except ERPSignatoryEngine.DoesNotExist:
-                    logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)
-                    raise
-                    
+                
+                engine = ERPSignatoryEngine.objects.filter(company=company_inst)
                 employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company_inst.reference_id)
                 
-                engine = ERPSignatoryEngineListSerializer(engine).data
+                engine = ERPSignatoryEngineListSerializer(engine,many=True).data
                 employees = EmployeeModelSnapshotListSerialier(employees,many=True).data
 
                 information['engine'] = engine
