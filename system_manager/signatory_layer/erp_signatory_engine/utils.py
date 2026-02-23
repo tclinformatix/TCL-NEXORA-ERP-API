@@ -30,7 +30,7 @@ class ERPSignatoryEngineUtils:
         return UserHandler(self.request)
     
     @property
-    def erp_signatory_utils(self):
+    def erp_signatory_common_util(self):
         return ERPSignatoryUtils(self.request)
 
 
@@ -60,7 +60,7 @@ class ERPSignatoryEngineUtils:
             for content in all_content_types:
                 contents.append({'id':content.id,'model_name':content.model})
 
-            all_companies = self.erp_signatory_utils.get_user_company()[1]
+            all_companies = self.erp_signatory_common_util.get_user_company()[1]
             companies = CompanyModelSnapshotSerializer(all_companies,many=True).data
             
 

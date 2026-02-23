@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot,LocationModelSnapshot
-from snapshot.serializers import EmployeeModelSnapshotListSerialier
+from snapshot.serializers import EmployeeModelSnapshotListSerialier,CompanyModelSnapshotListSerializer
 from ...serializers.signatory_layer.erp_signatory_layer_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -10,7 +10,9 @@ from audit.utils import _format_field_name, _format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryEngine, ERPSignatoryLayer, ERPSignatoryApproval
 from django.utils.timezone import localtime
-from ..erp_signatory_engine.utils import ERPSignatoryEngineUtils
+from ..utils.utils import ERPSignatoryUtils
+from system_manager.signatory_layer.models import ERPSignatoryLayer
+from system_manager.serializers.signatory_layer.erp_signatory_engine_serializer import ERPSignatoryEngineListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -30,8 +32,8 @@ class ERPSignatoryLayerUtils:
         return UserHandler(self.request)
 
     @property
-    def erp_signatory_engine_utils(self):
-        return ERPSignatoryEngineUtils(self.request)
+    def erp_signatory_common_utils(self):
+        return ERPSignatoryUtils(self.request)
 
     def utils(self):
         try:
@@ -42,14 +44,31 @@ class ERPSignatoryLayerUtils:
             engine_filters = {k: v for k, v in engine_filters.items() if v}
             
             information = {}
-            user_data = self._get_user_data()
-            company = user_data['company']
-            engine = self.erp_signatory_engine_utils.fetch_erp_signatory_engine(engine_filters)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-            employees = EmployeeModelSnapshotListSerialier(employees,many=True).data
+
+            company = self.erp_signatory_common_utils.get_user_company()[1]
+            company_id = self.request.query_params.get('company_id')
+
+            if company_id:
+                try:
+                    company_inst = CompanyModelSnapShot.objects.get(id=company_id)
+                except CompanyModelSnapShot.DoesNotExist:
+                    logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)
+                    raise
+                try:
+                    engine = ERPSignatoryEngine.objects.get(company=company_inst)
+                except ERPSignatoryEngine.DoesNotExist:
+                    logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)
+                    raise
+                    
+                employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company_inst.reference_id)
+                
+                engine = ERPSignatoryEngineListSerializer(engine).data
+                employees = EmployeeModelSnapshotListSerialier(employees,many=True).data
+
+                information['engine'] = engine
+                information['employees'] = employees
             
-            information['engines'] = engine
-            information['employees'] = employees
+            information['companies'] = CompanyModelSnapshotListSerializer(company,many=True).data
             return information
         except Exception as e:
             logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)

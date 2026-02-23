@@ -12,6 +12,12 @@ class CompanyModelSnapshotSerializer(serializers.ModelSerializer):
         data['country'] = str(instance.country) if instance.country else None
         return data
     
+class CompanyModelSnapshotListSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=CompanyModelSnapShot
+        fields=['id','reference_id','company_name']
+
+    
 class LocationModelSnapshotSerializer(serializers.ModelSerializer):
     class Meta:
         model=LocationModelSnapshot
