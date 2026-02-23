@@ -1,7 +1,8 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
-from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot,LocationModelSnapshot
+from snapshot.serializers import EmployeeModelSnapshotListSerialier
 from ...serializers.signatory_layer.erp_signatory_layer_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -41,9 +42,14 @@ class ERPSignatoryLayerUtils:
             engine_filters = {k: v for k, v in engine_filters.items() if v}
             
             information = {}
+            user_data = self._get_user_data()
+            company = user_data['company']
             engine = self.erp_signatory_engine_utils.fetch_erp_signatory_engine(engine_filters)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            employees = EmployeeModelSnapshotListSerialier(employees,many=True).data
             
             information['engines'] = engine
+            information['employees'] = employees
             return information
         except Exception as e:
             logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)

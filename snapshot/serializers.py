@@ -22,3 +22,10 @@ class LocationModelSnapshotSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         data['country'] = str(instance.country) if instance.country else None
         return data
+
+class EmployeeModelSnapshotListSerialier(serializers.ModelSerializer):
+
+    class Meta:
+        model = EmployeeModelSnapshot
+        fields = ['employee_id','employee_full_name','employee_first_name',
+                  'employee_last_name','company_name','employee_department_name','employee_designation_title']
