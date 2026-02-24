@@ -215,7 +215,7 @@ class AssetPostingService:
     # ------------------------------------------------------------------
 
     @transaction.atomic
-    def post_acquisition(self, asset, credit_account, post_date, amount=None):
+    def post_acquisition(self, asset:Asset, credit_account, post_date, amount=None):
         """
         Dr: Fixed Asset Account (from accounting profile)
         Cr: Cash / AP account  (caller provides credit_account)
