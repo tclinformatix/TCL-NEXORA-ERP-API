@@ -6,6 +6,25 @@ from snapshot.models import EmployeeModelSnapshot
 from project_management.models import Project, ProjectWorks
 
 
+'''
+Documentation:
+
+ProjectSchedule — Think of this as a "plan document." A single project can have multiple schedules: v1 is your baseline (the original plan you committed to), v2 is the revised plan after scope changes. This is the root object your Gantt chart loads. Without this, you have no container to hold tasks, and no way to compare "what we planned" vs "what actually happened."
+
+ScheduleTask — Each row/bar on your Gantt chart. This is the core unit of planning. It holds when something should happen (planned_start/end), when it actually happened (actual_start/end), and how far along it is (progress_percentage). The parent_task field creates the hierarchy (summary tasks that group subtasks), and project_work optionally links back to your existing WBS structure so you don't lose traceability. The is_milestone flag turns a task into a zero-duration diamond marker.
+
+TaskDependency — The arrows connecting bars on the Gantt. This answers "what must finish before this can start?" The standard types (FS, SS, FF, SF) plus lag_days let you model real scheduling constraints like "painting can't start until plastering finishes + 2 days drying time." Without dependencies, your Gantt is just a list of dates with no logical chain, and you can't calculate the critical path.
+
+ResourceAssignment — The "who" layer. This assigns employees to tasks with a role (using RACI: Responsible, Accountable, Consulted, Informed) and an allocation_percentage (e.g., John is 50% on Task A and 50% on Task B). This is what powers the workload view — if someone's total allocation exceeds 100%, they're overbooked and you need to rebalance.
+
+Milestone — A named checkpoint with business significance beyond just being a task flag. While ScheduleTask.is_milestone=True handles the Gantt rendering, this model adds metadata like whether it's contractual (with penalty clauses), requires sign-off, or triggers a payment. Construction projects typically have contractual milestones that carry real financial penalties if missed.
+
+TaskProgressLog — A time-series record of progress. Instead of just knowing "Task X is at 60% right now," you know it was 20% on Jan 5, 40% on Jan 12, 60% on Jan 19. This historical data powers S-curve charts and lets you see if a task is accelerating or stalling. When you log progress, it auto-updates the parent task's status (not_started → in_progress → completed).
+
+ForecastSnapshot — A periodic "health check photo" of the entire schedule using Earned Value Management (EVM). It captures: are we ahead or behind schedule (SPI), are we over or under budget (CPI), and at this rate, when will we actually finish and how much will it cost (EAC). Taking these snapshots weekly/monthly lets you see trends — is the project getting healthier or sicker over time?
+
+'''
+
 class ProjectSchedule(models.Model):
 
     """
@@ -22,7 +41,7 @@ class ProjectSchedule(models.Model):
         ('archived','Archived'),
     )
 
-    id -= models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     project = models.ForeignKey(Project,on_delete=models.PROTECT,related_name='schedules')
     title = models.CharField(max_length=200,null=False,blank=False)
     description = models.TextField(null=True,blank=True)
@@ -38,7 +57,7 @@ class ProjectSchedule(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        verbose_nme = "Project Schedule"
+        verbose_name = "Project Schedule"
         verbose_name_plural = "Project Schedules"
         ordering = ['-created_at']
         unique_together = [['project','version']]
@@ -108,7 +127,7 @@ class ScheduleTask(models.Model):
 
     # ---- Progress ----
     progress_percentage = models.DecimalField(max_digits=5,decimal_places=2,default=0.00,help_text="0.00 to 100.00")
-    status = models.CharField(choices=TASK_STATUS_CHOICES,max_length=15,default='medium')
+    status = models.CharField(choices=TASK_STATUS_CHOICES,max_length=15,default='not_started')
 
     # ---- Flags ----
     is_milestone = models.BooleanField(default=False,help_text="Milestones have zero duration and appear as diamonds on the Gantt")
@@ -314,10 +333,6 @@ class ResourceAssignment(models.Model):
         return f"{self.employee.employee_full_name} → {self.task.task_name} ({self.role}, {self.allocation_percentage}%)"
 
 
-# =============================================================================
-# 5. MILESTONE (Distinct milestone tracking, linked to tasks)
-# =============================================================================
-
 class Milestone(models.Model):
     """
     Named project milestones with contractual/delivery significance.
@@ -404,10 +419,6 @@ class Milestone(models.Model):
         return f"🔷 {self.name} | Target: {self.target_date} | {self.status}"
 
 
-# =============================================================================
-# 6. PROGRESS LOG (Daily/periodic progress entries)
-# =============================================================================
-
 class TaskProgressLog(models.Model):
     """
     Tracks progress updates over time for each task.
@@ -458,10 +469,6 @@ class TaskProgressLog(models.Model):
     def __str__(self):
         return f"{self.task.task_name} | {self.log_date} | {self.progress_percentage}%"
 
-
-# =============================================================================
-# 7. FORECAST SNAPSHOT (Periodic project-level forecasting)
-# =============================================================================
 
 class ForecastSnapshot(models.Model):
     """
