@@ -269,8 +269,14 @@ class JournalEntryUtils:
     
     def get_journal_entries(self):
         from ..serializers import JournalEntryListSerializer
-        company = self._get_company()
-        qs = self.get_queryset().filter(company=company)
+
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        
+        user_companies=self.accounting_utils.get_user_company()[1]
+        SystemManager._check_user_company_permission(user_companies,company_id)
+        qs = self.get_queryset().filter(company__id=company_id)
 
         # Optional Filters
         status_filter = self.request.query_params.get('status')

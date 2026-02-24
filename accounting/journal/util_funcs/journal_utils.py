@@ -13,6 +13,7 @@ from audit.utils import _format_field_name,_format_change_display
 import logging
 from django.db import DatabaseError
 from django.utils.timezone import localtime
+from system_manager.utils import SystemManager
 
 logger=logging.getLogger(__name__)
 
@@ -94,9 +95,13 @@ class JournalUtils:
     def get_journal(self):
         '''Get list of all journals'''
         try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
             user_companies=self.accounting_utils.get_user_company()[1]
-            if user_companies:
-                queryset = self.get_queryset().filter(company__in=user_companies)
+            SystemManager._check_user_company_permission(user_companies,company_id)
+            queryset = self.get_queryset().filter(company__pk=company_id)
             
             serializer=JournalSerializer(queryset,many=True)
             return serializer.data
