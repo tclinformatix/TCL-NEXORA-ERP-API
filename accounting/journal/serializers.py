@@ -3,7 +3,7 @@ from ..models import CompanyAccountingConfig,Journal,JournalEntry,JournalLine
 from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
 from snapshot.models import EmployeeModelSnapshot
 from system_manager.signatory_layer.models import ERPSignatoryApproval
-
+from django.utils.timezone import localtime
 
 ################################## JournalLine Create Serializer ############################################
 class JournalSerializer(serializers.ModelSerializer):
@@ -245,17 +245,62 @@ class JournalEntryListSerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     line_count = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
 
     class Meta:
         model = JournalEntry
         fields = [
             'id', 'company', 'journal', 'journal_code', 'journal_name',
             'date', 'period', 'period_name','doc_no', 'status','currency_code',
-            'line_count'
+            'line_count','signatory_details'
         ]
 
     def get_line_count(self, obj):
         return obj.lines.count()
+
+    def get_signatory_details(self, obj):
+        from django.contrib.contenttypes.models import ContentType
+        try:
+            signatory_details = {}
+            content_type = ContentType.objects.get_for_model(obj)
+
+            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('-sequence')
+            for approval in approvals:
+                approver = approval.role_approvers.first()
+                signatory_details[approval.sequence] = {
+                    'sequence_no':approval.sequence,
+                    'status':approval.status,
+                    'role':approval.role_type,
+                    'sequence_approver_informtion':
+                    {
+                        'id':approver.employee_id,
+                        'full_name':approver.employee_full_name,
+                        'department_name':approver.employee_department_name,
+                        'designation_title':approver.employee_designation_title,
+                    },
+                    'action_by_information':
+                    {
+                        'full_name':approval.action_by.employee_full_name,
+                        'id':approval.action_by.employee_id,
+                        'department_name':approval.action_by.employee_department_name,
+                        'designation_title':approval.action_by.employee_designation_title
+                    } if approval.action_by else {},
+                    'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
+                    'extra_informations':
+                    {
+                        'original_approver_employee_id':approval.approver_employee_id,
+                        'original_approver_name':approval.approver_name,
+                        'original_approver_company':approval.approver_company,
+                        'original_action_by_employee_id':approval.action_by_employee_id,
+                        'original_action_by_name':approval.action_by_name
+                    }
+                    
+                    
+                }
+            return signatory_details
+
+        except Exception as e:
+            raise serializers.ValidationError(f"Error Retrieving signatory details: {str(e)}")
     
 
 class JournalEntrySerializer(serializers.ModelSerializer):
@@ -264,6 +309,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     lines = JournalLineSerializer(many=True, read_only=True)
+    signatory_details = serializers.SerializerMethodField()
     
     # Add display field for external model  # NEW
     external_model_name = serializers.SerializerMethodField(read_only=True)
@@ -278,7 +324,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'reversal_of',
             'coa_entity_type', 'coa_entity_id', 'reference_id',
-            'lines'
+            'lines','signatory_details'
         ]
         read_only_fields = [
             'id', 'doc_no', 'status',
@@ -291,3 +337,46 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         if obj.external_model_content_type:
             return obj.external_model_content_type.model
         return None
+
+    def get_signatory_details(self, obj):
+        from django.contrib.contenttypes.models import ContentType
+        try:
+            signatory_details = {}
+            content_type = ContentType.objects.get_for_model(obj)
+            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('-sequence')
+            for approval in approvals:
+                approver = approval.role_approvers.first() if approval.role_approvers else None
+                signatory_details[approval.sequence] = {
+                    'sequence_no':approval.sequence,
+                    'status':approval.status,
+                    'role':approval.role_type,
+                    'sequence_approver_informtion':
+                    {
+                        'id':approver.employee_id,
+                        'full_name':approver.employee_full_name,
+                        'department_name':approver.employee_department_name,
+                        'designation_title':approver.employee_designation_title,
+                    },
+                    'action_by_information':
+                    {
+                        'full_name':approval.action_by.employee_full_name,
+                        'id':approval.action_by.employee_id,
+                        'department_name':approval.action_by.employee_department_name,
+                        'designation_title':approval.action_by.employee_designation_title
+                    } if approval.action_by else {},
+                    'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
+                    'extra_informations':
+                    {
+                        'original_approver_employee_id':approval.approver_employee_id,
+                        'original_approver_name':approval.approver_name,
+                        'original_approver_company':approval.approver_company,
+                        'original_action_by_employee_id':approval.action_by_employee_id,
+                        'original_action_by_name':approval.action_by_name
+                    }
+                    
+                    
+                }
+            return signatory_details
+
+        except Exception as e:
+            raise serializers.ValidationError(f"Error Retrieving signatory details: {str(e)}")
