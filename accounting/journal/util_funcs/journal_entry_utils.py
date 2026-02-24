@@ -27,6 +27,7 @@ from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
 from ..posting_engine import PostingEngine
 from django.utils.timezone import localtime, now
+from .journal_pagiunation_utils import JournalEntryPagination
 
 import logging
 logger = logging.getLogger(__name__)
@@ -294,7 +295,13 @@ class JournalEntryUtils:
             except Exception:
                 raise ValidationError("Invalid 'date' filter value.")
 
-        return JournalEntryListSerializer(qs,many=True).data
+        paginator =JournalEntryPagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer=JournalEntryListSerializer(page,many=True)
+
+        data = paginator.get_paginated_response(serializer.data)
+
+        return data
 
     def get_journal_entry(self,pk):
         from ..serializers import JournalEntrySerializer
