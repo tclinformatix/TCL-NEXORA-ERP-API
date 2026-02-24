@@ -3,7 +3,7 @@ from .models import (
     AssetCategory,AssetSubCategory,Asset,
     AssetAssignment,
     AssetAccountingProfile,AssetFieldRequirement,
-    AssetMeterReading,AssetWorkLog
+    AssetMeterReading,AssetWorkLog,AssetFuelLog
 )
 
 class AssetCategorySerializer(serializers.ModelSerializer):
@@ -164,4 +164,32 @@ class AssetWorkLogListSerializer(serializers.ModelSerializer):
             "id", "asset", "asset_code",
             "work_date", "run_hours",
             "project", "operator",
+        ]
+
+class AssetFuelLogSerializer(serializers.ModelSerializer):
+    asset_code    = serializers.CharField(source="asset.asset_code", read_only=True)
+    work_log_date = serializers.DateField(source="work_log.work_date", read_only=True)
+
+    class Meta:
+        model = AssetFuelLog
+        fields = [
+            "id", "asset", "asset_code",
+            "work_log", "work_log_date",
+            "fuel_date", "fuel_type",
+            "quantity", "unit", "rate_per_unit", "total_cost",
+            "supplier", "slip_no", "notes",
+        ]
+        read_only_fields = ["id", "total_cost"]
+
+class AssetFuelLogListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for list / report views."""
+    asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
+
+    class Meta:
+        model = AssetFuelLog
+        fields = [
+            "id", "asset", "asset_code",
+            "fuel_date", "fuel_type",
+            "quantity", "unit", "total_cost",
+            "work_log",
         ]

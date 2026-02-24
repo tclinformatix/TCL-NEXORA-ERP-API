@@ -89,7 +89,8 @@ from .views.asset_category_viewset import AssetCategoryViewset
 from .views.asset_subcategory_viewset import AssetSubCategoryViewset
 from .views.asset_field_requirement_viewset import AssetFieldRequirementViewSet
 from .views.asset_viewset import AssetViewSet
-from .views.meter_worklog_views import AssetMeterReadingViewSet
+from .views.meter_worklog_views import AssetMeterReadingViewSet,AssetWorkLogViewSet
+from .views.asset_fuel_log_viewset import AssetFuelLogViewSet
 
 app_name='asset_management'
 
@@ -127,6 +128,19 @@ asset_router.register(
     AssetMeterReadingViewSet,
     basename="asset-meter-reading",
 )
+# Worklog
+asset_router.register(
+    r"work-log", 
+    AssetWorkLogViewSet, 
+    basename="asset-work-log"
+)
+
+asset_router.register(
+    r"fuel-log", 
+    AssetFuelLogViewSet, 
+    basename="asset-fuel-log"
+)
+
 
 urlpatterns = [
     path("",include(root_router.urls)),
