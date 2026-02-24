@@ -206,8 +206,10 @@ class ERPSignatoryApprovalAdmin(admin.ModelAdmin):
     ]
     readonly_fields = [
         'task_content_type', 'task_object_id', 'layer', 'role_type',
-        'sequence', 'status', 'action_by', 'action_at', 'comments',
+        'sequence', 'status', 'action_by','action_by_employee_id',
+        'action_by_name','action_at', 'comments',
         'meta_data_display', 'role_approvers_display',
+        'approver_employee_id','approver_name','approver_company',
         'created_at', 'updated_at'
     ]
     ordering = ['task_content_type', 'task_object_id', 'sequence']
@@ -228,6 +230,10 @@ class ERPSignatoryApprovalAdmin(admin.ModelAdmin):
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+        ('Extra Information', {
+            'fields': ('approver_employee_id','approver_name','approver_company','action_by_employee_id','action_by_name'),
             'classes': ('collapse',)
         }),
     )

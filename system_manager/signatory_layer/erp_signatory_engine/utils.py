@@ -12,6 +12,7 @@ from ..models import ERPSignatoryEngine
 from django.contrib.contenttypes.models import ContentType
 from ..utils.utils import ERPSignatoryUtils
 from django.utils.timezone import localtime
+from system_manager.utils import SystemManager
 import logging
 logger = logging.getLogger(__name__)
 
@@ -76,18 +77,25 @@ class ERPSignatoryEngineUtils:
     def fetch_erp_signatory_engine(self, filters=None):
         """Fetch all erp signatory engine with filtering """
         try:
-            user_informations = self._get_user_data()
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+
+            location_id = self.request.query_params.get('location_id',None)
+            
+            user_companies = self.erp_signatory_common_util.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
             
             queryset = ERPSignatoryEngine.objects.select_related('company','location').filter(
-                company = user_informations['company']
+                company__id=company_id
             )
-            if user_informations['location']:
-                queryset.filter(location=user_informations['location'])
+            if location_id:
+                user_locations = self.erp_signatory_common_util.get_user_location()[1]
+                SystemManager._check_user_company_permission(user_locations,location_id)
+                queryset = queryset.filter(location__id=location_id)
             
             # Apply filters if provided
             if filters:
-                if filters.get('location'):
-                    queryset = queryset.filter(location__id=filters['location'])
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(

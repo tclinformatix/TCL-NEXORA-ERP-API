@@ -267,10 +267,16 @@ class JournalEntryUtils:
         except Exception:
             raise
     
-    def get_entries(self):
-        from ..serializers import JournalEntrySerializer
-        company = self._get_company()
-        qs = self.get_queryset().filter(company=company)
+    def get_journal_entries(self):
+        from ..serializers import JournalEntryListSerializer
+
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        
+        user_companies=self.accounting_utils.get_user_company()[1]
+        SystemManager._check_user_company_permission(user_companies,company_id)
+        qs = self.get_queryset().filter(company__id=company_id)
 
         # Optional Filters
         status_filter = self.request.query_params.get('status')
@@ -288,7 +294,15 @@ class JournalEntryUtils:
             except Exception:
                 raise ValidationError("Invalid 'date' filter value.")
 
-        return JournalEntrySerializer(qs,many=True).data
+        return JournalEntryListSerializer(qs,many=True).data
+
+    def get_journal_entry(self,pk):
+        from ..serializers import JournalEntrySerializer
+        try:
+            journal_entry = JournalEntry.objects.get(id=pk)
+        except JournalEntry.DoesNotExist:
+            raise
+        return JournalEntrySerializer(journal_entry).data
     
     @transaction.atomic
     def create_draft_entry(self,header_payload:dict,doc_no:str,user_data:dict):
@@ -411,6 +425,8 @@ class JournalEntryUtils:
     def reverse_journal_entry(self,entry:JournalEntry):
         try:
             from ..serializers import JournalEntrySerializer
+            if entry.status.lower() != 'posted':
+                return False, f"Only posted journal entries can be reversed"
             previous_data=JournalEntrySerializer(entry).data
             data = self.request.data
             reversal_date = data.get('reversal_date')

@@ -32,9 +32,9 @@ class JournalViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error occurred while fetching journals: {message}", exc_info=True)
+            logger.error(f"Unexpected error occurred while fetching journals: {message}, {str(e)}", exc_info=True)
             return Response(
-                {'error':f"Unexpected error occurred while fetching journals {message}"},
+                {'error':f"Unexpected error occurred while fetching journals {message}, {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
