@@ -27,7 +27,7 @@ from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
 from ..posting_engine import PostingEngine
 from django.utils.timezone import localtime, now
-from .journal_pagiunation_utils import JournalEntryPagination
+from system_manager.utils import Pagination
 from django.db.models import Q
 
 import logging
@@ -300,7 +300,7 @@ class JournalEntryUtils:
             search = search.strip()
             qs = qs.filter(Q(doc_no__icontains = search)| Q(journal__name__icontains=search))
 
-        paginator =JournalEntryPagination()
+        paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         serializer=JournalEntryListSerializer(page,many=True)
 
