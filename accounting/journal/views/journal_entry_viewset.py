@@ -437,7 +437,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             submitted,message=self.journal_entry_utils.submit_journal(entry=journal_entry)
             if submitted:
                 return Response(
-                    message,status=STATUS.HTTP_200_OK
+                    {'messsage':message},status=STATUS.HTTP_200_OK
                 )
             else:
                 return Response(
@@ -465,7 +465,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 )
             else:
                 return Response(
-                    {'can_resubmit':False,'message':message},status=STATUS.HTTP_400_BAD_REQUEST
+                    {'can_resubmit':False,'message':message},status=STATUS.HTTP_200_OK
                 )
         except JournalEntry.DoesNotExist:
             logger.error(f"Error varifying if journal entry can be resubmitted. Journal entry with {pk} was not found.",exc_info=True)
@@ -485,7 +485,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             resubmitted,message=self.journal_entry_utils.resubmit_journal(entry=journal_entry)
             if resubmitted:
                 return Response(
-                    message,status=STATUS.HTTP_200_OK
+                    {'message':message},status=STATUS.HTTP_200_OK
                 )
             else:
                 return Response(

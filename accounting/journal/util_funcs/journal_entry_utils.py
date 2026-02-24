@@ -419,6 +419,8 @@ class JournalEntryUtils:
     def reverse_journal_entry(self,entry:JournalEntry):
         try:
             from ..serializers import JournalEntrySerializer
+            if entry.status.lower() != 'posted':
+                return False, f"Only posted journal entries can be reversed"
             previous_data=JournalEntrySerializer(entry).data
             data = self.request.data
             reversal_date = data.get('reversal_date')
