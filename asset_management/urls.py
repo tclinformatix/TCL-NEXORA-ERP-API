@@ -89,6 +89,7 @@ from .views.asset_category_viewset import AssetCategoryViewset
 from .views.asset_subcategory_viewset import AssetSubCategoryViewset
 from .views.asset_field_requirement_viewset import AssetFieldRequirementViewSet
 from .views.asset_viewset import AssetViewSet
+from .views.meter_worklog_views import AssetMeterReadingViewSet
 
 app_name='asset_management'
 
@@ -120,6 +121,12 @@ root_router.register(r"asset",    AssetViewSet,         basename="asset")
 # ─────────────────────────────────────────────────────────────────────────────
 asset_router = nested_routers.NestedDefaultRouter(root_router, r"asset", lookup="asset")
 
+# Meter readings
+asset_router.register(
+    r"meter-reading",
+    AssetMeterReadingViewSet,
+    basename="asset-meter-reading",
+)
 
 urlpatterns = [
     path("",include(root_router.urls)),
