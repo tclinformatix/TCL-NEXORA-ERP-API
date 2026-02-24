@@ -239,6 +239,25 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f"You are now allowed to edit now.")
 
 ################################## JournalEntry Serializer ############################################
+class JournalEntryListSerializer(serializers.ModelSerializer):
+    journal_code = serializers.CharField(source='journal.code', read_only=True)
+    journal_name = serializers.CharField(source='journal.name', read_only=True)
+    currency_code = serializers.CharField(source='currency.code', read_only=True)
+    period_name   = serializers.CharField(source='period.name', read_only=True)
+    line_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JournalEntry
+        fields = [
+            'id', 'company', 'journal', 'journal_code', 'journal_name',
+            'date', 'period', 'period_name','doc_no', 'status','currency_code',
+            'line_count'
+        ]
+
+    def get_line_count(self, obj):
+        return obj.lines.count()
+    
+
 class JournalEntrySerializer(serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
     journal_name = serializers.CharField(source='journal.name', read_only=True)
@@ -264,10 +283,10 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         read_only_fields = [
             'id', 'doc_no', 'status',
             'journal_code', 'journal_name', 'currency_code', 'period_name',
-            'external_model_name',  # NEW
+            'external_model_name',  
         ]
     
-    def get_external_model_name(self, obj):  # NEW
+    def get_external_model_name(self, obj): 
         """Get human-readable name of external model"""
         if obj.external_model_content_type:
             return obj.external_model_content_type.model

@@ -56,15 +56,26 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error getting next doc no with journal {journal},{message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False, methods=['GET'], url_path='fetch-entries', permission_classes=[IsAuthenticated])
-    def fetch_entries(self, request):
+    @action(detail=False, methods=['GET'], url_path='fetch-journal-entries', permission_classes=[IsAuthenticated])
+    def fetch_journal_entries(self, request):
         """Fetch journal entries for the user's company (optionally filter by status/journal/date)"""
         try:
-            data = self.journal_entry_utils.get_entries()
+            data = self.journal_entry_utils.get_journal_entries()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Unexpected error while fetching journal entries: {str(e)}", exc_info=True)
             return Response({'error': f"Unexpected error occurred while fetching journal entries: {str(e)}"},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=True, methods=['GET'], url_path='fetch-journal-entry', permission_classes=[IsAuthenticated])
+    def fetch_journal_entry(self, request, pk=None):
+        """Fetch a journal entry"""
+        try:
+            data = self.journal_entry_utils.get_journal_entry(pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Unexpected error while fetching journal entry with pk {pk}: {str(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error occurred while fetching journal entry with pk {pk}: {str(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @action(detail=False, methods=['POST'], url_path='create-journal-entry', permission_classes=[IsAuthenticated])
