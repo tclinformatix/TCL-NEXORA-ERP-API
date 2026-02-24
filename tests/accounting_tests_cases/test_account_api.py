@@ -1,16 +1,3 @@
-# accounting/tests/test_account_api.py
-#
-# Django TestCase + DRF APIClient tests for AccountViewSet
-# =========================================================
-# Run with:
-#   python manage.py test accounting.tests.test_account_api
-#   pytest accounting/tests/test_account_api.py -v
-#
-# Mock target:
-#   Every mock patches the *viewset module's* imported name, i.e.
-#   "accounting.accounts.views.account_viewset.<Symbol>"
-#   This is what the viewset actually calls at runtime.
-
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -33,23 +20,22 @@ class AccountAPITest(TestCase):
 
     Endpoints
     ---------
-    GET    get-accounts                 (detail=False)
-    GET    <pk>/get-account             (detail=True)
-    POST   create-account               (detail=False)
-    PUT    <pk>/update-account          (detail=True)
-    DELETE <pk>/delete-account          (detail=True)
-    GET    <pk>/get-hierarchy           (detail=True)
-    GET    <pk>/get-descendants         (detail=True)
-    GET    get-tree                     (detail=False)
-    GET    get-tree-detailed            (detail=False)
-    GET    get-mother-coa               (detail=False)
-    GET    get-coa-by-entity            (detail=False)
-    POST   create-coa-for-entity        (detail=False)
-    POST   resync-coa-for-entity        (detail=False)
-    GET    coa-sync-status              (detail=False)
-    GET    get-entity                   (detail=False)
-    GET    <pk>/get-account-history     (detail=True)
-    GET    get-account-model-history    (detail=False)
+    GET    get-accounts                 
+    GET    <pk>/get-account             
+    POST   create-account               
+    PUT    <pk>/update-account          
+    DELETE <pk>/delete-account          
+    GET    <pk>/get-hierarchy           
+    GET    <pk>/get-descendants         
+    GET    get-tree                     
+    GET    get-tree-detailed            
+    GET    get-mother-coa               
+    GET    get-coa-by-entity            
+    POST   resync-coa-for-entity        
+    GET    coa-sync-status          
+    GET    get-entity                   
+    GET    <pk>/get-account-history    
+    GET    get-account-model-history    
     """
 
     def setUp(self):

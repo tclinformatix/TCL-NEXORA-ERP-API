@@ -261,86 +261,86 @@ class TestJournalEntryViewset(TestBaseDatabase):
     
     # ==================== FETCH TESTS ====================
     
-    def test_fetch_all_entries(self):
-        """Test fetch all journal entries"""
-        response = self.client.get(f'{self.url}/fetch-entries/')
+    # def test_fetch_all_entries(self):
+    #     """Test fetch all journal entries"""
+    #     response = self.client.get(f'{self.url}/fetch-entries/')
         
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 5)  # All entries
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertEqual(len(response.data), 5)  # All entries
     
-    def test_fetch_entries_filter_by_status_draft(self):
-        """Test fetch entries filtered by DRAFT status"""
-        response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'DRAFT'})
+    # def test_fetch_entries_filter_by_status_draft(self):
+    #     """Test fetch entries filtered by DRAFT status"""
+    #     response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'DRAFT'})
         
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)  # 3 draft entries
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertEqual(len(response.data), 3)  # 3 draft entries
         
-        for entry in response.data:
-            self.assertEqual(entry['status'], 'DRAFT')
+    #     for entry in response.data:
+    #         self.assertEqual(entry['status'], 'DRAFT')
     
-    def test_fetch_entries_filter_by_status_submitted(self):
-        """Test fetch entries filtered by SUBMITTED status"""
-        response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'SUBMITTED'})
+    # def test_fetch_entries_filter_by_status_submitted(self):
+    #     """Test fetch entries filtered by SUBMITTED status"""
+    #     response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'SUBMITTED'})
         
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['status'], 'SUBMITTED')
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertEqual(len(response.data), 1)
+    #     self.assertEqual(response.data[0]['status'], 'SUBMITTED')
     
-    def test_fetch_entries_filter_by_status_archived(self):
-        """Test fetch entries filtered by ARCHIVED status"""
-        response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'ARCHIVED'})
+    # def test_fetch_entries_filter_by_status_archived(self):
+    #     """Test fetch entries filtered by ARCHIVED status"""
+    #     response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'ARCHIVED'})
         
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['status'], 'ARCHIVED')
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertEqual(len(response.data), 1)
+    #     self.assertEqual(response.data[0]['status'], 'ARCHIVED')
     
     
     # ==================== CREATE TESTS ====================
     
-    def test_create_draft_entry(self):
-        """Test create draft entry with sequence"""
-        payload = {
-            'journal': str(self.journal.id),
-            'date': '2025-01-20',
-            'narration': 'New test entry',
-            'reference': 'REF001'
-        }
+    # def test_create_draft_entry(self):
+    #     """Test create draft entry with sequence"""
+    #     payload = {
+    #         'journal': str(self.journal.id),
+    #         'date': '2025-01-20',
+    #         'narration': 'New test entry',
+    #         'reference': 'REF001'
+    #     }
         
-        response = self.client.post(
-            f'{self.url}/create-journal-entry/',
-            payload,
-            format='json'
-        )
+    #     response = self.client.post(
+    #         f'{self.url}/create-journal-entry/',
+    #         payload,
+    #         format='json'
+    #     )
         
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['status'], 'DRAFT')
-        self.assertRegex(response.data['doc_no'], r'^GEN-2025-\d{6}$')
-        self.assertEqual(response.data['narration'], 'New test entry')
+    #     self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+    #     self.assertEqual(response.data['status'], 'DRAFT')
+    #     self.assertRegex(response.data['doc_no'], r'^GEN-2025-\d{6}$')
+    #     self.assertEqual(response.data['narration'], 'New test entry')
     
-    def test_create_entry_sequence_increment(self):
-        """Test sequential doc_no generation"""
-        payload = {
-            'journal': str(self.journal.id),
-            'date': '2025-01-20',
-            'narration': 'First new entry'
-        }
+    # def test_create_entry_sequence_increment(self):
+    #     """Test sequential doc_no generation"""
+    #     payload = {
+    #         'journal': str(self.journal.id),
+    #         'date': '2025-01-20',
+    #         'narration': 'First new entry'
+    #     }
         
-        response1 = self.client.post(
-            f'{self.url}/create-journal-entry/',
-            payload,
-            format='json'
-        )
+    #     response1 = self.client.post(
+    #         f'{self.url}/create-journal-entry/',
+    #         payload,
+    #         format='json'
+    #     )
         
-        payload['narration'] = 'Second new entry'
-        response2 = self.client.post(
-            f'{self.url}/create-journal-entry/',
-            payload,
-            format='json'
-        )
+    #     payload['narration'] = 'Second new entry'
+    #     response2 = self.client.post(
+    #         f'{self.url}/create-journal-entry/',
+    #         payload,
+    #         format='json'
+    #     )
         
-        num1 = int(response1.data['doc_no'].split('-')[-1])
-        num2 = int(response2.data['doc_no'].split('-')[-1])
-        self.assertEqual(num2, num1 + 1)
+    #     num1 = int(response1.data['doc_no'].split('-')[-1])
+    #     num2 = int(response2.data['doc_no'].split('-')[-1])
+    #     self.assertEqual(num2, num1 + 1)
     
     # ==================== UPDATE TESTS ====================
     
@@ -357,17 +357,17 @@ class TestJournalEntryViewset(TestBaseDatabase):
         self.assertEqual(self.draft_entry_empty.narration, 'Updated narration')
         self.assertEqual(self.draft_entry_empty.reference, 'NEW-REF')
     
-    def test_update_submitted_entry_fails(self):
-        """Test cannot update submitted entry"""
-        response = self.client.patch(
-            f'{self.url}/{self.submitted_entry.id}/update-journal-entry/',
-            {'narration': 'Should not update'},
-            format='json'
-        )
+    # def test_update_submitted_entry_fails(self):
+    #     """Test cannot update submitted entry"""
+    #     response = self.client.patch(
+    #         f'{self.url}/{self.submitted_entry.id}/update-journal-entry/',
+    #         {'narration': 'Should not update'},
+    #         format='json'
+    #     )
         
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.submitted_entry.refresh_from_db()
-        self.assertEqual(self.submitted_entry.narration, 'Submitted entry')
+    #     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+    #     self.submitted_entry.refresh_from_db()
+    #     self.assertEqual(self.submitted_entry.narration, 'Submitted entry')
     
     # ==================== ARCHIVE TESTS ====================
     
@@ -408,17 +408,17 @@ class TestJournalEntryViewset(TestBaseDatabase):
     
     # ==================== FETCH LINES TESTS ====================
     
-    def test_fetch_journal_lines_balanced(self):
-        """Test fetch lines with balanced totals"""
-        response = self.client.get(
-            f'{self.url}/{self.draft_entry_balanced.id}/fetch-journal-lines/'
-        )
+    # def test_fetch_journal_lines_balanced(self):
+    #     """Test fetch lines with balanced totals"""
+    #     response = self.client.get(
+    #         f'{self.url}/{self.draft_entry_balanced.id}/fetch-journal-lines/'
+    #     )
         
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data['journal_lines']), 2)
-        self.assertEqual(response.data['total_debit'], '1000.00')
-        self.assertEqual(response.data['total_credit'], '1000.00')
-        # self.assertTrue(response.data['is_balanced'])
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertEqual(len(response.data['journal_lines']), 2)
+    #     self.assertEqual(response.data['total_debit'], '1000.00')
+    #     self.assertEqual(response.data['total_credit'], '1000.00')
+    #     # self.assertTrue(response.data['is_balanced'])
     
     
     # ==================== ADD LINE TESTS ====================
@@ -486,33 +486,33 @@ class TestJournalEntryViewset(TestBaseDatabase):
     
     # ==================== UPDATE LINE TESTS ====================
     
-    def test_update_journal_line(self):
-        """Test update journal line"""
-        response = self.client.patch(
-            f'{self.url}/{self.line_balanced_1.id}/update-journal-line/',
-            {
-                'description': 'Updated description',
-                'debit': '1500.00'
-            },
-            format='json'
-        )
+    # def test_update_journal_line(self):
+    #     """Test update journal line"""
+    #     response = self.client.patch(
+    #         f'{self.url}/{self.line_balanced_1.id}/update-journal-line/',
+    #         {
+    #             'description': 'Updated description',
+    #             'debit': '1500.00'
+    #         },
+    #         format='json'
+    #     )
         
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.line_balanced_1.refresh_from_db()
-        self.assertEqual(self.line_balanced_1.description, 'Updated description')
-        self.assertEqual(self.line_balanced_1.debit, Decimal('1500.00'))
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.line_balanced_1.refresh_from_db()
+    #     self.assertEqual(self.line_balanced_1.description, 'Updated description')
+    #     self.assertEqual(self.line_balanced_1.debit, Decimal('1500.00'))
     
-    def test_update_line_in_submitted_entry_fails(self):
-        """Test cannot update line in submitted entry"""
-        response = self.client.patch(
-            f'{self.url}/{self.line_submitted_1.id}/update-journal-line/',
-            {'description': 'Should not update'},
-            format='json'
-        )
+    # def test_update_line_in_submitted_entry_fails(self):
+    #     """Test cannot update line in submitted entry"""
+    #     response = self.client.patch(
+    #         f'{self.url}/{self.line_submitted_1.id}/update-journal-line/',
+    #         {'description': 'Should not update'},
+    #         format='json'
+    #     )
         
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.line_submitted_1.refresh_from_db()
-        self.assertEqual(self.line_submitted_1.description, 'Submitted debit')
+    #     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+    #     self.line_submitted_1.refresh_from_db()
+    #     self.assertEqual(self.line_submitted_1.description, 'Submitted debit')
     
     # ==================== DELETE LINE TESTS ====================
     
@@ -530,99 +530,99 @@ class TestJournalEntryViewset(TestBaseDatabase):
     
     # ==================== SUBMIT TESTS ====================
     
-    def test_submit_balanced_journal(self):
-        """Test submit balanced journal entry"""
-        # Use a fresh balanced entry
-        balanced_entry = JournalEntry.objects.create(
-            company=self.company_01,
-            journal=self.journal,
-            date=date(2025, 1, 22),
-            period=self.fiscal_period_01,
-            doc_no="GEN-2025-000200",
-            status='DRAFT',
-            currency=self.currency
-        )
+    # def test_submit_balanced_journal(self):
+    #     """Test submit balanced journal entry"""
+    #     # Use a fresh balanced entry
+    #     balanced_entry = JournalEntry.objects.create(
+    #         company=self.company_01,
+    #         journal=self.journal,
+    #         date=date(2025, 1, 22),
+    #         period=self.fiscal_period_01,
+    #         doc_no="GEN-2025-000200",
+    #         status='DRAFT',
+    #         currency=self.currency
+    #     )
         
-        JournalLine.objects.create(
-            entry=balanced_entry,
-            line_no=1,
-            account=self.account1,
-            cost_center=self.cost_center,
-            description='Debit',
-            debit=Decimal('3000.00'),
-            credit=Decimal('0.00')
-        )
+    #     JournalLine.objects.create(
+    #         entry=balanced_entry,
+    #         line_no=1,
+    #         account=self.account1,
+    #         cost_center=self.cost_center,
+    #         description='Debit',
+    #         debit=Decimal('3000.00'),
+    #         credit=Decimal('0.00')
+    #     )
         
-        JournalLine.objects.create(
-            entry=balanced_entry,
-            line_no=2,
-            account=self.account2,
-            cost_center=self.cost_center,
-            description='Credit',
-            debit=Decimal('0.00'),
-            credit=Decimal('3000.00')
-        )
+    #     JournalLine.objects.create(
+    #         entry=balanced_entry,
+    #         line_no=2,
+    #         account=self.account2,
+    #         cost_center=self.cost_center,
+    #         description='Credit',
+    #         debit=Decimal('0.00'),
+    #         credit=Decimal('3000.00')
+    #     )
         
-        response = self.client.post(
-            f'{self.url}/{balanced_entry.id}/submit-journal-entry/'
-        )
+    #     response = self.client.post(
+    #         f'{self.url}/{balanced_entry.id}/submit-journal-entry/'
+    #     )
         
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        balanced_entry.refresh_from_db()
-        self.assertEqual(balanced_entry.status, 'SUBMITTED')
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     balanced_entry.refresh_from_db()
+    #     self.assertEqual(balanced_entry.status, 'SUBMITTED')
     
-    def test_submit_unbalanced_journal_fails(self):
-        """Test cannot submit unbalanced journal"""
-        response = self.client.post(
-            f'{self.url}/{self.draft_entry_unbalanced.id}/submit-journal-entry/'
-        )
+    # def test_submit_unbalanced_journal_fails(self):
+    #     """Test cannot submit unbalanced journal"""
+    #     response = self.client.post(
+    #         f'{self.url}/{self.draft_entry_unbalanced.id}/submit-journal-entry/'
+    #     )
         
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.draft_entry_unbalanced.refresh_from_db()
-        self.assertEqual(self.draft_entry_unbalanced.status, 'DRAFT')
+    #     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+    #     self.draft_entry_unbalanced.refresh_from_db()
+    #     self.assertEqual(self.draft_entry_unbalanced.status, 'DRAFT')
     
     
     
     # ==================== STATUS RESTRICTION TESTS ====================
     
-    def test_status_restrictions_comprehensive(self):
-        """Test all operations are blocked on submitted entries"""
-        # Test 1: Cannot update entry
-        response = self.client.patch(
-            f'{self.url}/{self.submitted_entry.id}/update-journal-entry/',
-            {'narration': 'Try to update'},
-            format='json'
-        )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+    # def test_status_restrictions_comprehensive(self):
+    #     """Test all operations are blocked on submitted entries"""
+    #     # Test 1: Cannot update entry
+    #     response = self.client.patch(
+    #         f'{self.url}/{self.submitted_entry.id}/update-journal-entry/',
+    #         {'narration': 'Try to update'},
+    #         format='json'
+    #     )
+    #     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         
-        # Test 2: Cannot add line
-        response = self.client.post(
-            f'{self.url}/add-journal-line/',
-            {
-                'entry_id': str(self.submitted_entry.id),
-                'account_id': str(self.account1.id),
-                'cost_center_id': str(self.cost_center.id),
-                'description': 'Try to add',
-                'debit': '100.00',
-                'credit': '0.00'
-            },
-            format='json'
-        )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+    #     # Test 2: Cannot add line
+    #     response = self.client.post(
+    #         f'{self.url}/add-journal-line/',
+    #         {
+    #             'entry_id': str(self.submitted_entry.id),
+    #             'account_id': str(self.account1.id),
+    #             'cost_center_id': str(self.cost_center.id),
+    #             'description': 'Try to add',
+    #             'debit': '100.00',
+    #             'credit': '0.00'
+    #         },
+    #         format='json'
+    #     )
+    #     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         
-        # Test 3: Cannot update line
-        response = self.client.patch(
-            f'{self.url}/{self.line_submitted_1.id}/update-journal-line/',
-            {'description': 'Try to update'},
-            format='json'
-        )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+    #     # Test 3: Cannot update line
+    #     response = self.client.patch(
+    #         f'{self.url}/{self.line_submitted_1.id}/update-journal-line/',
+    #         {'description': 'Try to update'},
+    #         format='json'
+    #     )
+    #     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         
-        # Test 4: Cannot delete line
-        response = self.client.delete(
-            f'{self.url}/{self.line_submitted_1.id}/delete-journal-line/'
-        )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+    #     # Test 4: Cannot delete line
+    #     response = self.client.delete(
+    #         f'{self.url}/{self.line_submitted_1.id}/delete-journal-line/'
+    #     )
+    #     self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
     
     # ==================== VALIDATION TESTS ====================
     

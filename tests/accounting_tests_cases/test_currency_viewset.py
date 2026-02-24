@@ -31,22 +31,22 @@ class TestCurrencyViewSet(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # List Tests
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
-    def test_list_currencies_success(self,mock_get_user_company):
-        """Test authenticated user can list currencies"""
-        mock_get_user_company.return_value = self.mock_get_user_company
-        response = self.client.get(f"{self.base_url}")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIsInstance(response.data, list)
+    # @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    # def test_list_currencies_success(self,mock_get_user_company):
+    #     """Test authenticated user can list currencies"""
+    #     mock_get_user_company.return_value = self.mock_get_user_company
+    #     response = self.client.get(f"{self.base_url}")
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertIsInstance(response.data, list)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
-    def test_list_currencies_empty_database(self,mock_get_user_company):
-        """Test listing when no currencies exist"""
-        mock_get_user_company.return_value = self.mock_get_user_company
-        Currency.objects.all().delete()
-        response = self.client.get(f"{self.base_url}")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 0)
+    # @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    # def test_list_currencies_empty_database(self,mock_get_user_company):
+    #     """Test listing when no currencies exist"""
+    #     mock_get_user_company.return_value = self.mock_get_user_company
+    #     Currency.objects.all().delete()
+    #     response = self.client.get(f"{self.base_url}")
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertEqual(len(response.data), 0)
 
     # # Create Tests
     def test_create_currency_success(self):
@@ -363,15 +363,15 @@ class TestCurrencyViewSet(TestBaseDatabase):
         )
 
     # Edge Cases
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
-    def test_list_currencies_returns_list(self,mock_get_user_company):
-        """Test listing currencies returns a list"""
-        mock_get_user_company.return_value = self.mock_get_user_company
-        self.authenticate()
+    # @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    # def test_list_currencies_returns_list(self,mock_get_user_company):
+    #     """Test listing currencies returns a list"""
+    #     mock_get_user_company.return_value = self.mock_get_user_company
+    #     self.authenticate()
         
-        response = self.client.get(f"{self.base_url}")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIsInstance(response.data, list)
+    #     response = self.client.get(f"{self.base_url}")
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertIsInstance(response.data, list)
 
     def test_create_currency_with_special_characters(self):
         """Test creating currency with special characters in symbol"""

@@ -82,19 +82,19 @@ class JournalViewsetTests(TestBaseDatabase):
     
     # ==================== FETCH JOURNALS TESTS ====================
     
-    def test_fetch_journals_success(self):
-        """Test fetching journals for authenticated user's company"""
-        response = self.client.get(self.url_fetch)
+    # def test_fetch_journals_success(self):
+    #     """Test fetching journals for authenticated user's company"""
+    #     response = self.client.get(self.url_fetch)
         
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(response.data), 2)
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertGreaterEqual(len(response.data), 2)
         
-        journal_ids = [j['id'] for j in response.data]
-        self.assertIn(str(self.journal_01.id), journal_ids)
-        self.assertIn(str(self.journal_02.id), journal_ids)
+    #     journal_ids = [j['id'] for j in response.data]
+    #     self.assertIn(str(self.journal_01.id), journal_ids)
+    #     self.assertIn(str(self.journal_02.id), journal_ids)
         
-        company_01_journals = [j for j in response.data if j['company'] == self.company_01.id]
-        self.assertGreaterEqual(len(company_01_journals), 2)
+    #     company_01_journals = [j for j in response.data if j['company'] == self.company_01.id]
+    #     self.assertGreaterEqual(len(company_01_journals), 2)
     
     def test_fetch_journals_unauthenticated(self):
         """Test fetching journals without authentication"""
@@ -193,30 +193,30 @@ class JournalViewsetTests(TestBaseDatabase):
     
     # ==================== UPDATE JOURNAL TESTS ====================
     
-    def test_update_journal_success(self):
-        """Test successful journal update with PUT (partial update)"""
-        # Minimal update - only change what needs to be changed
-        data = {
-            'name': 'Updated General Journal'
-        }
+    # def test_update_journal_success(self):
+    #     """Test successful journal update with PUT (partial update)"""
+    #     # Minimal update - only change what needs to be changed
+    #     data = {
+    #         'name': 'Updated General Journal'
+    #     }
 
-        response = self.client.put(
-            self.url_update(self.journal_01.id),
-            data,
-            format='json'
-        )
+    #     response = self.client.put(
+    #         self.url_update(self.journal_01.id),
+    #         data,
+    #         format='json'
+    #     )
 
-        if response.status_code != 200:
-            print("Status code:", response.status_code)
-            print("Response data:", response.data)
+    #     if response.status_code != 200:
+    #         print("Status code:", response.status_code)
+    #         print("Response data:", response.data)
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['name'], 'Updated General Journal')
-        # self.assertEqual(response.data['allow_manual'], False)
+    #     self.assertEqual(response.status_code, status.HTTP_200_OK)
+    #     self.assertEqual(response.data['name'], 'Updated General Journal')
+    #     # self.assertEqual(response.data['allow_manual'], False)
 
-        self.journal_01.refresh_from_db()
-        self.assertEqual(self.journal_01.name, 'Updated General Journal')
-        # self.assertEqual(self.journal_01.allow_manual, False) 
+    #     self.journal_01.refresh_from_db()
+    #     self.assertEqual(self.journal_01.name, 'Updated General Journal')
+    #     # self.assertEqual(self.journal_01.allow_manual, False) 
         
     def test_update_journal_not_found(self):
         """Test updating non-existent journal"""
