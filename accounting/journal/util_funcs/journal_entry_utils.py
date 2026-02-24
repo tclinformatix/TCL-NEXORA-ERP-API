@@ -663,7 +663,7 @@ class JournalEntryUtils:
         # Save the instance
         instance = serializer.save()
         # validation
-        self.posting_engine.post_entry(instance.entry)
+        # self.posting_engine.post_entry(instance.entry)
         
         # Log audit action
         self.audit_logger.log_action(
