@@ -58,10 +58,10 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
             
             data = self.erp_signatory_engine_utils.fetch_erp_signatory_engine(filters)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error(f"Unexpected error while fetching {MODEL_NAME}", exc_info=True)
+        except Exception as e:
+            logger.error(f"Unexpected error while fetching {MODEL_NAME}, {str(e)}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while fetching {MODEL_NAME}"},
+                {'error': f"Unexpected error occurred while fetching {MODEL_NAME}, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

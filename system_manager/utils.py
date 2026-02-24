@@ -31,7 +31,7 @@ class SystemManager:
             if str(company_id) not in company_ids:
                 raise ValidationError("You do not have access to this company")
         except Exception as e:
-            raise ValidationError(f"Error Occured in checking company permission, {str(e)}")
+            raise 
 
     @staticmethod
     def _check_user_location_permission(user_locations,location_id):
@@ -40,4 +40,4 @@ class SystemManager:
             if str(location_id) not in location_ids:
                 raise ValidationError("You do not have access to this location")
         except Exception as e:
-            raise ValidationError(f"Error Occured in checking location permission, {str(e)}")
+            raise 
