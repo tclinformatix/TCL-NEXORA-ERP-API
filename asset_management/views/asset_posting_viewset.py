@@ -11,6 +11,7 @@ from accounting.models import Account
 
 from ..services.asset_posting_service import AssetPostingService
 from ..models import Asset, AssetFuelLog, AssetWorkOrder, AssetStatus
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +33,7 @@ def _get_account(account_id):
 
 
 def _get_user_company(request):
-    from accounting.utility_funcs.utils import AccountingUtils
-    company = AccountingUtils(request).get_user_company()[0]
+    company = UserAccessServiceUtils(request).get_user_company()[0]
     if not company:
         raise ValidationError("No company found for this user.")
     return company

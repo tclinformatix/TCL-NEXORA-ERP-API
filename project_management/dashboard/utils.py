@@ -30,10 +30,8 @@ class DashboardUtils:
         """Get the user's company from request"""
         try:
             company = self.user_access_service_utils.get_user_company()[0]
-            if not company_id:
+            if not company:
                 raise ValidationError("User company not found.")
-            
-            company = CompanyModelSnapShot.objects.get(reference_id=company_id, health='active')
             return company
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
