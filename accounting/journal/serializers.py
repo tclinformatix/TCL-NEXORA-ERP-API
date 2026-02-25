@@ -5,6 +5,7 @@ from snapshot.models import EmployeeModelSnapshot
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 from django.utils.timezone import localtime
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from .util_funcs.journal_entry_utils import JournalEntryUtils
 
 ################################## JournalLine Create Serializer ############################################
 class JournalSerializer(serializers.ModelSerializer):
@@ -246,21 +247,31 @@ class JournalEntryListSerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     line_count = serializers.SerializerMethodField()
-    signatory_details = serializers.SerializerMethodField()
+    can_be_resubmitted = serializers.SerializerMethodField()
+    total_debit = serializers.SerializerMethodField()
+    total_credit = serializers.SerializerMethodField()
 
     class Meta:
         model = JournalEntry
         fields = [
             'id', 'company', 'journal', 'journal_code', 'journal_name',
             'date', 'period', 'period_name','doc_no', 'status','currency_code',
-            'line_count','signatory_details'
+            'line_count','total_debit','total_credit','can_be_resubmitted'
         ]
 
     def get_line_count(self, obj):
         return obj.lines.count()
 
-    def get_signatory_details(self, obj):
-        return ERPSignatoryApprovalUtils.get_signatory_details(obj)
+    def get_can_be_resubmitted(self,obj):
+        request = self.context.get('request')
+        journal_entry_utils = JournalEntryUtils(request)
+        return journal_entry_utils.can_resubmit_journal(obj)[0]
+
+    def get_total_debit(self, obj):
+        return sum(line.debit for line in obj.lines.all())
+
+    def get_total_credit(self, obj):
+        return sum(line.credit for line in obj.lines.all())
     
 
 class JournalEntrySerializer(serializers.ModelSerializer):

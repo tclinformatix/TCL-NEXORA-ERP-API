@@ -1,0 +1,135 @@
+import logging
+from django.core.exceptions import ValidationError
+from rest_framework import viewsets, status
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from authentication.permissions import IsAuthenticated
+from system_manager.error_flattener import flatten_error
+from ..utils.asset_field_requirement_utils import AssetFieldRequirementUtils
+
+logger = logging.getLogger(__name__)
+
+class AssetFieldRequirementViewSet(viewsets.ViewSet):
+    """
+    Field requirement endpoints — nested under /category/{category_pk}/field-requirement/...
+
+    Controls which fields are REQUIRED / OPTIONAL / HIDDEN when creating assets
+    of a given category or sub-category. Resolution: sub-category → category → OPTIONAL.
+    """
+    def _utils(self, request):
+        return AssetFieldRequirementUtils(request)
+
+    # GET /asset-management/category/{category_pk}/field-requirement/list/
+    @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
+    def list_requirements(self, request, category_pk=None):
+        """
+        Query params (optional):
+          - sub_category: <id>  — filter rules for a specific sub-category
+                                  (omit to see category-level rules only)
+        """
+        try:
+            data = self._utils(request).list_requirements()
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error listing field requirements for category {category_pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # POST /asset-management/category/{category_pk}/field-requirement/set/
+    @action(detail=False, methods=["POST"], url_path="set", permission_classes=[IsAuthenticated])
+    def set_requirement(self, request, category_pk=None):
+        """
+        Set (create or update) a single field requirement rule.
+
+        Body:
+          - field_name (required):   one of AssetField values
+                                     e.g. "serial_no", "registration_no", "land_area"
+          - requirement (required):  REQUIRED | OPTIONAL | HIDDEN
+          - sub_category (optional): id — if omitted, sets at category level
+
+        Idempotent — calling with the same field_name updates it.
+        """
+        try:
+            request._category_pk = category_pk  # utils reads this first
+            data = self._utils(request).create_requirement()
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error setting field requirement for category {category_pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    # POST /asset-management/category/{category_pk}/field-requirement/bulk-set/
+    @action(detail=False, methods=["POST"], url_path="bulk-set", permission_classes=[IsAuthenticated])
+    def bulk_set(self, request, category_pk=None):
+        """
+        Set multiple field requirements at once.
+
+        Body:
+          {
+            "sub_category": <id> | null,
+            "fields": [
+              {"field_name": "serial_no",        "requirement": "REQUIRED"},
+              {"field_name": "registration_no",  "requirement": "REQUIRED"},
+              {"field_name": "land_area",        "requirement": "HIDDEN"}
+            ]
+          }
+
+        Idempotent — safe to call multiple times to reconfigure.
+        """
+        try:
+            request._category_pk = category_pk  # utils reads this first
+            data = self._utils(request).bulk_set_requirements()
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error bulk-setting field requirements for category {category_pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # DELETE /asset-management/category/{category_pk}/field-requirement/{pk}/delete/
+    @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
+    def delete_requirement(self, request, category_pk=None, pk=None):
+        """Removes the rule — field reverts to OPTIONAL (implicit default)."""
+        try:
+            self._utils(request).delete_requirement(pk)
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error deleting field requirement {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # GET /asset-management/category/{category_pk}/field-requirement/schema/
+    @action(detail=False, methods=["GET"], url_path="schema", permission_classes=[IsAuthenticated])
+    def get_schema(self, request, category_pk=None):
+        """
+        Returns the FULLY RESOLVED field schema for a category/sub-category pair.
+        Every AssetField is present with its resolved requirement level.
+
+        Query params (optional):
+          - sub_category_id: <id>  — include sub-category overrides
+
+        Response — sorted list of all fields:
+        [
+          {"field_name": "serial_no",    "field_label": "Serial Number", "requirement": "REQUIRED"},
+          {"field_name": "land_area",    "field_label": "Land Area",     "requirement": "HIDDEN"},
+          {"field_name": "ip_address",   "field_label": "IP Address",    "requirement": "OPTIONAL"},
+          ...
+        ]
+
+        The frontend uses this to dynamically render the asset creation/edit form:
+          - REQUIRED → shown with asterisk, save blocked if empty
+          - OPTIONAL → shown normally
+          - HIDDEN   → not rendered at all
+        """
+        try:
+            data = self._utils(request).get_schema()
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching field schema for category {category_pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
