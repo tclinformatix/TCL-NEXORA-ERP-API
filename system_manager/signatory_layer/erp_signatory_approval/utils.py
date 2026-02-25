@@ -10,6 +10,7 @@ from django.db import DatabaseError
 from ..models import ERPSignatoryApproval, ERPSignatoryEngine
 from ...utils import SystemManager
 from django.utils.timezone import localtime
+from django.db.models import Q
 import logging
 logger = logging.getLogger(__name__)
 
@@ -99,26 +100,52 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
-    def fetch_approvals_for_employee_based_on_status(self,status,filters=None,):
+    def fetch_approvals_for_employee_based_on_status(self,status,task_content_type):
         """Fetch approvals where employee is an approver"""
         try:
+            if not task_content_type:
+                raise ValidationError("Task Content Type ID is required")
+            
             employee = self.request.user.employee_id
             
-            queryset = ERPSignatoryApproval.objects.select_related(
-                'layer', 'action_by'
+            employee_approvals = ERPSignatoryApproval.objects.select_related(
+                'layer', 'action_by','layer__engine'
             ).prefetch_related('role_approvers').filter(
                 role_approvers=employee,
-            )
+                task_content_type_id = task_content_type
+            ).order_by(-'pk')
+
+            has_override = employee_approvals.filter(
+                layer__can_override=True,
+                layer__engine__allow_roles_to_override=True,
+            ).exists()
+
+            if has_override:
+                task_ids_with_sequences = employee_approvals.values_list(
+                    'task_object_id', 'sequence'
+                )
+                override_filter = Q()
+                for task_object_id, sequence in task_ids_with_sequences:
+                    override_filter |= Q(
+                        task_object_id=task_object_id,
+                        sequence__lt=sequence,
+                    )
+                lower_approvals = ERPSignatoryApproval.objects.filter(
+                    task_content_type_id=task_content_type,
+                ).filter(override_filter) if override_filter else ERPSignatoryApproval.objects.none()
+
+                queryset = (employee_approvals | lower_approvals).distinct()
+            else:
+                queryset = employee_approvals
 
             if status != 'All':
                 queryset = queryset.filter(status=status)
+
             
-            if filters:
-                if filters.get('task_content_type'):
-                    queryset = queryset.filter(task_content_type_id=filters['task_content_type'])
-                
+            queryset = queryset.select_related(
+                'layer', 'action_by', 'layer__engine'
+            ).prefetch_related('role_approvers').order_by('-created_at')
             
-            queryset = queryset.order_by('-created_at')
             serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
             return serializer.data
         except Exception:
