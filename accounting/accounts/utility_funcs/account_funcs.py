@@ -7,7 +7,6 @@ from accounting.models import CompanyAccountingConfig,Account
 from snapshot.models import LocationModelSnapshot
 from django.forms import ValidationError
 from audit.mixins import AuditLogMixin
-from ...utility_funcs.utils import AccountingUtils
 from ...serializers import (
     AccountListSerializer,
     AccountDetailSerializer,
@@ -18,6 +17,7 @@ from snapshot.serializers import (CompanyModelSnapshotSerializer,
 )
 from audit.utils import _format_field_name,_format_change_display
 from django.utils.timezone import localtime
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger = logging.getLogger(__name__)
 
@@ -27,13 +27,13 @@ class AccountUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-        self.accounting_utils = AccountingUtils(request)
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     def utility_informations(self):
         """Helper functions to fetch utility informations"""
         informations = {}
         try:
-            all_companies = self.accounting_utils.get_user_company()[1]
+            all_companies = self.user_access_service_utils.get_user_company()[1]
             all_account_types = list(map(lambda x: x[1], Account.ACCOUNT_TYPES))
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['account_types'] = all_account_types
@@ -69,7 +69,7 @@ class AccountUtils:
             
             data = {}
             if entity_type in ['LOCATION', 'Location/Branch']:
-                entity = self.accounting_utils.get_user_location()[1]
+                entity = self.user_access_service_utils.get_user_location()[1]
                 data  =  self.get_structured_hierarcy(entity,'LOCATION')
             elif entity_type in ['SISTER_CONCERN', 'Sister Concern']:
                 pass
@@ -153,7 +153,7 @@ class AccountUtils:
     def get_accounts(self, filters=None):
         """Get all accounts for user's company with optional filters"""
         try:
-            user_companies = self.accounting_utils.get_user_company()[1]
+            user_companies = self.user_access_service_utils.get_user_company()[1]
             if user_companies:
                 queryset = self.get_queryset().filter(company__in=user_companies)
             
@@ -207,7 +207,7 @@ class AccountUtils:
     def create_account(self,request):
         """Create new account"""
         try:
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             
@@ -265,7 +265,7 @@ class AccountUtils:
     def update_account(self, pk,request):
         """Update existing account"""
         try:
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
@@ -350,7 +350,7 @@ class AccountUtils:
         """Delete account with safety checks"""
         with transaction.atomic():
             try:
-                user_company = self.accounting_utils.get_user_company()[0]
+                user_company = self.user_access_service_utils.get_user_company()[0]
                 if not user_company:
                     raise DRFValidationError("User company context is required")
                 instance = self.get_queryset().get(pk=pk, company=user_company)
@@ -387,7 +387,7 @@ class AccountUtils:
     def get_account_hierarchy(self, pk):
         """Get account with full hierarchy path"""
         try:
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
@@ -417,7 +417,7 @@ class AccountUtils:
     def get_account_descendants(self, pk):
         """Get all descendants of an account"""
         try:
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             instance = self.get_queryset().get(pk=pk, company=user_company)
@@ -441,7 +441,7 @@ class AccountUtils:
     def get_account_tree(self, filters=None):
         """Get complete chart of accounts tree structure"""
         try:
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             
@@ -479,7 +479,7 @@ class AccountUtils:
     def get_account_tree_detailed(self, filters=None):
         """Get complete chart of accounts tree with detailed information"""
         try:
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             
@@ -645,7 +645,7 @@ class AccountUtils:
     def get_mother_coa_accounts(self):
         """Get all mother COA accounts"""
         try:
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             
@@ -665,7 +665,7 @@ class AccountUtils:
     def get_coa_by_entity(self, entity_type, entity_id):
         """Get all accounts for a specific entity"""
         try:
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             

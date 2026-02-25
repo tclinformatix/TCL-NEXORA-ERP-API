@@ -8,7 +8,7 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryApproval, ERPSignatoryEngine
-from ...utils import SystemManager
+from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
 from django.db.models import Q
 import logging

@@ -15,20 +15,20 @@ from snapshot.serializers import CompanyModelSnapshotSerializer
 from accounting.serializers import (FiscalPeriodSerializer,CurrencyListSerializer)
 from snapshot.models import (CompanyModelSnapShot,EmployeeModelSnapshot)
 from ..serializers import *
-from ...utility_funcs.utils import AccountingUtils
 from audit.mixins import AuditLogMixin
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from system_manager.signatory_layer.models import (ERPSignatoryEngine,ERPSignatoryApproval)
-from system_manager.utils import SystemManager
+from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
 from ..posting_engine import PostingEngine
 from django.utils.timezone import localtime, now
-from system_manager.utils import Pagination
+from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Q
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -42,9 +42,9 @@ class JournalEntryUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-        self.accounting_utils = AccountingUtils(request)
-        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
+        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
         self.posting_engine = PostingEngine()
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     @property
     def user_handler(self):
@@ -56,7 +56,7 @@ class JournalEntryUtils:
         informations = {}
         try:
             all_statuses = list(map(lambda x:x[1],JournalEntry.STATUS))
-            all_company = self.accounting_utils.get_user_company()[1]
+            all_company = self.user_access_service_utils.get_user_company()[1]
             informations['journal_entry_statuses'] = all_statuses
             informations['companies'] = CompanyModelSnapshotSerializer(all_company,many=True).data
             informations['company_journals'] = self.get_journal()
@@ -115,7 +115,7 @@ class JournalEntryUtils:
         return {}
 
     def _get_company(self):
-        company = self.accounting_utils.get_user_company()[0]
+        company = self.user_access_service_utils.get_user_company()[0]
         if not company:
             raise ValidationError("User company not found.")
         return company
@@ -187,7 +187,7 @@ class JournalEntryUtils:
         if not isinstance(tx_year, int) or tx_year < 1900 or tx_year > 9999:
             raise ValidationError("Invalid tx_year. Provide a 4-digit year (e.g., 2025).")
 
-        user_company = self.accounting_utils.get_user_company()[0]
+        user_company = self.user_access_service_utils.get_user_company()[0]
         if not user_company:
             raise ValidationError("User company not found.")
         
@@ -276,7 +276,7 @@ class JournalEntryUtils:
         if not company_id:
             raise ValidationError("Company ID is required")
         
-        user_companies=self.accounting_utils.get_user_company()[1]
+        user_companies=self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,company_id)
         qs = self.get_queryset().filter(company__id=company_id)
 

@@ -229,9 +229,8 @@ class TestJournalEntryViewset(TestBaseDatabase):
         )
         
         # ==================== MOCKS ====================
-        # Mock AccountingUtils to return company_01
         self.company_patcher = patch(
-            'accounting.utility_funcs.utils.AccountingUtils.get_user_company'
+            'system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company'
         )
         self.mock_get_company = self.company_patcher.start()
         self.mock_get_company.return_value = self.company_01

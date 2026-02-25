@@ -10,9 +10,9 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryEngine
 from django.contrib.contenttypes.models import ContentType
-from ..utils.utils import ERPSignatoryUtils
 from django.utils.timezone import localtime
-from system_manager.utils import SystemManager
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 import logging
 logger = logging.getLogger(__name__)
 
@@ -31,8 +31,8 @@ class ERPSignatoryEngineUtils:
         return UserHandler(self.request)
     
     @property
-    def erp_signatory_common_util(self):
-        return ERPSignatoryUtils(self.request)
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
 
     def _get_user_data(self):
@@ -61,7 +61,7 @@ class ERPSignatoryEngineUtils:
             for content in all_content_types:
                 contents.append({'id':content.id,'model_name':content.model})
 
-            all_companies = self.erp_signatory_common_util.get_user_company()[1]
+            all_companies = self.user_access_service_utils.get_user_company()[1]
             companies = CompanyModelSnapshotSerializer(all_companies,many=True).data
             
 
@@ -83,14 +83,14 @@ class ERPSignatoryEngineUtils:
 
             location_id = self.request.query_params.get('location_id',None)
             
-            user_companies = self.erp_signatory_common_util.get_user_company()[1]
+            user_companies = self.user_access_service_utils.get_user_company()[1]
             SystemManager._check_user_company_permission(user_companies,company_id)
             
             queryset = ERPSignatoryEngine.objects.select_related('company','location').filter(
                 company__id=company_id
             )
             if location_id:
-                user_locations = self.erp_signatory_common_util.get_user_location()[1]
+                user_locations = self.user_access_service_utils.get_user_location()[1]
                 SystemManager._check_user_company_permission(user_locations,location_id)
                 queryset = queryset.filter(location__id=location_id)
             

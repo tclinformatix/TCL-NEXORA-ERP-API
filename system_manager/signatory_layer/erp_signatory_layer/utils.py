@@ -10,9 +10,9 @@ from audit.utils import _format_field_name, _format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryEngine, ERPSignatoryLayer, ERPSignatoryApproval
 from django.utils.timezone import localtime
-from ..utils.utils import ERPSignatoryUtils
 from system_manager.signatory_layer.models import ERPSignatoryLayer
 from system_manager.serializers.signatory_layer.erp_signatory_engine_serializer import ERPSignatoryEngineListSerializer
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 import logging
 logger = logging.getLogger(__name__)
 
@@ -32,14 +32,14 @@ class ERPSignatoryLayerUtils:
         return UserHandler(self.request)
 
     @property
-    def erp_signatory_common_utils(self):
-        return ERPSignatoryUtils(self.request)
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def utils(self):
         try:
             information = {}
 
-            company = self.erp_signatory_common_utils.get_user_company()[1]
+            company = self.user_access_service_utils.get_user_company()[1]
             company_id = self.request.query_params.get('company_id')
 
             if company_id:

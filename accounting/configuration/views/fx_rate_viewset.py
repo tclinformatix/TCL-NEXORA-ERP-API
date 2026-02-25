@@ -6,7 +6,6 @@ from django.db import DatabaseError, IntegrityError
 
 from ...models import FxRate
 from ..utility_funcs.fx_rate_funcs import FxRateUtils
-from ...utility_funcs.utils import AccountingUtils
 from authentication.permissions import (
     IsAuthenticated
 )
@@ -21,9 +20,6 @@ class FxRateViewset(viewsets.ViewSet):
     @property
     def fx_rate_funcs(self):
         return FxRateUtils(self.request)
-    @property
-    def accounting_utils(self):
-        return AccountingUtils(self.request)
     
     @action(detail=False,methods=['GET'],url_path='get-fxrates',permission_classes=[IsAuthenticated])
     def get_fx_rates(self,request):

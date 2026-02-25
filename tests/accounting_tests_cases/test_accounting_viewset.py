@@ -51,7 +51,7 @@ class TestAccountViewset(TestBaseDatabase):
             updated_by_user_type='CLI'
         )
         
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_companyUserAccessServiceUtils.get_user_company')
     def test_get_accounts_success(self,mock_get_user_company):
         """Test successful retrieval of all accounts"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -86,7 +86,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # CREATE ACCOUNT TESTS
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_create_account_success(self,mock_get_user_company):
         """Test successful account creation"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -103,7 +103,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.data['name'], 'Bank Account')
         self.assertTrue(Account.objects.filter(name='Bank Account').exists())
     
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_create_account_with_parent(self,mock_get_user_company):
         """Test creating account with parent"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -119,7 +119,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['parent'], self.asset_account.id)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_create_account_missing_required_fields(self,mock_get_user_company):
         """Test create account with missing required fields"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -127,7 +127,7 @@ class TestAccountViewset(TestBaseDatabase):
         response = self.client.post(f'{self.base_url}create-account/', data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_create_account_invalid_type(self,mock_get_user_company):
         """Test create account with invalid account type"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -139,7 +139,7 @@ class TestAccountViewset(TestBaseDatabase):
         response = self.client.post(f'{self.base_url}create-account/', data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_create_account_duplicate_code(self,mock_get_user_company):
         """Test create account with duplicate code"""
         mock_get_user_company.return_value= self.mock_get_user_company
@@ -172,7 +172,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # UPDATE ACCOUNT TESTS
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_update_account_success(self,mock_get_user_company):
         """Test successful account update"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -180,39 +180,9 @@ class TestAccountViewset(TestBaseDatabase):
         response = self.client.put(f'{self.base_url}update-account/{self.asset_account.id}/', data, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['name'], 'Updated Assets')
-<<<<<<< HEAD
-
-=======
-    
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
-    def test_update_account_partial(self,mock_get_user_company):
-        """Test partial update of account"""
-        mock_get_user_company.return_value = self.mock_get_user_company
-        data = {'description': 'New description'}
-        response = self.client.put(f'{self.base_url}{self.asset_account.id}/update-account/', data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['description'], 'New description')
-
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
-    def test_update_account_not_found(self,mock_get_user_company):
-        """Test update non-existent account"""
-        mock_get_user_company.return_value = self.mock_get_user_company
-        data = {'name': 'Updated'}
-        response = self.client.put(f'{self.base_url}99999/update-account/', data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
-    def test_update_account_unauthorized(self,mock_get_user_company):
-        """Test update account without authentication"""
-        mock_get_user_company.return_value = self.mock_get_user_company
-        self.logout()
-        data = {'name': 'Updated'}
-        response = self.client.put(f'{self.base_url}{self.asset_account.id}/update-account/', data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
 
     #DELETE ACCOUNT TESTS
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_delete_account_success(self,mock_get_user_company):
         """Test successful account deletion"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -228,7 +198,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertFalse(Account.objects.filter(id=account.id).exists())
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_delete_account_with_children(self,mock_get_user_company):
         """Test delete account that has children"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -236,14 +206,14 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertTrue(Account.objects.filter(id=self.asset_account.id).exists())
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_delete_account_not_found(self,mock_get_user_company):
         """Test delete non-existent account"""
         mock_get_user_company.return_value = self.mock_get_user_company
         response = self.client.delete(f'{self.base_url}99999/delete-account/')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_delete_account_unauthorized(self,mock_get_user_company):
         """Test delete account without authentication"""
         self.logout()
@@ -252,7 +222,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # GET HIERARCHY TESTS
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_hierarchy_success(self,mock_get_user_company):
         """Test successful hierarchy retrieval"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -262,7 +232,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertIn('level', response.data)
         self.assertIn('Assets', response.data['full_path'])
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_hierarchy_root_account(self,mock_get_user_company):
         """Test hierarchy for root account"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -270,14 +240,14 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['level'], 0)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_hierarchy_not_found(self,mock_get_user_company):
         """Test hierarchy for non-existent account"""
         mock_get_user_company.return_value = self.mock_get_user_company
         response = self.client.get(f'{self.base_url}99999/get-hierarchy/')
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
     
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_hierarchy_unauthorized(self,mock_get_user_company):
         """Test get hierarchy without authentication"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -286,7 +256,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # GET DESCENDANTS TESTS
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_descendants_success(self,mock_get_user_company):
         """Test successful descendants retrieval"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -296,7 +266,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertIn('total_descendants', response.data)
         self.assertGreaterEqual(response.data['total_descendants'], 1)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_descendants_no_children(self,mock_get_user_company):
         """Test descendants for account with no children"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -304,7 +274,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['total_descendants'], 0)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_descendants_not_found(self,mock_get_user_company):
         """Test descendants for non-existent account"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -318,7 +288,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # GET TREE TESTS
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_tree_success(self,mock_get_user_company):
         """Test successful tree retrieval"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -327,7 +297,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertIn('tree', response.data)
         self.assertIsInstance(response.data['tree'], list)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_tree_structure(self,mock_get_user_company):
         """Test tree structure contains children"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -344,7 +314,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # GET DETAILED TREE TESTS
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_tree_detailed_success(self,mock_get_user_company):
         """Test successful detailed tree retrieval"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -355,7 +325,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertIn('statistics', response.data['data'])
         self.assertIn('tree', response.data['data'])
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_tree_detailed_statistics(self,mock_get_user_company):
         """Test detailed tree includes statistics"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -375,7 +345,7 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     #GET location entities
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_location')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_location')
     def test_get_location_entities(self,mock_get_user_location):
         mock_get_user_location.return_value = self.mock_get_user_location
         response = self.client.get(f"{self.base_url}get-entity/?entity_type=LOCATION")

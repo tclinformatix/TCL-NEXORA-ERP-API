@@ -10,14 +10,14 @@ from audit.models import CRUDLog
 from audit.mixins import AuditLogMixin
 from snapshot.models import CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotSerializer
-from ...utility_funcs.utils import AccountingUtils
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger = logging.getLogger(__name__)
 
 class CurrencyUtils:
     def __init__(self, request):
         self.request = request
-        self.accounting_utils = AccountingUtils(request)
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     queryset = Currency.objects.all().select_related('company')
     audit_logger = AuditLogMixin()
@@ -25,7 +25,7 @@ class CurrencyUtils:
     def utility_informations(self):
         informations={}
         try:
-            companies= self.accounting_utils.get_user_company()[1]
+            companies= self.user_access_service_utils.get_user_company()[1]
             informations['companies']=CompanyModelSnapshotSerializer(companies,many=True).data
             return informations
         except Exception as e:
@@ -34,7 +34,7 @@ class CurrencyUtils:
 
     def get_all_currencies(self):
         try:
-            user_companies = self.accounting_utils.get_user_company()[1]
+            user_companies = self.user_access_service_utils.get_user_company()[1]
             if user_companies:
                 queryset = self.queryset.filter(company__in=user_companies)
             
