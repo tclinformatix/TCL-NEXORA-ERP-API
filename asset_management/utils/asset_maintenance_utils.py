@@ -189,7 +189,6 @@ class AssetWorkOrderUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-        self.user_data=UserData(request=self.request)
 
     def _get_user_company(self):
         return self.user_data._get_user_company()
