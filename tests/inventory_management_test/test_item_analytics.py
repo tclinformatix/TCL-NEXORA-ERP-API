@@ -475,7 +475,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
         # ====================================================================
         # Mock Company Context
         # ====================================================================
-        self.company_patcher = patch('accounting.utility_funcs.utils.AccountingUtils.get_user_company')
+        self.company_patcher = patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
         self.mock_company = self.company_patcher.start()
         self.mock_company.return_value = self.mock_get_user_company
 

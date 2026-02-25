@@ -8,13 +8,15 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
-from system_manager.utils import SystemManager
+from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine,ERPSignatoryApproval
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from ..models import BOQBudgetVersion,BOQBudgetingLine
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
+from django.utils.timezone import localtime
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -34,12 +36,15 @@ class BOQBudgetingHeaderUtils:
     def user_handler(self):
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_user_company(self):
         """Get the user's company from request"""
         try:
-            user_data = self.user_handler.prepare_user_data(user=self.request.user)
-            company = user_data.get('user_company')
+            company = self.user_access_service_utils.get_user_company[0]
             if not company:
                 raise ValidationError("User company not found.")
             return company
@@ -440,7 +445,7 @@ class BOQBudgetingHeaderUtils:
                 # format each history entry
                 entry={
                     "id":str(log_entry.id),
-                    "timestamp":log_entry.timestamp.isoformat(),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
                     "action":log_entry.action,
                     "action_type":log_entry.get_action_display(),
                     "performed_by":log_entry.user_display_name,
@@ -502,13 +507,13 @@ class BOQBudgetingHeaderUtils:
             
             # Add creation info if available
             if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
             
             # Add last modification info if available
             if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             

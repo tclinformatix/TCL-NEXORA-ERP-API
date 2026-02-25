@@ -5,7 +5,6 @@ import logging
 
 from accounting.models import Account, CompanyAccountingConfig
 from audit.mixins import AuditLogMixin
-from ...utility_funcs.utils import AccountingUtils
 from snapshot.serializers import CompanyModelSnapshotSerializer
 from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,
                             FiscalYearSerializer)
@@ -13,6 +12,7 @@ from ..utility_funcs.fiscal_year_funcs import FiscalYearUtils
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from rest_framework.exceptions import ValidationError
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger = logging.getLogger(__name__)
 
@@ -22,14 +22,14 @@ class CompanyAccountingConfigUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-        self.accounting_utils = AccountingUtils(request)
         self.fiscal_year_utils = FiscalYearUtils(request)
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     def utility_informations(self):
         """Helper functions to fetch utility informations"""
         informations = {}
         try:
-            all_companies = self.accounting_utils.get_user_company()[1]
+            all_companies = self.user_access_service_utils.get_user_company()[1]
             fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years()
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['fiscal_years'] = fiscal_years_data
@@ -76,7 +76,7 @@ class CompanyAccountingConfigUtils:
     def get_configs(self):
         """Get all configs for user's company"""
         try:
-            user_companies = self.accounting_utils.get_user_company()[1]      
+            user_companies = self.user_access_service_utils.get_user_company()[1]      
             if user_companies:
                 queryset = self.get_queryset().filter(company__in=user_companies)
             

@@ -12,6 +12,7 @@ from ..serializers import (
     ItemSubCategoryListSerializer, ItemSubCategoryCreateSerializer, ItemSubCategoryUpdateSerializer,
     ItemListSerializer, ItemDetailSerializer, ItemCreateSerializer, ItemUpdateSerializer
 )
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ class InventoryUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_access_service_utils = UserAccessServiceUtils(request)
     
     @property
     def user_handler(self):
@@ -29,9 +31,7 @@ class InventoryUtils:
     
     def _get_company(self):
         """Get user's company from request"""
-        from accounting.utility_funcs.utils import AccountingUtils
-        accounting_utils = AccountingUtils(self.request)
-        company = accounting_utils.get_user_company()[0]
+        company = self.user_access_service_utils.get_user_company()[0]
         if not company:
             raise ValidationError("User company not found.")
         return company

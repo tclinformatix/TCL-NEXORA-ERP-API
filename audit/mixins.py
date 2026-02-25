@@ -32,7 +32,7 @@ class AuditLogMixin:
         try:
             from audit.models import CRUDLog
             from audit.utils import UserTypeHandler
-            from system_manager.utils import PrivateUserData
+            from system_manager.utils.private_user_data_utils import PrivateUserData
             
             # Get user from request - enhanced to handle HRM authentication
             user = self._get_user_from_request(request)

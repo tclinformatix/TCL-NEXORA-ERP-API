@@ -11,6 +11,7 @@ from ..serializers.supplier_serializers import (
     SupplierUpdateSerializer,
 )
 from audit.mixins import AuditLogMixin
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 
@@ -29,11 +30,14 @@ class SupplierUtils:
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
 
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
     def _get_user_company(self):
         """Get the user's company from request"""
         try:
-            user_data = self.user_handler.prepare_user_data(user=self.request.user)
-            company = user_data.get('user_company')
+            company = self.user_access_service_utils.get_user_company()[0]
             if not company:
                 raise ValidationError("User company not found.")
             return company

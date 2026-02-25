@@ -56,15 +56,26 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error getting next doc no with journal {journal},{message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=False, methods=['GET'], url_path='fetch-entries', permission_classes=[IsAuthenticated])
-    def fetch_entries(self, request):
+    @action(detail=False, methods=['GET'], url_path='fetch-journal-entries', permission_classes=[IsAuthenticated])
+    def fetch_journal_entries(self, request):
         """Fetch journal entries for the user's company (optionally filter by status/journal/date)"""
         try:
-            data = self.journal_entry_utils.get_entries()
+            data = self.journal_entry_utils.get_journal_entries()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Unexpected error while fetching journal entries: {str(e)}", exc_info=True)
             return Response({'error': f"Unexpected error occurred while fetching journal entries: {str(e)}"},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=True, methods=['GET'], url_path='fetch-journal-entry', permission_classes=[IsAuthenticated])
+    def fetch_journal_entry(self, request, pk=None):
+        """Fetch a journal entry"""
+        try:
+            data = self.journal_entry_utils.get_journal_entry(pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Unexpected error while fetching journal entry with pk {pk}: {str(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error occurred while fetching journal entry with pk {pk}: {str(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @action(detail=False, methods=['POST'], url_path='create-journal-entry', permission_classes=[IsAuthenticated])
@@ -198,7 +209,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='fetch-journal-entry-history',permission_classes=[IsAuthenticated])
     def fetch_journal_entry_history(self,request,pk):
         try:
-            history = self.journal_entry_utils.get_journal_entry_history(request=request,pk=pk)
+            history = self.journal_entry_utils.get_journal_entry_history(pk=pk)
             return Response(history, status=STATUS.HTTP_200_OK)
         except JournalEntry.DoesNotExist:
             logger.warning(f"Journal Entry with ID {pk} does not exist.")
@@ -426,7 +437,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             submitted,message=self.journal_entry_utils.submit_journal(entry=journal_entry)
             if submitted:
                 return Response(
-                    message,status=STATUS.HTTP_200_OK
+                    {'messsage':message},status=STATUS.HTTP_200_OK
                 )
             else:
                 return Response(
@@ -454,7 +465,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 )
             else:
                 return Response(
-                    {'can_resubmit':False,'message':message},status=STATUS.HTTP_400_BAD_REQUEST
+                    {'can_resubmit':False,'message':message},status=STATUS.HTTP_200_OK
                 )
         except JournalEntry.DoesNotExist:
             logger.error(f"Error varifying if journal entry can be resubmitted. Journal entry with {pk} was not found.",exc_info=True)
@@ -474,7 +485,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             resubmitted,message=self.journal_entry_utils.resubmit_journal(entry=journal_entry)
             if resubmitted:
                 return Response(
-                    message,status=STATUS.HTTP_200_OK
+                    {'message':message},status=STATUS.HTTP_200_OK
                 )
             else:
                 return Response(

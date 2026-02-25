@@ -106,22 +106,18 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
         """Fetch all approvals for current employee"""
         try:
             _status = request.query_params.get('status','All')
-            filters = {
-                'task_content_type': request.query_params.get('task_content_type_id'),
-            }
-            filters = {k: v for k, v in filters.items() if v}
-            
-            data = self.approval_utils.fetch_approvals_for_employee_based_on_status(_status,filters)
+            task_content_type= request.query_params.get('task_content_type_id')            
+            data = self.approval_utils.fetch_approvals_for_employee_based_on_status(_status,task_content_type)
             return Response(data, status=STATUS.HTTP_200_OK)
         except ValidationError as e:
             return Response(
                 {'error': str(e)},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Unexpected error while fetching pending {MODEL_NAME}", exc_info=True)
+        except Exception as e:
+            logger.error(f"Unexpected error while fetching pending {MODEL_NAME}, {str(e)}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while fetching pending {MODEL_NAME}"},
+                {'error': f"Unexpected error occurred while fetching pending {MODEL_NAME}, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         

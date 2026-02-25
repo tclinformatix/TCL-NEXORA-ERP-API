@@ -5,7 +5,7 @@ import logging
 
 from audit.mixins import AuditLogMixin
 from ..utility_funcs.account_funcs import AccountUtils
-from ...utility_funcs.utils import AccountingUtils
+
 from ...models import CompanyAccountingConfig,Account
 
 logger = logging.getLogger(__name__)
@@ -16,7 +16,6 @@ class COASyncUtils:
     
     def __init__(self, request=None):
         self.request = request
-        self.accounting_utils = AccountingUtils(request) if request else None
     
     @transaction.atomic
     def create_coa_for_new_entity(

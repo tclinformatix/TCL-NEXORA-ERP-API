@@ -1,6 +1,7 @@
 from django.contrib.contenttypes.models import ContentType
 from .models import CRUDLog
 from collections import defaultdict
+from django.utils.timezone import localtime
 
 class UserTypeHandler:
     """
@@ -395,7 +396,7 @@ def get_model_class_history(model_class, start_date=None, end_date=None):
     affected_instances = set()
     
     for log_entry in queryset:
-        timestamp = log_entry.timestamp
+        timestamp = localtime(log_entry.timestamp)
         
         # Track affected instance
         affected_instances.add(log_entry.object_id)

@@ -10,9 +10,9 @@ from authentication.permissions import IsAuthenticated
 from ..utility_funcs.account_funcs import AccountUtils
 from ..utility_funcs.coa_sync_funcs import COASyncUtils
 from ...models import Account
-from ...utility_funcs.utils import AccountingUtils
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 import logging
 
 logger = logging.getLogger(__name__)
@@ -23,10 +23,10 @@ class AccountViewSet(viewsets.ViewSet):
     @property
     def account_utils(self):
         return AccountUtils(self.request)
-    
+
     @property
-    def accounting_utils(self):
-        return AccountingUtils(self.request)
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
     
     @action(detail=False, methods=['GET'], url_path='get-entity', permission_classes=[IsAuthenticated])
     def get_entity(self, request):
@@ -525,7 +525,7 @@ class AccountViewSet(viewsets.ViewSet):
             user_type = getattr(user, 'user_type', 'DJANGO_AUTH')
             display_name = getattr(user, 'get_full_name', lambda: user.username)() if hasattr(user, 'get_full_name') else user.username
             
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             
@@ -591,7 +591,7 @@ class AccountViewSet(viewsets.ViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             entity_instance = self._get_entity_instance(entity_type, entity_id)
@@ -660,7 +660,7 @@ class AccountViewSet(viewsets.ViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
-            user_company = self.accounting_utils.get_user_company()[0]
+            user_company = self.user_access_service_utils.get_user_company()[0]
             if not user_company:
                 raise DRFValidationError("User company context is required")
             

@@ -15,17 +15,20 @@ from snapshot.serializers import CompanyModelSnapshotSerializer
 from accounting.serializers import (FiscalPeriodSerializer,CurrencyListSerializer)
 from snapshot.models import (CompanyModelSnapShot,EmployeeModelSnapshot)
 from ..serializers import *
-from ...utility_funcs.utils import AccountingUtils
 from audit.mixins import AuditLogMixin
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from system_manager.signatory_layer.models import (ERPSignatoryEngine,ERPSignatoryApproval)
-from system_manager.utils import SystemManager
+from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
 from ..posting_engine import PostingEngine
+from django.utils.timezone import localtime, now
+from system_manager.utils.pagination_utils import Pagination
+from django.db.models import Q
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -39,9 +42,9 @@ class JournalEntryUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-        self.accounting_utils = AccountingUtils(request)
-        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
+        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
         self.posting_engine = PostingEngine()
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     @property
     def user_handler(self):
@@ -53,13 +56,13 @@ class JournalEntryUtils:
         informations = {}
         try:
             all_statuses = list(map(lambda x:x[1],JournalEntry.STATUS))
-            all_company = CompanyModelSnapShot.objects.all()
+            all_company = self.user_access_service_utils.get_user_company()[1]
             informations['journal_entry_statuses'] = all_statuses
             informations['companies'] = CompanyModelSnapshotSerializer(all_company,many=True).data
             informations['company_journals'] = self.get_journal()
             informations['company_fiscal_period'] = self.get_fiscal_year_and_periods()
             informations['company_currency'] = self.get_currency()
-
+            informations['entity_types'] = list(map(lambda x: x[1],CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
@@ -112,7 +115,7 @@ class JournalEntryUtils:
         return {}
 
     def _get_company(self):
-        company = self.accounting_utils.get_user_company()[0]
+        company = self.user_access_service_utils.get_user_company()[0]
         if not company:
             raise ValidationError("User company not found.")
         return company
@@ -184,7 +187,7 @@ class JournalEntryUtils:
         if not isinstance(tx_year, int) or tx_year < 1900 or tx_year > 9999:
             raise ValidationError("Invalid tx_year. Provide a 4-digit year (e.g., 2025).")
 
-        user_company = self.accounting_utils.get_user_company()[0]
+        user_company = self.user_access_service_utils.get_user_company()[0]
         if not user_company:
             raise ValidationError("User company not found.")
         
@@ -234,7 +237,7 @@ class JournalEntryUtils:
                 new_update.save()
                 return True
             else:
-                get_last_draft.last_drafted_at=timezone.now()
+                get_last_draft.last_drafted_at=now()
                 get_last_draft.save()
                 return True
             
@@ -260,21 +263,28 @@ class JournalEntryUtils:
                 new_submission.save()
                 return True
             else:
-                get_last_submission_info.submitted_at=timezone.now()
+                get_last_submission_info.submitted_at=now()
                 get_last_submission_info.save()
                 return True
         except Exception:
             raise
     
-    def get_entries(self):
-        from ..serializers import JournalEntrySerializer
-        company = self._get_company()
-        qs = self.get_queryset().filter(company=company)
+    def get_journal_entries(self):
+        from ..serializers import JournalEntryListSerializer
+
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        
+        user_companies=self.user_access_service_utils.get_user_company()[1]
+        SystemManager._check_user_company_permission(user_companies,company_id)
+        qs = self.get_queryset().filter(company__id=company_id)
 
         # Optional Filters
         status_filter = self.request.query_params.get('status')
         journal_id = self.request.query_params.get('journal')
         date_on = self.request.query_params.get('date')
+        search = self.request.query_params.get('search')
 
         if status_filter:
             qs = qs.filter(status=status_filter)
@@ -286,8 +296,25 @@ class JournalEntryUtils:
                 qs = qs.filter(date=d)
             except Exception:
                 raise ValidationError("Invalid 'date' filter value.")
+        if search:
+            search = search.strip()
+            qs = qs.filter(Q(doc_no__icontains = search)| Q(journal__name__icontains=search))
 
-        return JournalEntrySerializer(qs,many=True).data
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer=JournalEntryListSerializer(page,many=True,context={'request':self.request})
+
+        data = paginator.get_paginated_response(serializer.data)
+
+        return data
+
+    def get_journal_entry(self,pk):
+        from ..serializers import JournalEntrySerializer
+        try:
+            journal_entry = JournalEntry.objects.get(id=pk)
+        except JournalEntry.DoesNotExist:
+            raise
+        return JournalEntrySerializer(journal_entry).data
     
     @transaction.atomic
     def create_draft_entry(self,header_payload:dict,doc_no:str,user_data:dict):
@@ -410,6 +437,8 @@ class JournalEntryUtils:
     def reverse_journal_entry(self,entry:JournalEntry):
         try:
             from ..serializers import JournalEntrySerializer
+            if entry.status.lower() != 'posted':
+                return False, f"Only posted journal entries can be reversed"
             previous_data=JournalEntrySerializer(entry).data
             data = self.request.data
             reversal_date = data.get('reversal_date')
@@ -451,7 +480,7 @@ class JournalEntryUtils:
                 # format each history entry
                 entry={
                     "id":str(log_entry.id),
-                    "timestamp":log_entry.timestamp.isoformat(),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
                     "action":log_entry.action,
                     "action_type":log_entry.get_action_display(),
                     "performed_by":log_entry.user_display_name,
@@ -514,13 +543,13 @@ class JournalEntryUtils:
             
             # Add creation info if available
             if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
             
             # Add last modification info if available
             if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             
@@ -634,7 +663,7 @@ class JournalEntryUtils:
         # Save the instance
         instance = serializer.save()
         # validation
-        self.posting_engine.post_entry(instance.entry)
+        # self.posting_engine.post_entry(instance.entry)
         
         # Log audit action
         self.audit_logger.log_action(

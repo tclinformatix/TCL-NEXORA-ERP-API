@@ -6,7 +6,7 @@ from .models import Supplier
 
 import csv
 from datetime import datetime
-
+from django.utils.timezone import localtime, now
 
 @admin.register(Supplier)
 class SupplierAdmin(admin.ModelAdmin):
@@ -138,7 +138,7 @@ class SupplierAdmin(admin.ModelAdmin):
     def export_as_csv(self, request, queryset):
         """Export selected suppliers as CSV"""
         response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename=suppliers_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        response['Content-Disposition'] = f'attachment; filename=suppliers_{localtime(now()).strftime("%Y%m%d_%H%M%S")}.csv'
 
         writer = csv.writer(response)
         writer.writerow([

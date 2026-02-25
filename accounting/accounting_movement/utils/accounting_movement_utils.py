@@ -1,10 +1,10 @@
 from accounting.serializers import AccountListSerializer
-from accounting.accounts.utility_funcs.account_funcs import AccountingUtils
 from ...models import (Account,JournalEntry)
 from .account_balance_utils import AccountBalanceUtils
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.db.models import Exists, OuterRef
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 
@@ -14,11 +14,11 @@ class AccountingMovementUtils:
 
     def __init__(self,request):
         self.request = request
-        self.accounting_utils = AccountingUtils(request)
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     def fetch_all_accounts_list(self):
         try:
-            user_companies = self.accounting_utils.get_user_company()[1]
+            user_companies = self.user_access_service_utils.get_user_company()[1]
             accounts = Account.objects.filter(company__in=user_companies,is_active=True).annotate(has_children_db=Exists(Account.objects.filter(parent=OuterRef("pk")))).filter(has_children_db=True)
             return AccountListSerializer(accounts,many=True).data
         except Exception as e:

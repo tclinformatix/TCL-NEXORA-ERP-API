@@ -8,8 +8,9 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryApproval, ERPSignatoryEngine
-from ...utils import SystemManager
-
+from ...utils.system_manager_utils import SystemManager
+from django.utils.timezone import localtime
+from django.db.models import Q
 import logging
 logger = logging.getLogger(__name__)
 
@@ -99,26 +100,52 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
-    def fetch_approvals_for_employee_based_on_status(self,status,filters=None,):
+    def fetch_approvals_for_employee_based_on_status(self,status,task_content_type):
         """Fetch approvals where employee is an approver"""
         try:
+            if not task_content_type:
+                raise ValidationError("Task Content Type ID is required")
+            
             employee = self.request.user.employee_id
             
-            queryset = ERPSignatoryApproval.objects.select_related(
-                'layer', 'action_by'
+            employee_approvals = ERPSignatoryApproval.objects.select_related(
+                'layer', 'action_by','layer__engine'
             ).prefetch_related('role_approvers').filter(
                 role_approvers=employee,
-            )
+                task_content_type_id = task_content_type
+            ).order_by(-'pk')
+
+            has_override = employee_approvals.filter(
+                layer__can_override=True,
+                layer__engine__allow_roles_to_override=True,
+            ).exists()
+
+            if has_override:
+                task_ids_with_sequences = employee_approvals.values_list(
+                    'task_object_id', 'sequence'
+                )
+                override_filter = Q()
+                for task_object_id, sequence in task_ids_with_sequences:
+                    override_filter |= Q(
+                        task_object_id=task_object_id,
+                        sequence__lt=sequence,
+                    )
+                lower_approvals = ERPSignatoryApproval.objects.filter(
+                    task_content_type_id=task_content_type,
+                ).filter(override_filter) if override_filter else ERPSignatoryApproval.objects.none()
+
+                queryset = (employee_approvals | lower_approvals).distinct()
+            else:
+                queryset = employee_approvals
 
             if status != 'All':
                 queryset = queryset.filter(status=status)
+
             
-            if filters:
-                if filters.get('task_content_type'):
-                    queryset = queryset.filter(task_content_type_id=filters['task_content_type'])
-                
+            queryset = queryset.select_related(
+                'layer', 'action_by', 'layer__engine'
+            ).prefetch_related('role_approvers').order_by('-created_at')
             
-            queryset = queryset.order_by('-created_at')
             serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
             return serializer.data
         except Exception:
@@ -423,7 +450,7 @@ class ERPSignatoryApprovalUtils:
             for log_entry in history_queryset:
                 entry = {
                     "id": str(log_entry.id),
-                    "timestamp": log_entry.timestamp.isoformat(),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
                     "action": log_entry.action,
                     "action_type": log_entry.get_action_display(),
                     "performed_by": log_entry.user_display_name,
@@ -481,11 +508,11 @@ class ERPSignatoryApprovalUtils:
             last_modification = history_queryset.exclude(action='CREATE').first()
             
             if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
             
             if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
             
             return response_data
@@ -499,6 +526,50 @@ class ERPSignatoryApprovalUtils:
             logger.error(f"Unexpected error fetching {MODEL_NAME} history: {str(e)}", exc_info=True)
             raise
 
+    @staticmethod
+    def get_signatory_details(obj):
+        try:
+            signatory_details = {}
+            content_type = ContentType.objects.get_for_model(obj)
+
+            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('-sequence')
+            for approval in approvals:
+                approver = approval.role_approvers.first()
+                signatory_details[approval.sequence] = {
+                    'sequence_no':approval.sequence,
+                    'status':approval.status,
+                    'role':approval.role_type,
+                    'sequence_approver_informtion':
+                    {
+                        'id':approver.employee_id,
+                        'full_name':approver.employee_full_name,
+                        'department_name':approver.employee_department_name,
+                        'designation_title':approver.employee_designation_title,
+                    },
+                    'action_by_information':
+                    {
+                        'full_name':approval.action_by.employee_full_name,
+                        'id':approval.action_by.employee_id,
+                        'department_name':approval.action_by.employee_department_name,
+                        'designation_title':approval.action_by.employee_designation_title
+                    } if approval.action_by else {},
+                    'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
+                    'extra_informations':
+                    {
+                        'original_approver_employee_id':approval.approver_employee_id,
+                        'original_approver_name':approval.approver_name,
+                        'original_approver_company':approval.approver_company,
+                        'original_action_by_employee_id':approval.action_by_employee_id,
+                        'original_action_by_name':approval.action_by_name
+                    }
+                    
+                    
+                }
+            return signatory_details
+
+        except Exception as e:
+            raise serializers.ValidationError(f"Error Retrieving signatory details: {str(e)}")
+    
     @staticmethod
     def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:

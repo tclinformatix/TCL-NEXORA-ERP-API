@@ -3,7 +3,9 @@ from ..models import CompanyAccountingConfig,Journal,JournalEntry,JournalLine
 from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
 from snapshot.models import EmployeeModelSnapshot
 from system_manager.signatory_layer.models import ERPSignatoryApproval
-
+from django.utils.timezone import localtime
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from .util_funcs.journal_entry_utils import JournalEntryUtils
 
 ################################## JournalLine Create Serializer ############################################
 class JournalSerializer(serializers.ModelSerializer):
@@ -41,7 +43,7 @@ class JournalSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {"required_fields_values": f"'{field}' must be one of {ftype}."}
                     )
-                elif ftype == 'string' and isinstance(val, str):
+                elif ftype == 'string' and not isinstance(val, str):
                     raise serializers.ValidationError(
                         {"required_fields_values": f"'{field}' must be of {ftype}."}
                     )
@@ -239,12 +241,46 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f"You are now allowed to edit now.")
 
 ################################## JournalEntry Serializer ############################################
+class JournalEntryListSerializer(serializers.ModelSerializer):
+    journal_code = serializers.CharField(source='journal.code', read_only=True)
+    journal_name = serializers.CharField(source='journal.name', read_only=True)
+    currency_code = serializers.CharField(source='currency.code', read_only=True)
+    period_name   = serializers.CharField(source='period.name', read_only=True)
+    line_count = serializers.SerializerMethodField()
+    can_be_resubmitted = serializers.SerializerMethodField()
+    total_debit = serializers.SerializerMethodField()
+    total_credit = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JournalEntry
+        fields = [
+            'id', 'company', 'journal', 'journal_code', 'journal_name',
+            'date', 'period', 'period_name','doc_no', 'status','currency_code',
+            'line_count','total_debit','total_credit','can_be_resubmitted'
+        ]
+
+    def get_line_count(self, obj):
+        return obj.lines.count()
+
+    def get_can_be_resubmitted(self,obj):
+        request = self.context.get('request')
+        journal_entry_utils = JournalEntryUtils(request)
+        return journal_entry_utils.can_resubmit_journal(obj)[0]
+
+    def get_total_debit(self, obj):
+        return sum(line.debit for line in obj.lines.all())
+
+    def get_total_credit(self, obj):
+        return sum(line.credit for line in obj.lines.all())
+    
+
 class JournalEntrySerializer(serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
     journal_name = serializers.CharField(source='journal.name', read_only=True)
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     lines = JournalLineSerializer(many=True, read_only=True)
+    signatory_details = serializers.SerializerMethodField()
     
     # Add display field for external model  # NEW
     external_model_name = serializers.SerializerMethodField(read_only=True)
@@ -259,16 +295,19 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'reversal_of',
             'coa_entity_type', 'coa_entity_id', 'reference_id',
-            'lines'
+            'lines','signatory_details'
         ]
         read_only_fields = [
             'id', 'doc_no', 'status',
             'journal_code', 'journal_name', 'currency_code', 'period_name',
-            'external_model_name',  # NEW
+            'external_model_name',  
         ]
     
-    def get_external_model_name(self, obj):  # NEW
+    def get_external_model_name(self, obj): 
         """Get human-readable name of external model"""
         if obj.external_model_content_type:
             return obj.external_model_content_type.model
         return None
+
+    def get_signatory_details(self, obj):
+        return ERPSignatoryApprovalUtils.get_signatory_details(obj)

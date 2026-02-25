@@ -5,17 +5,17 @@ from django.forms import ValidationError
 
 from accounting.models import FxRate
 from audit.mixins import AuditLogMixin
-from ...utility_funcs.utils import AccountingUtils
 from ...serializers import FxRateSerializer
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from rest_framework.exceptions import ValidationError
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger=logging.getLogger(__name__)
 class FxRateUtils:
     def __init__(self,request):
         self.request=request
-        self.accounting_utils = AccountingUtils(request)
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     queryset=FxRate.objects.all().select_related('company')
     audit_logger=AuditLogMixin()
@@ -107,7 +107,7 @@ class FxRateUtils:
     
     def get_fxRates(self):
         try:
-            user_companies = self.accounting_utils.get_user_company()[1]
+            user_companies = self.user_access_service_utils.get_user_company()[1]
             if user_companies:
                 queryset = self.queryset.filter(company__in=user_companies)
             

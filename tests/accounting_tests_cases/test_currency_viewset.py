@@ -31,7 +31,7 @@ class TestCurrencyViewSet(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # List Tests
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_list_currencies_success(self,mock_get_user_company):
         """Test authenticated user can list currencies"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -39,7 +39,7 @@ class TestCurrencyViewSet(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsInstance(response.data, list)
 
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_list_currencies_empty_database(self,mock_get_user_company):
         """Test listing when no currencies exist"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -363,7 +363,7 @@ class TestCurrencyViewSet(TestBaseDatabase):
         )
 
     # Edge Cases
-    @patch('accounting.configuration.utility_funcs.fiscal_period_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_list_currencies_returns_list(self,mock_get_user_company):
         """Test listing currencies returns a list"""
         mock_get_user_company.return_value = self.mock_get_user_company

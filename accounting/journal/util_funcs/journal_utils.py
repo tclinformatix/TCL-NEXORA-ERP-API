@@ -6,12 +6,14 @@ from audit.mixins import AuditLogMixin
 from ..serializers import JournalSerializer
 from accounting.serializers import CurrencyListSerializer
 from ...models import Journal,Currency,CompanyModelSnapShot
-from ...utility_funcs.utils import AccountingUtils
 from snapshot.serializers import CompanyModelSnapshotSerializer
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 import logging
 from django.db import DatabaseError
+from django.utils.timezone import localtime
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger=logging.getLogger(__name__)
 
@@ -21,13 +23,13 @@ class JournalUtils:
     def __init__(self,request):
         self.request=request
         self.audit_logger=AuditLogMixin()
-        self.accounting_utils = AccountingUtils(request)
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     def utility_informations(self):
         """Helper functions to fetch utility informations"""
         informations = {}
         try:
-            all_companies = self.accounting_utils.get_user_company()[1]
+            all_companies = self.user_access_service_utils.get_user_company()[1]
             journal_category = list(map(lambda x: x[1], Journal.CATEGORY_CHOICES))
 
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
@@ -93,9 +95,13 @@ class JournalUtils:
     def get_journal(self):
         '''Get list of all journals'''
         try:
-            user_companies=self.accounting_utils.get_user_company()[1]
-            if user_companies:
-                queryset = self.get_queryset().filter(company__in=user_companies)
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            user_companies=self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+            queryset = self.get_queryset().filter(company__pk=company_id)
             
             serializer=JournalSerializer(queryset,many=True)
             return serializer.data
@@ -154,7 +160,7 @@ class JournalUtils:
     def update_journal(self,id=None):
         with transaction.atomic():
             try:
-                user_company=self.accounting_utils.get_user_company()[0]
+                user_company=self.user_access_service_utils.get_user_company()[0]
                 if not user_company:
                     raise ValidationError("User company not found.")
                 instance=self.get_queryset().get(id=id,company=user_company)
@@ -200,12 +206,12 @@ class JournalUtils:
     def delete_journal(self,pk=None):
         with transaction.atomic():
             try:
-                user_company=self.accounting_utils.get_user_company()[0]
+                user_company=self.user_access_service_utils.get_user_company()[0]
                 if not user_company:
                     raise ValidationError("User company not found.")
                 get_obj=self.get_queryset().get(id=pk,company=user_company)
-                if get_obj.lines.all().count() > 0:
-                    raise ValidationError(f"Journal has {get_obj.lines.all().count()} line items. Cannot be deleted before deleting them first.")
+                if get_obj.entries.all().count() > 0:
+                    raise ValidationError(f"Journal has {get_obj.entries.all().count()} entries. Delete Journal Entries first inorder to delete Journal.")
                 instance_data=JournalSerializer(get_obj).data
                 self.audit_logger.log_action(
                     request=self.request,
@@ -214,6 +220,7 @@ class JournalUtils:
                 )
                 get_obj.delete()
                 logger.info(f"Journal deleted with ID: {pk}")
+                return True
             except ProtectedError as e:
                 raise
             except Exception as e:
@@ -245,7 +252,7 @@ class JournalUtils:
                 # format each history entry
                 entry={
                     "id":str(log_entry.id),
-                    "timestamp":log_entry.timestamp.isoformat(),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
                     "action":log_entry.action,
                     "action_type":log_entry.get_action_display(),
                     "performed_by":log_entry.user_display_name,
@@ -308,13 +315,13 @@ class JournalUtils:
             
             # Add creation info if available
             if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
             
             # Add last modification info if available
             if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             

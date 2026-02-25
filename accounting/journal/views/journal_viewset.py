@@ -32,9 +32,9 @@ class JournalViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error occurred while fetching journals: {message}", exc_info=True)
+            logger.error(f"Unexpected error occurred while fetching journals: {message}, {str(e)}", exc_info=True)
             return Response(
-                {'error':f"Unexpected error occurred while fetching journals {message}"},
+                {'error':f"Unexpected error occurred while fetching journals {message}, {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -96,8 +96,10 @@ class JournalViewset(viewsets.ViewSet):
     @action(detail=True,methods=['DELETE'],url_path='delete-journal',permission_classes=[IsAuthenticated])
     def delete_journal(self,request,pk=None):
         try:
-            self.journal_utils.delete_journal(pk)
-            return Response({'success':f'Journal with {pk} was deleted.'},status=status.HTTP_204_NO_CONTENT)
+            if self.journal_utils.delete_journal(pk):
+                return Response({'success':f'Journal with {pk} was deleted.'},status=status.HTTP_200_OK)
+            else:
+                return Response({'error':f'Journal with {pk} was not deleted.'},status=status.HTTP_200_OK)
         except ProtectedError as e:
             message=flatten_error(e)
             logger.error(f"Cannot delete journal {pk} - protected", exc_info=True)

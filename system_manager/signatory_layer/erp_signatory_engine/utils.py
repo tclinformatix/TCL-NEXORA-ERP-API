@@ -2,13 +2,17 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
+from snapshot.serializers import CompanyModelSnapshotSerializer
 from ...serializers.signatory_layer.erp_signatory_engine_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryEngine
-
+from django.contrib.contenttypes.models import ContentType
+from django.utils.timezone import localtime
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 import logging
 logger = logging.getLogger(__name__)
 
@@ -25,6 +29,11 @@ class ERPSignatoryEngineUtils:
     def user_handler(self):
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
 
     def _get_user_data(self):
         """Get the user's company from request"""
@@ -42,22 +51,51 @@ class ERPSignatoryEngineUtils:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
+
+    def utils(self):
+        try:
+            information = {}
+            
+            contents  = []
+            all_content_types = ContentType.objects.all()
+            for content in all_content_types:
+                contents.append({'id':content.id,'model_name':content.model})
+
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            companies = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            
+
+            information['contents'] = contents
+            information['companies'] = companies
+
+            return information
+            
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from ERP Signatory Engine Utils: {str(e)}",exc_info=True)
+            raise
     
     def fetch_erp_signatory_engine(self, filters=None):
         """Fetch all erp signatory engine with filtering """
         try:
-            user_informations = self._get_user_data()
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+
+            location_id = self.request.query_params.get('location_id',None)
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
             
             queryset = ERPSignatoryEngine.objects.select_related('company','location').filter(
-                company = user_informations['company']
+                company__id=company_id
             )
-            if user_informations['location']:
-                queryset.filter(location=user_informations['location'])
+            if location_id:
+                user_locations = self.user_access_service_utils.get_user_location()[1]
+                SystemManager._check_user_company_permission(user_locations,location_id)
+                queryset = queryset.filter(location__id=location_id)
             
             # Apply filters if provided
             if filters:
-                if filters.get('location'):
-                    queryset = queryset.filter(location__id=filters['location'])
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(
@@ -177,7 +215,7 @@ class ERPSignatoryEngineUtils:
                 # format each history entry
                 entry={
                     "id":str(log_entry.id),
-                    "timestamp":log_entry.timestamp.isoformat(),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
                     "action":log_entry.action,
                     "action_type":log_entry.get_action_display(),
                     "performed_by":log_entry.user_display_name,
@@ -239,13 +277,13 @@ class ERPSignatoryEngineUtils:
             
             # Add creation info if available
             if creation_log:
-                response_data["created_at"] = creation_log.timestamp.isoformat()
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
             
             # Add last modification info if available
             if last_modification:
-                response_data["last_modified_at"] = last_modification.timestamp.isoformat()
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             
