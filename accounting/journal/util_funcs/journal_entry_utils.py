@@ -56,6 +56,7 @@ class JournalEntryUtils:
         informations = {}
         try:
             all_statuses = list(map(lambda x:x[1],JournalEntry.STATUS))
+            all_statuses.insert(0,'ALL')
             all_company = self.user_access_service_utils.get_user_company()[1]
             informations['journal_entry_statuses'] = all_statuses
             informations['companies'] = CompanyModelSnapshotSerializer(all_company,many=True).data
@@ -300,13 +301,13 @@ class JournalEntryUtils:
         qs = self.get_queryset().filter(company__id=company_id)
 
         # Optional Filters
-        status_filter = self.request.query_params.get('status')
+        status_filter = self.request.query_params.get('status','ALL')
         journal_id = self.request.query_params.get('journal')
         date_start = self.request.query_params.get('start_date')
         date_end = self.request.query_params.get('end_date')
         search = self.request.query_params.get('search')
 
-        if status_filter:
+        if status_filter != 'ALL':
             qs = qs.filter(status=status_filter)
         if journal_id:
             qs = qs.filter(journal_id=journal_id)
