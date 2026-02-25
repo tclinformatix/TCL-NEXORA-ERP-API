@@ -1,36 +1,6 @@
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from rest_framework.pagination import PageNumberPagination
-import math
 
-class PrivateUserData:
-    def _get_client_ip(request):
-        """Get client IP address from request"""
-        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-        if x_forwarded_for:
-            ip = x_forwarded_for.split(',')[0]
-        else:
-            ip = request.META.get('REMOTE_ADDR')
-        return ip
-    
-class Pagination(PageNumberPagination):
-    page_size = 20
-
-    def __init__(self,page_size = 20):
-        self.page_size = page_size
-
-    def get_paginated_response(self, data):
-        total_pages = math.ceil(self.page.paginator.count / self.page_size)
-
-        return {
-                'count': self.page.paginator.count,
-                'total_pages': total_pages,
-                'current_page': self.page.number,
-                'next': self.get_next_link(),
-                'previous': self.get_previous_link(),
-                'results': data
-            }
-    
 class SystemManager:
 
     @staticmethod

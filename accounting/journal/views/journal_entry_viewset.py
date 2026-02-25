@@ -209,7 +209,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='fetch-journal-entry-history',permission_classes=[IsAuthenticated])
     def fetch_journal_entry_history(self,request,pk):
         try:
-            history = self.journal_entry_utils.get_journal_entry_history(request=request,pk=pk)
+            history = self.journal_entry_utils.get_journal_entry_history(pk=pk)
             return Response(history, status=STATUS.HTTP_200_OK)
         except JournalEntry.DoesNotExist:
             logger.warning(f"Journal Entry with ID {pk} does not exist.")

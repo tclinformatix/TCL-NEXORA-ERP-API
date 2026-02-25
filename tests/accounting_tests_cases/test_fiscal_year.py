@@ -12,7 +12,7 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         super().setUp()
         self.base_url='/api/accounting/fiscal-year/'
     
-    @patch('accounting.configuration.utility_funcs.fiscal_year_funcs.AccountingUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_list_fiscal_years_success(self, mock_get_user_company):
         # Mock the get_user_company to return both companies
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -43,17 +43,10 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         
         # Prepare the data
         data = {
-<<<<<<< HEAD
-            'company': str(self.company_01.id),  # Convert to string (UUIDs are often strings)
-            'start_date': '2025-07-01',
-            'end_date': '2026-06-30',
-            'is_active': False,
-=======
             'company': self.company_03.id,
             'start_date': '2026-01-01',
             'end_date': '2026-12-31',
             'is_active': True,
->>>>>>> 56f89d35f1af55240b8f31390699eaf2107af152
             'is_closed': False
         }
         

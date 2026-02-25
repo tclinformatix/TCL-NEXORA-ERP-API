@@ -6,14 +6,14 @@ from audit.mixins import AuditLogMixin
 from ..serializers import JournalSerializer
 from accounting.serializers import CurrencyListSerializer
 from ...models import Journal,Currency,CompanyModelSnapShot
-from ...utility_funcs.utils import AccountingUtils
 from snapshot.serializers import CompanyModelSnapshotSerializer
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 import logging
 from django.db import DatabaseError
 from django.utils.timezone import localtime
-from system_manager.utils import SystemManager
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger=logging.getLogger(__name__)
 
@@ -23,13 +23,13 @@ class JournalUtils:
     def __init__(self,request):
         self.request=request
         self.audit_logger=AuditLogMixin()
-        self.accounting_utils = AccountingUtils(request)
+        self.user_access_service_utils = UserAccessServiceUtils(request)
 
     def utility_informations(self):
         """Helper functions to fetch utility informations"""
         informations = {}
         try:
-            all_companies = self.accounting_utils.get_user_company()[1]
+            all_companies = self.user_access_service_utils.get_user_company()[1]
             journal_category = list(map(lambda x: x[1], Journal.CATEGORY_CHOICES))
 
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
@@ -99,7 +99,7 @@ class JournalUtils:
             if not company_id:
                 raise ValidationError("Company ID is required")
             
-            user_companies=self.accounting_utils.get_user_company()[1]
+            user_companies=self.user_access_service_utils.get_user_company()[1]
             SystemManager._check_user_company_permission(user_companies,company_id)
             queryset = self.get_queryset().filter(company__pk=company_id)
             
@@ -160,7 +160,7 @@ class JournalUtils:
     def update_journal(self,id=None):
         with transaction.atomic():
             try:
-                user_company=self.accounting_utils.get_user_company()[0]
+                user_company=self.user_access_service_utils.get_user_company()[0]
                 if not user_company:
                     raise ValidationError("User company not found.")
                 instance=self.get_queryset().get(id=id,company=user_company)
@@ -206,7 +206,7 @@ class JournalUtils:
     def delete_journal(self,pk=None):
         with transaction.atomic():
             try:
-                user_company=self.accounting_utils.get_user_company()[0]
+                user_company=self.user_access_service_utils.get_user_company()[0]
                 if not user_company:
                     raise ValidationError("User company not found.")
                 get_obj=self.get_queryset().get(id=pk,company=user_company)

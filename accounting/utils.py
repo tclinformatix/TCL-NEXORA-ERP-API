@@ -8,26 +8,6 @@ import logging
 
 logger=logging.getLogger(__name__)
 
-class AccountingUtils:
-    def __init__(self,request):
-        self.request=request
-    
-    def get_user_company(self):
-        try:
-            user = self.request.user
-
-            if getattr(user, 'is_superuser', False):
-                return None  # Superusers have access to all companies
-
-            if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_company(user)[0]
-
-            return None  # For other user types, no specific company
-        except Exception as e:
-            logger.error(f"Error getting user company: {str(e)}", exc_info=True)
-            raise
-
-
 class AccountImporter:
     """Handle importing accounts from CSV or JSON"""
     

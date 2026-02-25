@@ -5,7 +5,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-class AccountingUtils:
+class UserAccessServiceUtils:
     def __init__(self,request):
         self.request=request
     
@@ -68,10 +68,3 @@ class AccountingUtils:
         except Exception as e:
             logger.error(f"Error getting user location: {str(e)}", exc_info=True)
             raise
-    
-    def get_all_status_in_model(self):
-        try:
-            pass
-        except Exception as e:
-            logger.error(f"Error getting all status for Journal models. {str(e)}",exc_info=True)
-            
