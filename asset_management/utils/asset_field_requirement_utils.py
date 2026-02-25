@@ -5,8 +5,8 @@ from django.db import transaction
 from audit.mixins import AuditLogMixin
 from ..models import AssetFieldRequirement,AssetCategory,AssetSubCategory
 from ..serializers import AssetFieldRequirementSerializer
-
-from system_manager.user_data_utils import UserData
+from snapshot.models import CompanyModelSnapShot
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 
 logger = logging.getLogger(__name__)
@@ -23,10 +23,22 @@ class AssetFieldRequirementUtils:
     def __init__(self, request):
         self.request      = request
         self.audit_logger = AuditLogMixin()
-        self.user_data=UserData(request=self.request)
 
-    def _get_user_company(self):
-        return self.user_data._get_user_company()
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+        
+    def _get_user_company(self) -> CompanyModelSnapShot:
+        """Get the user's company from request"""
+        try:
+            company = self.user_access_service_utils.get_user_company[0]
+            if not company:
+                raise ValidationError("User company not found.")
+            return company
+        except CompanyModelSnapShot.DoesNotExist:
+            raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
     
     def _get_category(self, category_id, company):
         try:
