@@ -527,6 +527,50 @@ class ERPSignatoryApprovalUtils:
             raise
 
     @staticmethod
+    def get_signatory_details(obj):
+        try:
+            signatory_details = {}
+            content_type = ContentType.objects.get_for_model(obj)
+
+            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('-sequence')
+            for approval in approvals:
+                approver = approval.role_approvers.first()
+                signatory_details[approval.sequence] = {
+                    'sequence_no':approval.sequence,
+                    'status':approval.status,
+                    'role':approval.role_type,
+                    'sequence_approver_informtion':
+                    {
+                        'id':approver.employee_id,
+                        'full_name':approver.employee_full_name,
+                        'department_name':approver.employee_department_name,
+                        'designation_title':approver.employee_designation_title,
+                    },
+                    'action_by_information':
+                    {
+                        'full_name':approval.action_by.employee_full_name,
+                        'id':approval.action_by.employee_id,
+                        'department_name':approval.action_by.employee_department_name,
+                        'designation_title':approval.action_by.employee_designation_title
+                    } if approval.action_by else {},
+                    'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
+                    'extra_informations':
+                    {
+                        'original_approver_employee_id':approval.approver_employee_id,
+                        'original_approver_name':approval.approver_name,
+                        'original_approver_company':approval.approver_company,
+                        'original_action_by_employee_id':approval.action_by_employee_id,
+                        'original_action_by_name':approval.action_by_name
+                    }
+                    
+                    
+                }
+            return signatory_details
+
+        except Exception as e:
+            raise serializers.ValidationError(f"Error Retrieving signatory details: {str(e)}")
+    
+    @staticmethod
     def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user
