@@ -62,11 +62,30 @@ class JournalEntryUtils:
             informations['company_journals'] = self.get_journal()
             informations['company_fiscal_period'] = self.get_fiscal_year_and_periods()
             informations['company_currency'] = self.get_currency()
-            informations['entity_types'] = list(map(lambda x: x[1],CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
+            informations['accounting_condigurations'] = {
+                'coa_type': self.get_accounting_configuration_information(),
+                'entity_types':list(map(lambda x: x[1],CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
+            }
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
             raise
+
+    def get_accounting_configuration_information(self):
+        """Returns the journals based on a company"""
+        company_uuid = self.request.query_params.get('company_id')
+        if company_uuid:
+            try:
+                company = CompanyModelSnapShot.objects.get(id=company_uuid)
+            except CompanyModelSnapShot.DoesNotExist:
+                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
+                raise
+            try:
+                configuration = CompanyAccountingConfig.objects.get(company=company)
+            except CompanyAccountingConfig.DoesNotExist:
+                raise
+            return configuration.get_coa_type_display()
+        return {}
 
     def get_journal(self):
         """Returns the journals based on a company"""
