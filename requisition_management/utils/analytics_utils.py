@@ -6,7 +6,6 @@ from django.core.exceptions import ValidationError
 from snapshot.models import CompanyModelSnapShot
 from requisition_management.models import Requisition, RequisitionLineItem
 from requisition_management.filters import AnalyticsFilter
-from system_manager.user_data_utils import UserData
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
@@ -19,7 +18,6 @@ class RequisitionAnalyticsUtils:
 
     def __init__(self, request):
         self.request = request
-        self.user_data = UserData(request=self.request)
 
     @property
     def user_access_service_utils(self):

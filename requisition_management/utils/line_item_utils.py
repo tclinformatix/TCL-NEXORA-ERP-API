@@ -15,7 +15,6 @@ from requisition_management.serializers.line_item_serializers import (
 )
 from requisition_management.filters import RequisitionLineItemFilter
 from inventory_management.models import Item, UnitOfMeasure
-from system_manager.user_data_utils import UserData
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
@@ -30,11 +29,6 @@ class LineItemUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-        self.user_data = UserData(request=self.request)
-
-    @property
-    def user_handler(self):
-        return self.user_data.user_handler
 
     @property
     def user_access_service_utils(self):
