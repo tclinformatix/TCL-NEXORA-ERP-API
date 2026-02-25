@@ -1,0 +1,279 @@
+import logging
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from audit.mixins import AuditLogMixin
+from ..models import (
+    Asset, AssetCategory, AssetSubCategory, AssetFieldRequirement,
+    AssetAssignment, AssetStatus,
+)
+from ..serializers import (
+    AssetSerializer, AssetListSerializer,
+    AssetAssignmentSerializer,
+)
+from system_manager.user_data_utils import UserData
+
+logger = logging.getLogger(__name__)
+
+
+class AssetUtils:
+    """Business logic for Asset CRUD, status transitions, and assignments."""
+
+    def __init__(self, request):
+        self.request      = request
+        self.audit_logger = AuditLogMixin()
+        self.user_data=UserData(request=self.request)
+
+    def _get_user_company(self):
+        return self.user_data._get_user_company()
+
+    def _get_queryset(self, company):
+        return (
+            Asset.objects
+            .filter(company=company)
+            .select_related("category", "sub_category", "company", "current_location", "custodian", "project")
+        )
+
+    def _get_category(self, category_id, company):
+        try:
+            return AssetCategory.objects.get(pk=category_id, company=company)
+        except AssetCategory.DoesNotExist:
+            raise ValidationError(f"Asset category with id {category_id} not found for this company.")
+
+    def _get_sub_category(self, sub_category_id, category):
+        try:
+            return AssetSubCategory.objects.get(pk=sub_category_id, category=category)
+        except AssetSubCategory.DoesNotExist:
+            raise ValidationError(
+                f"Asset sub-category with id {sub_category_id} not found under category '{category.name}'."
+            )
+    
+    def list_assets(self):
+        company = self._get_user_company()
+        qs      = self._get_queryset(company)
+
+        # Optional filters
+        status      = self.request.query_params.get("status")
+        category    = self.request.query_params.get("category")
+        sub_category = self.request.query_params.get("sub_category")
+
+        if status:
+            qs = qs.filter(status=status)
+        if category:
+            qs = qs.filter(category_id=category)
+        if sub_category:
+            qs = qs.filter(sub_category_id=sub_category)
+
+        return AssetListSerializer(qs, many=True).data
+
+    def get_asset(self, pk):
+        company = self._get_user_company()
+        try:
+            instance = self._get_queryset(company).get(pk=pk)
+        except Asset.DoesNotExist:
+            raise ValidationError(f"Asset with id {pk} not found.")
+        return AssetSerializer(instance).data
+
+    def create_asset(self):
+        with transaction.atomic():
+            company = self._get_user_company()
+            data    = self.request.data.copy()
+
+            # ── Resolve category ─────────────────────────────────────────
+            category_id = data.get("category")
+            if not category_id:
+                raise ValidationError("category is required.")
+            category = self._get_category(category_id, company)
+
+            # ── Resolve sub-category (optional) ──────────────────────────
+            sub_category    = None
+            sub_category_id = data.get("sub_category")
+            if sub_category_id:
+                sub_category = self._get_sub_category(sub_category_id, category)
+
+            # ── Generate asset code ───────────────────────────────────────
+            asset_code = Asset.generate_code(category, sub_category)
+
+            payload = {
+                **data,
+                "company":    company.id,
+                "asset_code": asset_code,
+                "status":     data.get("status", AssetStatus.DRAFT),
+            }
+
+            serializer = AssetSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            # Build the unsaved instance for field requirement validation
+            instance = Asset(**{
+                k: v for k, v in serializer.validated_data.items()
+            })
+            instance.company    = company
+            instance.asset_code = asset_code
+            instance.category   = category
+            instance.sub_category = sub_category
+
+            # ── Validate dynamic field requirements ───────────────────────
+            errors = instance.validate_field_requirements()
+            if errors:
+                raise ValidationError(errors)
+
+            # ── Save ──────────────────────────────────────────────────────
+            saved = serializer.save()
+            self.audit_logger.log_action(request=self.request, action="CREATE", instance=saved)
+            logger.info(f"Asset '{saved.asset_code}' created for company {company.id}")
+            return AssetSerializer(saved).data
+    
+    def update_asset(self, pk):
+        with transaction.atomic():
+            company = self._get_user_company()
+            try:
+                instance = self._get_queryset(company).get(pk=pk)
+            except Asset.DoesNotExist:
+                raise ValidationError(f"Asset with id {pk} not found.")
+
+            data = self.request.data.copy()
+
+            # Prevent changing protected fields
+            if "category" in data and str(data["category"]) != str(instance.category_id):
+                raise ValidationError("Asset category cannot be changed after creation.")
+            if "sub_category" in data and str(data.get("sub_category") or "") != str(instance.sub_category_id or ""):
+                raise ValidationError("Asset sub-category cannot be changed after creation.")
+
+            data.pop("status",      None)  # use change_status endpoint
+            data.pop("asset_code",  None)  # auto-generated
+            data.pop("company",     None)  # derived from category
+
+            old_data   = AssetSerializer(instance).data
+            serializer = AssetSerializer(instance, data=data, partial=True)
+            serializer.is_valid(raise_exception=True)
+
+            # Validate field requirements on the would-be updated state
+            # Apply validated data onto a copy for validation
+            for attr, value in serializer.validated_data.items():
+                setattr(instance, attr, value)
+            errors = instance.validate_field_requirements()
+            if errors:
+                raise ValidationError(errors)
+
+            updated = serializer.save()
+            changes = self.audit_logger._get_changes(
+                old_data=old_data, new_data=AssetSerializer(updated).data
+            )
+            self.audit_logger.log_action(request=self.request, action="UPDATE", instance=updated, changes=changes)
+            logger.info(f"Asset {pk} updated.")
+            return AssetSerializer(updated).data
+    
+    def delete_asset(self, pk):
+        with transaction.atomic():
+            company = self._get_user_company()
+            try:
+                instance = self._get_queryset(company).get(pk=pk)
+            except Asset.DoesNotExist:
+                raise ValidationError(f"Asset with id {pk} not found.")
+
+            if instance.status == AssetStatus.ACTIVE:
+                raise ValidationError("Cannot delete an active asset. Dispose or idle it first.")
+            if instance.gl_links.exists():
+                raise ValidationError("Cannot delete this asset — it has accounting entries. Dispose it instead.")
+
+            self.audit_logger.log_action(
+                request=self.request, action="DELETE",
+                instance=instance, changes=AssetSerializer(instance).data
+            )
+            instance.delete()
+            logger.info(f"Asset {pk} deleted.")
+    
+    # ------------------------------------------------------------------
+    # Status transition
+    # ------------------------------------------------------------------
+
+    _VALID_TRANSITIONS = {
+        AssetStatus.DRAFT:            [AssetStatus.ACTIVE],
+        AssetStatus.ACTIVE:           [AssetStatus.IDLE, AssetStatus.BREAKDOWN, AssetStatus.UNDER_MAINTENANCE, AssetStatus.DISPOSED, AssetStatus.SOLD, AssetStatus.LOST],
+        AssetStatus.IDLE:             [AssetStatus.ACTIVE, AssetStatus.UNDER_MAINTENANCE, AssetStatus.DISPOSED, AssetStatus.SOLD],
+        AssetStatus.BREAKDOWN:        [AssetStatus.UNDER_MAINTENANCE, AssetStatus.ACTIVE],
+        AssetStatus.UNDER_MAINTENANCE:[AssetStatus.ACTIVE, AssetStatus.IDLE],
+        AssetStatus.DISPOSED:         [],
+        AssetStatus.SOLD:             [],
+        AssetStatus.LOST:             [],
+    }
+    
+    def change_status(self, pk):
+        with transaction.atomic():
+            company = self._get_user_company()
+            try:
+                instance = self._get_queryset(company).get(pk=pk)
+            except Asset.DoesNotExist:
+                raise ValidationError(f"Asset with id {pk} not found.")
+
+            new_status = self.request.data.get("status")
+            if not new_status:
+                raise ValidationError("status is required.")
+            if new_status not in AssetStatus.values:
+                raise ValidationError(f"Invalid status '{new_status}'.")
+
+            allowed = self._VALID_TRANSITIONS.get(instance.status, [])
+            if new_status not in allowed:
+                raise ValidationError(
+                    f"Cannot transition from '{instance.status}' to '{new_status}'. "
+                    f"Allowed: {allowed or 'none'}."
+                )
+
+            old_status      = instance.status
+            instance.status = new_status
+            instance.save(update_fields=["status"])
+
+            self.audit_logger.log_action(
+                request=self.request, action="UPDATE", instance=instance,
+                changes={"status": {"old": old_status, "new": new_status}}
+            )
+            logger.info(f"Asset {pk} status: {old_status} → {new_status}")
+            return AssetSerializer(instance).data
+    
+    def assign_asset(self, pk):
+        with transaction.atomic():
+            from django.utils import timezone
+            company = self._get_user_company()
+            try:
+                instance = self._get_queryset(company).get(pk=pk)
+            except Asset.DoesNotExist:
+                raise ValidationError(f"Asset with id {pk} not found.")
+
+            # Close existing open assignment
+            AssetAssignment.objects.filter(
+                asset=instance, assigned_to__isnull=True
+            ).update(assigned_to=timezone.now().date())
+
+            data = self.request.data.copy()
+            data["asset"] = instance.id
+
+            serializer = AssetAssignmentSerializer(data=data)
+            serializer.is_valid(raise_exception=True)
+            assignment = serializer.save()
+
+            # Mirror onto asset for quick access
+            update_fields = []
+            if data.get("location"):
+                instance.current_location_id = data["location"]
+                update_fields.append("current_location")
+            if data.get("project"):
+                instance.project_id = data["project"]
+                update_fields.append("project")
+            if data.get("operator"):
+                instance.custodian_id = data["operator"]
+                update_fields.append("custodian")
+            if update_fields:
+                instance.save(update_fields=update_fields)
+
+            logger.info(f"Asset {pk} assigned. Assignment id={assignment.id}")
+            return AssetAssignmentSerializer(assignment).data
+    
+    def list_assignments(self, pk):
+        company = self._get_user_company()
+        try:
+            instance = self._get_queryset(company).get(pk=pk)
+        except Asset.DoesNotExist:
+            raise ValidationError(f"Asset with id {pk} not found.")
+
+        assignments = AssetAssignment.objects.filter(asset=instance).order_by("-assigned_from")
+        return AssetAssignmentSerializer(assignments, many=True).data
