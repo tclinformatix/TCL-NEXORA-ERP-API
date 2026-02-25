@@ -7,15 +7,21 @@ class ERPSignatoryApprovalListSerializer(serializers.ModelSerializer):
     action_by_name = serializers.CharField(source='action_by.employee_full_name', read_only=True, allow_null=True)
     approvers_count = serializers.IntegerField(source='role_approvers.count', read_only=True)
     task_content_type_name = serializers.CharField(source='task_content_type.model', read_only=True)
+    signatory_details = serializers.SerializerMethodField()
     
     class Meta:
         model = ERPSignatoryApproval
         fields = [
             'id', 'task_content_type', 'task_content_type_name', 'task_object_id',
+            'signatory_details',
             'layer', 'layer_name', 'role_type', 'sequence',
             'status', 'action_by', 'action_by_name', 'action_at',
             'approvers_count', 'created_at'
         ]
+    
+    def get_signatory_details(self,obj):
+        from ...signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+        return ERPSignatoryApprovalUtils.get_signatory_details(obj)
 
 
 class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
@@ -25,6 +31,7 @@ class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
     task_content_type_name = serializers.CharField(source='task_content_type.model', read_only=True)
     role_approvers = serializers.SerializerMethodField()
     history = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
     
     class Meta:
         model = ERPSignatoryApproval
@@ -33,7 +40,7 @@ class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
             'layer', 'layer_name', 'engine_name',
             'role_type', 'sequence', 'status', 'comments',
             'action_by', 'action_by_name', 'action_at',
-            'role_approvers', 'meta_data', 'created_at', 'updated_at',
+            'signatory_details','role_approvers', 'meta_data', 'created_at', 'updated_at',
             'history'
         ]
     
@@ -66,3 +73,7 @@ class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
                 sequence_history[f"Sequence {approver.sequence}"].append(history)
             
         return sequence_history
+    
+    def get_signatory_details(self,obj):
+        from ...signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+        return ERPSignatoryApprovalUtils.get_signatory_details(obj)
