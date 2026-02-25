@@ -64,14 +64,6 @@ class ProjectSchedule(models.Model):
         indexes = [
             models.Index(fields=['project','status'])
         ]
-    
-    # Apply clean in serializers
-    # def clean(self):
-    #     if self.planned_end_date and self.planned_start_date:
-    #         if self.planned_end_date < self.planned_start_date:
-    #             raise ValidationError({
-    #                 'planned_end_date': 'End date cannot be before start date.'
-    #             })
 
     def __str__(self):
         return f"Schedule: {self.title} | {self.project.project_name} v{self.version} ({self.status})"
@@ -130,6 +122,7 @@ class ScheduleTask(models.Model):
     status = models.CharField(choices=TASK_STATUS_CHOICES,max_length=15,default='not_started')
 
     # ---- Flags ----
+    # if milestone is True then Milestone model has to be populated
     is_milestone = models.BooleanField(default=False,help_text="Milestones have zero duration and appear as diamonds on the Gantt")
     is_critical_path = models.BooleanField(default=False,help_text="Flagged if task is on the critical path")
 
@@ -313,17 +306,18 @@ class ResourceAssignment(models.Model):
             models.Index(fields=['employee']),
             models.Index(fields=['task']),
         ]
-
-    def clean(self):
-        if self.allocation_percentage <= 0 or self.allocation_percentage > 100:
-            raise ValidationError({
-                'allocation_percentage': 'Allocation must be between 0 and 100.'
-            })
-        if self.assigned_from and self.assigned_to:
-            if self.assigned_to < self.assigned_from:
-                raise ValidationError({
-                    'assigned_to': 'Assignment end date cannot be before start date.'
-                })
+    
+    # do in serializer
+    # def clean(self):
+    #     if self.allocation_percentage <= 0 or self.allocation_percentage > 100:
+    #         raise ValidationError({
+    #             'allocation_percentage': 'Allocation must be between 0 and 100.'
+    #         })
+    #     if self.assigned_from and self.assigned_to:
+    #         if self.assigned_to < self.assigned_from:
+    #             raise ValidationError({
+    #                 'assigned_to': 'Assignment end date cannot be before start date.'
+    #             })
 
     def save(self, *args, **kwargs):
         self.full_clean()
