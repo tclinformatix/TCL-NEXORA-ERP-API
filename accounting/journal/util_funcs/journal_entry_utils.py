@@ -302,17 +302,24 @@ class JournalEntryUtils:
         # Optional Filters
         status_filter = self.request.query_params.get('status')
         journal_id = self.request.query_params.get('journal')
-        date_on = self.request.query_params.get('date')
+        date_start = self.request.query_params.get('date_start')
+        date_end = self.request.query_params.get('date_end')
         search = self.request.query_params.get('search')
 
         if status_filter:
             qs = qs.filter(status=status_filter)
         if journal_id:
             qs = qs.filter(journal_id=journal_id)
-        if date_on:
+        if date_start:
             try:
-                d = dateparser.parse(str(date_on), fuzzy=True).date()
-                qs = qs.filter(date=d)
+                d = dateparser.parse(str(date_start), fuzzy=True).date()
+                qs = qs.filter(date__gte=d)
+            except Exception:
+                raise ValidationError("Invalid 'date' filter value.")
+        if date_end:
+            try:
+                d = dateparser.parse(str(date_end), fuzzy=True).date()
+                qs = qs.filter(date__lte=d)
             except Exception:
                 raise ValidationError("Invalid 'date' filter value.")
         if search:
