@@ -62,7 +62,7 @@ class JournalEntryUtils:
             informations['company_journals'] = self.get_journal()
             informations['company_fiscal_period'] = self.get_fiscal_year_and_periods()
             informations['company_currency'] = self.get_currency()
-
+            informations['entity_types'] = list(map(lambda x: x[1],CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
