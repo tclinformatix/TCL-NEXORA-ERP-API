@@ -8,7 +8,9 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from django.utils.timezone import localtime
-from system_manager.utils import Pagination
+from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
 from ..models import ProjectSchedule
 from ..serializers.project_schedule_serializer import (ProjectScheduleListSerializer)
 
@@ -26,12 +28,15 @@ class ProjectScheduleUtils:
     def user_handler(self):
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_user_company(self):
         """Get the user's company from request"""
         try:
-            user_data = self.user_handler.prepare_user_data(user=self.request.user)
-            company = user_data.get('user_company')
+            company = self.user_access_service_utils.get_user_company()[0]
             if not company:
                 raise ValidationError("User company not found.")
             return company
@@ -42,10 +47,14 @@ class ProjectScheduleUtils:
 
     def fetch_project_schedules(self,):
         try:
-            # TODO: May have to change the way fetching user companies. Prefer to fetch as list
-            # inorder to check permission
-            company = self._get_user_company()
-            queryset = ProjectSchedule.objects.select_related('project','project__project_type').filter(project__project_type__company = company).order_by('-created_at')
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+            
+            queryset = ProjectSchedule.objects.select_related('project','project__project_type').filter(project__project_type__company__id = company_id).order_by('-created_at')
 
             search = self.request.query_params.get('search',None)
             status = self.request.query_params.get('status','All')
