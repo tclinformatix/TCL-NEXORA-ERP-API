@@ -2,10 +2,12 @@ from django.db.models import Sum, Count, Avg
 from django.db.models.functions import TruncMonth, TruncWeek, TruncDay, Coalesce
 from django.utils import timezone
 from decimal import Decimal
-
+from django.core.exceptions import ValidationError
+from snapshot.models import CompanyModelSnapShot
 from requisition_management.models import Requisition, RequisitionLineItem
 from requisition_management.filters import AnalyticsFilter
 from system_manager.user_data_utils import UserData
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 
@@ -19,9 +21,21 @@ class RequisitionAnalyticsUtils:
         self.request = request
         self.user_data = UserData(request=self.request)
 
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
     def _get_user_company(self):
         """Get the user's company from request"""
-        return self.user_data._get_user_company()
+        try:
+            company = self.user_access_service_utils.get_user_company()[0]
+            if not company:
+                raise ValidationError("User company not found.")
+            return company
+        except CompanyModelSnapShot.DoesNotExist:
+            raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
 
     def _get_base_queryset(self, params=None):
         """Get base queryset with optional date and project filters"""

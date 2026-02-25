@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
 from django.db.models import Q
 from django.utils import timezone
-
+from snapshot.models import CompanyModelSnapShot
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from snapshot.models import EmployeeModelSnapshot
@@ -18,6 +18,7 @@ from requisition_management.filters import RequisitionFilter
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.user_data_utils import UserData
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 
@@ -35,9 +36,21 @@ class RequisitionUtils:
     def user_handler(self):
         return self.user_data.user_handler
 
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
     def _get_user_company(self):
         """Get the user's company from request"""
-        return self.user_data._get_user_company()
+        try:
+            company = self.user_access_service_utils.get_user_company()[0]
+            if not company:
+                raise ValidationError("User company not found.")
+            return company
+        except CompanyModelSnapShot.DoesNotExist:
+            raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
 
     def _get_employee_snapshot(self):
         """Get the current user's employee snapshot"""

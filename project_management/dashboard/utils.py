@@ -5,6 +5,7 @@ from decimal import Decimal
 from ..models import ProjectType, Project, ProjectWorks
 from snapshot.models import CompanyModelSnapShot
 from audit.mixins import AuditLogMixin
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -20,12 +21,15 @@ class DashboardUtils:
     def user_handler(self):
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
     
     def _get_user_company(self):
         """Get the user's company from request"""
         try:
-            user_data = self.user_handler.prepare_user_data(user=self.request.user)
-            company_id = user_data.get('company_id')
+            company = self.user_access_service_utils.get_user_company()[0]
             if not company_id:
                 raise ValidationError("User company not found.")
             
