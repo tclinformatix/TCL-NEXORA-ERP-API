@@ -302,7 +302,7 @@ class JournalEntryUtils:
 
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
-        serializer=JournalEntryListSerializer(page,many=True)
+        serializer=JournalEntryListSerializer(page,many=True,context={'request':self.request})
 
         data = paginator.get_paginated_response(serializer.data)
 
