@@ -1,9 +1,12 @@
 from authentication.user_handler import UserHandler
 from snapshot.models import (CompanyModelSnapShot,LocationModelSnapshot)
+from django.core.cache import cache
 
 import logging
 
 logger = logging.getLogger(__name__)
+
+CACHE_TIMEOUT = 60 * 30 # 30 minutes
 
 class UserAccessServiceUtils:
     def __init__(self,request):
@@ -11,6 +14,7 @@ class UserAccessServiceUtils:
     
     def get_user_company(self):
         '''
+        Cached for better performance
         Returns:
         - A tuple of where first value is the Company of the user, and second is the
         list of companies the user is allowed to view (including user's company)
@@ -27,20 +31,34 @@ class UserAccessServiceUtils:
         '''
         try:
             user = self.request.user
-            all_companies = CompanyModelSnapShot.objects.all()
+            cache_key = f"user_company_{user.id}"
+
+            cached = cache.get(cache_key)
+            if cached is not None:
+                return cached
+
+            all_companies = list(CompanyModelSnapShot.objects.all())
+
             if getattr(user, 'is_superuser', False):
-                return (None,all_companies)  # Superusers have access to all companies
+                result = (None, all_companies)
 
-            if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_company(user)
+            elif UserHandler.is_HRM_USER(user):
+                user_company, companies = UserHandler.get_HRM_user_company(user)
+                result = (user_company, list(companies))
 
-            return (None,all_companies)  # For other user types, no specific company
+            else:
+                result = (None, all_companies)
+
+            cache.set(cache_key, result, CACHE_TIMEOUT)
+            return result
+
         except Exception as e:
             logger.error(f"Error getting user company: {str(e)}", exc_info=True)
             raise
 
     def get_user_location(self):
         '''
+        Cached for Better performance
         Returns:
         - A tuple of where first value is the Working Location of the user, and second is the
         list of locations the user is allowed to view (including user'slocation)
@@ -57,14 +75,27 @@ class UserAccessServiceUtils:
         '''
         try:
             user = self.request.user
-            all_locations = LocationModelSnapshot.objects.all()
+            cache_key = f"user_location_{user.id}"
+
+            cached = cache.get(cache_key)
+            if cached is not None:
+                return cached
+
+            all_locations = list(LocationModelSnapshot.objects.all())
+
             if getattr(user, 'is_superuser', False):
-                return (None,all_locations)  # Superusers have access to all locations
+                result = (None, all_locations)
 
-            if UserHandler.is_HRM_USER(user):
-                return UserHandler.get_HRM_user_location(user)
+            elif UserHandler.is_HRM_USER(user):
+                user_location, locations = UserHandler.get_HRM_user_location(user)
+                result = (user_location, list(locations))
 
-            return (None,all_locations)  # For other user types, no specific location
+            else:
+                result = (None, all_locations)
+
+            cache.set(cache_key, result, CACHE_TIMEOUT)
+            return result
+
         except Exception as e:
             logger.error(f"Error getting user location: {str(e)}", exc_info=True)
             raise

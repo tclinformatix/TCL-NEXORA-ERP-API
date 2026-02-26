@@ -76,6 +76,8 @@ class JournalEntryUtils:
         """Returns the journals based on a company"""
         company_uuid = self.request.query_params.get('company_id')
         if company_uuid:
+            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
             except CompanyModelSnapShot.DoesNotExist:
@@ -93,6 +95,8 @@ class JournalEntryUtils:
         from ..serializers import JournalSerializer
         company_uuid = self.request.query_params.get('company_id')
         if company_uuid:
+            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
             except CompanyModelSnapShot.DoesNotExist:
@@ -106,6 +110,8 @@ class JournalEntryUtils:
         """Returns the fiscal years and periods based on a company"""
         company_uuid = self.request.query_params.get('company_id')
         if company_uuid:
+            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
             except CompanyModelSnapShot.DoesNotExist:
@@ -125,6 +131,8 @@ class JournalEntryUtils:
         """Returns the current based on company"""
         company_uuid = self.request.query_params.get('company_id')
         if company_uuid:
+            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
             except CompanyModelSnapShot.DoesNotExist:
