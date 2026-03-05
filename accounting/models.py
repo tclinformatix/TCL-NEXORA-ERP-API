@@ -822,7 +822,10 @@ class Account(models.Model):
                 entity_number = self.get_entity_number(self.coa_entity_type,self.coa_entity_id)
                 self.reference_id = self.generate_reference_id(self.coa_entity_type,entity_number)
                 entity_instance = self.get_coa_entity_instance(self.coa_entity_type,self.coa_entity_id)
-                self.coa_entity_content_type = ContentType.objects.get_for_model(entity_instance)
+                if entity_instance is not None:
+                    self.coa_entity_content_type = ContentType.objects.get_for_model(entity_instance)
+                else:
+                    self.coa_entity_content_type = None
 
         # Auto-generate code if not provided
         if not self.code:

@@ -8,6 +8,7 @@ from ..accounts.utility_funcs.account_funcs import AccountUtils
 from ..journal.util_funcs.journal_utils import JournalUtils
 from ..journal.util_funcs.journal_entry_utils import JournalEntryUtils
 from ..journal.util_funcs.journal_entry_line_utils import JournalEntryLineUtils
+from system_manager.utils.coa_entity_utils import COAEntityUtils
 
 logger=logging.getLogger(__name__)
 class AccountingUtilityViewset(viewsets.ViewSet):
@@ -31,6 +32,11 @@ class AccountingUtilityViewset(viewsets.ViewSet):
     @property
     def journal_entry_line_utils(self):
         return JournalEntryLineUtils(self.request)
+
+    @property
+    def coa_entity_utils(self):
+        return COAEntityUtils(self.request)
+    
     
     @action(detail=False,methods=['GET'],url_path='accounting-configuration/utils',permission_classes=[IsAuthenticated])
     def get_accounting_configuration_utility_informations(self,request):
@@ -77,6 +83,15 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching journal entry line utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while fetching journal entry line utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='coa-entity/utils',permission_classes=[IsAuthenticated])
+    def get_coa_entity_utility_informations(self,request):
+        try:
+            informations=self.coa_entity_utils.utils()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching coa entity utility informations: {str(e)}",exc_info=True)
+            return Response({'error':f"Error while fetching coa entity utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
 
  
