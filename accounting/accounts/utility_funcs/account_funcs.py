@@ -217,10 +217,6 @@ class AccountUtils:
             data = request.data.copy()
             data['account_type'] = data['account_type'].upper()
             
-            # Handle COA entity
-            coa_entity_type = data.get('coa_entity_type', '')
-            coa_entity_id = data.get('coa_entity_id', '')
-            
             serializer = AccountCreateUpdateSerializer(
                 data=data, 
                 context={'company': user_company, 'request': self.request}
