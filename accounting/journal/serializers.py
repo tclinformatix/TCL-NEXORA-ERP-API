@@ -196,7 +196,6 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
     
     def validate(self, attrs):
         from django.contrib.contenttypes.models import ContentType
-
         instance = self.instance
         if instance.status != 'DRAFT':
             raise serializers.ValidationError(
@@ -217,18 +216,16 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
                 "Fiscal period is not OPEN."
             )
 
-        try:
-            company_accounting_configuration = CompanyAccountingConfig.objects.get(company=instance.company)
-        except CompanyAccountingConfig.DoesNotExist:
-            raise 
-
-        if company_accounting_configuration.coa_type == 'MULTIPLE':
-            coa_entity_type = attrs.get('coa_entity_type',None)
-            coa_entity_id = attrs.get('coa_entity_id',None)
-            reference_id = attrs.get('reference_id',None)
-
-            if not any([coa_entity_type, coa_entity_id, reference_id]):
-                raise serializers.ValidationError()
+        # COA type policy (simple rule: SINGLE -> no entity fields)
+        cfg = CompanyAccountingConfig.objects.filter(company=instance.company).first()
+        if cfg and cfg.coa_type == 'SINGLE':
+            attrs['coa_entity_type'] = ''
+            attrs['coa_entity_id'] = ''
+            attrs['reference_id'] = ''
+        # In multiple COA policy, Must include COA Context
+        elif cfg and cfg.coa_type=='MULTIPLE':
+            if attrs['coa_entity_type'] == '' or attrs['coa_entity_id'] == '' or attrs['reference_id'] == '':
+                raise serializers.ValidationError("COA context is necessary as company follows multiple COA configuration.")
 
         status = instance.status.lower()
         if status == 'draft':

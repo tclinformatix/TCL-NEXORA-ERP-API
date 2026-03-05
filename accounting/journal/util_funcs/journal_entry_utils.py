@@ -400,7 +400,10 @@ class JournalEntryUtils:
             'currency_id': 'currency',
             'date': 'date',
             'reference': 'reference',
-            'narration': 'narration'
+            'narration': 'narration',
+            'coa_entity_type': 'coa_entity_type',
+            'coa_entity_id': 'coa_entity_id',
+            'reference_id': 'reference_id'
         }
         
         for payload_key, serializer_key in field_mapping.items():
