@@ -106,15 +106,13 @@ class ERPSignatoryApprovalUtils:
             if not task_content_type:
                 raise ValidationError("Task Content Type ID is required")
             
-            employee = self.request.user.employee_id
-            
+            employee = self.request.user
             employee_approvals = ERPSignatoryApproval.objects.select_related(
                 'layer', 'action_by','layer__engine'
             ).prefetch_related('role_approvers').filter(
-                role_approvers=employee,
+                role_approvers__in=[employee],
                 task_content_type_id = task_content_type
-            ).order_by(-'pk')
-
+            ).order_by('-pk')
             has_override = employee_approvals.filter(
                 layer__can_override=True,
                 layer__engine__allow_roles_to_override=True,

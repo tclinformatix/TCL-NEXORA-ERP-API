@@ -106,7 +106,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
         """Fetch all approvals for current employee"""
         try:
             _status = request.query_params.get('status','All')
-            task_content_type= request.query_params.get('task_content_type_id')            
+            task_content_type= request.query_params.get('task_content_type_id')
             data = self.approval_utils.fetch_approvals_for_employee_based_on_status(_status,task_content_type)
             return Response(data, status=STATUS.HTTP_200_OK)
         except ValidationError as e:
