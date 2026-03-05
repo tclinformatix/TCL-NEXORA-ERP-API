@@ -1154,9 +1154,10 @@ class JournalEntry(models.Model):
     reversal_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='reversals')
     
     # ---- COA context (must match Accounts used on lines) ----
-    # MOTHER COA -> all blank; entity COA -> fill these 3 fields
+    # MOTHER COA -> all blank; entity COA -> fill these 4 fields
     coa_entity_type = models.CharField(max_length=20,null=True, blank=True, default='')
     coa_entity_id = models.CharField(max_length=255,null=True, blank=True, default='')
+    coa_entity_name = models.CharField(max_length=255,null=True, blank=True, default='')
     reference_id = models.CharField(max_length=20,null=True, blank=True, default='')
 
     # field to track resubmit

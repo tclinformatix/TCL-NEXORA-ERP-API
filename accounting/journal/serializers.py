@@ -297,7 +297,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'currency', 'currency_code',
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'reversal_of',
-            'coa_entity_type', 'coa_entity_id', 'reference_id',
+            'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
             'lines','signatory_details'
         ]
         read_only_fields = [
