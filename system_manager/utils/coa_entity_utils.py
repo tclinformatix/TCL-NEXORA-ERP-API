@@ -45,54 +45,38 @@ class COAEntityUtils:
     def get_contents(self, coa_entity_type):
         return self.get_contents_by_coa_type(coa_entity_type)
 
-    def get_instances_by_content_type(self, coa_entity_content_type_id):
+    def get_instances_by_coa_type(self, coa_entity_type):
         try:
-            ct = ContentType.objects.get(id=coa_entity_content_type_id)
-            model_class = ct.model_class()
-
-            model_fields_map = {
-                'locationmodelsnapshot': ['id', 'location_name'],
-                'companymodelsnapshot': ['id', 'company_name'],
-                'project': ['id', 'name'],
-                'costcenter': ['id', 'name'],
-            }
-            fields_to_fetch = model_fields_map.get(ct.model, ['id'])
-
-            # Build queryset FIRST
-            if ct.model == 'companymodelsnapshot':
+            if coa_entity_type == 'Sister Concern':
                 _, allowed = self.user_access_service_utils.get_user_company()
-                allowed_ids = [c.id for c in allowed]
-                queryset = model_class.objects.filter(id__in=allowed_ids)
+                return list(CompanyModelSnapShot.objects.filter(id__in=[c.id for c in allowed]).values('id', 'company_name'))
 
-            elif ct.model == 'locationmodelsnapshot':
+            elif coa_entity_type == 'Location/Branch':
                 _, allowed = self.user_access_service_utils.get_user_location()
-                allowed_ids = [l.id for l in allowed]
-                queryset = model_class.objects.filter(id__in=allowed_ids)
+                return list(LocationModelSnapshot.objects.filter(id__in=[l.id for l in allowed]).values('id', 'location_name'))
 
-            else:
-                queryset = model_class.objects.all()
+            elif coa_entity_type == 'Project':
+                return list(Project.objects.all().values('id', 'name'))
 
-            return list(queryset.values(*fields_to_fetch))
+            elif coa_entity_type == 'Cost Center':
+                return list(CostCenter.objects.all().values('id', 'name'))
 
-        except ContentType.DoesNotExist:
             return []
+        except Exception as e:
+            logger.error(f"Error getting instances by COA type: {str(e)}", exc_info=True)
+            raise
         
     def utils(self):
         try:
             information = {}
 
             coa_entity_type_request = self.request.query_params.get('coa_entity_type',None) # Project/ Sister Concern/ Location
-            coa_entity_content_type_request_id = self.request.query_params.get('coa_entity_content_type_id',None) # Entity specific like if company then TCL company instance
             
             coa_entity_type = [label for key, label in CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES]
             information['coa_entity_type'] = coa_entity_type
 
             if coa_entity_type_request:
-                contents = self.get_contents_by_coa_type(coa_entity_type_request)
-                information['coa_entity_content_type'] = contents
-            
-            if coa_entity_content_type_request_id:
-                instances = self.get_instances_by_content_type(coa_entity_content_type_request_id)
+                instances = self.get_instances_by_coa_type(coa_entity_type_request)
                 information['coa_entity_instances'] = instances
 
             
