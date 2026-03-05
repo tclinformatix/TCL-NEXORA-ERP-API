@@ -535,7 +535,7 @@ class ERPSignatoryApprovalUtils:
             approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('-sequence')
             for approval in approvals:
                 approver = approval.role_approvers.first()
-                signatory_details[approval.sequence] = {
+                result = {
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
@@ -562,9 +562,12 @@ class ERPSignatoryApprovalUtils:
                         'original_action_by_employee_id':approval.action_by_employee_id,
                         'original_action_by_name':approval.action_by_name
                     }
-                    
-                    
                 }
+                if approval.sequence in signatory_details:
+                    signatory_details[approval.sequence].append(result)
+                else:
+                    signatory_details[approval.sequence] = [result]
+                    
             return signatory_details
 
         except Exception as e:
