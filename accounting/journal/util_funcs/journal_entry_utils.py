@@ -306,7 +306,7 @@ class JournalEntryUtils:
         
         user_companies=self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,company_id)
-        qs = self.get_queryset().filter(company__id=company_id).order_by('-pk')
+        qs = self.get_queryset().filter(company__id=company_id).order_by('-doc_no','-date')
 
         # Optional Filters
         status_filter = self.request.query_params.get('status','All')
