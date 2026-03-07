@@ -10,6 +10,7 @@ from django.db import DatabaseError
 from audit.mixins import AuditLogMixin
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
 import logging
 logger = logging.getLogger(__name__)
 
@@ -46,11 +47,15 @@ class ProjectTypeUtils:
     def fetch_project_types(self, company=None):
         """Fetch all project types for a company"""
         try:
-            if not company:
-                company = self._get_user_company()
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
             
             queryset = ProjectType.objects.filter(
-                company=company
+                company__id=company_id
             ).select_related('company').order_by('type_name')
             
             serializer = ProjectTypeListSerializer(queryset, many=True)
