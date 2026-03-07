@@ -17,7 +17,7 @@ class ERPSignatoryLayerDetailsSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = ERPSignatoryLayer
-        fields = ['id', 'engine', 'engine_name', 'layer_number', 'name', 'signatories', 'created_at', 'updated_at']
+        fields = ['id', 'engine', 'engine_name', 'layer_number', 'name', 'signatories', 'can_override','created_at', 'updated_at']
     
     def get_signatories(self, obj):
         return [{
@@ -30,10 +30,10 @@ class ERPSignatoryLayerDetailsSerializer(serializers.ModelSerializer):
 class ERPSignatoryLayerCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ERPSignatoryLayer
-        fields = ['engine', 'layer_number', 'name']
+        fields = ['engine', 'layer_number', 'name','can_override']
 
 ################################### ERPSignatoryLayer UpdateSerilizer ######################################
 class ERPSignatoryLayerUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ERPSignatoryLayer
-        fields = ['layer_number', 'name','signatories']
+        fields = ['layer_number', 'name','signatories','can_override']

@@ -46,6 +46,8 @@ class JournalUtils:
         try:
             company_uuid = self.request.query_params.get('company_id',None)
             if company_uuid:
+                user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+                SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
                 try:
                     company = CompanyModelSnapShot.objects.get(id=company_uuid)
                 except CompanyModelSnapShot.DoesNotExist:

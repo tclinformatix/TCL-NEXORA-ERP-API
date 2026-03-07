@@ -12,6 +12,9 @@ from snapshot.models import CompanyModelSnapShot
 from cost_center.models import CostCenter
 from accounting.subsidiary_ledger_management.models import (SubsidiaryEntity,AccountSubLedgerPolicy,
                                                             SubLedgerStrictness)
+from ...serializers import AccountListSerializer
+from cost_center.serializers.cost_center_serializers import CostCenterListSerializer
+from ...models import Account,CompanyAccountingConfig
 from openpyxl import load_workbook
 from django.db import transaction
 from decimal import Decimal
@@ -40,6 +43,48 @@ class JournalEntryLineUtils:
     @property
     def journal_entry_utils(self):
         return JournalEntryUtils(self.request)
+    
+    def utility_informations(self):
+        """Helper functions to fetch utility informations"""
+        try:
+            informations = {}
+
+            informations['accounts'] = self._get_company_accounts()
+            informations['cost_centers'] = self._get_company_cost_centers()
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_company_accounts(self):
+        try:
+            company_uuid = self.request.query_params.get('company_id')
+            if not company_uuid:
+                raise ValidationError("Company ID is required")
+            try:
+                company = CompanyModelSnapShot.objects.get(id=company_uuid)
+            except CompanyModelSnapShot.DoesNotExist:
+                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
+                raise
+            accounts = Account.objects.filter(company=company)
+            return AccountListSerializer(accounts,many=True).data
+        except Exception:
+            raise
+
+    def _get_company_cost_centers(self):
+        try:
+            company_uuid = self.request.query_params.get('company_id')
+            if not company_uuid:
+                raise ValidationError("Company ID is required")
+            try:
+                company = CompanyModelSnapShot.objects.get(id=company_uuid)
+            except CompanyModelSnapShot.DoesNotExist:
+                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
+                raise
+            cost_centers = CostCenter.objects.filter(cost_center_type__company = company)
+            return CostCenterListSerializer(cost_centers,many=True).data
+        except Exception:
+            raise
     
     def _get_company_name(self):
         try:

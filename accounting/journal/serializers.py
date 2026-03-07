@@ -190,14 +190,13 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
         model = JournalEntry
         fields = [
             'journal', 'date', 'period', 'currency',
-            'reference', 'narration'
+            'reference', 'narration','coa_entity_type',
+            'coa_entity_id','reference_id'
         ]
     
-    def validate(self, data):
-        """Validate update data - only for DRAFT entries."""
+    def validate(self, attrs):
+        from django.contrib.contenttypes.models import ContentType
         instance = self.instance
-        
-        # Only DRAFT entries can be updated
         if instance.status != 'DRAFT':
             raise serializers.ValidationError(
                 f"Cannot update journal entry. "
@@ -205,26 +204,30 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
                 "Only DRAFT entries can be updated."
             )
         
-        # If journal is being changed, validate it belongs to same company
-        journal = data.get('journal', instance.journal)
+        journal = attrs.get('journal', instance.journal)
         if journal.company.id != instance.company.id:
             raise serializers.ValidationError(
                 "Journal must belong to the same company."
             )
         
-        # If period is being changed, validate it's OPEN
-        period = data.get('period', instance.period)
+        period = attrs.get('period', instance.period)
         if getattr(period, 'status', 'OPEN') != 'OPEN':
             raise serializers.ValidationError(
                 "Fiscal period is not OPEN."
             )
-        
-        return data
-    
-    def validate(self, attrs):
-        from django.contrib.contenttypes.models import ContentType
 
-        status = self.instance.status.lower()
+        # COA type policy (simple rule: SINGLE -> no entity fields)
+        cfg = CompanyAccountingConfig.objects.filter(company=instance.company).first()
+        if cfg and cfg.coa_type == 'SINGLE':
+            attrs['coa_entity_type'] = ''
+            attrs['coa_entity_id'] = ''
+            attrs['reference_id'] = ''
+        # In multiple COA policy, Must include COA Context
+        elif cfg and cfg.coa_type=='MULTIPLE':
+            if attrs['coa_entity_type'] == '' or attrs['coa_entity_id'] == '' or attrs['reference_id'] == '':
+                raise serializers.ValidationError("COA context is necessary as company follows multiple COA configuration.")
+
+        status = instance.status.lower()
         if status == 'draft':
             return attrs
         elif status in ['posted','reversed','archived']:
@@ -235,7 +238,7 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
             employee = EmployeeModelSnapshot.objects.filter(
                 employee_id=request.user.employee_id
                 ).first()
-            content_type = ContentType.objects.get_for_model(self.instance)
+            content_type = ContentType.objects.get_for_model(instance)
             if ERPSignatoryApproval.can_employee_action_now(employee,self.instance,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.pk):
                 return attrs
             raise serializers.ValidationError(f"You are now allowed to edit now.")
@@ -294,7 +297,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'currency', 'currency_code',
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'reversal_of',
-            'coa_entity_type', 'coa_entity_id', 'reference_id',
+            'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
             'lines','signatory_details'
         ]
         read_only_fields = [

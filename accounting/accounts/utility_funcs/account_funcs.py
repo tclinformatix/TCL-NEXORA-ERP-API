@@ -15,6 +15,7 @@ from ...serializers import (
 from snapshot.serializers import (CompanyModelSnapshotSerializer,
     LocationModelSnapshotSerializer
 )
+from system_manager.utils.system_manager_utils import SystemManager
 from audit.utils import _format_field_name,_format_change_display
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
@@ -96,6 +97,8 @@ class AccountUtils:
             data = {}
             company_uuid = self.request.query_params.get('company_uuid',None)
             if company_uuid:
+                user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+                SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
                 try:
                     config = CompanyAccountingConfig.objects.select_related('company', 'currency').get(company__id=company_uuid)
                 except CompanyAccountingConfig.DoesNotExist:
@@ -213,10 +216,6 @@ class AccountUtils:
             
             data = request.data.copy()
             data['account_type'] = data['account_type'].upper()
-            
-            # Handle COA entity
-            coa_entity_type = data.get('coa_entity_type', '')
-            coa_entity_id = data.get('coa_entity_id', '')
             
             serializer = AccountCreateUpdateSerializer(
                 data=data, 

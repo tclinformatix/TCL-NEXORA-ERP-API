@@ -37,8 +37,7 @@ class PostingEngine:
                     raise ValidationError("Mother-COA entry cannot use an entity COA account.")
             else:
                 if (acc.coa_entity_type != entry.coa_entity_type or
-                    acc.coa_entity_id != entry.coa_entity_id or
-                    acc.reference_id != entry.reference_id):
+                    acc.coa_entity_id != entry.coa_entity_id):
                     raise ValidationError("Entry COA context and Account COA context must match.")
     
     def _ensure_period_open(self,entry: JournalEntry):

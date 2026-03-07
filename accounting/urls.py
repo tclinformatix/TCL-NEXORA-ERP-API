@@ -139,7 +139,7 @@ router.register(r'report/movement/journal-entry',viewset=AccountingMovementJourn
 router.register(r'journal',viewset=JournalViewset,basename='journal')
 router.register(r'journal-entry',viewset=JournalEntryViewset,basename='journal-entry')
 
-router.register('accounting-utils',AccountingUtilityViewset,basename='accounting-utils')
+router.register(r'accounting-utils',AccountingUtilityViewset,basename='accounting-utils')
 
 # =====================================================
 # Subsidiary Ledger Management Routes

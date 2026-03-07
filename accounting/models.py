@@ -822,7 +822,10 @@ class Account(models.Model):
                 entity_number = self.get_entity_number(self.coa_entity_type,self.coa_entity_id)
                 self.reference_id = self.generate_reference_id(self.coa_entity_type,entity_number)
                 entity_instance = self.get_coa_entity_instance(self.coa_entity_type,self.coa_entity_id)
-                self.coa_entity_content_type = ContentType.objects.get_for_model(entity_instance)
+                if entity_instance is not None:
+                    self.coa_entity_content_type = ContentType.objects.get_for_model(entity_instance)
+                else:
+                    self.coa_entity_content_type = None
 
         # Auto-generate code if not provided
         if not self.code:
@@ -1151,9 +1154,10 @@ class JournalEntry(models.Model):
     reversal_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='reversals')
     
     # ---- COA context (must match Accounts used on lines) ----
-    # MOTHER COA -> all blank; entity COA -> fill these 3 fields
+    # MOTHER COA -> all blank; entity COA -> fill these 4 fields
     coa_entity_type = models.CharField(max_length=20,null=True, blank=True, default='')
     coa_entity_id = models.CharField(max_length=255,null=True, blank=True, default='')
+    coa_entity_name = models.CharField(max_length=255,null=True, blank=True, default='')
     reference_id = models.CharField(max_length=20,null=True, blank=True, default='')
 
     # field to track resubmit

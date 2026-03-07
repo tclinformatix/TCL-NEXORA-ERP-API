@@ -56,23 +56,47 @@ class JournalEntryUtils:
         informations = {}
         try:
             all_statuses = list(map(lambda x:x[1],JournalEntry.STATUS))
+            all_statuses.insert(0,'All')
             all_company = self.user_access_service_utils.get_user_company()[1]
             informations['journal_entry_statuses'] = all_statuses
             informations['companies'] = CompanyModelSnapshotSerializer(all_company,many=True).data
             informations['company_journals'] = self.get_journal()
             informations['company_fiscal_period'] = self.get_fiscal_year_and_periods()
             informations['company_currency'] = self.get_currency()
-            informations['entity_types'] = list(map(lambda x: x[1],CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
+            informations['accounting_condigurations'] = {
+                'coa_type': self.get_accounting_configuration_information(),
+                'entity_types':list(map(lambda x: x[1],CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
+            }
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
             raise
+
+    def get_accounting_configuration_information(self):
+        """Returns the journals based on a company"""
+        company_uuid = self.request.query_params.get('company_id')
+        if company_uuid:
+            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
+            try:
+                company = CompanyModelSnapShot.objects.get(id=company_uuid)
+            except CompanyModelSnapShot.DoesNotExist:
+                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
+                raise
+            try:
+                configuration = CompanyAccountingConfig.objects.get(company=company)
+            except CompanyAccountingConfig.DoesNotExist:
+                raise
+            return configuration.get_coa_type_display()
+        return {}
 
     def get_journal(self):
         """Returns the journals based on a company"""
         from ..serializers import JournalSerializer
         company_uuid = self.request.query_params.get('company_id')
         if company_uuid:
+            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
             except CompanyModelSnapShot.DoesNotExist:
@@ -86,6 +110,8 @@ class JournalEntryUtils:
         """Returns the fiscal years and periods based on a company"""
         company_uuid = self.request.query_params.get('company_id')
         if company_uuid:
+            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
             except CompanyModelSnapShot.DoesNotExist:
@@ -105,6 +131,8 @@ class JournalEntryUtils:
         """Returns the current based on company"""
         company_uuid = self.request.query_params.get('company_id')
         if company_uuid:
+            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
             except CompanyModelSnapShot.DoesNotExist:
@@ -278,22 +306,29 @@ class JournalEntryUtils:
         
         user_companies=self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,company_id)
-        qs = self.get_queryset().filter(company__id=company_id)
+        qs = self.get_queryset().filter(company__id=company_id).order_by('-doc_no','-date')
 
         # Optional Filters
-        status_filter = self.request.query_params.get('status')
+        status_filter = self.request.query_params.get('status','All')
         journal_id = self.request.query_params.get('journal')
-        date_on = self.request.query_params.get('date')
+        date_start = self.request.query_params.get('start_date')
+        date_end = self.request.query_params.get('end_date')
         search = self.request.query_params.get('search')
 
-        if status_filter:
+        if status_filter != 'All':
             qs = qs.filter(status=status_filter)
         if journal_id:
             qs = qs.filter(journal_id=journal_id)
-        if date_on:
+        if date_start:
             try:
-                d = dateparser.parse(str(date_on), fuzzy=True).date()
-                qs = qs.filter(date=d)
+                d = dateparser.parse(str(date_start), fuzzy=True).date()
+                qs = qs.filter(date__gte=d)
+            except Exception:
+                raise ValidationError("Invalid 'date' filter value.")
+        if date_end:
+            try:
+                d = dateparser.parse(str(date_end), fuzzy=True).date()
+                qs = qs.filter(date__lte=d)
             except Exception:
                 raise ValidationError("Invalid 'date' filter value.")
         if search:
@@ -365,7 +400,10 @@ class JournalEntryUtils:
             'currency_id': 'currency',
             'date': 'date',
             'reference': 'reference',
-            'narration': 'narration'
+            'narration': 'narration',
+            'coa_entity_type': 'coa_entity_type',
+            'coa_entity_id': 'coa_entity_id',
+            'reference_id': 'reference_id'
         }
         
         for payload_key, serializer_key in field_mapping.items():
