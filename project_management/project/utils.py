@@ -11,6 +11,7 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
 import logging
 logger = logging.getLogger(__name__)
 
@@ -45,10 +46,15 @@ class ProjectUtils:
     def fetch_projects(self, filters=None):
         """Fetch all projects with optional filters"""
         try:
-            company = self._get_user_company()
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
             
             queryset = Project.objects.filter(
-                project_type__company=company
+                project_type__company__id=company_id
             ).select_related(
                 'project_type', 'project_type__company',
                 'project_location', 'manager'

@@ -5,7 +5,7 @@ from django.db.models import Count, Q, Sum
 from decimal import Decimal
 
 from ..models import ProjectType, Project, ProjectWorks
-from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot, EmployeeModelSnapshot
+from snapshot.models import CompanyModelSnapShot
 from ..serializers.project_work_serializers import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -13,6 +13,7 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
 import logging
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,13 @@ class ProjectWorkUtils:
     def fetch_project_works(self, project_code=None, filters=None):
         """Fetch project works with optional filters"""
         try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+
             queryset = ProjectWorks.objects.select_related(
                 'project', 'project__project_type',
                 'parent_work'
@@ -55,11 +63,10 @@ class ProjectWorkUtils:
             
             # Filter by project if specified
             if project_code:
-                queryset = queryset.filter(project__project_code=project_code)
+                queryset = queryset.filter(project__project_type__company__id=company_id,project__project_code=project_code)
             else:
                 # Filter by company
-                company = self._get_user_company()
-                queryset = queryset.filter(project__project_type__company=company)
+                queryset = queryset.filter(project__project_type__company__id=company_id)
             
             # Apply additional filters
             if filters:
