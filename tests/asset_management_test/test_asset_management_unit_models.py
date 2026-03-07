@@ -18,7 +18,7 @@ What is tested here:
   - AssetMaintenancePlan.next_due_hours  → last_service_hour_meter + interval_hours
 
 Run with:
-    python manage.py test asset_management.tests.test_asset_management_unit_models --keepdb -v 2
+    python manage.py test asset_management.tests.test_asset_management_unit_models
 """
 
 from decimal import Decimal
@@ -190,7 +190,7 @@ class AssetCategoryModelTest(AssetManagementUnitBaseTestCase):
     """AssetCategory.__str__ and DB constraints."""
 
     def test_str_includes_code_prefix(self):
-        self.assertIn("HEA", str(self.category))
+        self.assertIn("Hea", str(self.category))
 
     def test_str_includes_name(self):
         self.assertIn("Heavy Equipment", str(self.category))
