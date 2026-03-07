@@ -147,9 +147,9 @@ class ERPSignatoryApprovalUtils:
 
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
-            
             serializer = ERPSignatoryApprovalListSerializer(page, many=True)
-            return serializer.data
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except Exception:
             raise
 
