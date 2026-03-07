@@ -142,7 +142,7 @@ class ERPSignatoryApprovalUtils:
             
             queryset = queryset.select_related(
                 'layer', 'action_by', 'layer__engine'
-            ).prefetch_related('role_approvers').order_by('-created_at')
+            ).prefetch_related('role_approvers').order_by('-pk','-created_at')
             
             serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
             return serializer.data
