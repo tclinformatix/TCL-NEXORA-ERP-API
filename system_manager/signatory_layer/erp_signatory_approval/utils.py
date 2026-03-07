@@ -10,6 +10,7 @@ from django.db import DatabaseError
 from ..models import ERPSignatoryApproval, ERPSignatoryEngine
 from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
+from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Q
 import logging
 logger = logging.getLogger(__name__)
@@ -143,8 +144,11 @@ class ERPSignatoryApprovalUtils:
             queryset = queryset.select_related(
                 'layer', 'action_by', 'layer__engine'
             ).prefetch_related('role_approvers').order_by('-pk','-created_at')
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
             
-            serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
+            serializer = ERPSignatoryApprovalListSerializer(page, many=True)
             return serializer.data
         except Exception:
             raise

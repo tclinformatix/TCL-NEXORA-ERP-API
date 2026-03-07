@@ -867,6 +867,7 @@ class JournalEntryUtils:
             
             information['journal_doc_no'] = journal_entry.doc_no
             information['journal_type'] = journal_entry.journal.name
+            information['date'] = journal_entry.date
 
             return information
         except ValidationError:
