@@ -611,3 +611,17 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             return JournalEntryUtils.get_status_of_journal_entry(task_object_id)
+
+    @staticmethod
+    def get_content_type_list_details(task_content_type: ContentType,task_object_id):
+        
+        if task_content_type.model == JOURNAL_ENTRY:
+            from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+            return JournalEntryUtils.get_list_information_of_journal_entry(task_object_id)
+
+    @staticmethod
+    def get_content_type_details(task_content_type: ContentType,task_object_id):
+        
+        if task_content_type.model == JOURNAL_ENTRY:
+            from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+            return JournalEntryUtils.get_detail_information_of_journal_entry(task_object_id)

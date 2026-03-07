@@ -860,6 +860,36 @@ class JournalEntryUtils:
             raise
 
     @staticmethod
+    def get_list_information_of_journal_entry(journal_entry_id):
+        try:
+            information = {}
+            journal_entry = JournalEntry.objects.select_related('journal').get(pk=journal_entry_id)
+            
+            information['journal_doc_no'] = journal_entry.doc_no
+            information['journal_type'] = journal_entry.journal.name
+
+            return information
+        except ValidationError:
+            raise
+        except JournalEntry.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
+    def get_detail_information_of_journal_entry(journal_entry_id):
+        try:
+            from ..serializers import JournalEntryDetailSerializer
+            journal_entry = JournalEntry.objects.select_related('journal').get(pk=journal_entry_id)
+            return JournalEntryDetailSerializer(journal_entry).data
+        except ValidationError:
+            raise
+        except JournalEntry.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
     @transaction.atomic
     def post_approval_logic(journal_entry_id):
         try:

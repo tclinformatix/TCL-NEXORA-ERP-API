@@ -129,6 +129,50 @@ class JournalLineSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'account_code', 'account_name', 'cost_center_name']
 
+################################## JournalDetailSerializer ############################################
+
+class JournalEntryDetailSerializer(serializers.ModelSerializer):
+    journal_code = serializers.CharField(source='journal.code', read_only=True)
+    journal_name = serializers.CharField(source='journal.name', read_only=True)
+
+    currency_code = serializers.CharField(source='currency.code', read_only=True)
+    period_name = serializers.CharField(source='period.name', read_only=True)
+
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+
+    lines = JournalLineSerializer(many=True, read_only=True)
+
+    total_debit = serializers.SerializerMethodField()
+    total_credit = serializers.SerializerMethodField()
+
+    external_model_name = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+
+    class Meta:
+        model = JournalEntry
+        fields = [
+            'id','company','company_name','journal','journal_code','journal_name','date',
+            'period','period_name','doc_no','status','reference','narration','currency',
+            'currency_code','external_model_content_type',
+            'external_id','external_object_display','external_model_name','reversal_of','coa_entity_type',
+            'coa_entity_id','coa_entity_name','reference_id',
+            'total_debit','total_credit',
+            'lines','signatory_details',
+        ]
+
+    def get_total_debit(self, obj):
+        return sum(line.debit for line in obj.lines.all())
+
+    def get_total_credit(self, obj):
+        return sum(line.credit for line in obj.lines.all())
+
+    def get_external_model_name(self, obj):
+        if obj.external_model_content_type:
+            return obj.external_model_content_type.model
+        return None
+
+    def get_signatory_details(self, obj):
+        return ERPSignatoryApprovalUtils.get_signatory_details(obj)
 
 ################################## JournalEntry Create Serializer ############################################
 class JournalEntryCreateSerializer(serializers.ModelSerializer):
