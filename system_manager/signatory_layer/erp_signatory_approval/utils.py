@@ -541,6 +541,7 @@ class ERPSignatoryApprovalUtils:
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
+                    'comments':approval.comments,
                     'sequence_approver_informtion':
                     {
                         'id':approver.employee_id,
