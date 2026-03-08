@@ -241,7 +241,7 @@ class CompanyAccountingConfig(models.Model):
     ]
     
     COA_ENTITY_TYPE_CHOICES = [
-        ('LOCATION', 'Location/Branch'),
+        ('LOCATION/BRANCH', 'Location/Branch'),
         ('SISTER_CONCERN', 'Sister Concern'),
         ('PROJECT', 'Project'),
         ('DEPARTMENT', 'Department'),

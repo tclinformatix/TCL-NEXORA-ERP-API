@@ -7,7 +7,7 @@ from django.db.models.functions import Coalesce
 from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 
-from ..models import Journal,JournalEntry,JournalLine,JournalSequence,FiscalPeriod,Account
+from ..models import Journal,JournalEntry,JournalLine,JournalSequence,FiscalPeriod,Account,CompanyAccountingConfig
 from ..subsidiary_ledger_management.utils.sub_ledger_resolvers import ResolversAndValidators
 
 class PostingEngine:
@@ -36,7 +36,11 @@ class PostingEngine:
                 if acc.coa_entity_type or acc.coa_entity_id or acc.reference_id:
                     raise ValidationError("Mother-COA entry cannot use an entity COA account.")
             else:
-                if (acc.coa_entity_type != entry.coa_entity_type or
+                print(acc.coa_entity_type)
+                print(entry.coa_entity_type)
+                print(acc.coa_entity_id)
+                print(entry.coa_entity_id)
+                if (acc.coa_entity_type.lower() != entry.coa_entity_type.lower() or
                     acc.coa_entity_id != entry.coa_entity_id):
                     raise ValidationError("Entry COA context and Account COA context must match.")
     

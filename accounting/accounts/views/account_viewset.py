@@ -56,6 +56,7 @@ class AccountViewSet(viewsets.ViewSet):
                 {"error": "An unexpected error occurred"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
     @action(detail=False, methods=['GET'], url_path='get-accounts', permission_classes=[IsAuthenticated])
     def get_accounts(self, request):
         """
