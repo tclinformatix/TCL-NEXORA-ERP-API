@@ -12,6 +12,7 @@ from django.utils.safestring import mark_safe
 from django.http import HttpResponse, JsonResponse
 from accounting.accounts.utility_funcs.account_funcs import AccountUtils
 from django.utils.timezone import localtime, now
+from system_manager.signatory_layer.models import ERPSignatoryApproval
 from .models import *
 
 from decimal import Decimal
@@ -1545,6 +1546,23 @@ class JournalEntryAdmin(ReadOnlyAfterPostMixin, admin.ModelAdmin):
         if obj:  # editing existing
             ro += ['company', 'journal']
         return tuple(set(ro))
+
+    def delete_model(self, request, obj):
+        # Delete related approvals
+        ERPSignatoryApproval.objects.filter(
+            task_object_id=obj.id
+        ).delete()
+        super().delete_model(request, obj)
+
+
+    def delete_queryset(self, request, queryset):
+
+        for obj in queryset:
+            ERPSignatoryApproval.objects.filter(
+                task_object_id=obj.id
+            ).delete()
+
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(JournalLine)
