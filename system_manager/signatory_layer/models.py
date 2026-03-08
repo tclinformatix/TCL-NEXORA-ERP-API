@@ -5,8 +5,11 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot, EmployeeModelSnapshot
 from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
+from django.db import transaction
 
-NOTIFICATION_APPROVAL_LINK_DICT = {}
+NOTIFICATION_APPROVAL_LINK_DICT = {
+    'Journal Entry': 'accounting/journal-details/{id}/?action={approval_id}',
+}
 
 class ERPSignatoryEngine(models.Model):
 
@@ -400,7 +403,8 @@ class ERPSignatoryApproval(models.Model):
             status='Rejected'  
         ).exists()
 
-    def approve(self, employee, comments='',auto=False):
+    @transaction.atomic
+    def approve(self, request,employee, comments='',auto=False):
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
@@ -442,14 +446,14 @@ class ERPSignatoryApproval(models.Model):
         if previous_status == 'Pending':
             self._auto_approve_same_layer(employee)
         if self.all_layers_approved():
-            ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id)
+            ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(request,self.task_content_type,self.task_object_id)
 
         content_type = self.task_content_type
         model_name = capfirst(content_type.model_class()._meta.verbose_name)
         title = f"Approval Required for {model_name}."
         description = f"{model_name} requires approval."
-        link = NOTIFICATION_APPROVAL_LINK_DICT
-        ERPSignatoryApproval.notify_current_layer(self.task,title,description,link,)
+
+        ERPSignatoryApproval.notify_current_layer(request,self.task,title,description,model_name)
 
     def _auto_approve_same_layer(self, approved_by):
         from django.utils import timezone
@@ -476,7 +480,8 @@ class ERPSignatoryApproval(models.Model):
             })
             approval.save()
 
-    def reject(self, employee, comments=''):
+    @transaction.atomic
+    def reject(self, request, employee, comments=''):
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
@@ -514,19 +519,29 @@ class ERPSignatoryApproval(models.Model):
             'override': True if employee != self.role_approvers.first() else False
         })
         self.save()
-        ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(self.task_content_type, self.task_object_id)
+        ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(request,self.task_content_type, self.task_object_id)
     
     @staticmethod
-    def notify_current_layer(task,title,description,link):
+    def notify_current_layer(request,task,title,description,model_name):
 
-        # TODO: Add link after frontend connects
         hrm_server = HRMServiceClient()
         current_approval_layer = ERPSignatoryApproval.get_current_layer_approval(task)
 
+        base_url = request.build_absolute_uri('/')[:-1]
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
+
         api_endpoint = 'sync_provider/send-notification/'
         for current_layer in current_approval_layer:
+            if path_template:
+                path = path_template.format(
+                    id=current_layer.task_object_id,
+                    approval_id=current_layer.pk
+                )
+            else:
+                raise ValidationError("Notification link not created")
+            
+            link = f"{base_url}/{path}"
             people = current_layer.role_approvers.first()
-            approval_pk = current_layer.pk
             payload = {
                 'employee_id':people.employee_id,
                 'company_id':people.company_reference_id,
@@ -539,7 +554,7 @@ class ERPSignatoryApproval(models.Model):
                 raise ValidationError("Notification not sent")
 
     @staticmethod
-    def create_approvals_for_task(task, engine,context):
+    def create_approvals_for_task(request,task, engine,context):
         content_type = ContentType.objects.get_for_model(task)
         approvals = []
         context = context or {}
@@ -588,8 +603,8 @@ class ERPSignatoryApproval(models.Model):
         model_name = capfirst(content_type.model_class()._meta.verbose_name)
         title = f"Approval Required for {model_name}."
         description = f"{model_name} requires approval."
-        link = NOTIFICATION_APPROVAL_LINK_DICT
-        ERPSignatoryApproval.notify_current_layer(task,title,description,link)
+
+        ERPSignatoryApproval.notify_current_layer(request,task,title,description,model_name)
         return approvals
     
     @staticmethod
@@ -616,7 +631,7 @@ class ERPSignatoryApproval(models.Model):
         ).order_by('-sequence').first()
 
     @classmethod
-    def override_approve(cls, task, employee, comments=''):
+    def override_approve(cls, request, task, employee, comments=''):
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
@@ -664,11 +679,11 @@ class ERPSignatoryApproval(models.Model):
             'override_action': 'Approved',
         }
         last_approval.save()
-        ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(content_type,str(task.pk))
+        ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(request,content_type,str(task.pk))
         return last_approval
 
     @classmethod
-    def override_reject(cls, task, employee, comments=''):
+    def override_reject(cls, request, task, employee, comments=''):
         """Override entire task to Rejected. Only last layer signatories can do this."""
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
@@ -717,7 +732,7 @@ class ERPSignatoryApproval(models.Model):
             'override_action': 'Rejected',
         }
         last_approval.save()
-        ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(content_type,str(task.pk))
+        ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(request,content_type,str(task.pk))
         return last_approval
     
     @staticmethod

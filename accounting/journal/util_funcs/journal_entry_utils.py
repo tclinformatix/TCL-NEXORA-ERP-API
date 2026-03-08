@@ -33,7 +33,9 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 import logging
 logger = logging.getLogger(__name__)
 
-NOTIFICATION_LINK_DICT = {}
+NOTIFICATION_LINK_DICT = {
+    'Journal Entry': 'accounting/journal-details/{id}/',
+}
 
 class JournalEntryUtils:
     """Utils for Journal Entry operations"""
@@ -830,8 +832,7 @@ class JournalEntryUtils:
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
                 title = f"Approval Required for {model_name}."
                 description = f"{model_name} requires approval."
-                link = NOTIFICATION_LINK_DICT
-                ERPSignatoryApproval.notify_current_layer(entry,title,description,link)
+                ERPSignatoryApproval.notify_current_layer(self.request,entry,title,description,model_name)
                 
                 self.audit_logger.log_action(
                     request=self.request,
@@ -892,32 +893,50 @@ class JournalEntryUtils:
 
     @staticmethod
     @transaction.atomic
-    def post_approval_logic(journal_entry_id):
+    def post_approval_logic(request,journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'POSTED'
             journal_entry.save()
-            #notify submited by person.
+            # Nofity every one ( submitted by and all signatories )
             submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
             employee_id = submitted_by.submitted_by_user_id
-            people = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+
+            people_list = []
+            people_list.append(EmployeeModelSnapshot.objects.get(employee_id=employee_id))
+
+            all_approvers = ERPSignatoryApproval.objects.filter(task_object_id=journal_entry_id)
+            for approver in all_approvers:
+                people_list.append(approver.role_approvers.first())
 
             content_type = ContentType.objects.get_for_model(journal_entry)
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Approved for {model_name}."
             description = f"{model_name} has been Approved."
-            link = NOTIFICATION_LINK_DICT
+
+            base_url = request.build_absolute_uri('/')[:-1]
+            path_template = NOTIFICATION_LINK_DICT.get(model_name)
+            if path_template:
+                path = path_template.format(
+                    id=journal_entry_id
+                )
+            else:
+                raise ValidationError("Notification link not created")
+            link = f"{base_url}/{path}"
+
             api_endpoint = 'sync_provider/send-notification/'
-            payload = {
-                'employee_id':people.employee_id,
-                'company_id':people.company_reference_id,
-                'link':link,
-                'title':title,
-                'description':description
-            }
-            sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
-            if not sent_notification:
-                raise ValidationError("Notification not sent")
+            for people in people_list:
+                payload = {
+                    'employee_id':people.employee_id,
+                    'company_id':people.company_reference_id,
+                    'link':link,
+                    'title':title,
+                    'description':description
+                }
+
+                sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
+                if not sent_notification:
+                    raise ValidationError("Notification not sent")
 
         except ValidationError:
             raise
@@ -928,7 +947,7 @@ class JournalEntryUtils:
 
     @staticmethod
     @transaction.atomic
-    def post_rejection_logic(journal_entry_id):
+    def post_rejection_logic(request,journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'DRAFT'
@@ -946,24 +965,41 @@ class JournalEntryUtils:
             #notify submited by person.
             submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
             employee_id = submitted_by.submitted_by_user_id
-            people = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+
+            people_list = []
+            people_list.append(EmployeeModelSnapshot.objects.get(employee_id=employee_id))
+            all_approvers = ERPSignatoryApproval.objects.filter(task_object_id=journal_entry_id)
+            for approver in all_approvers:
+                people_list.append(approver.role_approvers.first())
 
             content_type = ContentType.objects.get_for_model(journal_entry)
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Rejected for {model_name}."
             description = f"{model_name} has been Rejected and reverted back to Draft status."
-            link = NOTIFICATION_LINK_DICT
+
+            base_url = request.build_absolute_uri('/')[:-1]
+            path_template = NOTIFICATION_LINK_DICT.get(model_name)
+            if path_template:
+                path = path_template.format(
+                    id=journal_entry_id
+                )
+            else:
+                raise ValidationError("Notification link not created")
+            link = f"{base_url}/{path}"
+
+
             api_endpoint = 'sync_provider/send-notification/'
-            payload = {
-                'employee_id':people.employee_id,
-                'company_id':people.company_reference_id,
-                'link':link,
-                'title':title,
-                'description':description
-            }
-            sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
-            if not sent_notification:
-                raise ValidationError("Notification not sent")
+            for people in people_list:
+                payload = {
+                    'employee_id':people.employee_id,
+                    'company_id':people.company_reference_id,
+                    'link':link,
+                    'title':title,
+                    'description':description
+                }
+                sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
+                if not sent_notification:
+                    raise ValidationError("Notification not sent")
 
         except ValidationError:
             raise
