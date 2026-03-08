@@ -541,7 +541,6 @@ class ERPSignatoryApprovalUtils:
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
-                    'comments':approval.comments,
                     'sequence_approver_informtion':
                     {
                         'id':approver.employee_id,
@@ -554,7 +553,8 @@ class ERPSignatoryApprovalUtils:
                         'full_name':approval.action_by.employee_full_name,
                         'id':approval.action_by.employee_id,
                         'department_name':approval.action_by.employee_department_name,
-                        'designation_title':approval.action_by.employee_designation_title
+                        'designation_title':approval.action_by.employee_designation_title,
+                        'comments':approval.comments,
                     } if approval.action_by else {},
                     'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
                     'extra_informations':
