@@ -534,7 +534,7 @@ class ERPSignatoryApprovalUtils:
             signatory_details = {}
             content_type = ContentType.objects.get_for_model(obj)
 
-            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('-sequence')
+            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('sequence')
             for approval in approvals:
                 approver = approval.role_approvers.first()
                 result = {
