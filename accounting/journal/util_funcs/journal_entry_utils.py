@@ -703,7 +703,7 @@ class JournalEntryUtils:
         # Save the instance
         instance = serializer.save()
         # validation
-        # self.posting_engine.post_entry(instance.entry)
+        self.posting_engine.post_entry(instance.entry)
         
         # Log audit action
         self.audit_logger.log_action(
@@ -832,7 +832,7 @@ class JournalEntryUtils:
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
                 title = f"Approval Required for {model_name}."
                 description = f"{model_name} requires approval."
-                ERPSignatoryApproval.notify_current_layer(self.request,entry,title,description,model_name)
+                ERPSignatoryApproval.notify_current_layer(entry,title,description,model_name)
                 
                 self.audit_logger.log_action(
                     request=self.request,
@@ -899,7 +899,7 @@ class JournalEntryUtils:
             journal_entry.status = 'POSTED'
             journal_entry.save()
             # Nofity every one ( submitted by and all signatories )
-            submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
+            submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-pk').first()
             employee_id = submitted_by.submitted_by_user_id
 
             people_list = []
@@ -962,7 +962,7 @@ class JournalEntryUtils:
                 signatory_approval.save()
 
             #notify submited by person.
-            submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
+            submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-pk').first()
             employee_id = submitted_by.submitted_by_user_id
 
             people_list = []

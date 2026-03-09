@@ -235,7 +235,7 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
         fields = [
             'journal', 'date', 'period', 'currency',
             'reference', 'narration','coa_entity_type',
-            'coa_entity_id','reference_id'
+            'coa_entity_id','reference_id','external_id'
         ]
     
     def validate(self, attrs):

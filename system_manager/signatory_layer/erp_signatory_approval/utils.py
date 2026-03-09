@@ -341,7 +341,7 @@ class ERPSignatoryApprovalUtils:
             
             # Create approvals
             approvals = ERPSignatoryApproval.create_approvals_for_task(
-                self.request,task_instance, engine, context
+                task_instance, engine, context
             )
             
             for approval in approvals:

@@ -194,6 +194,11 @@ class ERPSignatoryApproval(models.Model):
 
     class Meta:
         ordering = ['sequence']
+        indexes = [
+            models.Index(
+                fields=['task_content_type']
+            ),
+        ]
 
     def _get_engine(self):
         if self.layer:
@@ -374,11 +379,18 @@ class ERPSignatoryApproval(models.Model):
     @staticmethod
     def get_current_layer_approval(task):
         content_type = ContentType.objects.get_for_model(task)
-        return ERPSignatoryApproval.objects.filter(
+
+        base_qs = ERPSignatoryApproval.objects.filter(
             task_content_type=content_type,
             task_object_id=str(task.pk),
             status='Pending'
-        ).order_by('sequence')
+        )
+        first_sequence = base_qs.order_by('sequence').values_list('sequence', flat=True).first()
+
+        if first_sequence is None:
+            return ERPSignatoryApproval.objects.none()
+
+        return base_qs.filter(sequence=first_sequence)
     
     def get_next_approval(self):
         return ERPSignatoryApproval.objects.filter(
@@ -553,7 +565,7 @@ class ERPSignatoryApproval(models.Model):
                 raise ValidationError("Notification not sent")
 
     @staticmethod
-    def create_approvals_for_task(request,task, engine,context):
+    def create_approvals_for_task(task, engine,context):
         content_type = ContentType.objects.get_for_model(task)
         approvals = []
         context = context or {}
@@ -603,7 +615,7 @@ class ERPSignatoryApproval(models.Model):
         title = f"Approval Required for {model_name}."
         description = f"{model_name} requires approval."
 
-        ERPSignatoryApproval.notify_current_layer(request,task,title,description,model_name)
+        ERPSignatoryApproval.notify_current_layer(task,title,description,model_name)
         return approvals
     
     @staticmethod
