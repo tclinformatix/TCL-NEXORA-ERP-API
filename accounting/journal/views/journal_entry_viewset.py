@@ -16,6 +16,7 @@ from ..util_funcs.journal_entry_line_utils import JournalEntryLineUtils
 from audit.utils import get_model_class_history
 from django.db import DatabaseError
 from datetime import datetime
+from django.utils.timezone import now
 
 import logging
 logger=logging.getLogger(__name__)
@@ -37,13 +38,13 @@ class JournalEntryViewset(viewsets.ViewSet):
     def get_next_journal_doc_no(self,request):
         try:
             journal_pk=request.query_params.get('journal_pk')
-            tx_date=request.query_params.get('tx_date')
+            tx_date=request.query_params.get('tx_date',now().date().isoformat())
 
             if not journal_pk or not tx_date:
                 return Response({'error':'Journal ID and transaction date is required'},status=STATUS.HTTP_400_BAD_REQUEST)
  
             journal=Journal.objects.get(pk=journal_pk)
-            tx_year = int(datetime.fromisoformat(tx_date).year)
+            tx_year = datetime.fromisoformat(tx_date).year
             doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_year)
             return Response(
                 doc_no,status=STATUS.HTTP_200_OK
