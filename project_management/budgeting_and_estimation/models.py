@@ -64,14 +64,23 @@ class BOQBudgetVersion(models.Model):
 
 # TODO: DO Implement Multiple Signatory Layer Approval Process
 class BOQBudgetingLine(models.Model):
+    
+    BOQ_ITEM_TYPE=(
+        ('raw_material','Raw Material'),
+        ('service','Service'),
+        ('overhead','Overhead')
+    )
+    
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     boq_budgeting_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.PROTECT,related_name='boq_budgeting_header')
     version_id=models.ForeignKey(BOQBudgetVersion,null=False,blank=False,on_delete=models.PROTECT)
     
+    boq_item_type=models.CharField(null=True,blank=True,max_length=20) #it should be mandatory in frontend
     boq_item=models.ForeignKey(Item,null=False,blank=False,on_delete=models.PROTECT)
     planned_quantity=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
     unit=models.ForeignKey(UnitOfMeasure,null=False,on_delete=models.PROTECT)
     planned_rate=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
+    
     # TODO: planned_cost Auto calculation and auto update on change
     planned_cost=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
     
