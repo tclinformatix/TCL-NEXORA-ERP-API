@@ -62,7 +62,6 @@ class BOQBudgetVersion(models.Model):
         return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header.pk}"
 
 
-# TODO: DO Implement Multiple Signatory Layer Approval Process
 class BOQBudgetingLine(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     boq_budgeting_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.PROTECT,related_name='boq_budgeting_header')
