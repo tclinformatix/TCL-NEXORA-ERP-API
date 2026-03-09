@@ -10,6 +10,7 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
 
 import logging
 logger = logging.getLogger(__name__)
@@ -45,12 +46,18 @@ class BOQHeaderUtils:
     def fetch_boq_headers(self, project_code=None, filters=None):
         """Fetch boq headers with optional filters"""
         try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+            
             queryset = BOQHeader.objects.select_related(
                 'project', 'project__project_type',
                 'project_work'
             )
-            company = self._get_user_company()
-            queryset = queryset.filter(project__project_type__company=company)
+            queryset = queryset.filter(project__project_type__company__id=company_id)
             
             # Filter by project code if specified
             if project_code:
