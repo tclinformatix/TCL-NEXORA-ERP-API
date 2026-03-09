@@ -317,7 +317,7 @@ class JournalEntryUtils:
         date_end = self.request.query_params.get('end_date')
         search = self.request.query_params.get('search')
 
-        if status_filter != 'All':
+        if status_filter.lower() != 'all':
             qs = qs.filter(status=status_filter)
         if journal_id:
             qs = qs.filter(journal_id=journal_id)
