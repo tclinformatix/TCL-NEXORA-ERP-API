@@ -43,7 +43,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
-    @require_hrm_permission('project-works', 'view')
+    #@require_hrm_permission('project-works', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-project-works', permission_classes=[IsAuthenticated])
     def fetch_project_works(self, request):
         """Fetch all project works with optional filters"""
