@@ -86,7 +86,7 @@ class BOQHeader(models.Model):
 class BOQHeaderLineItem(models.Model):
     boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT,related_name='boq_header_lineitems')
     work_breakdown=models.ForeignKey(WorkBreakdown,null=True,blank=True,on_delete=models.PROTECT)
-    reference_to_tender_BOQ=models.CharField(null=True,blank=True,max_length=200) # MUST BE MANDATORY In frontend
+    reference_to_client_BOQ=models.CharField(null=True,blank=True,max_length=200) # MUST BE MANDATORY In frontend
 
     description=models.TextField(null=False,blank=False)
     unit=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT)
