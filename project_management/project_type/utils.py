@@ -11,6 +11,7 @@ from audit.mixins import AuditLogMixin
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
 import logging
 logger = logging.getLogger(__name__)
 
@@ -57,9 +58,13 @@ class ProjectTypeUtils:
             queryset = ProjectType.objects.filter(
                 company__id=company_id
             ).select_related('company').order_by('type_name')
-            
-            serializer = ProjectTypeListSerializer(queryset, many=True)
-            return serializer.data
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = ProjectTypeListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        
         except Exception:
             raise
 

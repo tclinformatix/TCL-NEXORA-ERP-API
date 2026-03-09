@@ -57,10 +57,10 @@ class BOQHeaderViewSet(viewsets.ViewSet):
             
             data = self.boq_header_utils.fetch_boq_headers(project_code, filters)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching boq headers", exc_info=True)
+        except Exception as e:
+            logger.error(f"Unexpected error while fetching boq headers, {str(e)}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching boq headers"},
+                {'error': f"Unexpected error occurred while fetching boq headers, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -75,10 +75,10 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 {'error': str(e)},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except Exception:
-            logger.error(f"Error fetching boq header with ID: {pk}", exc_info=True)
+        except Exception as e:
+            logger.error(f"Error fetching boq header with ID: {pk}, {str(e)}", exc_info=True)
             return Response(
-                {'error': f"Error fetching boq header with ID: {pk}"},
+                {'error': f"Error fetching boq header with ID: {pk}, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -101,10 +101,10 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq header data. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while previewing boq header code", exc_info=True)
+        except Exception as e:
+            logger.error(f"Unexpected error while previewing boq header code, {str(e)}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while previewing boq header code"},
+                {'error': f"Unexpected error occurred while previewing boq header code,{str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -127,10 +127,10 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq header data. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while creating boq header", exc_info=True)
+        except Exception as e:
+            logger.error(f"Unexpected error while creating boq header, {str(e)}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while creating boq header"},
+                {'error': f"Unexpected error occurred while creating boq header, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -161,10 +161,10 @@ class BOQHeaderViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq header update request. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error updating boq header with ID: {pk}", exc_info=True)
+        except Exception as e:
+            logger.error(f"Error updating boq header with ID: {pk}, {str(e)}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while updating boq header"},
+                {'error': f"Unexpected error occurred while updating boq header, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
