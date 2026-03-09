@@ -206,7 +206,7 @@ class ERPSignatoryApprovalUtils:
             employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
             
             previous_status = approval.status
-            approval.approve(self.request,employee, comments)
+            approval.approve(employee, comments)
             
             self.audit_logger.log_action(
                 request=self.request,
@@ -229,7 +229,7 @@ class ERPSignatoryApprovalUtils:
             employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
             
             previous_status = approval.status
-            approval.reject(self.request,employee, comments)
+            approval.reject(employee, comments)
             
             self.audit_logger.log_action(
                 request=self.request,
@@ -256,7 +256,7 @@ class ERPSignatoryApprovalUtils:
             task_model = content_type.model_class()
             task = task_model.objects.get(pk=task_object_id)
             
-            approval = ERPSignatoryApproval.override_approve(self.request,task, employee, comments)
+            approval = ERPSignatoryApproval.override_approve(task, employee, comments)
 
             #TODO: notify logic here
             
@@ -286,7 +286,7 @@ class ERPSignatoryApprovalUtils:
             task_model = content_type.model_class()
             task = task_model.objects.get(pk=task_object_id)
             
-            approval = ERPSignatoryApproval.override_reject(self.request,task, employee, comments)
+            approval = ERPSignatoryApproval.override_reject(task, employee, comments)
 
             #TODO: notify logic here
             
@@ -577,7 +577,7 @@ class ERPSignatoryApprovalUtils:
             raise serializers.ValidationError(f"Error Retrieving signatory details: {str(e)}")
     
     @staticmethod
-    def post_signatory_approval_business_logic(request,task_content_type: ContentType,task_object_id):
+    def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user
         if task_content_type.model == BOQ_BUDGET_VERSION:
@@ -586,10 +586,10 @@ class ERPSignatoryApprovalUtils:
             BOQBudgetingHeaderUtils.post_approval_logic(task_object_id)
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
-            JournalEntryUtils.post_approval_logic(request,task_object_id)
+            JournalEntryUtils.post_approval_logic(task_object_id)
     
     @staticmethod
-    def post_signatory_reject_business_logic(request,task_content_type: ContentType,task_object_id):
+    def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user
         # usually use this for rejection where previously entirely approved, but now rejecting and 
@@ -602,7 +602,7 @@ class ERPSignatoryApprovalUtils:
             BOQBudgetingHeaderUtils.post_rejection_logic(task_object_id)
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
-            JournalEntryUtils.post_rejection_logic(request,task_object_id)
+            JournalEntryUtils.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):

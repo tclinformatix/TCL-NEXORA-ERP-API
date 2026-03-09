@@ -893,7 +893,7 @@ class JournalEntryUtils:
 
     @staticmethod
     @transaction.atomic
-    def post_approval_logic(request,journal_entry_id):
+    def post_approval_logic(journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'POSTED'
@@ -914,7 +914,6 @@ class JournalEntryUtils:
             title = f"Approvals Approved for {model_name}."
             description = f"{model_name} has been Approved."
 
-            base_url = request.build_absolute_uri('/')[:-1]
             path_template = NOTIFICATION_LINK_DICT.get(model_name)
             if path_template:
                 path = path_template.format(
@@ -922,7 +921,7 @@ class JournalEntryUtils:
                 )
             else:
                 raise ValidationError("Notification link not created")
-            link = f"{base_url}/{path}"
+            link = f"{path}"
 
             api_endpoint = 'sync_provider/send-notification/'
             for people in people_list:
@@ -947,7 +946,7 @@ class JournalEntryUtils:
 
     @staticmethod
     @transaction.atomic
-    def post_rejection_logic(request,journal_entry_id):
+    def post_rejection_logic(journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'DRAFT'
@@ -977,7 +976,6 @@ class JournalEntryUtils:
             title = f"Approvals Rejected for {model_name}."
             description = f"{model_name} has been Rejected and reverted back to Draft status."
 
-            base_url = request.build_absolute_uri('/')[:-1]
             path_template = NOTIFICATION_LINK_DICT.get(model_name)
             if path_template:
                 path = path_template.format(
@@ -985,7 +983,7 @@ class JournalEntryUtils:
                 )
             else:
                 raise ValidationError("Notification link not created")
-            link = f"{base_url}/{path}"
+            link = f"{path}"
 
 
             api_endpoint = 'sync_provider/send-notification/'
