@@ -38,7 +38,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     def get_next_journal_doc_no(self,request):
         try:
             journal_pk=request.query_params.get('journal_pk')
-            tx_date=request.query_params.get('tx_date',now().date().isoformat())
+            tx_date=request.query_params.get('tx_date')
 
             if not journal_pk or not tx_date:
                 return Response({'error':'Journal ID and transaction date is required'},status=STATUS.HTTP_400_BAD_REQUEST)
@@ -116,7 +116,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             period = self.journal_entry_utils._find_period_for_date(company, tx_date, require_open=True)
 
             # Generate the doc no
-            doc_no=JournalSequence.next_doc_no(journal=journal,tx_year=self.journal_entry_utils._get_year_from_payload_date(date_value=tx_date))
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_date.year)
             
             # TODO: HANDLE AUTO ASSIGNING OF COA ENTITY TO ENTRIES
             if accounting_config.coa_type=='SINGLE':
