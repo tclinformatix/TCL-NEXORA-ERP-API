@@ -235,6 +235,9 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
         try:
             approval = ERPSignatoryApproval.objects.get(pk=pk)
             comments = request.data.get('comments', '')
+
+            if not comments:
+                raise ValidationError("Comment is required")
             
             is_rejected, message, data = self.approval_utils.reject(approval, comments)
             
@@ -322,6 +325,9 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
             task_content_type_id = request.data.get('task_content_type_id')
             task_object_id = request.data.get('task_object_id')
             comments = request.data.get('comments', '')
+
+            if not comments:
+                raise ValidationError("Comment is required")
             
             if not task_content_type_id or not task_object_id:
                 return Response(
