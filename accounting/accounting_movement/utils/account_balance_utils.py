@@ -292,7 +292,7 @@ class AccountBalanceUtils:
                 'company_name':self.company.company_name,
                 'journal_doc_no': journal_entry.doc_no,
                 'journal_id':journal_entry.id,
-                'title':f"Journal: {journal_entry.journal.name}",
+                'title':f"Journal Type: {journal_entry.journal.name}",
                 'date': journal_entry.date.strftime("%d/%m/%Y"),
                 'created_by': f"{journal_created_by.drafted_by_user_display_name}",
                 'submitted_by': f"{journal_submitted_by.submitted_by_user_display_name}",
