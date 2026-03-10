@@ -172,7 +172,7 @@ class ERPSignatoryApproval(models.Model):
     task = GenericForeignKey('task_content_type', 'task_object_id')
 
     # Link to which layer this approval is for
-    layer = models.ForeignKey(ERPSignatoryLayer, on_delete=models.PROTECT,null=True, blank=True)
+    layer = models.ForeignKey(ERPSignatoryLayer, on_delete=models.SET_NULL,null=True, blank=True)
     role_type = models.CharField(max_length=50, null=True, blank=True)  # 'project_manager', 'department_lead', 'signatories'
     role_approvers = models.ManyToManyField(EmployeeModelSnapshot,related_name="erp_signatory_approval_role_approval")
     sequence = models.PositiveIntegerField(default=0)
