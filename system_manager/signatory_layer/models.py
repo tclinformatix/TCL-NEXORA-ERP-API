@@ -264,7 +264,7 @@ class ERPSignatoryApproval(models.Model):
                         first_pending_below = pending_below_qs.first()
 
                         if first_pending_below and first_pending_below.pk == self.pk:
-                            return True, "Authorized via override permission.", pending_dict
+                            return True, "Authorized via override permission.", {}
                         elif first_pending_below:
                             return False, (
                                 f"Must approve sequence {first_pending_below.sequence} first before approving this one."
