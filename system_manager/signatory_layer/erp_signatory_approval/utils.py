@@ -11,7 +11,7 @@ from ..models import ERPSignatoryApproval, ERPSignatoryEngine
 from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
 from system_manager.utils.pagination_utils import Pagination
-from django.db.models import Min
+from django.db.models import Min,Q
 import logging
 logger = logging.getLogger(__name__)
 
@@ -120,23 +120,29 @@ class ERPSignatoryApprovalUtils:
             ).exists()
 
             if has_override:
-                task_ids_with_sequences = employee_approvals.values_list(
+                task_ids_with_sequences = list(employee_approvals.values_list(
                     'task_object_id', 'sequence'
-                )
-                lower_approval_ids = []
-                for task_object_id, sequence in task_ids_with_sequences:
-                    lowest = ERPSignatoryApproval.objects.filter(
+                ))
+
+                if task_ids_with_sequences:
+                    override_filter = Q()
+                    for task_object_id, sequence in task_ids_with_sequences:
+                        override_filter |= Q(
+                            task_object_id=task_object_id,
+                            sequence__lt=sequence,
+                        )
+
+                    lower_approval_ids = ERPSignatoryApproval.objects.filter(
                         task_content_type_id=task_content_type,
-                        task_object_id=task_object_id,
-                        sequence__lt=sequence,
-                    ).order_by('sequence', 'pk').values('task_object_id', 'sequence').annotate(
+                    ).filter(override_filter).values(
+                        'task_object_id', 'sequence'
+                    ).annotate(
                         min_pk=Min('pk')
                     ).values_list('min_pk', flat=True)
-                    lower_approval_ids.extend(lowest)
 
-                lower_approvals = ERPSignatoryApproval.objects.filter(
-                    pk__in=lower_approval_ids
-                ) if lower_approval_ids else ERPSignatoryApproval.objects.none()
+                    lower_approvals = ERPSignatoryApproval.objects.filter(pk__in=lower_approval_ids)
+                else:
+                    lower_approvals = ERPSignatoryApproval.objects.none()
 
                 queryset = (employee_approvals | lower_approvals).distinct()
             else:
