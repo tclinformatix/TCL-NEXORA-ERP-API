@@ -213,6 +213,7 @@ class ERPSignatoryApproval(models.Model):
     def can_be_actioned_by(self, employee,allow_time=True):
         from django.utils import timezone
         engine = self._get_engine()
+        pending_dict = {}
         if not engine:
             return False, "No signatory engine found for this task.", {}
         
@@ -243,34 +244,34 @@ class ERPSignatoryApproval(models.Model):
                     role_approvers__employee_id=employee.employee_id
                 ).order_by('sequence').first()
                 
-                if employee_approval and self.sequence < employee_approval.sequence:
-                    # Must approve in ascending order - only allow if this is the first pending below employee
-                    first_pending_below = ERPSignatoryApproval.objects.filter(
+                if employee_approval and self.sequence <= employee_approval.sequence:
+                    pending_below_qs = ERPSignatoryApproval.objects.filter(
                         task_content_type=self.task_content_type,
                         task_object_id=self.task_object_id,
                         sequence__lt=employee_approval.sequence,
                         status='Pending'
-                    ).order_by('sequence').first()
+                    ).order_by('sequence')
+
+                    pending_dict = {}
+                    for approval in pending_below_qs:
+                        key = f"sequence {approval.sequence}"
+                        pending_dict.setdefault(key, []).append(str(approval.pk))
                     
-                    if first_pending_below and first_pending_below.pk == self.pk:
-                        return True, "Authorized via override permission.",{}
-                    elif first_pending_below:
-                        pending_below_qs = ERPSignatoryApproval.objects.filter(
-                            task_content_type=self.task_content_type,
-                            task_object_id=self.task_object_id,
-                            sequence__lt=employee_approval.sequence,
-                            status='Pending'
-                        ).order_by('sequence')
+                    if self.sequence == employee_approval.sequence:
+                        # Employee's own approval — return pending lower sequences for reference
+                        pass  # falls through to normal flow below, but pending_dict is built
+                    elif self.sequence < employee_approval.sequence:
+                        first_pending_below = pending_below_qs.first()
 
-                        pending_dict = {}
-                        for approval in pending_below_qs:
-                            key = f"sequence {approval.sequence}"
-                            pending_dict.setdefault(key, []).append(str(approval.pk))
-
-                        return False, (
-                            f"Must approve sequence {first_pending_below.sequence} first before approving this one."
-                            f"\nYou are authorized to approve lower layers."
-                        ), pending_dict
+                        if first_pending_below and first_pending_below.pk == self.pk:
+                            return True, "Authorized via override permission.", pending_dict
+                        elif first_pending_below:
+                            return False, (
+                                f"Must approve sequence {first_pending_below.sequence} first before approving this one."
+                                f"\nYou are authorized to approve lower layers."
+                            ), pending_dict
+                else:
+                    pending_dict = {}
                     
         # Normal approval flow
         if self.status != 'Pending':
@@ -283,7 +284,7 @@ class ERPSignatoryApproval(models.Model):
         if not is_approver:
             return False, "You are not an assigned approver for this layer.", {}
         
-        return True, "Authorized to approve.", {}
+        return True, "Authorized to approve.", pending_dict
     
     @staticmethod
     def can_employee_action_now(employee,task,allow_time):
