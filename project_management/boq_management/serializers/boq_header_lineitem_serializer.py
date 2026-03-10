@@ -33,7 +33,8 @@ class BOQHeaderLineItemsDetailSerializer(serializers.ModelSerializer):
         model = BOQHeaderLineItem
         fields = [
             'id','boq_header_title','boq_header_version','work_breakdown',
-            'description','unit','quantity','rate','estimated_cost','created_at', 'updated_at'
+            'description','unit','quantity','rate','estimated_cost','created_at', 'updated_at',
+            'reference_to_client_BOQ'
         ]
 
     def get_work_breakdown(self,obj):
@@ -56,7 +57,7 @@ class BOQHeaderLineItemsCreateSerializer(serializers.ModelSerializer):
         model = BOQHeaderLineItem
         fields = [
             'boq_header', 'work_breakdown', 'description', 'unit', 'quantity',
-            'rate','estimated_cost'
+            'rate','estimated_cost','reference_to_client_BOQ'
         ]
     
     def validate_description(self, value):
@@ -94,6 +95,11 @@ class BOQHeaderLineItemsCreateSerializer(serializers.ModelSerializer):
         boq_header_lineitems.save()
         return boq_header_lineitems
 
+    def validate_reference_to_client_BOQ(self,value):
+        if value is None:
+            raise serializers.ValidationError("Client BOQ Reference is required")
+        return value
+
 
 # ==================== BOQHeaderLineItems Update Serializer ====================
 
@@ -105,7 +111,7 @@ class BOQHeaderLineItemsUpdateSerializer(serializers.ModelSerializer):
         model = BOQHeaderLineItem
         fields = [
             'boq_header', 'work_breakdown', 'description', 'unit', 'quantity',
-            'rate','estimated_cost'
+            'rate','estimated_cost','reference_to_client_BOQ'
         ]
     
     def validate_description(self, value):
@@ -135,4 +141,9 @@ class BOQHeaderLineItemsUpdateSerializer(serializers.ModelSerializer):
         """Validate estimated cost"""
         if value < 1:
             raise serializers.ValidationError("Estimated Cost must be a positive integer.")
+        return value
+
+    def validate_reference_to_client_BOQ(self,value):
+        if value is None:
+            raise serializers.ValidationError("Client BOQ Reference is required")
         return value

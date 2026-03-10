@@ -12,6 +12,7 @@ from django.db import DatabaseError
 from inventory_management.manage_inventory.serializers import UnitOfMeasureListSerializer
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.pagination_utils import Pagination
 
 import logging
 logger = logging.getLogger(__name__)
@@ -56,8 +57,12 @@ class BOQHeaderLineItemsUtils:
             ).filter(boq_header = boq_header_instance)
             
             queryset = queryset.order_by('created_at')
-            serializer = BOQHeaderLineItemsListSerializer(queryset, many=True)
-            return serializer.data
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = BOQHeaderLineItemsListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        
         except Exception:
             raise
 

@@ -93,7 +93,7 @@ class WorkTypeAdmin(admin.ModelAdmin):
 class WorkBreakdownAdmin(admin.ModelAdmin):
     """Admin for Work Breakdown"""
     
-    list_display = ['code', 'name', 'work_type_name']
+    list_display = ['pk','code', 'name', 'work_type_name']
     list_filter = [('work_type', admin.RelatedOnlyFieldListFilter)]
     search_fields = ['code', 'name', 'work_type__work_type']
     ordering = ['code']
@@ -373,6 +373,7 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     """Admin for BOQ Header"""
     
     list_display = [
+        'pk',
         'code',
         'title',
         'project_link',
@@ -452,12 +453,12 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     status_badge.short_description = 'Status'
     
     def line_items_count(self, obj):
-        count = obj.boqheaderlineitem_set.count()
+        count = obj.boq_header_lineitems.count()
         return format_html('<strong>{}</strong>', count)
     line_items_count.short_description = 'Lines'
     
     def total_estimated_cost(self, obj):
-        total = obj.boqheaderlineitem_set.aggregate(total=Sum('estimated_cost'))['total'] or 0
+        total = obj.boq_header_lineitems.aggregate(total=Sum('estimated_cost'))['total'] or 0
         formatted_total = f'৳ {total:,.2f}'
         return format_html('<strong>{}</strong>', formatted_total)
     total_estimated_cost.short_description = 'Total Cost'
@@ -511,8 +512,7 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     
     def get_queryset(self, request):
         qs = super().get_queryset(request)
-        return qs.select_related('project', 'project_work').prefetch_related('boqheaderlineitem_set', 'boqbudgetingheader_set')
-
+        return qs.select_related('project', 'project_work').prefetch_related('boq_header_lineitems', 'boqbudgetingheader_set')
 
 # ==================== BOQ HEADER LINE ITEM ADMIN ====================
 
