@@ -11,7 +11,7 @@ from ..models import ERPSignatoryApproval, ERPSignatoryEngine
 from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
 from system_manager.utils.pagination_utils import Pagination
-from django.db.models import Q
+from django.db.models import Min
 import logging
 logger = logging.getLogger(__name__)
 
@@ -123,15 +123,20 @@ class ERPSignatoryApprovalUtils:
                 task_ids_with_sequences = employee_approvals.values_list(
                     'task_object_id', 'sequence'
                 )
-                override_filter = Q()
+                lower_approval_ids = []
                 for task_object_id, sequence in task_ids_with_sequences:
-                    override_filter |= Q(
+                    lowest = ERPSignatoryApproval.objects.filter(
+                        task_content_type_id=task_content_type,
                         task_object_id=task_object_id,
                         sequence__lt=sequence,
-                    )
+                    ).order_by('sequence', 'pk').values('task_object_id', 'sequence').annotate(
+                        min_pk=Min('pk')
+                    ).values_list('min_pk', flat=True)
+                    lower_approval_ids.extend(lowest)
+
                 lower_approvals = ERPSignatoryApproval.objects.filter(
-                    task_content_type_id=task_content_type,
-                ).filter(override_filter) if override_filter else ERPSignatoryApproval.objects.none()
+                    pk__in=lower_approval_ids
+                ) if lower_approval_ids else ERPSignatoryApproval.objects.none()
 
                 queryset = (employee_approvals | lower_approvals).distinct()
             else:

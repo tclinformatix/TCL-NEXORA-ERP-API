@@ -275,7 +275,8 @@ class ERPSignatoryApproval(models.Model):
                     pending_dict = {}
                     for approval in pending_below_qs:
                         key = f"sequence {approval.sequence}"
-                        pending_dict.setdefault(key, []).append(str(approval.pk))
+                        if key not in pending_dict:
+                            pending_dict[key] = str(approval.pk)
 
                     return False, "Previous layers are not yet approved. You are authorized to approve lower layers.", pending_dict
 
