@@ -44,7 +44,7 @@ class BOQBudgetingHeaderUtils:
     def _get_user_company(self):
         """Get the user's company from request"""
         try:
-            company = self.user_access_service_utils.get_user_company[0]
+            company = self.user_access_service_utils.get_user_company()[0]
             if not company:
                 raise ValidationError("User company not found.")
             return company
@@ -98,6 +98,8 @@ class BOQBudgetingHeaderUtils:
     def create_boq_budgeting_header(self, payload):
         """Create a new boq budgeting header"""
         try:
+
+            payload['created_by'] = self.request.user
             serializer = BOQBudgetingHeaderCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
