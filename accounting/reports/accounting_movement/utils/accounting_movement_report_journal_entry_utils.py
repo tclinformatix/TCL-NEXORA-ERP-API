@@ -318,7 +318,7 @@ class AccountingMovementJournalEntryReportUtils:
         for ts, meta in approval.meta_data.items():
             if not isinstance(meta, dict):
                 continue
-            if "Auto Approved," in meta.get("auto"):
+            if "Auto Approved," in meta.get("auto",""):
                 continue
             history.append({
                 "timestamp": datetime.fromisoformat(ts),
