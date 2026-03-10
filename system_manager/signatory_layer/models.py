@@ -255,7 +255,7 @@ class ERPSignatoryApproval(models.Model):
                     if first_pending_below and first_pending_below.pk == self.pk:
                         return True, "Authorized via override permission."
                     elif first_pending_below:
-                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one."
+                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
         
         # Normal approval flow
         if self.status != 'Pending':
