@@ -256,6 +256,18 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @action(detail=True,methods=['GET'],url_path='export-journal-entry',permission_classes=[IsAuthenticated])
+    def export_journl_entry(self,request,pk=None):
+        try:
+            return self.journal_entry_utils.export_journal_entry(pk)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in exporting journal entry: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     # ########## Journal Lines #########
     

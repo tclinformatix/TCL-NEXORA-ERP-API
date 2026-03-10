@@ -35,7 +35,7 @@ class AccountBalanceUtils:
     
     POSTED_STATUS = 'POSTED'
     
-    def __init__(self, request,company_id, start_date: date, end_date: date,
+    def __init__(self, request,company_id, start_date: date = None, end_date: date = None,
                  coa_entity_type: str = '', coa_entity_id: str = '', 
                  reference_id: str = ''):
         """

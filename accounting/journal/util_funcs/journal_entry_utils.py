@@ -29,6 +29,8 @@ from django.utils.timezone import localtime, now
 from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Q
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from ...accounting_movement.utils.account_balance_utils import AccountBalanceUtils
+from ...reports.accounting_movement.utils.accounting_movement_report_journal_entry_utils import AccountingMovementJournalEntryReportUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -606,6 +608,22 @@ class JournalEntryUtils:
         except Exception as e:
             logger.error(f"Unexpected error fetching journal entry history: {str(e)}", exc_info=True)
             raise
+    
+    def export_journal_entry(self,journal_entry_pk):
+        try:
+            
+            journal_entry = JournalEntry.objects.select_related('company').get(pk=journal_entry_pk)
+            self.request._request.GET = self.request._request.GET.copy()
+            self.request._request.GET['company_reference_id'] = journal_entry.company.reference_id
+            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.reference_id)
+            journal_entry = accounting_balance_utils._get_journal_entry_information(journal_entry)
+
+            report_generation = AccountingMovementJournalEntryReportUtils(request=self.request)
+            return report_generation._generate_pdf(journal_entry)
+
+        except Exception:
+            raise
+    
     
     @transaction.atomic
     def fetch_journal_lines(self,entry:JournalEntry):
