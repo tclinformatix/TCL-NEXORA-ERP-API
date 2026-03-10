@@ -11,6 +11,7 @@ from authentication.permissions import IsAuthenticated
 import logging
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
     def config_utils(self):
         return CompanyAccountingConfigUtils(self.request)
     
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False, methods=['GET'], url_path='get-configs', permission_classes=[IsAuthenticated])
     def get_configs(self, request):
         """Get all accounting configurations for user's company"""
@@ -45,6 +47,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-config', permission_classes=[IsAuthenticated])
     def get_config(self, request, pk):
         """Get specific accounting configuration by ID"""
@@ -69,6 +72,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='create-config', permission_classes=[IsAuthenticated])
     def create_config(self, request):
         """Create new accounting configuration (one per company)"""
@@ -109,6 +113,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=False, methods=['PUT'], url_path='update-config/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
     def update_config(self, request, pk):
         """Update existing accounting configuration"""
@@ -149,6 +154,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-config', permission_classes=[IsAuthenticated])
     def delete_config(self, request, pk=None):
         """Delete accounting configuration"""
@@ -183,7 +189,8 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+    
+    @require_hrm_permission('accounting-configuration', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='get-company-accounting-configuration-history', permission_classes=[IsAuthenticated])
     def get_company_accounting_configuration_history(self, request, pk=None):
         try:
@@ -209,7 +216,8 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+    
+    @require_hrm_permission('accounting-configuration', 'audit-view-model') 
     @action(detail=False,methods=['GET'],url_path='get-company-accounting-configuration-model-history', permission_classes=[IsAuthenticated])
     def get_company_accounting_configuration_model_history(self,request):
         try:
