@@ -314,7 +314,7 @@ class JournalEntryUtils:
 
         # Optional Filters
         status_filter = self.request.query_params.get('status','All')
-        journal_id = self.request.query_params.get('journal')
+        journal_id = self.request.query_params.get('journal_id')
         date_start = self.request.query_params.get('start_date')
         date_end = self.request.query_params.get('end_date')
         search = self.request.query_params.get('search')
