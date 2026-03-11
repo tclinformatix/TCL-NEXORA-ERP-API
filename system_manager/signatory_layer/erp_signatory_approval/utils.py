@@ -380,8 +380,7 @@ class ERPSignatoryApprovalUtils:
             
             return {
                 'can_action': approval_allowed[0],
-                'message':approval_allowed[1],
-                'ids':approval_allowed[2]
+                'message':approval_allowed[1]
             }
         except ERPSignatoryApproval.DoesNotExist:
             raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
