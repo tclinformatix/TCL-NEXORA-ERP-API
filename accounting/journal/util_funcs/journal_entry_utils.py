@@ -639,6 +639,7 @@ class JournalEntryUtils:
             if get_all_lines_for_journal:
                 data=JournalLineSerializer(get_all_lines_for_journal,many=True).data
                 return data,debit_total,credit_total
+            return {},Decimal('0.00'), Decimal('0.00')
         except Exception:
             raise
     

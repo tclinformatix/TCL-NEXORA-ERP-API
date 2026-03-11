@@ -156,8 +156,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
             
             created_instance = self.journal_entry_utils.create_draft_entry(doc_no=doc_no,header_payload=header_payload,user_data=user_data)
-            
-            return Response(created_instance.get('pk'), status=STATUS.HTTP_201_CREATED)
+            return Response({'id':created_instance.get('id')}, status=STATUS.HTTP_201_CREATED)
         
         except ValidationError as e:
             message = flatten_error(e)

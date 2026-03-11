@@ -367,12 +367,15 @@ class AccountingMovementJournalEntryReportUtils:
         for approval in approvals:
             history = self.get_approval_action_history(approval)
             if not history:
-                print(approval.role_approvers)
-                approval_result[str(approval.sequence)] = {
+                all_approvers = approval.role_approvers.all()
+                approval_result[f"{approval.sequence}_{approval.id}"] = {
                     # Person who actually took action
                     "action_by": "",
                     # Person who was supposed to approve (role approver)
-                    "role_approver": f"{approval.role_approvers.first().employee_full_name} {approval.role_approvers.first().employee_id}",
+                    "role_approvers": [
+                        f"{a.employee_full_name} ({a.employee_id})" for a in all_approvers
+                    ],
+                    "role_approver": "",
                     "approved_at": "",
                     "status": approval.status,
                     "sequence_number": approval.sequence,
@@ -384,6 +387,7 @@ class AccountingMovementJournalEntryReportUtils:
                 approval_result[str(approval.sequence)] = {
                     # Person who actually took action
                     "action_by": f"{last_action['employee_name']} ({last_action['employee_id']})",
+                    "role_approvers": [], 
                     # Person who was supposed to approve (role approver)
                     "role_approver": f"{last_action['role_approver_name']} ({last_action['role_approver_id']})" if last_action.get('role_approver_name') else '',
                     "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
@@ -490,14 +494,14 @@ class AccountingMovementJournalEntryReportUtils:
         elements.append(creator_table)
         elements.append(Spacer(1, 20))
 
-        approvers = {k: v for k, v in approval_data.items() if k not in ["-1", "0"]}
+        approvers = {k: v for k, v in approval_data.items() if not k.startswith("-1") and not k.startswith("0")}
         
         if approvers:
             elements.append(Paragraph("Posting Approvals", section_header_style))
             elements.append(Spacer(1, 15))
             approval_cells = []
             
-            for seq, info in sorted(approvers.items(), key=lambda x: int(x[0])):
+            for seq, info in sorted(approvers.items(), key=lambda x: int(x[0].split('_')[0])):
                 status = info.get('status', 'Pending')
                 action_by = info.get('action_by', '')
                 role_approver = info.get('role_approver', '')
@@ -516,15 +520,31 @@ class AccountingMovementJournalEntryReportUtils:
                     display_status = f"Override: {status}"
                     approval_cell = [
                         Paragraph(f'<font color="{status_color}">{display_status}</font>', status_style),
-                        Paragraph(f"by {action_by}", override_by_style),  # Who actually did it
+                        Paragraph(f"by {action_by}", override_by_style),
                         Spacer(1, 5),
                         Paragraph("_" * 20, name_style),
                         Spacer(1, 3),
-                        Paragraph(role_approver, name_style),  # Who should have done it
+                        Paragraph(role_approver, name_style),
                         Spacer(1, 3),
                         Paragraph(f"Layer: {sequence_number}", sequence_style),
                         Spacer(1, 2),
                         Paragraph(timestamp, time_style),
+                    ]
+                elif status.lower() == 'pending':
+                    role_approvers = info.get('role_approvers', [])
+                    approval_cell = [
+                        Paragraph(f'<font color="{status_color}">{status}</font>', status_style),
+                        Spacer(1, 5),
+                    ]
+                    for approver in role_approvers:
+                        approval_cell += [
+                            Paragraph("_" * 20, name_style),
+                            Spacer(1, 3),
+                            Paragraph(approver, name_style),
+                            Spacer(1, 3),
+                        ]
+                    approval_cell += [
+                        Paragraph(f"Layer: {sequence_number}", sequence_style),
                     ]
                 else:
                     approval_cell = [
