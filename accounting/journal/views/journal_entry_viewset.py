@@ -38,14 +38,14 @@ class JournalEntryViewset(viewsets.ViewSet):
     def get_next_journal_doc_no(self,request):
         try:
             journal_pk=request.query_params.get('journal_pk')
-            tx_date=request.query_params.get('tx_date',now().date().isoformat())
+            tx_date=request.query_params.get('tx_date')
 
             if not journal_pk or not tx_date:
                 return Response({'error':'Journal ID and transaction date is required'},status=STATUS.HTTP_400_BAD_REQUEST)
  
             journal=Journal.objects.get(pk=journal_pk)
             tx_year = datetime.fromisoformat(tx_date).year
-            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_year)
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_year)[0]
             return Response(
                 doc_no,status=STATUS.HTTP_200_OK
             )
@@ -116,7 +116,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             period = self.journal_entry_utils._find_period_for_date(company, tx_date, require_open=True)
 
             # Generate the doc no
-            doc_no=JournalSequence.next_doc_no(journal=journal,tx_year=self.journal_entry_utils._get_year_from_payload_date(date_value=tx_date))
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_date.year)[0]
             
             # TODO: HANDLE AUTO ASSIGNING OF COA ENTITY TO ENTRIES
             if accounting_config.coa_type=='SINGLE':
@@ -252,6 +252,18 @@ class JournalEntryViewset(viewsets.ViewSet):
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Unexpected error in getting journal entry model history: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=True,methods=['GET'],url_path='export-journal-entry',permission_classes=[IsAuthenticated])
+    def export_journl_entry(self,request,pk=None):
+        try:
+            return self.journal_entry_utils.export_journal_entry(pk)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in exporting journal entry: {str(e)}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR

@@ -318,7 +318,7 @@ class AccountingMovementJournalEntryReportUtils:
         for ts, meta in approval.meta_data.items():
             if not isinstance(meta, dict):
                 continue
-            if "Auto Approved," in meta.get("auto"):
+            if "Auto Approved," in meta.get("auto",""):
                 continue
             history.append({
                 "timestamp": datetime.fromisoformat(ts),
@@ -557,7 +557,7 @@ class AccountingMovementJournalEntryReportUtils:
         company_name = data.get('main_account_information', {}).get('company_name')
         journal_code = data.get('main_account_information', {}).get('journal_doc_no')
         time = timezone.now().strftime("ExportDate_%d-%m-%y")
-        file_name = f"{company_name}_JournalCode:{journal_code}_Journal_Entry_Report_{time}"
+        file_name = f"{company_name}_JournalCode:{journal_code}_Journal_Voucher_Report_{time}"
         doc = SimpleDocTemplate(
             buffer,
             pagesize=A4,
@@ -616,14 +616,14 @@ class AccountingMovementJournalEntryReportUtils:
             if not journal_entry_id:
                 raise ValidationError("Jounral Entry ID is required")
             
-            journl_entry = JournalEntry.objects.get(id=journal_entry_id)
+            journal_entry = JournalEntry.objects.get(id=journal_entry_id)
 
             accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=company_id,
                                                            start_date=start_date,
                                                            end_date=end_date)
     
             
-            journal_entry = accounting_balance_utils._get_journal_entry_information(journl_entry)
+            journal_entry = accounting_balance_utils._get_journal_entry_information(journal_entry)
             
             # export method call
             if export_type == "pdf":

@@ -173,11 +173,6 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 {'error': f"{MODEL_NAME} not found with pk: {pk}"},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except ProtectedError:
-            return Response(
-                {'error': f"Cannot delete {MODEL_NAME}. It has associated approvals."},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error deleting {MODEL_NAME} with pk: {pk}.\n{e}", exc_info=True)

@@ -29,6 +29,8 @@ from django.utils.timezone import localtime, now
 from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Q
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from ...accounting_movement.utils.account_balance_utils import AccountBalanceUtils
+from ...reports.accounting_movement.utils.accounting_movement_report_journal_entry_utils import AccountingMovementJournalEntryReportUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -224,28 +226,32 @@ class JournalEntryUtils:
         if journal.company.id != getattr(user_company, "id", None):
             raise ValidationError("Journal does not belong to the current user's company.")
 
+        prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
+
         try:
             seq = JournalSequence.objects.select_related('journal').get(journal=journal)
         except JournalSequence.DoesNotExist:
-            prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
             logger.warning(
                 "Sequence missing for journal %s (%s). Suggesting first number without persisting.",
                 journal.id, journal.code or journal.name
             )
-            doc_no=f"{prefix}-{tx_year}-000001"
-            next_no=1
-            return doc_no,next_no
+            next_no = 1  # will be caught by the while loop below
         except Exception as e:
             logger.error("Unable to get next document no for Journal. %s", str(e), exc_info=True)
             raise
-
-        if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
-            next_no = 1
         else:
-            next_no = (seq.current_no or 0) + 1
+            if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
+                next_no = 1
+            else:
+                next_no = (seq.current_no or 0) + 1
 
-        prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
-        doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
+        while True:
+            doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
+            already_exists = JournalEntry.objects.filter(journal=journal, doc_no=doc_no).exists()
+            if not already_exists:
+                break
+            next_no += 1
+
         return doc_no,next_no
     
     def _update_journal_update_info(self,entry:JournalEntry,user_data:dict):
@@ -312,7 +318,7 @@ class JournalEntryUtils:
 
         # Optional Filters
         status_filter = self.request.query_params.get('status','All')
-        journal_id = self.request.query_params.get('journal')
+        journal_id = self.request.query_params.get('journal_id')
         date_start = self.request.query_params.get('start_date')
         date_end = self.request.query_params.get('end_date')
         search = self.request.query_params.get('search')
@@ -606,6 +612,21 @@ class JournalEntryUtils:
         except Exception as e:
             logger.error(f"Unexpected error fetching journal entry history: {str(e)}", exc_info=True)
             raise
+    
+    def export_journal_entry(self,journal_entry_pk):
+        try:
+            
+            journal_entry = JournalEntry.objects.select_related('company').get(pk=journal_entry_pk)
+            self.request._request.GET = self.request._request.GET.copy()
+            self.request._request.GET['company_reference_id'] = journal_entry.company.reference_id
+            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.reference_id)
+            journal_entry = accounting_balance_utils._get_journal_entry_information(journal_entry)
+            report_generation = AccountingMovementJournalEntryReportUtils(request=self.request,inline_pdf=True)
+            return report_generation._generate_pdf(journal_entry)
+
+        except Exception:
+            raise
+    
     
     @transaction.atomic
     def fetch_journal_lines(self,entry:JournalEntry):

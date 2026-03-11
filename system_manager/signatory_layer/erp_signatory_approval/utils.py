@@ -11,7 +11,7 @@ from ..models import ERPSignatoryApproval, ERPSignatoryEngine
 from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
 from system_manager.utils.pagination_utils import Pagination
-from django.db.models import Q
+from django.db.models import Min,Q
 import logging
 logger = logging.getLogger(__name__)
 
@@ -120,18 +120,29 @@ class ERPSignatoryApprovalUtils:
             ).exists()
 
             if has_override:
-                task_ids_with_sequences = employee_approvals.values_list(
+                task_ids_with_sequences = list(employee_approvals.values_list(
                     'task_object_id', 'sequence'
-                )
-                override_filter = Q()
-                for task_object_id, sequence in task_ids_with_sequences:
-                    override_filter |= Q(
-                        task_object_id=task_object_id,
-                        sequence__lt=sequence,
-                    )
-                lower_approvals = ERPSignatoryApproval.objects.filter(
-                    task_content_type_id=task_content_type,
-                ).filter(override_filter) if override_filter else ERPSignatoryApproval.objects.none()
+                ))
+
+                if task_ids_with_sequences:
+                    override_filter = Q()
+                    for task_object_id, sequence in task_ids_with_sequences:
+                        override_filter |= Q(
+                            task_object_id=task_object_id,
+                            sequence__lt=sequence,
+                        )
+
+                    lower_approval_ids = ERPSignatoryApproval.objects.filter(
+                        task_content_type_id=task_content_type,
+                    ).filter(override_filter).values(
+                        'task_object_id', 'sequence'
+                    ).annotate(
+                        min_pk=Min('pk')
+                    ).values_list('min_pk', flat=True)
+
+                    lower_approvals = ERPSignatoryApproval.objects.filter(pk__in=lower_approval_ids)
+                else:
+                    lower_approvals = ERPSignatoryApproval.objects.none()
 
                 queryset = (employee_approvals | lower_approvals).distinct()
             else:
@@ -369,7 +380,8 @@ class ERPSignatoryApprovalUtils:
             
             return {
                 'can_action': approval_allowed[0],
-                'message':approval_allowed[1]
+                'message':approval_allowed[1],
+                'ids':approval_allowed[2]
             }
         except ERPSignatoryApproval.DoesNotExist:
             raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
@@ -408,7 +420,9 @@ class ERPSignatoryApprovalUtils:
             last_sequence_number = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
                 task_object_id=task_object_id
-            ).order_by('-sequence').first().sequence
+            ).order_by('-sequence').first()
+
+            last_sequence_number = last_sequence_number.sequence if last_sequence_number else None
 
             last_approvals = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,

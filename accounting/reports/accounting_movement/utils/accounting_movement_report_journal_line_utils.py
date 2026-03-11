@@ -151,7 +151,7 @@ class AccountingMovementJournalLineReportUtils:
         # Table Headers
         headers = [
             Paragraph('Date', header_style),
-            Paragraph('Journal Doc No.', header_style),
+            Paragraph('Journal Voucher No.', header_style),
             Paragraph('Narration', header_style),
             Paragraph('Debit Balance', header_style),
             Paragraph('Credit Balance', header_style),

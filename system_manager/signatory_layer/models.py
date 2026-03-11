@@ -172,7 +172,7 @@ class ERPSignatoryApproval(models.Model):
     task = GenericForeignKey('task_content_type', 'task_object_id')
 
     # Link to which layer this approval is for
-    layer = models.ForeignKey(ERPSignatoryLayer, on_delete=models.PROTECT,null=True, blank=True)
+    layer = models.ForeignKey(ERPSignatoryLayer, on_delete=models.SET_NULL,null=True, blank=True)
     role_type = models.CharField(max_length=50, null=True, blank=True)  # 'project_manager', 'department_lead', 'signatories'
     role_approvers = models.ManyToManyField(EmployeeModelSnapshot,related_name="erp_signatory_approval_role_approval")
     sequence = models.PositiveIntegerField(default=0)
@@ -214,7 +214,7 @@ class ERPSignatoryApproval(models.Model):
         from django.utils import timezone
         engine = self._get_engine()
         if not engine:
-            return False, "No signatory engine found for this task."
+            return False, "No signatory engine found for this task.",{}
         
         if allow_time:
             if self.status in ['Approved', 'Rejected'] and self.action_by:
@@ -222,15 +222,15 @@ class ERPSignatoryApproval(models.Model):
                     if engine.allow_time_limit and engine.time_limit:
                         time_elapsed = timezone.now() - self.action_at
                         if time_elapsed > engine.time_limit:
-                            return False, "Time limit to change decision has expired."
+                            return False, "Time limit to change decision has expired.",{}
                         
                         # Check if next layer has acted
                         if not self._is_next_layer_acted():
-                            return True, "Authorized to change decision within time limit."
+                            return True, "Authorized to change decision within time limit.",{}
                         else:
-                            return False, "Cannot change decision. Next layer has already acted."
-                    return False, f"Approval is already {self.status}."
-                return False, f"Approval is already {self.status}."
+                            return False, "Cannot change decision. Next layer has already acted.",{}
+                    return False, f"Approval is already {self.status}.",{}
+                return False, f"Approval is already {self.status}.",{}
         
         # Check override capability for lower approvals (must approve in ascending order)
         if engine.allow_roles_to_override and self.status == 'Pending':
@@ -253,22 +253,40 @@ class ERPSignatoryApproval(models.Model):
                     ).order_by('sequence').first()
                     
                     if first_pending_below and first_pending_below.pk == self.pk:
-                        return True, "Authorized via override permission."
+                        return True, "Authorized via override permission.",{}
                     elif first_pending_below:
-                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
+                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers.",{}
         
         # Normal approval flow
         if self.status != 'Pending':
-            return False, f"Approval is already {self.status}."
+            return False, f"Approval is already {self.status}.",{}
         
         if not self.is_previous_approved():
-            return False, "Previous approval layer is not yet approved."
+            if engine.allow_roles_to_override:
+                employee_layer = ERPSignatoryLayer.get_employee_layer(employee, engine)
+                if employee_layer and employee_layer.can_override:
+                    pending_below_qs = ERPSignatoryApproval.objects.filter(
+                        task_content_type=self.task_content_type,
+                        task_object_id=self.task_object_id,
+                        sequence__lt=self.sequence,
+                        status='Pending'
+                    ).order_by('sequence')
+
+                    pending_dict = {}
+                    for approval in pending_below_qs:
+                        key = f"sequence {approval.sequence}"
+                        if key not in pending_dict:
+                            pending_dict[key] = str(approval.pk)
+
+                    return False, "Previous layers are not yet approved. You are authorized to approve lower layers.", pending_dict
+
+            return False, "Previous approval layer is not yet approved.", {}
         
         is_approver = self.role_approvers.filter(employee_id=employee.employee_id).exists()
         if not is_approver:
-            return False, "You are not an assigned approver for this layer."
+            return False, "You are not an assigned approver for this layer.",{}
         
-        return True, "Authorized to approve."
+        return True, "Authorized to approve.",{}
     
     @staticmethod
     def can_employee_action_now(employee,task,allow_time):
