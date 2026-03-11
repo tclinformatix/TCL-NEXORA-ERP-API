@@ -262,8 +262,14 @@ class AccountBalanceUtils:
         Use this when want to view journal
         """
 
-        journal_created_by = JournalEntryDraftUpdateInfo.objects.get(journal_entry=journal_entry)
-        journal_submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
+        try:
+            journal_created_by = JournalEntryDraftUpdateInfo.objects.get(journal_entry=journal_entry)
+        except:
+            journal_created_by = None
+        try:
+            journal_submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
+        except:
+            journal_submitted_by = None
 
         data = {}
         total_debit = Decimal('0.00')
@@ -272,7 +278,7 @@ class AccountBalanceUtils:
                                                                                        'cost_center__cost_center_project')
         for i,line in enumerate(journal_lines):
             data[f"{i+1}"] = {
-                'control_head': line.account.parent.name,
+                'control_head': line.account.parent.name if line.account.parent else '',
                 'account_code': line.account.code,
                 'account_name': line.account.name,
                 'cost_center': line.cost_center.cost_center_project.project_name if line.cost_center.cost_center_project else '',
@@ -294,8 +300,8 @@ class AccountBalanceUtils:
                 'journal_id':journal_entry.id,
                 'title':f"Journal Type: {journal_entry.journal.name}",
                 'date': journal_entry.date.strftime("%d/%m/%Y"),
-                'created_by': f"{journal_created_by.drafted_by_user_display_name}",
-                'submitted_by': f"{journal_submitted_by.submitted_by_user_display_name}",
+                'created_by': f"{journal_created_by.drafted_by_user_display_name}" if journal_created_by else '',
+                'submitted_by': f"{journal_submitted_by.submitted_by_user_display_name}" if journal_submitted_by else '',
                 'narration': journal_entry.narration,
             },
             'journal_lines': data,

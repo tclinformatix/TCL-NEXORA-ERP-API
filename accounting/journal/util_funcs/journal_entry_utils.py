@@ -617,8 +617,7 @@ class JournalEntryUtils:
             self.request._request.GET['company_reference_id'] = journal_entry.company.reference_id
             accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.reference_id)
             journal_entry = accounting_balance_utils._get_journal_entry_information(journal_entry)
-
-            report_generation = AccountingMovementJournalEntryReportUtils(request=self.request)
+            report_generation = AccountingMovementJournalEntryReportUtils(request=self.request,inline_pdf=True)
             return report_generation._generate_pdf(journal_entry)
 
         except Exception:
