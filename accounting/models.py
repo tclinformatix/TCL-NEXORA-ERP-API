@@ -1275,7 +1275,7 @@ class JournalLine(models.Model):
     # Analysis tags
     cost_center=models.ForeignKey(CostCenter,null=False,blank=False,on_delete=models.PROTECT)
 
-    description=models.TextField(null=True)
+    description=models.TextField(null=True,blank=True)
     
     # Amounts in base currency (company currency) for the TB/GL
     debit = models.DecimalField(max_digits=18, decimal_places=2, default=0)

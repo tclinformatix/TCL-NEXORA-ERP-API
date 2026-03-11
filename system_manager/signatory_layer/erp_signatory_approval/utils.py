@@ -552,6 +552,7 @@ class ERPSignatoryApprovalUtils:
             for approval in approvals:
                 approver = approval.role_approvers.first()
                 result = {
+                    'pk':approval.pk,
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,

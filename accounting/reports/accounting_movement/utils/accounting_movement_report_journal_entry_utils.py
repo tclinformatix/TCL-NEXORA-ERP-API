@@ -367,19 +367,30 @@ class AccountingMovementJournalEntryReportUtils:
         for approval in approvals:
             history = self.get_approval_action_history(approval)
             if not history:
-                continue
-            last_action = history[-1]
-            is_override = last_action.get('is_override', False)
-            approval_result[str(approval.sequence)] = {
-                # Person who actually took action
-                "action_by": f"{last_action['employee_name']} ({last_action['employee_id']})",
-                # Person who was supposed to approve (role approver)
-                "role_approver": f"{last_action['role_approver_name']} ({last_action['role_approver_id']})" if last_action.get('role_approver_name') else '',
-                "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
-                "status": approval.status,
-                "sequence_number": approval.sequence,
-                "override": is_override
-            }
+                print(approval.role_approvers)
+                approval_result[str(approval.sequence)] = {
+                    # Person who actually took action
+                    "action_by": "",
+                    # Person who was supposed to approve (role approver)
+                    "role_approver": f"{approval.role_approvers.first().employee_full_name} {approval.role_approvers.first().employee_id}",
+                    "approved_at": "",
+                    "status": approval.status,
+                    "sequence_number": approval.sequence,
+                    "override": False
+                }
+            else:
+                last_action = history[-1]
+                is_override = last_action.get('is_override', False)
+                approval_result[str(approval.sequence)] = {
+                    # Person who actually took action
+                    "action_by": f"{last_action['employee_name']} ({last_action['employee_id']})",
+                    # Person who was supposed to approve (role approver)
+                    "role_approver": f"{last_action['role_approver_name']} ({last_action['role_approver_id']})" if last_action.get('role_approver_name') else '',
+                    "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
+                    "status": approval.status,
+                    "sequence_number": approval.sequence,
+                    "override": is_override
+                }
         
         return approval_result
     
@@ -478,13 +489,12 @@ class AccountingMovementJournalEntryReportUtils:
         elements.append(Spacer(1, 20))
         elements.append(creator_table)
         elements.append(Spacer(1, 20))
-        
-        elements.append(Paragraph("Posting Approvals", section_header_style))
-        elements.append(Spacer(1, 15))
-        
+
         approvers = {k: v for k, v in approval_data.items() if k not in ["-1", "0"]}
         
         if approvers:
+            elements.append(Paragraph("Posting Approvals", section_header_style))
+            elements.append(Spacer(1, 15))
             approval_cells = []
             
             for seq, info in sorted(approvers.items(), key=lambda x: int(x[0])):
