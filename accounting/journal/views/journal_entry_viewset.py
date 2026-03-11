@@ -45,7 +45,7 @@ class JournalEntryViewset(viewsets.ViewSet):
  
             journal=Journal.objects.get(pk=journal_pk)
             tx_year = datetime.fromisoformat(tx_date).year
-            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_year)
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_year)[0]
             return Response(
                 doc_no,status=STATUS.HTTP_200_OK
             )
@@ -116,7 +116,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             period = self.journal_entry_utils._find_period_for_date(company, tx_date, require_open=True)
 
             # Generate the doc no
-            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_date.year)
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_date.year)[0]
             
             # TODO: HANDLE AUTO ASSIGNING OF COA ENTITY TO ENTRIES
             if accounting_config.coa_type=='SINGLE':
