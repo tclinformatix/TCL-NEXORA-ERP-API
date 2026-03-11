@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from ....models import JournalEntry
 from django.utils import timezone
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 from reportlab.platypus import (
@@ -77,7 +77,7 @@ class AccountingMovementJournalEntryReportUtils:
         ]]
         
         # Calculate widths (A4 width - margins = ~535 points)
-        col_widths = [80, 375, 80]  # Adjust based on your needs
+        col_widths = [80, 622, 80]  # Adjust based on your needs
         
         header_table = Table(header_data, colWidths=col_widths)
         header_table.setStyle(TableStyle([
@@ -211,7 +211,7 @@ class AccountingMovementJournalEntryReportUtils:
 
         # Column widths
         last_row_index = len(table_data) - 1
-        col_widths = [65, 50, 75, 70, 70, 105, 50, 50]
+        col_widths = [85, 65, 100, 95, 95, 150, 96, 96]
         
         table = Table(table_data, colWidths=col_widths, repeatRows=1)
         
@@ -469,7 +469,7 @@ class AccountingMovementJournalEntryReportUtils:
         ]
         
         creator_table_data = [[created_by_cell, '', submitted_by_cell]]
-        creator_table = Table(creator_table_data, colWidths=[180, 175, 180])
+        creator_table = Table(creator_table_data, colWidths=[260, 242, 260])
         creator_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
@@ -534,7 +534,7 @@ class AccountingMovementJournalEntryReportUtils:
             # Calculate column widths based on number of approvers
             num_approvers = len(approval_cells)
             if num_approvers > 0:
-                col_width = 535 // num_approvers
+                col_width = 762 // num_approvers
                 col_widths = [col_width] * num_approvers
                 
                 approval_table_data = [approval_cells]
@@ -560,7 +560,7 @@ class AccountingMovementJournalEntryReportUtils:
         file_name = f"{company_name}_JournalCode:{journal_code}_Journal_Voucher_Report_{time}"
         doc = SimpleDocTemplate(
             buffer,
-            pagesize=A4,
+            pagesize=landscape(A4),
             rightMargin=30,
             leftMargin=30,
             topMargin=30,
