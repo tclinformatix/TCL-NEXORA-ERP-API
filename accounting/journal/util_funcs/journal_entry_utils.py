@@ -226,28 +226,32 @@ class JournalEntryUtils:
         if journal.company.id != getattr(user_company, "id", None):
             raise ValidationError("Journal does not belong to the current user's company.")
 
+        prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
+
         try:
             seq = JournalSequence.objects.select_related('journal').get(journal=journal)
         except JournalSequence.DoesNotExist:
-            prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
             logger.warning(
                 "Sequence missing for journal %s (%s). Suggesting first number without persisting.",
                 journal.id, journal.code or journal.name
             )
-            doc_no=f"{prefix}-{tx_year}-000001"
-            next_no=1
-            return doc_no,next_no
+            next_no = 1  # will be caught by the while loop below
         except Exception as e:
             logger.error("Unable to get next document no for Journal. %s", str(e), exc_info=True)
             raise
-
-        if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
-            next_no = 1
         else:
-            next_no = (seq.current_no or 0) + 1
+            if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
+                next_no = 1
+            else:
+                next_no = (seq.current_no or 0) + 1
 
-        prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
-        doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
+        while True:
+            doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
+            already_exists = JournalEntry.objects.filter(journal=journal, doc_no=doc_no).exists()
+            if not already_exists:
+                break
+            next_no += 1
+
         return doc_no,next_no
     
     def _update_journal_update_info(self,entry:JournalEntry,user_data:dict):
