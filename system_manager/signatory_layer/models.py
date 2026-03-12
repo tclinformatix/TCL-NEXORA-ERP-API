@@ -220,8 +220,12 @@ class ERPSignatoryApproval(models.Model):
         if not engine:
             return False, "No signatory engine found for this task."
 
-        if self.any_layers_rejected():
-            return False, "A layer has been rejected. Approval flow is halted."
+        if ERPSignatoryApproval.objects.filter(task_content_type=self.task_content_type,
+                                            task_object_id=self.task_object_id,
+                                            sequence=self.sequence,
+                                            status='Rejected'
+                                            ).exclude(pk=self.pk).exists():
+            return False, "A signatory in this layer has already rejected."
         
         if allow_time:
             if self.status in ['Approved', 'Rejected'] and self.action_by:
