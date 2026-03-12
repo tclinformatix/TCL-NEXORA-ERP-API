@@ -853,6 +853,15 @@ class JournalEntryUtils:
                     transaction.set_rollback(True)
                     return False,f"Cannot resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
 
+                model = SystemManager._get_content_type("JournalEntry")
+                signatory_engine_pk = ERPSignatoryEngine.objects.get(company=entry.company,task_content_type=model).pk
+                payload = {
+                    "signatory_engine_id":signatory_engine_pk,
+                    "task_object_id":entry.pk,
+                    "model_name":"JournalEntry"
+                }
+                self.erp_signatory_approval_utils.create_approvals_for_task(payload)
+
                 content_type = ContentType.objects.get_for_model(entry)
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
                 title = f"Approval Required for {model_name}."
@@ -979,12 +988,7 @@ class JournalEntryUtils:
             journal_entry.save()
             content_type = ContentType.objects.get_for_model(journal_entry)
             journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=journal_entry_id).order_by('sequence')
-            for signatory_approval in journal_entry_signatories:
-                signatory_approval.status = 'Pending'
-                signatory_approval.action_at = None
-                signatory_approval.action_by = None
-                signatory_approval.comments = ''
-                signatory_approval.save()
+            journal_entry_signatories.delete()
 
             #notify submited by person.
             submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-pk').first()
