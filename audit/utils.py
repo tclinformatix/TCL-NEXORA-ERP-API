@@ -2,6 +2,7 @@ from django.contrib.contenttypes.models import ContentType
 from .models import CRUDLog
 from collections import defaultdict
 from django.utils.timezone import localtime
+from django.db.models import Q
 
 class UserTypeHandler:
     """
@@ -322,7 +323,7 @@ def _format_change_display(field_name, old_value, new_value):
     else:
         return f"Changed {readable_field} from {old_value} to {new_value}"
     
-def get_model_class_history(model_class, start_date=None, end_date=None):
+def get_model_class_history(model_class, start_date=None, end_date=None, search=None):
     """
     Get audit history for ALL instances of a model organized hierarchically
     by Year > Month > Date > Time
@@ -376,6 +377,17 @@ def get_model_class_history(model_class, start_date=None, end_date=None):
         queryset = queryset.filter(timestamp__gte=start_date)
     if end_date:
         queryset = queryset.filter(timestamp__lte=end_date)
+
+    if search:
+        search = search.strip()
+        queryset = queryset.filter(
+            Q(object_display_name__icontains=search)  |  
+            Q(user_display_name__icontains=search)    | 
+            Q(action__icontains=search)               |
+            Q(operation__icontains=search)            | 
+            Q(ip_address__icontains=search)           | 
+            Q(changes__icontains=search)                
+        )
     
     queryset = queryset.order_by('-timestamp')
     
