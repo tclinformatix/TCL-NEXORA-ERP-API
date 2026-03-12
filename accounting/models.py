@@ -1341,13 +1341,15 @@ class JournalLine(models.Model):
             
     def save(self,*args, **kwargs):
         # Find lines for the journal by line no in descending order
-        last_line_no=JournalLine.objects.filter(
-            entry=self.entry
-        ).values('line_no').order_by('-line_no').first()
-        if last_line_no:
-            self.line_no=last_line_no['line_no']+1
-        else:
-            self.line_no=1
+        if self._state.adding:
+            last_line_no = JournalLine.objects.filter(
+                entry=self.entry
+            ).values('line_no').order_by('-line_no').first()
+
+            if last_line_no:
+                self.line_no = last_line_no['line_no'] + 1
+            else:
+                self.line_no = 1
         if self.subsidiary_entity:
             self.subsidiary_entity_type = self.subsidiary_entity.entity_type
             self.subsidiary_code = self.subsidiary_entity.code or ""
