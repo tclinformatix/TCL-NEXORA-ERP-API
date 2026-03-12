@@ -368,13 +368,16 @@ class AccountingMovementJournalEntryReportUtils:
             history = self.get_approval_action_history(approval)
             if not history:
                 all_approvers = approval.role_approvers.all()
+                if all_approvers.exists():
+                    role_approvers_list = [f"{a.employee_full_name} ({a.employee_id})" for a in all_approvers]
+                else:
+                    fallback = f"{approval.approver_name} ({approval.approver_employee_id})" if approval.approver_name else ""
+                    role_approvers_list = [fallback] if fallback else []
                 approval_result[f"{approval.sequence}_{approval.id}"] = {
                     # Person who actually took action
                     "action_by": "",
                     # Person who was supposed to approve (role approver)
-                    "role_approvers": [
-                        f"{a.employee_full_name} ({a.employee_id})" for a in all_approvers
-                    ],
+                    "role_approvers": role_approvers_list,
                     "role_approver": "",
                     "approved_at": "",
                     "status": approval.status,
@@ -384,12 +387,18 @@ class AccountingMovementJournalEntryReportUtils:
             else:
                 last_action = history[-1]
                 is_override = last_action.get('is_override', False)
+
+                action_by_name = last_action.get('employee_name') or approval.action_by_name
+                action_by_id = last_action.get('employee_id') or approval.action_by_employee_id
+                role_approver_name = last_action.get('role_approver_name') or approval.approver_name
+                role_approver_id = last_action.get('role_approver_id') or approval.approver_employee_id
+
                 approval_result[str(approval.sequence)] = {
                     # Person who actually took action
-                    "action_by": f"{last_action['employee_name']} ({last_action['employee_id']})",
+                    "action_by": f"{action_by_name} ({action_by_id})" if action_by_name else "",
                     "role_approvers": [], 
                     # Person who was supposed to approve (role approver)
-                    "role_approver": f"{last_action['role_approver_name']} ({last_action['role_approver_id']})" if last_action.get('role_approver_name') else '',
+                    "role_approver": f"{role_approver_name} ({role_approver_id})" if role_approver_name else "",
                     "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
                     "status": approval.status,
                     "sequence_number": approval.sequence,
