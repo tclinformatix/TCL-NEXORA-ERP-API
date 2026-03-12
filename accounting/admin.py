@@ -1506,7 +1506,7 @@ class JournalEntryAdmin(ReadOnlyAfterPostMixin, admin.ModelAdmin):
         'date', 'period',
         'currency',
         'total_debit', 'total_credit',
-        'coa_scope',
+        'coa_scope','created_at'
     )
     list_filter = ('company', 'journal', 'status', 'currency', 'period')
     search_fields = (

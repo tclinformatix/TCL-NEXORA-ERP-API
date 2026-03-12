@@ -145,7 +145,7 @@ class AccountingMovementJournalEntryReportUtils:
             Paragraph('Account Code', header_style),
             Paragraph('Account Name', header_style),
             Paragraph('Cost Center', header_style),
-            Paragraph('Particulars', header_style),
+            Paragraph('Description', header_style),
             Paragraph('Subsidiary', header_style),
             Paragraph('Debit Balance', header_style),
             Paragraph('Credit Balance', header_style),
@@ -266,7 +266,7 @@ class AccountingMovementJournalEntryReportUtils:
         main_info = data.get('main_account_information', {})
         
         return [
-            Paragraph(f"Voucher No. : {main_info.get('journal_doc_no', '')}", bold_style),
+            Paragraph(f"Voucher Number: {main_info.get('journal_doc_no', '')}", bold_style),
             Spacer(1, 2),
             Paragraph(f"Date: {main_info.get('date', '')}", bold_style),
             Spacer(1, 15),
