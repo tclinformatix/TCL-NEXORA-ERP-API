@@ -12,6 +12,7 @@ from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
 from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Min,Q
+from django.utils.timezone import now
 import logging
 logger = logging.getLogger(__name__)
 
@@ -436,6 +437,15 @@ class ERPSignatoryApprovalUtils:
                 pk=pk,
                 role_approvers__employee_id=employee
             ).exists()
+
+            if can_override:
+                last_approval = last_approvals.filter(pk=pk).first()
+                engine = last_approval._get_engine()
+                if last_approval.status in ['Approved', 'Rejected'] and last_approval.action_at:
+                    if engine and engine.allow_time_limit and engine.time_limit:
+                        time_elapsed = now() - last_approval.action_at
+                        if time_elapsed > engine.time_limit:
+                            return {'can_override': False, 'reason': 'Time limit to change decision has expired.'}
             
             return {
                 'can_override': can_override,
