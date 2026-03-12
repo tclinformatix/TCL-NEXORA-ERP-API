@@ -219,6 +219,10 @@ class ERPSignatoryApproval(models.Model):
         engine = self._get_engine()
         if not engine:
             return False, "No signatory engine found for this task."
+
+        # Normal approval flow
+        if self.status != 'Pending':
+            return False, f"Approval is already {self.status}."
         
         if allow_time:
             if self.status in ['Approved', 'Rejected'] and self.action_by:
@@ -261,9 +265,6 @@ class ERPSignatoryApproval(models.Model):
                     elif first_pending_below:
                         return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
         
-        # Normal approval flow
-        if self.status != 'Pending':
-            return False, f"Approval is already {self.status}."
         
         if not self.is_previous_approved():
             return False, "Previous approval layer is not yet approved."
