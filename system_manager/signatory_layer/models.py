@@ -219,13 +219,6 @@ class ERPSignatoryApproval(models.Model):
         engine = self._get_engine()
         if not engine:
             return False, "No signatory engine found for this task."
-
-        if ERPSignatoryApproval.objects.filter(task_content_type=self.task_content_type,
-                                            task_object_id=self.task_object_id,
-                                            sequence=self.sequence,
-                                            status='Rejected'
-                                            ).exclude(pk=self.pk).exists():
-            return False, "A signatory in this layer has already rejected."
         
         if allow_time:
             if self.status in ['Approved', 'Rejected'] and self.action_by:
@@ -267,6 +260,13 @@ class ERPSignatoryApproval(models.Model):
                         return True, "Authorized via override permission."
                     elif first_pending_below:
                         return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
+        
+        if ERPSignatoryApproval.objects.filter(task_content_type=self.task_content_type,
+                                            task_object_id=self.task_object_id,
+                                            sequence=self.sequence,
+                                            status='Rejected'
+                                            ).exclude(pk=self.pk).exists():
+            return False, "A signatory in this layer has already rejected."
         
         # Normal approval flow
         if self.status != 'Pending':
