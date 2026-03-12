@@ -180,12 +180,16 @@ class ERPSignatoryApproval(models.Model):
     approver_employee_id = models.CharField(max_length=255, blank=True)
     approver_name = models.CharField(max_length=255, blank=True)
     approver_company = models.CharField(max_length=255, blank=True)
+    approver_department = models.CharField(max_length=255, blank=True)
+    approver_designation = models.CharField(max_length=255, blank=True)
     
     status = models.CharField(max_length=50, default='Pending', choices=APPROVAL_STATUS_CHOICES)
     comments = models.TextField(blank=True)
     action_by = models.ForeignKey(EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL,related_name='erp_signatory_approval_action_by')
     action_by_employee_id = models.CharField(max_length=255, blank=True)
     action_by_name = models.CharField(max_length=255, blank=True)
+    action_by_department = models.CharField(max_length=255, blank=True)
+    action_by_designation = models.CharField(max_length=255, blank=True)
     action_at = models.DateTimeField(null=True, blank=True)
     meta_data = models.JSONField(default=dict)
 
@@ -436,6 +440,8 @@ class ERPSignatoryApproval(models.Model):
         self.action_by = employee
         self.action_by_employee_id = employee.employee_id
         self.action_by_name = employee.employee_full_name
+        self.action_by_department = employee.employee_department_name
+        self.action_by_designation = employee.employee_designation_title
         self.action_at = timezone.now()
         self.comments = comments
         self.meta_data.setdefault(f'{timezone.now().isoformat()}', {}).update({
@@ -513,6 +519,8 @@ class ERPSignatoryApproval(models.Model):
         self.action_by = employee
         self.action_by_employee_id = employee.employee_id
         self.action_by_name = employee.employee_full_name
+        self.action_by_department = employee.employee_department_name
+        self.action_by_designation = employee.employee_designation_title
         self.action_at = timezone.now()
         self.comments = comments
         self.meta_data.setdefault(f'{timezone.now().isoformat()}', {}).update({
@@ -586,6 +594,8 @@ class ERPSignatoryApproval(models.Model):
                     approver_employee_id=pm.employee_id,
                     approver_name=pm.employee_full_name,
                     approver_company=pm.company_name,
+                    approver_department = pm.employee_department_name,
+                    approver_designation = pm.employee_designation_title
                 )
                 approval.role_approvers.add(pm)
                 approvals.append(approval)
@@ -607,6 +617,8 @@ class ERPSignatoryApproval(models.Model):
                     approver_employee_id=signatory.employee_id,
                     approver_name=signatory.employee_full_name,
                     approver_company=signatory.company_name,
+                    approver_department = signatory.employee_department_name,
+                    approver_designation = signatory.employee_designation_title
                 )
                 approval.role_approvers.add(signatory)
                 approvals.append(approval)
@@ -673,6 +685,8 @@ class ERPSignatoryApproval(models.Model):
         last_approval.action_by = employee
         last_approval.action_by_employee_id = employee.employee_id
         last_approval.action_by_name = employee.employee_full_name
+        last_approval.action_by_department = employee.employee_department_name
+        last_approval.action_by_designation = employee.employee_designation_title
         last_approval.action_at = timezone.now()
         last_approval.comments = comments
         last_approval.meta_data[timezone.now().isoformat()] = {
@@ -727,6 +741,8 @@ class ERPSignatoryApproval(models.Model):
         last_approval.action_by = employee
         last_approval.action_by_employee_id = employee.employee_id
         last_approval.action_by_name = employee.employee_full_name
+        last_approval.action_by_department = employee.employee_department_name
+        last_approval.action_by_designation = employee.employee_designation_title
         last_approval.action_at = timezone.now()
         last_approval.comments = comments
         last_approval.meta_data[timezone.now().isoformat()] = {

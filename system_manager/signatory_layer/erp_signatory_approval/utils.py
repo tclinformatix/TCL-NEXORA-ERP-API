@@ -557,17 +557,17 @@ class ERPSignatoryApprovalUtils:
                     'role':approval.role_type,
                     'sequence_approver_informtion':
                     {
-                        'id':approver.employee_id,
-                        'full_name':approver.employee_full_name,
-                        'department_name':approver.employee_department_name,
-                        'designation_title':approver.employee_designation_title,
+                        'id':approver.employee_id if approver else approval.approver_employee_id,
+                        'full_name':approver.employee_full_name if approver else approval.approver_name,
+                        'department_name':approver.employee_department_name if approver else approval.approver_department,
+                        'designation_title':approver.employee_designation_title if approver else approval.approver_designation,
                     },
                     'action_by_information':
                     {
-                        'full_name':approval.action_by.employee_full_name,
-                        'id':approval.action_by.employee_id,
-                        'department_name':approval.action_by.employee_department_name,
-                        'designation_title':approval.action_by.employee_designation_title,
+                        'full_name':approval.action_by.employee_full_name if approval.action_by else approval.action_by_name,
+                        'id':approval.action_by.employee_id if approval.action_by else approval.action_by_employee_id,
+                        'department_name':approval.action_by.employee_department_name if approval.action_by else approval.action_by_department,
+                        'designation_title':approval.action_by.employee_designation_title if approval.action_by else approval.action_by_designation,
                         'comments':approval.comments,
                     } if approval.action_by else {},
                     'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
