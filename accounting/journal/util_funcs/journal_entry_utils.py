@@ -987,29 +987,41 @@ class JournalEntryUtils:
             journal_entry.save()
             content_type = ContentType.objects.get_for_model(journal_entry)
 
-            #notify submited by person.
-            submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-pk').first()
-            employee_id = submitted_by.submitted_by_user_id
+            rejected_approval = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=journal_entry_id,
+                status='Rejected'
+            ).order_by('-sequence').first()
 
             people_list = []
-            people_list.append(EmployeeModelSnapshot.objects.get(employee_id=employee_id))
-            all_approvers = ERPSignatoryApproval.objects.filter(task_object_id=journal_entry_id)
-            for approver in all_approvers:
-                people_list.append(approver.role_approvers.first())
+            submitted_by = JournalEntrySubmittedBy.objects.filter(
+                journal_entry=journal_entry
+            ).order_by('-pk').first()
 
-            content_type = ContentType.objects.get_for_model(journal_entry)
+            if submitted_by:
+                people_list.append(
+                    EmployeeModelSnapshot.objects.get(employee_id=submitted_by.submitted_by_user_id)
+                )
+
+            if rejected_approval:
+                relevant_approvals = ERPSignatoryApproval.objects.filter(
+                    task_content_type=content_type,
+                    task_object_id=journal_entry_id,
+                    sequence__lte=rejected_approval.sequence
+                )
+                for approver in relevant_approvals:
+                    role_approver = approver.role_approvers.first()
+                    if role_approver:
+                        people_list.append(role_approver)
+
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Rejected for {model_name}."
             description = f"{model_name} has been Rejected and reverted back to Draft status."
 
             path_template = NOTIFICATION_LINK_DICT.get(model_name)
-            if path_template:
-                path = path_template.format(
-                    id=journal_entry_id
-                )
-            else:
+            if not path_template:
                 raise ValidationError("Notification link not created")
-            link = f"{path}"
+            link = path_template.format(id=journal_entry_id)
 
 
             api_endpoint = 'sync_provider/send-notification/'
