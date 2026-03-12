@@ -8,7 +8,7 @@ from sync_consumer.utils import HRMServiceClient
 from django.db import transaction
 
 NOTIFICATION_APPROVAL_LINK_DICT = {
-    'Journal Entry': 'accounting/journal-details/{id}/?action={approval_id}',
+    'Voucher': 'accounting/voucher-details/{id}/',
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -553,8 +553,7 @@ class ERPSignatoryApproval(models.Model):
         for current_layer in current_approval_layer:
             if path_template:
                 path = path_template.format(
-                    id=current_layer.task_object_id,
-                    approval_id=current_layer.pk
+                    id=current_layer.task_object_id
                 )
             else:
                 raise ValidationError("Notification link not created")
