@@ -639,6 +639,7 @@ class JournalEntryUtils:
             if get_all_lines_for_journal:
                 data=JournalLineSerializer(get_all_lines_for_journal,many=True).data
                 return data,debit_total,credit_total
+            return {},Decimal('0.00'), Decimal('0.00')
         except Exception:
             raise
     
@@ -707,6 +708,9 @@ class JournalEntryUtils:
         if 'credit' in payload:
             serializer_data['credit'] = payload['credit']
         
+        if Decimal(payload['debit']) > Decimal('0.00') and Decimal(payload['credit']) > Decimal('0.00'):
+            raise ValidationError("Cannot entry both debit and credit balance")
+        
         # Use serializer for validation and update
         serializer = JournalLineUpdateSerializer(
             journal_line,
@@ -724,7 +728,7 @@ class JournalEntryUtils:
         # Save the instance
         instance = serializer.save()
         # validation
-        self.posting_engine.post_entry(instance.entry)
+        # self.posting_engine.post_entry(instance.entry)
         
         # Log audit action
         self.audit_logger.log_action(

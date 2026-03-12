@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from ....models import JournalEntry
 from django.utils import timezone
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 from reportlab.platypus import (
@@ -77,7 +77,7 @@ class AccountingMovementJournalEntryReportUtils:
         ]]
         
         # Calculate widths (A4 width - margins = ~535 points)
-        col_widths = [80, 375, 80]  # Adjust based on your needs
+        col_widths = [80, 622, 80]  # Adjust based on your needs
         
         header_table = Table(header_data, colWidths=col_widths)
         header_table.setStyle(TableStyle([
@@ -211,7 +211,7 @@ class AccountingMovementJournalEntryReportUtils:
 
         # Column widths
         last_row_index = len(table_data) - 1
-        col_widths = [65, 50, 75, 70, 70, 105, 50, 50]
+        col_widths = [85, 65, 100, 95, 95, 150, 96, 96]
         
         table = Table(table_data, colWidths=col_widths, repeatRows=1)
         
@@ -367,19 +367,43 @@ class AccountingMovementJournalEntryReportUtils:
         for approval in approvals:
             history = self.get_approval_action_history(approval)
             if not history:
-                continue
-            last_action = history[-1]
-            is_override = last_action.get('is_override', False)
-            approval_result[str(approval.sequence)] = {
-                # Person who actually took action
-                "action_by": f"{last_action['employee_name']} ({last_action['employee_id']})",
-                # Person who was supposed to approve (role approver)
-                "role_approver": f"{last_action['role_approver_name']} ({last_action['role_approver_id']})" if last_action.get('role_approver_name') else '',
-                "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
-                "status": approval.status,
-                "sequence_number": approval.sequence,
-                "override": is_override
-            }
+                all_approvers = approval.role_approvers.all()
+                if all_approvers.exists():
+                    role_approvers_list = [f"{a.employee_full_name} ({a.employee_id})" for a in all_approvers]
+                else:
+                    fallback = f"{approval.approver_name} ({approval.approver_employee_id})" if approval.approver_name else ""
+                    role_approvers_list = [fallback] if fallback else []
+                approval_result[f"{approval.sequence}_{approval.id}"] = {
+                    # Person who actually took action
+                    "action_by": "",
+                    # Person who was supposed to approve (role approver)
+                    "role_approvers": role_approvers_list,
+                    "role_approver": "",
+                    "approved_at": "",
+                    "status": approval.status,
+                    "sequence_number": approval.sequence,
+                    "override": False
+                }
+            else:
+                last_action = history[-1]
+                is_override = last_action.get('is_override', False)
+
+                action_by_name = last_action.get('employee_name') or approval.action_by_name
+                action_by_id = last_action.get('employee_id') or approval.action_by_employee_id
+                role_approver_name = last_action.get('role_approver_name') or approval.approver_name
+                role_approver_id = last_action.get('role_approver_id') or approval.approver_employee_id
+
+                approval_result[str(approval.sequence)] = {
+                    # Person who actually took action
+                    "action_by": f"{action_by_name} ({action_by_id})" if action_by_name else "",
+                    "role_approvers": [], 
+                    # Person who was supposed to approve (role approver)
+                    "role_approver": f"{role_approver_name} ({role_approver_id})" if role_approver_name else "",
+                    "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
+                    "status": approval.status,
+                    "sequence_number": approval.sequence,
+                    "override": is_override
+                }
         
         return approval_result
     
@@ -469,7 +493,7 @@ class AccountingMovementJournalEntryReportUtils:
         ]
         
         creator_table_data = [[created_by_cell, '', submitted_by_cell]]
-        creator_table = Table(creator_table_data, colWidths=[180, 175, 180])
+        creator_table = Table(creator_table_data, colWidths=[260, 242, 260])
         creator_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
@@ -478,16 +502,15 @@ class AccountingMovementJournalEntryReportUtils:
         elements.append(Spacer(1, 20))
         elements.append(creator_table)
         elements.append(Spacer(1, 20))
-        
-        elements.append(Paragraph("Posting Approvals", section_header_style))
-        elements.append(Spacer(1, 15))
-        
-        approvers = {k: v for k, v in approval_data.items() if k not in ["-1", "0"]}
+
+        approvers = {k: v for k, v in approval_data.items() if not k.startswith("-1") and not k.startswith("0")}
         
         if approvers:
+            elements.append(Paragraph("Posting Approvals", section_header_style))
+            elements.append(Spacer(1, 15))
             approval_cells = []
             
-            for seq, info in sorted(approvers.items(), key=lambda x: int(x[0])):
+            for seq, info in sorted(approvers.items(), key=lambda x: int(x[0].split('_')[0])):
                 status = info.get('status', 'Pending')
                 action_by = info.get('action_by', '')
                 role_approver = info.get('role_approver', '')
@@ -506,15 +529,31 @@ class AccountingMovementJournalEntryReportUtils:
                     display_status = f"Override: {status}"
                     approval_cell = [
                         Paragraph(f'<font color="{status_color}">{display_status}</font>', status_style),
-                        Paragraph(f"by {action_by}", override_by_style),  # Who actually did it
+                        Paragraph(f"by {action_by}", override_by_style),
                         Spacer(1, 5),
                         Paragraph("_" * 20, name_style),
                         Spacer(1, 3),
-                        Paragraph(role_approver, name_style),  # Who should have done it
+                        Paragraph(role_approver, name_style),
                         Spacer(1, 3),
                         Paragraph(f"Layer: {sequence_number}", sequence_style),
                         Spacer(1, 2),
                         Paragraph(timestamp, time_style),
+                    ]
+                elif status.lower() == 'pending':
+                    role_approvers = info.get('role_approvers', [])
+                    approval_cell = [
+                        Paragraph(f'<font color="{status_color}">{status}</font>', status_style),
+                        Spacer(1, 5),
+                    ]
+                    for approver in role_approvers:
+                        approval_cell += [
+                            Paragraph("_" * 20, name_style),
+                            Spacer(1, 3),
+                            Paragraph(approver, name_style),
+                            Spacer(1, 3),
+                        ]
+                    approval_cell += [
+                        Paragraph(f"Layer: {sequence_number}", sequence_style),
                     ]
                 else:
                     approval_cell = [
@@ -534,7 +573,7 @@ class AccountingMovementJournalEntryReportUtils:
             # Calculate column widths based on number of approvers
             num_approvers = len(approval_cells)
             if num_approvers > 0:
-                col_width = 535 // num_approvers
+                col_width = 762 // num_approvers
                 col_widths = [col_width] * num_approvers
                 
                 approval_table_data = [approval_cells]
@@ -560,7 +599,7 @@ class AccountingMovementJournalEntryReportUtils:
         file_name = f"{company_name}_JournalCode:{journal_code}_Journal_Voucher_Report_{time}"
         doc = SimpleDocTemplate(
             buffer,
-            pagesize=A4,
+            pagesize=landscape(A4),
             rightMargin=30,
             leftMargin=30,
             topMargin=30,

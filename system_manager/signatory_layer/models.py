@@ -180,12 +180,16 @@ class ERPSignatoryApproval(models.Model):
     approver_employee_id = models.CharField(max_length=255, blank=True)
     approver_name = models.CharField(max_length=255, blank=True)
     approver_company = models.CharField(max_length=255, blank=True)
+    approver_department = models.CharField(max_length=255, blank=True)
+    approver_designation = models.CharField(max_length=255, blank=True)
     
     status = models.CharField(max_length=50, default='Pending', choices=APPROVAL_STATUS_CHOICES)
     comments = models.TextField(blank=True)
     action_by = models.ForeignKey(EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL,related_name='erp_signatory_approval_action_by')
     action_by_employee_id = models.CharField(max_length=255, blank=True)
     action_by_name = models.CharField(max_length=255, blank=True)
+    action_by_department = models.CharField(max_length=255, blank=True)
+    action_by_designation = models.CharField(max_length=255, blank=True)
     action_at = models.DateTimeField(null=True, blank=True)
     meta_data = models.JSONField(default=dict)
 
@@ -214,7 +218,7 @@ class ERPSignatoryApproval(models.Model):
         from django.utils import timezone
         engine = self._get_engine()
         if not engine:
-            return False, "No signatory engine found for this task.",{}
+            return False, "No signatory engine found for this task."
         
         if allow_time:
             if self.status in ['Approved', 'Rejected'] and self.action_by:
@@ -222,15 +226,15 @@ class ERPSignatoryApproval(models.Model):
                     if engine.allow_time_limit and engine.time_limit:
                         time_elapsed = timezone.now() - self.action_at
                         if time_elapsed > engine.time_limit:
-                            return False, "Time limit to change decision has expired.",{}
+                            return False, "Time limit to change decision has expired."
                         
                         # Check if next layer has acted
                         if not self._is_next_layer_acted():
-                            return True, "Authorized to change decision within time limit.",{}
+                            return True, "Authorized to change decision within time limit."
                         else:
-                            return False, "Cannot change decision. Next layer has already acted.",{}
-                    return False, f"Approval is already {self.status}.",{}
-                return False, f"Approval is already {self.status}.",{}
+                            return False, "Cannot change decision. Next layer has already acted."
+                    return False, f"Approval is already {self.status}."
+                return False, f"Approval is already {self.status}."
         
         # Check override capability for lower approvals (must approve in ascending order)
         if engine.allow_roles_to_override and self.status == 'Pending':
@@ -253,40 +257,22 @@ class ERPSignatoryApproval(models.Model):
                     ).order_by('sequence').first()
                     
                     if first_pending_below and first_pending_below.pk == self.pk:
-                        return True, "Authorized via override permission.",{}
+                        return True, "Authorized via override permission."
                     elif first_pending_below:
-                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers.",{}
+                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
         
         # Normal approval flow
         if self.status != 'Pending':
-            return False, f"Approval is already {self.status}.",{}
+            return False, f"Approval is already {self.status}."
         
         if not self.is_previous_approved():
-            if engine.allow_roles_to_override:
-                employee_layer = ERPSignatoryLayer.get_employee_layer(employee, engine)
-                if employee_layer and employee_layer.can_override:
-                    pending_below_qs = ERPSignatoryApproval.objects.filter(
-                        task_content_type=self.task_content_type,
-                        task_object_id=self.task_object_id,
-                        sequence__lt=self.sequence,
-                        status='Pending'
-                    ).order_by('sequence')
-
-                    pending_dict = {}
-                    for approval in pending_below_qs:
-                        key = f"sequence {approval.sequence}"
-                        if key not in pending_dict:
-                            pending_dict[key] = str(approval.pk)
-
-                    return False, "Previous layers are not yet approved. You are authorized to approve lower layers.", pending_dict
-
-            return False, "Previous approval layer is not yet approved.", {}
+            return False, "Previous approval layer is not yet approved."
         
         is_approver = self.role_approvers.filter(employee_id=employee.employee_id).exists()
         if not is_approver:
-            return False, "You are not an assigned approver for this layer.",{}
+            return False, "You are not an assigned approver for this layer."
         
-        return True, "Authorized to approve.",{}
+        return True, "Authorized to approve."
     
     @staticmethod
     def can_employee_action_now(employee,task,allow_time):
@@ -454,6 +440,8 @@ class ERPSignatoryApproval(models.Model):
         self.action_by = employee
         self.action_by_employee_id = employee.employee_id
         self.action_by_name = employee.employee_full_name
+        self.action_by_department = employee.employee_department_name
+        self.action_by_designation = employee.employee_designation_title
         self.action_at = timezone.now()
         self.comments = comments
         self.meta_data.setdefault(f'{timezone.now().isoformat()}', {}).update({
@@ -531,6 +519,8 @@ class ERPSignatoryApproval(models.Model):
         self.action_by = employee
         self.action_by_employee_id = employee.employee_id
         self.action_by_name = employee.employee_full_name
+        self.action_by_department = employee.employee_department_name
+        self.action_by_designation = employee.employee_designation_title
         self.action_at = timezone.now()
         self.comments = comments
         self.meta_data.setdefault(f'{timezone.now().isoformat()}', {}).update({
@@ -604,6 +594,8 @@ class ERPSignatoryApproval(models.Model):
                     approver_employee_id=pm.employee_id,
                     approver_name=pm.employee_full_name,
                     approver_company=pm.company_name,
+                    approver_department = pm.employee_department_name,
+                    approver_designation = pm.employee_designation_title
                 )
                 approval.role_approvers.add(pm)
                 approvals.append(approval)
@@ -625,6 +617,8 @@ class ERPSignatoryApproval(models.Model):
                     approver_employee_id=signatory.employee_id,
                     approver_name=signatory.employee_full_name,
                     approver_company=signatory.company_name,
+                    approver_department = signatory.employee_department_name,
+                    approver_designation = signatory.employee_designation_title
                 )
                 approval.role_approvers.add(signatory)
                 approvals.append(approval)
@@ -691,6 +685,8 @@ class ERPSignatoryApproval(models.Model):
         last_approval.action_by = employee
         last_approval.action_by_employee_id = employee.employee_id
         last_approval.action_by_name = employee.employee_full_name
+        last_approval.action_by_department = employee.employee_department_name
+        last_approval.action_by_designation = employee.employee_designation_title
         last_approval.action_at = timezone.now()
         last_approval.comments = comments
         last_approval.meta_data[timezone.now().isoformat()] = {
@@ -745,6 +741,8 @@ class ERPSignatoryApproval(models.Model):
         last_approval.action_by = employee
         last_approval.action_by_employee_id = employee.employee_id
         last_approval.action_by_name = employee.employee_full_name
+        last_approval.action_by_department = employee.employee_department_name
+        last_approval.action_by_designation = employee.employee_designation_title
         last_approval.action_at = timezone.now()
         last_approval.comments = comments
         last_approval.meta_data[timezone.now().isoformat()] = {
