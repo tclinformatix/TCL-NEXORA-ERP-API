@@ -8,7 +8,7 @@ from sync_consumer.utils import HRMServiceClient
 from django.db import transaction
 
 NOTIFICATION_APPROVAL_LINK_DICT = {
-    'Journal Entry': 'accounting/journal-details/{id}/?action={approval_id}',
+    'Voucher': 'accounting/voucher-details/{id}/',
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -177,19 +177,19 @@ class ERPSignatoryApproval(models.Model):
     role_approvers = models.ManyToManyField(EmployeeModelSnapshot,related_name="erp_signatory_approval_role_approval")
     sequence = models.PositiveIntegerField(default=0)
 
-    approver_employee_id = models.CharField(max_length=255, blank=True)
-    approver_name = models.CharField(max_length=255, blank=True)
-    approver_company = models.CharField(max_length=255, blank=True)
-    approver_department = models.CharField(max_length=255, blank=True)
-    approver_designation = models.CharField(max_length=255, blank=True)
+    approver_employee_id = models.CharField(max_length=255, blank=True,null=True)
+    approver_name = models.CharField(max_length=255, blank=True,null=True)
+    approver_company = models.CharField(max_length=255, blank=True,null=True)
+    approver_department = models.CharField(max_length=255, blank=True,null=True)
+    approver_designation = models.CharField(max_length=255, blank=True,null=True)
     
     status = models.CharField(max_length=50, default='Pending', choices=APPROVAL_STATUS_CHOICES)
     comments = models.TextField(blank=True)
     action_by = models.ForeignKey(EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL,related_name='erp_signatory_approval_action_by')
-    action_by_employee_id = models.CharField(max_length=255, blank=True)
-    action_by_name = models.CharField(max_length=255, blank=True)
-    action_by_department = models.CharField(max_length=255, blank=True)
-    action_by_designation = models.CharField(max_length=255, blank=True)
+    action_by_employee_id = models.CharField(max_length=255, blank=True,null=True)
+    action_by_name = models.CharField(max_length=255, blank=True,null=True)
+    action_by_department = models.CharField(max_length=255, blank=True,null=True)
+    action_by_designation = models.CharField(max_length=255, blank=True,null=True)
     action_at = models.DateTimeField(null=True, blank=True)
     meta_data = models.JSONField(default=dict)
 
@@ -219,6 +219,13 @@ class ERPSignatoryApproval(models.Model):
         engine = self._get_engine()
         if not engine:
             return False, "No signatory engine found for this task."
+
+        if ERPSignatoryApproval.objects.filter(task_content_type=self.task_content_type,
+                                            task_object_id=self.task_object_id,
+                                            sequence=self.sequence,
+                                            status='Rejected'
+                                            ).exclude(pk=self.pk).exists():
+            return False, "A signatory in this layer has already rejected."
         
         if allow_time:
             if self.status in ['Approved', 'Rejected'] and self.action_by:
@@ -260,6 +267,7 @@ class ERPSignatoryApproval(models.Model):
                         return True, "Authorized via override permission."
                     elif first_pending_below:
                         return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
+        
         
         # Normal approval flow
         if self.status != 'Pending':
@@ -553,8 +561,7 @@ class ERPSignatoryApproval(models.Model):
         for current_layer in current_approval_layer:
             if path_template:
                 path = path_template.format(
-                    id=current_layer.task_object_id,
-                    approval_id=current_layer.pk
+                    id=current_layer.task_object_id
                 )
             else:
                 raise ValidationError("Notification link not created")

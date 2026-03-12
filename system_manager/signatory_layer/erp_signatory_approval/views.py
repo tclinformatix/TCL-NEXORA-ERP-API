@@ -384,8 +384,8 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @action(detail=False, methods=['GET'], url_path='can-override', permission_classes=[IsAuthenticated])
-    def can_override(self, request):
+    @action(detail=True, methods=['GET'], url_path='can-override', permission_classes=[IsAuthenticated])
+    def can_override(self, request,pk=None):
         """Check if current employee can override"""
         try:
             task_content_type_id = request.query_params.get('task_content_type_id')
@@ -397,7 +397,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                     status=STATUS.HTTP_400_BAD_REQUEST
                 )
             
-            data = self.approval_utils.can_employee_override(task_content_type_id, task_object_id)
+            data = self.approval_utils.can_employee_override(task_content_type_id, task_object_id,pk)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Error checking override permission", exc_info=True)

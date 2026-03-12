@@ -36,7 +36,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 NOTIFICATION_LINK_DICT = {
-    'Journal Entry': 'accounting/journal-details/{id}/',
+    'Voucher': 'accounting/voucher-details/{id}/',
 }
 
 class JournalEntryUtils:
@@ -314,7 +314,7 @@ class JournalEntryUtils:
         
         user_companies=self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,company_id)
-        qs = self.get_queryset().filter(company__id=company_id).order_by('-doc_no','-date')
+        qs = self.get_queryset().filter(company__id=company_id).order_by('-created_at','-doc_no','-date')
 
         # Optional Filters
         status_filter = self.request.query_params.get('status','All')
@@ -853,6 +853,14 @@ class JournalEntryUtils:
                     transaction.set_rollback(True)
                     return False,f"Cannot resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
 
+                journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).order_by('sequence')
+                for signatory_approval in journal_entry_signatories:
+                    signatory_approval.status = 'Pending'
+                    signatory_approval.action_at = None
+                    signatory_approval.action_by = None
+                    signatory_approval.comments = ''
+                    signatory_approval.save()
+
                 content_type = ContentType.objects.get_for_model(entry)
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
                 title = f"Approval Required for {model_name}."
@@ -978,13 +986,6 @@ class JournalEntryUtils:
             journal_entry.can_resubmit = True
             journal_entry.save()
             content_type = ContentType.objects.get_for_model(journal_entry)
-            journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=journal_entry_id).order_by('sequence')
-            for signatory_approval in journal_entry_signatories:
-                signatory_approval.status = 'Pending'
-                signatory_approval.action_at = None
-                signatory_approval.action_by = None
-                signatory_approval.comments = ''
-                signatory_approval.save()
 
             #notify submited by person.
             submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-pk').first()

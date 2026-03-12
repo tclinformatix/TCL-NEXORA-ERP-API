@@ -411,7 +411,7 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
-    def can_employee_override(self, task_content_type_id, task_object_id):
+    def can_employee_override(self, task_content_type_id, task_object_id, pk):
         """Check if current employee can override (is last layer signatory)"""
         try:
             employee = self.request.user.employee_id
@@ -433,6 +433,7 @@ class ERPSignatoryApprovalUtils:
                 return {'can_override': False, 'reason': 'No approvals found.'}
             
             can_override = last_approvals.filter(
+                pk=pk,
                 role_approvers__employee_id=employee
             ).exists()
             
