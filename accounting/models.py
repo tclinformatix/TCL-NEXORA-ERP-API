@@ -1164,8 +1164,8 @@ class JournalEntry(models.Model):
     can_resubmit = models.BooleanField(default=False)
         
     class Meta:
-        verbose_name="Journal Entry"
-        verbose_name_plural="Journal Entries"
+        verbose_name="Voucher"
+        verbose_name_plural="Vouchers"
         
         indexes=[
             models.Index(fields=['company', 'journal', 'date']),
