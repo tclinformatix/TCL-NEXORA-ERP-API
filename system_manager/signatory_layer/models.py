@@ -230,6 +230,8 @@ class ERPSignatoryApproval(models.Model):
         if allow_time:
             if self.status in ['Approved', 'Rejected'] and self.action_by:
                 if self.action_by.employee_id == employee.employee_id:
+                    if not self.role_approvers.filter(employee_id=employee.employee_id).exists():
+                        return False, f"Approval is already {self.status}."
                     if engine.allow_time_limit and engine.time_limit:
                         time_elapsed = timezone.now() - self.action_at
                         if time_elapsed > engine.time_limit:
@@ -436,7 +438,8 @@ class ERPSignatoryApproval(models.Model):
         if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
             raise ValidationError(f"Already {main_status}. Cannot Approve Now")
         
-        if self.status in ['Approved','Rejected']:
+        engine = self._get_engine()
+        if not engine.allow_time_limit and self.status in ['Approved','Rejected']:
             raise ValidationError(f"Already {self.status}")
         
         can_action, message = self.can_be_actioned_by(employee)
@@ -515,7 +518,8 @@ class ERPSignatoryApproval(models.Model):
         if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
             raise ValidationError(f"Already {main_status}. Cannot Reject now")
         
-        if self.status == 'Rejected':
+        engine = self._get_engine()
+        if not engine.allow_time_limit and self.status == 'Rejected':
             raise ValidationError(f"Already Rejected")
         
         can_action, message = self.can_be_actioned_by(employee)
@@ -681,8 +685,8 @@ class ERPSignatoryApproval(models.Model):
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
         
-        # if last_approval.status == 'Approved':
-        #     raise ValidationError("Already Approved")
+        if not engine.allow_time_limit and last_approval.status == 'Approved':
+            raise ValidationError("Already Approved")
         
         layer_previous_status = last_approval.status
         layer_new_status = 'Approved'
@@ -737,8 +741,8 @@ class ERPSignatoryApproval(models.Model):
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
         
-        # if last_approval.status == 'Rejected':
-        #     raise ValidationError("Already Rejected")
+        if not engine.allow_time_limit and last_approval.status == 'Rejected':
+            raise ValidationError("Already Rejected")
         
         layer_previous_status = last_approval.status
         layer_new_status = 'Rejected'
