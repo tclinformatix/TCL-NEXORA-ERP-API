@@ -106,7 +106,7 @@ class JournalEntryUtils:
             except CompanyModelSnapShot.DoesNotExist:
                 logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
                 raise
-            journal = Journal.objects.filter(company=company)
+            journal = Journal.objects.filter(company=company).order_by('-created_at')
             return JournalSerializer(journal,many=True).data
         return {}
     
