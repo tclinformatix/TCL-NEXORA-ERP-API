@@ -228,21 +228,18 @@ class ERPSignatoryApproval(models.Model):
             return False, "A signatory in this layer has already rejected."
         
         if allow_time:
-            if self.status in ['Approved', 'Rejected'] and self.action_by:
-                if self.action_by.employee_id == employee.employee_id:
-                    if not self.role_approvers.filter(employee_id=employee.employee_id).exists():
-                        return False, f"Approval is already {self.status}."
-                    if engine.allow_time_limit and engine.time_limit:
-                        time_elapsed = timezone.now() - self.action_at
-                        if time_elapsed > engine.time_limit:
-                            return False, "Time limit to change decision has expired."
-                        
-                        # Check if next layer has acted
-                        if not self._is_next_layer_acted():
-                            return True, "Authorized to change decision within time limit."
-                        else:
-                            return False, "Cannot change decision. Next layer has already acted."
+            if self.status in ['Approved', 'Rejected']:
+                is_own_row    = self.role_approvers.filter(employee_id=employee.employee_id).exists()
+                is_action_taker = self.action_by and self.action_by.employee_id == employee.employee_id
+                if not (is_own_row and is_action_taker):
                     return False, f"Approval is already {self.status}."
+                if engine.allow_time_limit and engine.time_limit:
+                    time_elapsed = timezone.now() - self.action_at
+                    if time_elapsed > engine.time_limit:
+                        return False, "Time limit to change decision has expired."
+                    if not self._is_next_layer_acted():
+                        return True, "Authorized to change decision within time limit."
+                    return False, "Cannot change decision. Next layer has already acted."
                 return False, f"Approval is already {self.status}."
         
         # Check override capability for lower approvals (must approve in ascending order)
