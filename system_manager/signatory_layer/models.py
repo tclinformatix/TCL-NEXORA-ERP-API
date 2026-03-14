@@ -667,10 +667,23 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         content_type = ContentType.objects.get_for_model(task)
-        last_approval = cls.objects.filter(
+        last_sequence = cls.objects.filter(
             task_content_type=content_type,
             task_object_id=str(task.pk)
-        ).order_by('-sequence').first()
+        ).order_by('-sequence').values_list('sequence', flat=True).first()
+
+        if last_sequence is None:
+            raise ValidationError("No approvals found for this task.")
+
+        last_layer_approvals = cls.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            sequence=last_sequence
+        )
+
+        last_approval = last_layer_approvals.filter(
+            role_approvers__employee_id=employee.employee_id
+        ).first()
         
         if not last_approval:
             raise ValidationError("No approvals found for this task.")
@@ -684,34 +697,34 @@ class ERPSignatoryApproval(models.Model):
         if not engine.allow_time_limit and last_approval.status == 'Approved':
             raise ValidationError("Already Approved")
         
-        layer_previous_status = last_approval.status
-        layer_new_status = 'Approved'
         main_status = ERPSignatoryApprovalUtils.get_main_status(content_type,str(task.pk))
 
-        last_approval.status = 'Approved'
-        last_approval.action_by = employee
-        last_approval.action_by_employee_id = employee.employee_id
-        last_approval.action_by_name = employee.employee_full_name
-        last_approval.action_by_department = employee.employee_department_name
-        last_approval.action_by_designation = employee.employee_designation_title
-        last_approval.action_at = timezone.now()
-        last_approval.comments = comments
-        last_approval.meta_data[timezone.now().isoformat()] = {
-            'employee_id': employee.employee_id,
-            'employee_name': employee.employee_full_name,
-            'employee_company': employee.company_name,
-            'layer_previous_status':layer_previous_status,
-            'layer_new_status':layer_new_status,
-            'main_approval_status':main_status,
-            'role_type': last_approval.role_type,
-            'role_approver':last_approval.role_approvers.first().employee_full_name,
-            'role_approver_id':last_approval.role_approvers.first().employee_id,
-            'layer_number': last_approval.sequence,
-            'comment': comments,
-            'override': True,
-            'override_action': 'Approved',
-        }
-        last_approval.save()
+        for approval in last_layer_approvals:
+            layer_previous_status = approval.status
+            approval.status = 'Approved'  
+            approval.action_by = employee
+            approval.action_by_employee_id = employee.employee_id
+            approval.action_by_name = employee.employee_full_name
+            approval.action_by_department = employee.employee_department_name
+            approval.action_by_designation = employee.employee_designation_title
+            approval.action_at = timezone.now()
+            approval.comments = comments
+            approval.meta_data[timezone.now().isoformat()] = {
+                'employee_id': employee.employee_id,
+                'employee_name': employee.employee_full_name,
+                'employee_company': employee.company_name,
+                'layer_previous_status': layer_previous_status,
+                'layer_new_status': 'Approved',  
+                'main_approval_status': main_status,
+                'role_type': approval.role_type,
+                'role_approver': approval.role_approvers.first().employee_full_name,
+                'role_approver_id': approval.role_approvers.first().employee_id,
+                'layer_number': approval.sequence,
+                'comment': comments,
+                'override': True,
+                'override_action': 'Approved',  
+            }
+            approval.save()
         ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(content_type,str(task.pk))
         return last_approval
 
@@ -723,10 +736,23 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         content_type = ContentType.objects.get_for_model(task)
-        last_approval = cls.objects.filter(
+        last_sequence = cls.objects.filter(
             task_content_type=content_type,
             task_object_id=str(task.pk)
-        ).order_by('-sequence').first()
+        ).order_by('-sequence').values_list('sequence', flat=True).first()
+
+        if last_sequence is None:
+            raise ValidationError("No approvals found for this task.")
+
+        last_layer_approvals = cls.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            sequence=last_sequence
+        )
+
+        last_approval = last_layer_approvals.filter(
+            role_approvers__employee_id=employee.employee_id
+        ).first()
         
         if not last_approval:
             raise ValidationError("No approvals found for this task.")
@@ -740,34 +766,34 @@ class ERPSignatoryApproval(models.Model):
         if not engine.allow_time_limit and last_approval.status == 'Rejected':
             raise ValidationError("Already Rejected")
         
-        layer_previous_status = last_approval.status
-        layer_new_status = 'Rejected'
         main_status = ERPSignatoryApprovalUtils.get_main_status(content_type,str(task.pk))
         
-        last_approval.status = 'Rejected'
-        last_approval.action_by = employee
-        last_approval.action_by_employee_id = employee.employee_id
-        last_approval.action_by_name = employee.employee_full_name
-        last_approval.action_by_department = employee.employee_department_name
-        last_approval.action_by_designation = employee.employee_designation_title
-        last_approval.action_at = timezone.now()
-        last_approval.comments = comments
-        last_approval.meta_data[timezone.now().isoformat()] = {
-            'employee_id': employee.employee_id,
-            'employee_name': employee.employee_full_name,
-            'employee_company': employee.company_name,
-            'layer_previous_status':layer_previous_status,
-            'layer_new_status':layer_new_status,
-            'main_approval_status':main_status,
-            'role_type': last_approval.role_type,
-            'role_approver':last_approval.role_approvers.first().employee_full_name,
-            'role_approver_id':last_approval.role_approvers.first().employee_id,
-            'layer_number': last_approval.sequence,
-            'comment': comments,
-            'override': True,
-            'override_action': 'Rejected',
-        }
-        last_approval.save()
+        for approval in last_layer_approvals:
+            layer_previous_status = approval.status
+            approval.status = 'Rejected'
+            approval.action_by = employee
+            approval.action_by_employee_id = employee.employee_id
+            approval.action_by_name = employee.employee_full_name
+            approval.action_by_department = employee.employee_department_name
+            approval.action_by_designation = employee.employee_designation_title
+            approval.action_at = timezone.now()
+            approval.comments = comments
+            approval.meta_data[timezone.now().isoformat()] = {
+                'employee_id': employee.employee_id,
+                'employee_name': employee.employee_full_name,
+                'employee_company': employee.company_name,
+                'layer_previous_status': layer_previous_status,
+                'layer_new_status': 'Rejected',
+                'main_approval_status': main_status,
+                'role_type': approval.role_type,
+                'role_approver': approval.role_approvers.first().employee_full_name,
+                'role_approver_id': approval.role_approvers.first().employee_id,
+                'layer_number': approval.sequence,
+                'comment': comments,
+                'override': True,
+                'override_action': 'Rejected'
+            }
+            approval.save()
         ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(content_type,str(task.pk))
         return last_approval
     
