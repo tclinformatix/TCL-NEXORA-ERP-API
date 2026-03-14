@@ -438,7 +438,10 @@ class ERPSignatoryApprovalUtils:
                 role_approvers__employee_id=employee
             ).exists()
 
-            ERPSignatoryApproval.check_override_approve_time(last_approvals.first(),last_approvals.first()._get_engine())
+            try:
+                ERPSignatoryApproval.check_override_approve_time(last_approvals.first(),last_approvals.first()._get_engine())
+            except ValidationError:
+                return {'can_override':False,'reason':'Time limit to override exceeded'}
             
             return {
                 'can_override': can_override,
