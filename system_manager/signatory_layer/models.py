@@ -737,8 +737,8 @@ class ERPSignatoryApproval(models.Model):
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
         
-        if last_approval.status == 'Rejected':
-            raise ValidationError("Already Rejected")
+        # if last_approval.status == 'Rejected':
+        #     raise ValidationError("Already Rejected")
         
         layer_previous_status = last_approval.status
         layer_new_status = 'Rejected'
