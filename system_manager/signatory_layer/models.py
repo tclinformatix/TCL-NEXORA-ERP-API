@@ -380,12 +380,11 @@ class ERPSignatoryApproval(models.Model):
         if prev_sequence is None:
             return True
         
-        return ERPSignatoryApproval.objects.filter(
+        return not ERPSignatoryApproval.objects.filter(
             task_content_type=self.task_content_type,
             task_object_id=self.task_object_id,
             sequence=prev_sequence,
-            status='Approved'
-        ).exists()
+        ).exclude(status='Approved').exists()
         
     @staticmethod
     def get_current_layer_approval(task):
