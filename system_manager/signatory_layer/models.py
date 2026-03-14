@@ -220,6 +220,20 @@ class ERPSignatoryApproval(models.Model):
         if not engine:
             return False, "No signatory engine found for this task."
 
+        last_sequence = ERPSignatoryApproval.objects.filter(
+            task_content_type=self.task_content_type,
+            task_object_id=self.task_object_id
+        ).order_by('-sequence').values_list('sequence', flat=True).first()
+        if last_sequence and last_sequence > self.sequence:
+            last_layer_resolved = not ERPSignatoryApproval.objects.filter(
+                task_content_type=self.task_content_type,
+                task_object_id=self.task_object_id,
+                sequence=last_sequence,
+                status='Pending'
+            ).exists()
+            if last_layer_resolved:
+                return False, "Last Layer already resolved"
+
         if ERPSignatoryApproval.objects.filter(task_content_type=self.task_content_type,
                                             task_object_id=self.task_object_id,
                                             sequence=self.sequence,
@@ -437,21 +451,6 @@ class ERPSignatoryApproval(models.Model):
         engine = self._get_engine()
         if not engine.allow_time_limit and self.status in ['Approved','Rejected']:
             raise ValidationError(f"Already {self.status}")
-
-        last_sequence = ERPSignatoryApproval.objects.filter(
-            task_content_type=self.task_content_type,
-            task_object_id=self.task_object_id
-        ).order_by('-sequence').values_list('sequence', flat=True).first()
-        if last_sequence and last_sequence > self.sequence:
-            last_layer_resolved = not ERPSignatoryApproval.objects.filter(
-                task_content_type=self.task_content_type,
-                task_object_id=self.task_object_id,
-                sequence=last_sequence,
-                status='Pending'
-            ).exists()
-            if last_layer_resolved:
-                raise ValidationError("Cannot approve. The final layer has already been resolved.")
-
         
         can_action, message = self.can_be_actioned_by(employee)
         if not can_action:
@@ -528,20 +527,6 @@ class ERPSignatoryApproval(models.Model):
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
         if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
             raise ValidationError(f"Already {main_status}. Cannot Reject now")
-
-        last_sequence = ERPSignatoryApproval.objects.filter(
-            task_content_type=self.task_content_type,
-            task_object_id=self.task_object_id
-        ).order_by('-sequence').values_list('sequence', flat=True).first()
-        if last_sequence and last_sequence > self.sequence:
-            last_layer_resolved = not ERPSignatoryApproval.objects.filter(
-                task_content_type=self.task_content_type,
-                task_object_id=self.task_object_id,
-                sequence=last_sequence,
-                status='Pending'
-            ).exists()
-            if last_layer_resolved:
-                raise ValidationError("Cannot approve. The final layer has already been resolved.")
         
         engine = self._get_engine()
         if not engine.allow_time_limit and self.status == 'Rejected':
