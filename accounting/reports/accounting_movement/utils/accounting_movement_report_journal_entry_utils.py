@@ -17,6 +17,7 @@ from django.http import HttpResponse
 from system_manager.signatory_layer.models import (ERPSignatoryApproval)
 from datetime import datetime
 from django.contrib.contenttypes.models import ContentType
+from django.utils.timezone import localtime, now
 
 import logging
 logger = logging.getLogger(__name__)
@@ -321,7 +322,7 @@ class AccountingMovementJournalEntryReportUtils:
             if "Auto Approved," in meta.get("auto",""):
                 continue
             history.append({
-                "timestamp": datetime.fromisoformat(ts),
+                "timestamp": localtime(datetime.fromisoformat(ts)),
                 "employee_id": meta.get("employee_id"),
                 "employee_name": meta.get("employee_name"),
                 "company": meta.get("employee_company"),
@@ -385,25 +386,26 @@ class AccountingMovementJournalEntryReportUtils:
                     "override": False
                 }
             else:
-                last_action = history[-1]
-                is_override = last_action.get('is_override', False)
+                if history:
+                    last_action = history[-1]
+                    is_override = last_action.get('is_override', False)
 
-                action_by_name = last_action.get('employee_name') or approval.action_by_name
-                action_by_id = last_action.get('employee_id') or approval.action_by_employee_id
-                role_approver_name = last_action.get('role_approver_name') or approval.approver_name
-                role_approver_id = last_action.get('role_approver_id') or approval.approver_employee_id
+                    action_by_name = last_action.get('employee_name') or approval.action_by_name
+                    action_by_id = last_action.get('employee_id') or approval.action_by_employee_id
+                    role_approver_name = last_action.get('role_approver_name') or approval.approver_name
+                    role_approver_id = last_action.get('role_approver_id') or approval.approver_employee_id
 
-                approval_result[str(approval.sequence)] = {
-                    # Person who actually took action
-                    "action_by": f"{action_by_name} ({action_by_id})" if action_by_name else "",
-                    "role_approvers": [], 
-                    # Person who was supposed to approve (role approver)
-                    "role_approver": f"{role_approver_name} ({role_approver_id})" if role_approver_name else "",
-                    "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
-                    "status": approval.status,
-                    "sequence_number": approval.sequence,
-                    "override": is_override
-                }
+                    approval_result[str(approval.sequence)] = {
+                        # Person who actually took action
+                        "action_by": f"{action_by_name} ({action_by_id})" if action_by_name else "",
+                        "role_approvers": [], 
+                        # Person who was supposed to approve (role approver)
+                        "role_approver": f"{role_approver_name} ({role_approver_id})" if role_approver_name else "",
+                        "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
+                        "status": approval.status,
+                        "sequence_number": approval.sequence,
+                        "override": is_override
+                    }
         
         return approval_result
     
