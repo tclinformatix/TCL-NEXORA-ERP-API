@@ -205,16 +205,6 @@ class JournalEntryUtils:
                 .prefetch_related('lines', 'lines__account'))
         
     def get_next_doc_no_for_journal(self, journal: Journal, tx_year: int) -> str:
-        """
-        Returns the *suggested* next document number for the given journal & year
-        WITHOUT mutating the JournalSequence.
-
-        Logic:
-          - If reset == YEAR and last_reset_year != tx_year => next_no = 1
-          - Else => next_no = current_no + 1
-          - Prefix = journal.sequence_prefix or derived from name
-          - Format = "{prefix}-{tx_year}-{next_no:06d}"
-        """
         # ---- sanity checks ----
         if not isinstance(tx_year, int) or tx_year < 1900 or tx_year > 9999:
             raise ValidationError("Invalid tx_year. Provide a 4-digit year (e.g., 2025).")
@@ -222,20 +212,22 @@ class JournalEntryUtils:
         user_company = self.user_access_service_utils.get_user_company()[0]
         if not user_company:
             raise ValidationError("User company not found.")
-        
+
         if journal.company.id != getattr(user_company, "id", None):
             raise ValidationError("Journal does not belong to the current user's company.")
 
-        prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
+        # Use sequence_prefix if set, otherwise fall back to first word of journal name
+        first_word_prefix = journal.name.split()[0].upper() if journal.name and journal.name.split() else "JRNL"
+        prefix = journal.sequence_prefix or first_word_prefix
 
         try:
             seq = JournalSequence.objects.select_related('journal').get(journal=journal)
         except JournalSequence.DoesNotExist:
             logger.warning(
                 "Sequence missing for journal %s (%s). Suggesting first number without persisting.",
-                journal.id, journal.code or journal.name
+                journal.id, journal.code or journal.name,
             )
-            next_no = 1  # will be caught by the while loop below
+            next_no = 1
         except Exception as e:
             logger.error("Unable to get next document no for Journal. %s", str(e), exc_info=True)
             raise
@@ -247,12 +239,14 @@ class JournalEntryUtils:
 
         while True:
             doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
-            already_exists = JournalEntry.objects.filter(journal=journal, doc_no=doc_no).exists()
-            if not already_exists:
+            if not JournalEntry.objects.filter(journal=journal, doc_no=doc_no).exists():
                 break
-            next_no += 1
+            if first_word_prefix != prefix:
+                prefix = first_word_prefix 
+            else:
+                next_no += 1               
 
-        return doc_no,next_no
+        return doc_no, next_no
     
     def _update_journal_update_info(self,entry:JournalEntry,user_data:dict):
         try:

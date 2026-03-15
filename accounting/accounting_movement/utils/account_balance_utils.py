@@ -267,7 +267,7 @@ class AccountBalanceUtils:
         except:
             journal_created_by = None
         try:
-            journal_submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
+            journal_submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-submitted_at').first()
         except:
             journal_submitted_by = None
 
