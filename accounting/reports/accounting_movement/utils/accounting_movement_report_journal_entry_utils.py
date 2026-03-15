@@ -366,7 +366,7 @@ class AccountingMovementJournalEntryReportUtils:
         
         for approval in approvals:
             history = self.get_approval_action_history(approval)
-            if not history:
+            if not history and approval.status == 'Pending':
                 all_approvers = approval.role_approvers.all()
                 if all_approvers.exists():
                     role_approvers_list = [f"{a.employee_full_name} ({a.employee_id})" for a in all_approvers]
