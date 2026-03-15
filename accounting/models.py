@@ -1037,7 +1037,7 @@ class Journal(models.Model):
     required_fields_values = models.JSONField(default=dict, null=True, blank=True) # Actual values: {"Balance": 4000, "Menu": "opt1", "Menu_Options": "opt2"}
 
     # Numbering
-    sequence_prefix = models.CharField(max_length=10, blank=True, default='GEN')
+    sequence_prefix = models.CharField(max_length=10, blank=True, null=True)
 
     # Currency
     default_currency = models.ForeignKey(Currency, on_delete=models.PROTECT)
