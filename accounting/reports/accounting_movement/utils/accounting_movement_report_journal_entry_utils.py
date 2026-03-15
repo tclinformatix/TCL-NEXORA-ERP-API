@@ -17,7 +17,9 @@ from django.http import HttpResponse
 from system_manager.signatory_layer.models import (ERPSignatoryApproval)
 from datetime import datetime
 from django.contrib.contenttypes.models import ContentType
-from django.utils.timezone import localtime, now
+from django.utils.timezone import localtime
+from itertools import groupby
+from collections import defaultdict
 
 import logging
 logger = logging.getLogger(__name__)
@@ -364,29 +366,28 @@ class AccountingMovementJournalEntryReportUtils:
             "status": "Submitted",
             "override": False
         }
+
+        approvals_list = list(approvals)
+        sequence_groups = defaultdict(list)
+        for approval in approvals_list:
+            sequence_groups[approval.sequence].append(approval)
         
-        for approval in approvals:
-            history = self.get_approval_action_history(approval)
-            if not history and approval.status == 'Pending':
-                all_approvers = approval.role_approvers.all()
-                if all_approvers.exists():
-                    role_approvers_list = [f"{a.employee_full_name} ({a.employee_id})" for a in all_approvers]
-                else:
-                    fallback = f"{approval.approver_name} ({approval.approver_employee_id})" if approval.approver_name else ""
-                    role_approvers_list = [fallback] if fallback else []
-                approval_result[f"{approval.sequence}_{approval.id}"] = {
-                    # Person who actually took action
-                    "action_by": "",
-                    # Person who was supposed to approve (role approver)
-                    "role_approvers": role_approvers_list,
-                    "role_approver": "",
-                    "approved_at": "",
-                    "status": approval.status,
-                    "sequence_number": approval.sequence,
-                    "override": False
-                }
-            else:
+        for sequence, group in sorted(sequence_groups.items()):
+            # Collect ALL approvals in this sequence that have history
+            acted_approvals = []
+            pending_only = []
+
+            for approval in group:
+                history = self.get_approval_action_history(approval)
                 if history:
+                    acted_approvals.append((approval, history))
+                else:
+                    pending_only.append(approval)
+
+            if acted_approvals:
+                if len(acted_approvals) == 1 and pending_only:
+                    # Only one person acted, rest are pending siblings — show only the actor
+                    approval, history = acted_approvals[0]
                     last_action = history[-1]
                     is_override = last_action.get('is_override', False)
 
@@ -395,18 +396,59 @@ class AccountingMovementJournalEntryReportUtils:
                     role_approver_name = last_action.get('role_approver_name') or approval.approver_name
                     role_approver_id = last_action.get('role_approver_id') or approval.approver_employee_id
 
-                    approval_result[str(approval.sequence)] = {
-                        # Person who actually took action
+                    approval_result[str(sequence)] = {
                         "action_by": f"{action_by_name} ({action_by_id})" if action_by_name else "",
-                        "role_approvers": [], 
-                        # Person who was supposed to approve (role approver)
+                        "role_approvers": [],
                         "role_approver": f"{role_approver_name} ({role_approver_id})" if role_approver_name else "",
                         "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
                         "status": approval.status,
                         "sequence_number": approval.sequence,
                         "override": is_override
                     }
-        
+                else:
+                    # Multiple (or all) siblings have acted — show each one individually
+                    for idx, (approval, history) in enumerate(acted_approvals):
+                        last_action = history[-1]
+                        is_override = last_action.get('is_override', False)
+
+                        action_by_name = last_action.get('employee_name') or approval.action_by_name
+                        action_by_id = last_action.get('employee_id') or approval.action_by_employee_id
+                        role_approver_name = last_action.get('role_approver_name') or approval.approver_name
+                        role_approver_id = last_action.get('role_approver_id') or approval.approver_employee_id
+
+                        # Use sequence_idx to keep keys unique within the same layer
+                        approval_result[f"{sequence}_{idx}"] = {
+                            "action_by": f"{action_by_name} ({action_by_id})" if action_by_name else "",
+                            "role_approvers": [],
+                            "role_approver": f"{role_approver_name} ({role_approver_id})" if role_approver_name else "",
+                            "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
+                            "status": approval.status,
+                            "sequence_number": approval.sequence,
+                            "override": is_override
+                        }
+            else:
+                # Nobody has acted yet — show each pending approver separately
+                for approval in group:
+                    role_approvers = approval.role_approvers.all()
+                    if role_approvers.exists():
+                        approver_list = [
+                            f"{a.employee_full_name} ({a.employee_id})" for a in role_approvers
+                        ]
+                    elif approval.approver_name:
+                        approver_list = [f"{approval.approver_name} ({approval.approver_employee_id})"]
+                    else:
+                        approver_list = []
+
+                    approval_result[f"{sequence}_{approval.id}"] = {
+                        "action_by": "",
+                        "role_approvers": approver_list,
+                        "role_approver": "",
+                        "approved_at": "",
+                        "status": approval.status,
+                        "sequence_number": approval.sequence,
+                        "override": False
+                    }
+
         return approval_result
     
     def _build_signatory_section(self, data) -> list:
