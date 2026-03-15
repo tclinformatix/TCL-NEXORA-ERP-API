@@ -27,8 +27,9 @@ class JournalUtils:
 
     def utility_informations(self):
         """Helper functions to fetch utility informations"""
-        informations = {}
+        
         try:
+            informations = {}
             all_companies = self.user_access_service_utils.get_user_company()[1]
             journal_category = list(map(lambda x: x[1], Journal.CATEGORY_CHOICES))
 

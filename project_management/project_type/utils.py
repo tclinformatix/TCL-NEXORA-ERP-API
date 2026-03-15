@@ -3,6 +3,7 @@ from django.db import transaction
 
 from ..models import ProjectType
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializers.project_type_serializers import *
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
@@ -44,7 +45,18 @@ class ProjectTypeUtils:
         except Exception:
             raise
 
-    
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from Project Type Utils: {str(e)}",exc_info=True)
+            raise
+
     def fetch_project_types(self, company=None):
         """Fetch all project types for a company"""
         try:
