@@ -1042,6 +1042,8 @@ class Journal(models.Model):
     # Currency
     default_currency = models.ForeignKey(Currency, on_delete=models.PROTECT)
 
+    created_at = models.DateTimeField(auto_now_add=True)
+
     class Meta:
         indexes = [
             models.Index(fields=['company', 'code']),

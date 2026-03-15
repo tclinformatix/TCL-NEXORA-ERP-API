@@ -12,6 +12,8 @@ from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
 from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Min,Q
+from django.utils.timezone import now
+from datetime import datetime
 import logging
 logger = logging.getLogger(__name__)
 
@@ -436,6 +438,11 @@ class ERPSignatoryApprovalUtils:
                 pk=pk,
                 role_approvers__employee_id=employee
             ).exists()
+
+            try:
+                ERPSignatoryApproval.check_override_approve_time(last_approvals.first(),last_approvals.first()._get_engine())
+            except ValidationError:
+                return {'can_override':False,'reason':'Time limit to override exceeded'}
             
             return {
                 'can_override': can_override,
@@ -541,6 +548,26 @@ class ERPSignatoryApprovalUtils:
         except Exception as e:
             logger.error(f"Unexpected error fetching {MODEL_NAME} history: {str(e)}", exc_info=True)
             raise
+    
+    @staticmethod
+    def get_layer_final_status(sequence_approvals) -> str:
+        latest_dt = None
+        latest_status = 'Pending'
+
+        for approval in sequence_approvals:
+            for timestamp_str, data in approval.meta_data.items():
+                if not isinstance(data, dict):
+                    continue
+                try:
+                    dt = datetime.fromisoformat(timestamp_str)
+                    new_status = data.get('layer_new_status')
+                    if new_status and (latest_dt is None or dt > latest_dt):
+                        latest_dt = dt
+                        latest_status = new_status
+                except (ValueError, TypeError):
+                    continue
+
+        return latest_status
 
     @staticmethod
     def get_signatory_details(obj):
@@ -549,10 +576,18 @@ class ERPSignatoryApprovalUtils:
             content_type = ContentType.objects.get_for_model(obj)
 
             approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('sequence')
+            sequence_approvals_map = {}
+            for approval in approvals:
+                sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
+            
             for approval in approvals:
                 approver = approval.role_approvers.first()
+                layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
+                    sequence_approvals_map[approval.sequence]
+                )
                 result = {
                     'pk':approval.pk,
+                    'layer_final_status':layer_final_status,
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
@@ -562,14 +597,15 @@ class ERPSignatoryApprovalUtils:
                         'full_name':approver.employee_full_name if approver else approval.approver_name,
                         'department_name':approver.employee_department_name if approver else approval.approver_department,
                         'designation_title':approver.employee_designation_title if approver else approval.approver_designation,
+                        'comments':approval.comments,
+                        'layer_status':approval.status
                     },
                     'action_by_information':
                     {
                         'full_name':approval.action_by.employee_full_name if approval.action_by else approval.action_by_name,
                         'id':approval.action_by.employee_id if approval.action_by else approval.action_by_employee_id,
                         'department_name':approval.action_by.employee_department_name if approval.action_by else approval.action_by_department,
-                        'designation_title':approval.action_by.employee_designation_title if approval.action_by else approval.action_by_designation,
-                        'comments':approval.comments,
+                        'designation_title':approval.action_by.employee_designation_title if approval.action_by else approval.action_by_designation
                     } if approval.action_by else {},
                     'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
                     'extra_informations':

@@ -103,7 +103,7 @@ class JournalUtils:
             
             user_companies=self.user_access_service_utils.get_user_company()[1]
             SystemManager._check_user_company_permission(user_companies,company_id)
-            queryset = self.get_queryset().filter(company__pk=company_id)
+            queryset = self.get_queryset().filter(company__pk=company_id).order_by('-created_at')
             
             serializer=JournalSerializer(queryset,many=True)
             return serializer.data

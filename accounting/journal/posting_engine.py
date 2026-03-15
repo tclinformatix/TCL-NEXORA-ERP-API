@@ -123,6 +123,7 @@ class PostingEngine:
                 period=period,
                 currency=original.currency,
                 reference=f"Reversal of {original.doc_no}",
+                doc_no=f"REV:{original.doc_no}",
                 narration=reason or original.narration,
                 status='DRAFT',
                 reversal_of=original,
