@@ -406,8 +406,25 @@ class AccountingMovementJournalEntryReportUtils:
                         "override": is_override
                     }
                 else:
-                    # Multiple (or all) siblings have acted — show each one individually
-                    for idx, (approval, history) in enumerate(acted_approvals):
+                    # Multiple (or all) siblings have acted — check if this is an override
+                    # Override: one person acted on behalf of all, same action_by across all rows
+                    unique_actors = set(
+                        a.action_by_employee_id for a, _ in acted_approvals if a.action_by_employee_id
+                    )
+
+                    if len(unique_actors) == 1:
+                        # Single actor — override scenario, only show the actor's own approval row
+                        # (the one where they are also a role_approver), skip the rest
+                        actor_id = next(iter(unique_actors))
+                        own_approval = next(
+                            (
+                                (approval, history)
+                                for approval, history in acted_approvals
+                                if approval.role_approvers.filter(employee_id=actor_id).exists()
+                            ),
+                            acted_approvals[0]  # fallback to first if no match
+                        )
+                        approval, history = own_approval
                         last_action = history[-1]
                         is_override = last_action.get('is_override', False)
 
@@ -416,8 +433,7 @@ class AccountingMovementJournalEntryReportUtils:
                         role_approver_name = last_action.get('role_approver_name') or approval.approver_name
                         role_approver_id = last_action.get('role_approver_id') or approval.approver_employee_id
 
-                        # Use sequence_idx to keep keys unique within the same layer
-                        approval_result[f"{sequence}_{idx}"] = {
+                        approval_result[f"{sequence}_0"] = {
                             "action_by": f"{action_by_name} ({action_by_id})" if action_by_name else "",
                             "role_approvers": [],
                             "role_approver": f"{role_approver_name} ({role_approver_id})" if role_approver_name else "",
@@ -426,6 +442,26 @@ class AccountingMovementJournalEntryReportUtils:
                             "sequence_number": approval.sequence,
                             "override": is_override
                         }
+                    else:
+                        # Genuinely multiple different people acted — show each one
+                        for idx, (approval, history) in enumerate(acted_approvals):
+                            last_action = history[-1]
+                            is_override = last_action.get('is_override', False)
+
+                            action_by_name = last_action.get('employee_name') or approval.action_by_name
+                            action_by_id = last_action.get('employee_id') or approval.action_by_employee_id
+                            role_approver_name = last_action.get('role_approver_name') or approval.approver_name
+                            role_approver_id = last_action.get('role_approver_id') or approval.approver_employee_id
+
+                            approval_result[f"{sequence}_{idx}"] = {
+                                "action_by": f"{action_by_name} ({action_by_id})" if action_by_name else "",
+                                "role_approvers": [],
+                                "role_approver": f"{role_approver_name} ({role_approver_id})" if role_approver_name else "",
+                                "approved_at": last_action["timestamp"].strftime("%d/%m/%Y %I:%M:%S %p"),
+                                "status": approval.status,
+                                "sequence_number": approval.sequence,
+                                "override": is_override
+                            }
             else:
                 # Nobody has acted yet — show each pending approver separately
                 for approval in group:
