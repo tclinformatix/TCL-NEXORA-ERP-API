@@ -29,6 +29,7 @@ class AccountViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='get-entity', permission_classes=[IsAuthenticated])
     def get_entity(self, request):
         """
@@ -58,6 +59,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='get-accounts', permission_classes=[IsAuthenticated])
     def get_accounts(self, request):
         """
@@ -112,6 +114,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=True, methods=['GET'], url_path='get-account', permission_classes=[IsAuthenticated])
     def get_account(self, request, pk):
         """Get specific account with full details"""
@@ -136,6 +139,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'create')
     @action(detail=False, methods=['POST'], url_path='create-account', permission_classes=[IsAuthenticated])
     def create_account(self, request):
         """Create new account in chart of accounts"""
@@ -176,6 +180,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'update')
     @action(detail=True, methods=['PUT'], url_path='update-account', permission_classes=[IsAuthenticated])
     def update_account(self,request,pk=None):
         """Update existing account"""
@@ -216,6 +221,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-account', permission_classes=[IsAuthenticated])
     def delete_account(self, request, pk=None):
         """Delete account (checks for children before deleting)"""
@@ -252,6 +258,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=True, methods=['GET'], url_path='get-hierarchy', permission_classes=[IsAuthenticated])
     def get_account_hierarchy(self, request, pk):
         """Get account with full hierarchy path"""
@@ -281,6 +288,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=True, methods=['GET'], url_path='get-descendants', permission_classes=[IsAuthenticated])
     def get_account_descendants(self, request, pk):
         """Get all descendant accounts recursively"""
@@ -310,6 +318,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='get-tree', permission_classes=[IsAuthenticated])
     def get_account_tree(self, request):
         """
@@ -359,6 +368,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='get-tree-detailed', permission_classes=[IsAuthenticated])
     def get_account_tree_detailed(self, request):
         """
@@ -405,6 +415,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='get-mother-coa', permission_classes=[IsAuthenticated])
     def get_mother_coa_accounts(self, request):
         """Get all mother COA accounts"""
@@ -438,6 +449,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='get-coa-by-entity', permission_classes=[IsAuthenticated])
     def get_coa_by_entity(self, request):
         """
@@ -485,6 +497,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'create')
     @action(
         detail=False,
         methods=['POST'],
@@ -563,6 +576,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'update')
     @action(
         detail=False,
         methods=['POST'],
@@ -640,6 +654,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(
         detail=False,
         methods=['GET'],
@@ -683,6 +698,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('chart-of-accounts', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='get-account-history', permission_classes=[IsAuthenticated])
     def get_account_history(self, request, pk=None):
         try:
@@ -709,6 +725,7 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('chart-of-accounts', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-account-model-history', permission_classes=[IsAuthenticated])
     def get_account_model_history(self, request):
         try:

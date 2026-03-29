@@ -48,7 +48,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching accounting config utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while fetching accounting config utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
-    
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False,methods=['GET'],url_path='account/utils',permission_classes=[IsAuthenticated])
     def get_account_utility_informations(self,request):
         try:
