@@ -12,6 +12,7 @@ from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
 from django.db import DatabaseError
 import logging
+from permission_manager.decorators import require_hrm_permission
 
 logger=logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ class JournalViewset(viewsets.ViewSet):
     def journal_utils(self):
         return JournalUtils(self.request)
     
+    @require_hrm_permission('voucher-type-management','view')
     @action(detail=False,methods=['GET'],url_path='fetch-journals',permission_classes=[IsAuthenticated])
     def fetch_journals(self,request):
         '''Fetch all journals'''
@@ -38,6 +40,7 @@ class JournalViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('voucher-type-management','create')
     @action(detail=False,methods=['POST'],url_path='create-journal',permission_classes=[IsAuthenticated])
     def create_journal(self,request):
         '''Create Journal'''
@@ -61,6 +64,7 @@ class JournalViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('voucher-type-management','update')
     @action(detail=True,methods=['PUT'],url_path='update-journal',permission_classes=[IsAuthenticated])
     def update_journal(self,request,pk=None):
         try:
@@ -93,6 +97,7 @@ class JournalViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('voucher-type-management','delete')
     @action(detail=True,methods=['DELETE'],url_path='delete-journal',permission_classes=[IsAuthenticated])
     def delete_journal(self,request,pk=None):
         try:
@@ -115,6 +120,7 @@ class JournalViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-type-management','audit-view')
     @action(detail=True,methods=['GET'],url_path='get-journal-history', permission_classes=[IsAuthenticated])
     def get_journal_history(self, request, pk=None):
         try:
@@ -141,6 +147,7 @@ class JournalViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-type-management','audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-journal-model-history', permission_classes=[IsAuthenticated])
     def get_journal_model_history(self, request):
         try:
