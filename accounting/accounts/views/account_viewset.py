@@ -13,6 +13,7 @@ from ...models import Account
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from permission_manager.decorators import require_hrm_permission
 import logging
 
 logger = logging.getLogger(__name__)

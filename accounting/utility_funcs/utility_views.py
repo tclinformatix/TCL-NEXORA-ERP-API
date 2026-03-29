@@ -9,6 +9,7 @@ from ..journal.util_funcs.journal_utils import JournalUtils
 from ..journal.util_funcs.journal_entry_utils import JournalEntryUtils
 from ..journal.util_funcs.journal_entry_line_utils import JournalEntryLineUtils
 from system_manager.utils.coa_entity_utils import COAEntityUtils
+from permission_manager.decorators import require_hrm_permission
 
 logger=logging.getLogger(__name__)
 class AccountingUtilityViewset(viewsets.ViewSet):
@@ -37,7 +38,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
     def coa_entity_utils(self):
         return COAEntityUtils(self.request)
     
-    
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False,methods=['GET'],url_path='accounting-configuration/utils',permission_classes=[IsAuthenticated])
     def get_accounting_configuration_utility_informations(self,request):
         try:

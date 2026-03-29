@@ -15,9 +15,11 @@ from ...serializers import CurrencySerializer
 import logging
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
+# TODO: Separate permission for currency from accounting-configuration to its own
 
 class CurrencyViewSet(BaseViewSet):
 
@@ -29,6 +31,7 @@ class CurrencyViewSet(BaseViewSet):
     def currency_utils(self):
         return CurrencyUtils(self.request)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     def list(self, request, *args, **kwargs):
         try:
             all_currencies = self.currency_utils.get_all_currencies()
@@ -48,7 +51,7 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-              
+    @require_hrm_permission('accounting-configuration', 'create')       
     @action(detail=False, methods=['POST'],url_path='create-currency', permission_classes=[IsAuthenticated])
     def create_currency(self, request, *args, **kwargs):
         """
@@ -86,6 +89,7 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=False,methods=['PUT'],url_path='update-currency/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
     def update_currency(self, request, pk=None):
         try:
@@ -120,6 +124,7 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'delete')
     @action(detail=False,methods=['DELETE'],url_path='delete-currency/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
     def delete_currency(self, request, pk=None):
         try:
@@ -149,6 +154,7 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'audit-view')
     @action(detail=False,methods=['GET'],url_path='get-currency-history/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
     def get_currency_history(self, request, pk=None):
         try:
@@ -175,6 +181,7 @@ class CurrencyViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('accounting-configuration', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-currency-model-history', permission_classes=[IsAuthenticated])
     def get_currency_model_history(self, request, pk=None):
         try:
