@@ -14,9 +14,11 @@ from ...serializers import FiscalPeriodSerializer
 import logging
 from audit.utils import get_model_class_history
 from system_manager.error_flattener import flatten_error
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
+# TODO: Separate permission for fiscal period from accounting-configuration to its own
 
 class FiscalPeriodViewSet(BaseViewSet):
 
@@ -28,6 +30,7 @@ class FiscalPeriodViewSet(BaseViewSet):
     def fiscal_period_utils(self):
         return FiscalPeriodUtils(self.request)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     def list(self, request, *args, **kwargs):
         try:
             all_fiscal_periods = self.fiscal_period_utils.get_all_fiscal_periods()
@@ -47,7 +50,7 @@ class FiscalPeriodViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'],url_path='create-fiscal-period', permission_classes=[IsAuthenticated])
     def create_fiscal_period(self, request, *args, **kwargs):
         """
@@ -85,6 +88,7 @@ class FiscalPeriodViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=False,methods=['PUT'],url_path='update-fiscal-period/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
     def update_fiscal_period(self, request, pk=None):
         try:
@@ -119,6 +123,7 @@ class FiscalPeriodViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'delete')
     @action(detail=False,methods=['DELETE'],url_path='delete-fiscal-period/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
     def delete_fiscal_period(self, request, pk=None):
         try:
@@ -148,6 +153,7 @@ class FiscalPeriodViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'audit-view')
     @action(detail=False,methods=['GET'],url_path='get-fiscal-period-history/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
     def get_fiscal_period_history(self, request, pk=None):
         try:
@@ -174,6 +180,7 @@ class FiscalPeriodViewSet(BaseViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('accounting-configuration', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-fiscal-period-model-history', permission_classes=[IsAuthenticated])
     def get_fiscal_period_model_history(self,request):
         try:

@@ -9,11 +9,14 @@ from ..utility_funcs.fx_rate_funcs import FxRateUtils
 from authentication.permissions import (
     IsAuthenticated
 )
+from permission_manager.decorators import require_hrm_permission
 import logging
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
 
 logger=logging.getLogger(__name__)
+
+# TODO: Separate permission for fx rate from accounting-configuration to its own
 
 class FxRateViewset(viewsets.ViewSet):
         
@@ -21,6 +24,7 @@ class FxRateViewset(viewsets.ViewSet):
     def fx_rate_funcs(self):
         return FxRateUtils(self.request)
     
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False,methods=['GET'],url_path='get-fxrates',permission_classes=[IsAuthenticated])
     def get_fx_rates(self,request):
         try:
@@ -43,6 +47,7 @@ class FxRateViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True,methods=['GET'],url_path='get-fxrate',permission_classes=[IsAuthenticated])
     def get_fxrate(self,request,pk):
         try:
@@ -64,9 +69,8 @@ class FxRateViewset(viewsets.ViewSet):
             return Response(
                 {'error':f"An unexpected error occured. {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
-        
-    
+         
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False,methods=['POST'],url_path='create-fxrate',permission_classes=[IsAuthenticated])
     def create_fxrate(self,request):
         try:
@@ -101,6 +105,7 @@ class FxRateViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=False,methods=['PUT'],url_path='update-fxrate/(?P<pk>[^/.]+)',permission_classes=[IsAuthenticated])
     def update_fxrate(self,request,pk):
         try:
@@ -135,6 +140,7 @@ class FxRateViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-configuration', 'delete')
     @action(detail=True,methods=['DELETE'],url_path='delete-fxrate',permission_classes=[IsAuthenticated])
     def delete_fxrate(self,request,pk=None):
         try:
@@ -165,6 +171,7 @@ class FxRateViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('accounting-configuration', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='get-fxrate-history', permission_classes=[IsAuthenticated])
     def get_fx_rate_history(self, request, pk=None):
         try:
@@ -191,6 +198,7 @@ class FxRateViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('accounting-configuration', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-fxrate-model-history', permission_classes=[IsAuthenticated])
     def get_fx_rate_model_history(self,request):
         try:
