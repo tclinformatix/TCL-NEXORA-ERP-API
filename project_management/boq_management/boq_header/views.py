@@ -48,7 +48,6 @@ class BOQHeaderViewSet(viewsets.ViewSet):
         try:
             project_code = request.query_params.get('project_code')
             filters = {
-                'project_work':request.query_params.get('project_work?_id'), # work id
                 'status':request.query_params.get('status'),
                 'search': request.query_params.get('search'),
             }

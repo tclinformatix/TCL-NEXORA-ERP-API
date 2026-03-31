@@ -13,6 +13,8 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from ...serializers.project_serializers import ProjectListSerializer
+from ...serializers.project_work_serializers import ProjectWorksListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -50,22 +52,29 @@ class BOQHeaderUtils:
             informations = {}
             all_companies = self.user_access_service_utils.get_user_company()[1]
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['boq_header_statuses'] = [choice[0] for choice in BOQHeader.BOQHeader_STATUS_CHOICES]
 
-            # company_id = self.request.query_params.get('company_id')
-            # location_id = self.request.query_params.get('location_id')
+            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project_code')
 
-            # if company_id:
-            #     informations['project_types'] = self._get_project_types(company_id)
-            #     informations['location'] = self._get_locations(company_id)
-            
-            # if location_id:
-            #     informations['employees'] = self._get_employees(company_id,location_id)
+            if company_id:
+                informations['projects'] = self._get_projects(company_id)
+            if project_code:
+                informations['project_works'] = self._get_project_works(project_code)
 
             return informations
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
             raise
+
+    def _get_project_works(self,project_code):
+        project_works = ProjectWorks.objects.filter(project__project_code=project_code)
+        return ProjectWorksListSerializer(project_works,many=True).data
+
+    def _get_projects(self,company_id):
+        projects = Project.objects.filter(project_type__company__id=company_id)
+        return ProjectListSerializer(projects,many=True).data
     
     def fetch_boq_headers(self, project_code=None, filters=None):
         """Fetch boq headers with optional filters"""
