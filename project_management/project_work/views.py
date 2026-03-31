@@ -48,7 +48,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
     def fetch_project_works(self, request):
         """Fetch all project works with optional filters"""
         try:
-            project_code = request.query_params.get('project')
+            project_code = request.query_params.get('project_code')
             filters = {
                 'status': request.query_params.get('status'),
                 'parent_work': request.query_params.get('parent_work'),

@@ -9,13 +9,14 @@ class ProjectWorksListSerializer(serializers.ModelSerializer):
     parent_work_name = serializers.CharField(source='parent_work.project_work_name', read_only=True, default=None)
     status_display = serializers.CharField(source='get_project_work_status_display', read_only=True)
     is_overdue = serializers.SerializerMethodField()
+    boq_header_pk = serializers.SerializerMethodField()
     
     class Meta:
         model = ProjectWorks
         fields = [
             'project_work_id', 'project_work_name', 'project_name', 'project_code',
             'parent_work_name', 'project_work_status', 'status_display',
-            'created_at', 'expected_delivery_date', 'is_overdue'
+            'created_at', 'expected_delivery_date', 'is_overdue','boq_header_pk'
         ]
     
     def get_is_overdue(self, obj):
@@ -24,6 +25,11 @@ class ProjectWorksListSerializer(serializers.ModelSerializer):
             if obj.expected_delivery_date < today and obj.project_work_status not in ['completed', 'closed', 'cancelled']:
                 return True
         return False
+    
+    def get_boq_header_pk(self,obj):
+        boq = obj.boq_headers.first()
+        return boq.pk if boq else None
+
 
 
 class ProjectWorksDetailSerializer(serializers.ModelSerializer):

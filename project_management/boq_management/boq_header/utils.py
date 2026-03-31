@@ -12,6 +12,7 @@ from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -42,6 +43,28 @@ class BOQHeaderUtils:
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
         except Exception:
+            raise
+
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+
+            # company_id = self.request.query_params.get('company_id')
+            # location_id = self.request.query_params.get('location_id')
+
+            # if company_id:
+            #     informations['project_types'] = self._get_project_types(company_id)
+            #     informations['location'] = self._get_locations(company_id)
+            
+            # if location_id:
+            #     informations['employees'] = self._get_employees(company_id,location_id)
+
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
             raise
     
     def fetch_boq_headers(self, project_code=None, filters=None):
