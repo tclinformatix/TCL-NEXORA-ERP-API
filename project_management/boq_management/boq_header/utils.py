@@ -106,7 +106,9 @@ class BOQHeaderUtils:
                         Q(title__icontains=search_term) |
                         Q(version__icontains=search_term)
                     )
-            
+                if filters.get('project_work_id'):
+                    queryset = queryset.filter(project_work__project_work_id=filters['project_work_id'])
+
             queryset = queryset.order_by('created_at')
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
