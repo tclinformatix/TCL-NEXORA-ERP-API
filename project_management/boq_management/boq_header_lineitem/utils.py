@@ -104,13 +104,19 @@ class BOQHeaderLineItemsUtils:
             ).filter(boq_header = boq_header_instance)
 
             if search:
-                queryset = queryset.filter(Q(work_breakdown__code__icontains=search)|
-                                           Q(work_breakdown__name__icontains=search)|
-                                           Q(work_breakdown__work_type__work_type__icontains=search)|
-                                           Q(description__icontains=search)|
-                                           Q(unit__name__icontains=search)|
-                                           Q(quantity=Decimal(search))|
-                                           Q(estimated_cost=Decimal(search)))
+                q = Q(work_breakdown__code__icontains=search) | \
+                    Q(work_breakdown__name__icontains=search) | \
+                    Q(work_breakdown__work_type__work_type__icontains=search) | \
+                    Q(description__icontains=search) | \
+                    Q(unit__name__icontains=search)
+
+                try:
+                    number = Decimal(search)
+                    q |= Q(quantity=number) | Q(estimated_cost=number)
+                except:
+                    pass
+
+                queryset = queryset.filter(q)
             
             queryset = queryset.order_by('created_at')
             paginator = Pagination()
