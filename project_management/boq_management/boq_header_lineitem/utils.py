@@ -66,12 +66,12 @@ class BOQHeaderLineItemsUtils:
         try:
             data = []
             queryset = WorkBreakdown.objects.filter(work_type__company__id=company_id)
-            for idx,item in enumerate(queryset,start=1):
-                data.append({idx:{
+            for item in queryset:
+                data.append({
                     'pk':item.pk,
                     'name':item.name,
                     'code':item.code
-                }})
+                })
             return data
         except Exception:
             raise 
@@ -80,12 +80,12 @@ class BOQHeaderLineItemsUtils:
         try:
             data = []
             queryset = UnitOfMeasure.objects.filter(company__id=company_id)
-            for idx,item in enumerate(queryset,start=1):
-                data.append({idx:{
+            for item in queryset:
+                data.append({
                     'pk':item.pk,
                     'name':item.name,
                     'symbol':item.symbol
-                }})
+                })
             return data
         except Exception:
             raise
