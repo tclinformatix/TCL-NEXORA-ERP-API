@@ -13,6 +13,8 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.pagination_utils import Pagination
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.models import UnitOfMeasure
+from django.db.models import Q
+from decimal import Decimal
 
 import logging
 logger = logging.getLogger(__name__)
@@ -90,7 +92,7 @@ class BOQHeaderLineItemsUtils:
         except Exception:
             raise
     
-    def fetch_boq_header_line_items(self, boq_header_pk=None,boq_header_code=None):
+    def fetch_boq_header_line_items(self, boq_header_pk=None,boq_header_code=None,search=None):
         """Fetch boq headers line items"""
         try:
             try:
@@ -100,6 +102,15 @@ class BOQHeaderLineItemsUtils:
             queryset = BOQHeaderLineItem.objects.select_related(
                 'boq_header','work_breakdown'
             ).filter(boq_header = boq_header_instance)
+
+            if search:
+                queryset = queryset.filter(Q(work_breakdown__code__icontains=search)|
+                                           Q(work_breakdown__name__icontains=search)|
+                                           Q(work_breakdown__work_type__work_type__icontains=search)|
+                                           Q(description__icontains=search)|
+                                           Q(unit__name__icontains=search)|
+                                           Q(quantity=Decimal(search))|
+                                           Q(estimated_cost=Decimal(search)))
             
             queryset = queryset.order_by('created_at')
             paginator = Pagination()

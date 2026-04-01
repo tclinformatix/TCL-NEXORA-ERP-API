@@ -48,10 +48,11 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
         try:
             boq_header_pk = request.query_params.get('boq_header_pk',None)
             boq_header_code = request.query_params.get('boq_header_code',None)
+            search = request.query_params.get('search',None)
             if not (boq_header_pk or boq_header_code):
                 return Response({'error':'Either boq header ID or Code has to be provided'},status=STATUS.HTTP_400_BAD_REQUEST)
 
-            data = self.boq_header_line_items_utils.fetch_boq_header_line_items(boq_header_pk,boq_header_code)
+            data = self.boq_header_line_items_utils.fetch_boq_header_line_items(boq_header_pk,boq_header_code,search)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Unexpected error while fetching boq header line items", exc_info=True)
