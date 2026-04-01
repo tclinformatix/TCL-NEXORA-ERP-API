@@ -110,7 +110,7 @@ class BOQHeaderLineItemsUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQHeaderLineItem
         fields = [
-            'boq_header', 'work_breakdown', 'description', 'unit', 'quantity',
+            'work_breakdown', 'description', 'unit', 'quantity',
             'rate','estimated_cost','reference_to_client_BOQ'
         ]
     

@@ -1,10 +1,8 @@
-from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot
 from ..serializers.boq_header_lineitem_serializer import *
-from ..models import BOQHeader
+from ..models import BOQHeader,WorkBreakdown
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
@@ -14,6 +12,7 @@ from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from inventory_management.models import UnitOfMeasure
 
 import logging
 logger = logging.getLogger(__name__)
@@ -52,20 +51,43 @@ class BOQHeaderLineItemsUtils:
             all_companies = self.user_access_service_utils.get_user_company()[1]
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
 
-            # company_id = self.request.query_params.get('company_id')
-            # location_id = self.request.query_params.get('location_id')
-
-            # if company_id:
-            #     informations['project_types'] = self._get_project_types(company_id)
-            #     informations['location'] = self._get_locations(company_id)
-            
-            # if location_id:
-            #     informations['employees'] = self._get_employees(company_id,location_id)
-
+            company_id = self.request.query_params.get('company_id')
+            if company_id:
+                informations['work_breakdown'] = self._get_work_breakdown(company_id)
+                informations['units'] = self._get_units(company_id)
+    
             return informations
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
+            raise
+    
+    def _get_work_breakdown(self,company_id):
+        try:
+            data = []
+            queryset = WorkBreakdown.objects.filter(work_type__company__id=company_id)
+            for idx,item in enumerate(queryset,start=1):
+                data.append({idx:{
+                    'pk':item.pk,
+                    'name':item.name,
+                    'code':item.code
+                }})
+            return data
+        except Exception:
+            raise 
+
+    def _get_units(self,company_id):
+        try:
+            data = []
+            queryset = UnitOfMeasure.objects.filter(company__id=company_id)
+            for idx,item in enumerate(queryset,start=1):
+                data.append({idx:{
+                    'pk':item.pk,
+                    'name':item.name,
+                    'symbol':item.symbol
+                }})
+            return data
+        except Exception:
             raise
     
     def fetch_boq_header_line_items(self, boq_header_pk=None,boq_header_code=None):
