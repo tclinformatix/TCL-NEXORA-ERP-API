@@ -13,6 +13,7 @@ from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
 from collections import defaultdict
+from decimal import Decimal
 import logging
 logger = logging.getLogger(__name__)
 
@@ -69,11 +70,21 @@ class BOQBudgetingLineUtils:
             
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
-            serializer = BOQBudgetingLineListSerializer(queryset, many=True)
+            serializer = BOQBudgetingLineListSerializer(page, many=True)
+
             grouped_data = defaultdict(list)
+            cost_break_down = {}
+            total_cost = Decimal('0.00')
             for obj, item_data in zip(page, serializer.data):
                 key = obj.boq_item_type or "unknown"
                 grouped_data[key].append(item_data)
+                if key not in cost_break_down:
+                    cost_break_down[key] = obj.planned_cost
+                else:
+                    cost_break_down[key] += obj.planned_cost
+                total_cost += obj.planned_cost
+            grouped_data['cost_break_down'] = cost_break_down
+            grouped_data['total_cost'] = total_cost
             return paginator.get_paginated_response(grouped_data)
             
         except Exception:
