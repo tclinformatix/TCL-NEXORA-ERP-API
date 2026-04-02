@@ -118,7 +118,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
             
             return Response(
                 {'Can Edit':False},
-                status=STATUS.HTTP_400_BAD_REQUEST
+                status=STATUS.HTTP_200_OK
             )
         except BOQBudgetingLine.DoesNotExist:
             return Response(

@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializers.boq_budgeting_line_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -10,6 +11,8 @@ from django.db import DatabaseError
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.pagination_utils import Pagination
+from collections import defaultdict
 import logging
 logger = logging.getLogger(__name__)
 
@@ -30,7 +33,18 @@ class BOQBudgetingLineUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+    
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
 
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from BOQ Budgeting Line Utils: {str(e)}",exc_info=True)
+            raise
 
     def _get_user_company(self):
         """Get the user's company from request"""
@@ -52,8 +66,16 @@ class BOQBudgetingLineUtils:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
             if version_id:
                 queryset = queryset.filter(version_id=version_id)
+            
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
             serializer = BOQBudgetingLineListSerializer(queryset, many=True)
-            return serializer.data
+            grouped_data = defaultdict(list)
+            for obj, item_data in zip(page, serializer.data):
+                key = obj.boq_item_type or "unknown"
+                grouped_data[key].append(item_data)
+            return paginator.get_paginated_response(grouped_data)
+            
         except Exception:
             raise
 

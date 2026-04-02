@@ -45,7 +45,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     def fetch_boq_budgeting_headers(self, request):
         """Fetch all boq budgeting headers with optional filters"""
         try:
-            boq_budgeting_header = request.query_params.get('boq_budgeting_header')
+            boq_budgeting_header_code = request.query_params.get('boq_budgeting_header_code')
             project_code = request.query_params.get('project_code')
             filters = {
                 'status':request.query_params.get('status'),
@@ -54,7 +54,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             # Remove None values
             filters = {k: v for k, v in filters.items() if v}
             
-            data = self.boq_budgeting_header_utils.fetch_boq_budgeting_headers(boq_budgeting_header,project_code, filters)
+            data = self.boq_budgeting_header_utils.fetch_boq_budgeting_headers(boq_budgeting_header_code,project_code, filters)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Unexpected error while fetching boq budgeting headers", exc_info=True)

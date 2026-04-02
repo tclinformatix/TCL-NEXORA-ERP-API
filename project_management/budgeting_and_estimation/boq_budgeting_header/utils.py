@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializers.boq_budgeting_header_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -17,6 +18,7 @@ from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.pagination_utils import Pagination
 
 import logging
 logger = logging.getLogger(__name__)
@@ -52,13 +54,31 @@ class BOQBudgetingHeaderUtils:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
+
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from BOQ Budgeting Header Utils: {str(e)}",exc_info=True)
+            raise
     
     def fetch_boq_budgeting_headers(self, boq_header_code = None,project_code=None, filters=None):
         """Fetch boq headers with optional filters"""
         try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+
             queryset = BOQBudgetingHeader.objects.select_related('boq_header','boq_header__project','created_by').all()
-            company = self._get_user_company()
-            queryset = queryset.filter(boq_header__project__project_type__company=company)
+            queryset = queryset.filter(boq_header__project__project_type__company__id=company_id)
             if boq_header_code:
                 queryset = queryset.filter(boq_header__code=boq_header_code)
             if project_code:
@@ -67,7 +87,7 @@ class BOQBudgetingHeaderUtils:
             # Apply additional filters
             if filters:
                 if filters.get('status'):
-                    queryset = queryset.filter(status=filters['status'])
+                    queryset = queryset.filter(status=filters['status'].lower())
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(
@@ -75,8 +95,11 @@ class BOQBudgetingHeaderUtils:
                     )
             
             queryset = queryset.order_by('created_at')
-            serializer = BOQBudgetingHeaderListSerializer(queryset, many=True)
-            return serializer.data
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = BOQBudgetingHeaderListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except Exception:
             raise
 

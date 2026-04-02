@@ -17,7 +17,7 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version',
-            'boq_item'
+            'boq_item','boq_item_type'
         ]
     
     def get_boq_item(self,obj):
@@ -37,7 +37,7 @@ class BOQBudgetingLineDetailSerializer(serializers.ModelSerializer):
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version','boq_item','planned_quantity',
-            'unit','planned_rate','planned_cost','consumption'
+            'unit','planned_rate','planned_cost','consumption','boq_item_type'
         ]
 
     def get_boq_item(self,obj):
@@ -65,7 +65,7 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
         fields = [
             'boq_budgeting_header','version_id','boq_item',
             'planned_quantity','unit','planned_rate','planned_cost',
-            'consumption'
+            'consumption','boq_item_type'
         ]
     
     def validate_boq_budgeting_header(self,value):
