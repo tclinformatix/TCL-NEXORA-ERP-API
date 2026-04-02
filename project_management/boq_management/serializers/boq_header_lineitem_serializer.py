@@ -1,7 +1,6 @@
 from rest_framework import serializers
 from ..models import BOQHeaderLineItem
-from project_management.models import Project, ProjectWorks
-from django.utils import timezone
+from ...budgeting_and_estimation.models import BOQBudgetingHeader
 
 
 # ==================== BOQHeaderLineItems List Serializer ====================
@@ -14,11 +13,18 @@ class BOQHeaderLineItemsListSerializer(serializers.ModelSerializer):
     work_breakdown_name = serializers.CharField(source='work_breakdown.name',read_only=True)
     work_breakdown_code = serializers.CharField(source='work_breakdown.code',read_only=True)
     unit = serializers.CharField(source='unit.name',read_only=True)
+    boq_budgeting_header_pk = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQHeaderLineItem
         fields = ['id','boq_header_title','work_type','work_breakdown_name','work_breakdown_code',
-                  'description','unit','quantity','rate','estimated_cost','created_at','updated_at']
+                  'description','unit','quantity','rate','estimated_cost','boq_budgeting_header_pk','created_at','updated_at']
+        
+    def get_boq_budgeting_header_pk(self,obj):
+        boq_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header=obj.boq_header).last()
+        if boq_budgeting_header:
+            return boq_budgeting_header.pk
+        return None
 
 
 # ==================== BOQHeaderLineItems Detail Serializer ====================
