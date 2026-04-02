@@ -59,7 +59,7 @@ class BOQBudgetVersion(models.Model):
         verbose_name_plural="BOQ Budget Versions"
     
     def __str__(self):
-        return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header.pk}"
+        return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header_line.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header_line.boq_header.pk}"
 
 
 class BOQBudgetingLine(models.Model):

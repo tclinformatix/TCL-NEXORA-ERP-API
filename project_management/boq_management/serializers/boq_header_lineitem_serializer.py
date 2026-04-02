@@ -2,7 +2,6 @@ from rest_framework import serializers
 from ..models import BOQHeaderLineItem
 from ...budgeting_and_estimation.models import BOQBudgetingHeader
 
-
 # ==================== BOQHeaderLineItems List Serializer ====================
 
 class BOQHeaderLineItemsListSerializer(serializers.ModelSerializer):
@@ -18,7 +17,7 @@ class BOQHeaderLineItemsListSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQHeaderLineItem
         fields = ['id','boq_header_title','work_type','work_breakdown_name','work_breakdown_code',
-                  'description','unit','quantity','rate','estimated_cost','boq_budgeting_header_pk','created_at','updated_at']
+                  'code','description','unit','quantity','rate','estimated_cost','item_name','boq_budgeting_header_pk','created_at','updated_at']
         
     def get_boq_budgeting_header_pk(self,obj):
         boq_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header_line=obj).last()
@@ -40,7 +39,7 @@ class BOQHeaderLineItemsDetailSerializer(serializers.ModelSerializer):
         model = BOQHeaderLineItem
         fields = [
             'id','boq_header_title','boq_header_version','work_breakdown',
-            'description','unit','quantity','rate','estimated_cost','created_at', 'updated_at',
+            'code','description','unit','quantity','rate','estimated_cost','item_name','created_at', 'updated_at',
             'reference_to_client_BOQ'
         ]
 
@@ -64,8 +63,14 @@ class BOQHeaderLineItemsCreateSerializer(serializers.ModelSerializer):
         model = BOQHeaderLineItem
         fields = [
             'boq_header', 'work_breakdown', 'description', 'unit', 'quantity',
-            'rate','estimated_cost','reference_to_client_BOQ'
+            'rate','estimated_cost','reference_to_client_BOQ','item_name','code'
         ]
+        read_only_fields = ['code']
+    
+    def validate_item_name(self,value):
+        if not value or not value.strip():
+            raise serializers.ValidationError("Item name is required")
+        return value.strip()
     
     def validate_description(self, value):
         """Validate description"""
@@ -118,8 +123,16 @@ class BOQHeaderLineItemsUpdateSerializer(serializers.ModelSerializer):
         model = BOQHeaderLineItem
         fields = [
             'work_breakdown', 'description', 'unit', 'quantity',
-            'rate','estimated_cost','reference_to_client_BOQ'
+            'rate','estimated_cost','reference_to_client_BOQ',
+            'item_name'
         ]
+        read_only_fields = ['code']
+
+    def validate_item_name(self, value):
+        """Validate item name"""
+        if not value or not value.strip():
+            raise serializers.ValidationError("Item name cannot be empty.")
+        return value.strip()
     
     def validate_description(self, value):
         """Validate description"""

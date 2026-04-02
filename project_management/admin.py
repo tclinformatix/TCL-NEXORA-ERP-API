@@ -658,9 +658,9 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
     id_short.short_description = 'ID'
     
     def boq_header_line_link(self, obj):
-        if obj.boq_header:
-            url = reverse('admin:boq_management_boqheader_change', args=[obj.boq_header.pk])
-            return format_html('<a href="{}">{}</a>', url, obj.boq_header.code)
+        if obj.boq_header_line:
+            url = reverse('admin:boq_management_boqheader_change', args=[obj.boq_header_line.boq_header.pk])
+            return format_html('<a href="{}">{}</a>', url, obj.boq_header_line.boq_header.code)
         return '-'
     boq_header_line_link.short_description = 'BOQ'
     
