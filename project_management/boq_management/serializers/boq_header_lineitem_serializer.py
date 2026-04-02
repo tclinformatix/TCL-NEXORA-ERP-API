@@ -21,7 +21,7 @@ class BOQHeaderLineItemsListSerializer(serializers.ModelSerializer):
                   'description','unit','quantity','rate','estimated_cost','boq_budgeting_header_pk','created_at','updated_at']
         
     def get_boq_budgeting_header_pk(self,obj):
-        boq_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header=obj.boq_header).last()
+        boq_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header_line=obj).last()
         if boq_budgeting_header:
             return boq_budgeting_header.pk
         return None

@@ -111,7 +111,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     def update_boq_budgeting_header(self, request, pk):
         """Update an existing boq budgeting header"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             payload = request.data.copy()
             
             is_updated, message, data = self.boq_budgeting_header_utils.update_boq_budgeting_header(boq_budgeting_header, payload)
@@ -145,7 +145,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     def submit_for_approval(self,request,pk=None):
         """Post for approval for a BOQ Budgeting Header"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
             
             is_updated, message, data = self.boq_budgeting_header_utils.submit_for_approval(latest_version)
@@ -177,7 +177,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     def unsubmit_for_approval(self,request,pk=None):
         """Unsubmit for approval for a BOQ Budgeting Header only if in no one approves it"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
             
             is_unsubmitted, message, data = self.boq_budgeting_header_utils.unsubmit_for_approval(latest_version)
@@ -209,7 +209,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     def can_resubmit_for_approval(self,request,pk=None):
         """API to check if can user resubmit for approval"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
             
             can_resubmitted = self.boq_budgeting_header_utils.can_resubmit_for_approval(latest_version)
@@ -241,7 +241,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     def resubmit_for_approval(self,request,pk=None):
         """Resubmit for approval for a BOQ Budgeting Header only if previous one is approved or rejected"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
 
             if latest_version.version_status not in ['approved','rejected']:

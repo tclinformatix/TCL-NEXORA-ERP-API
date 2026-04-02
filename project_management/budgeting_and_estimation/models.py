@@ -1,7 +1,7 @@
 from django.db import models
 from snapshot.models import EmployeeModelSnapshot
 from inventory_management.models import Item,UnitOfMeasure
-from project_management.boq_management.models import BOQHeader
+from project_management.boq_management.models import BOQHeaderLineItem
 import uuid
 
 class BOQBudgetingHeader(models.Model):
@@ -15,7 +15,7 @@ class BOQBudgetingHeader(models.Model):
     )
     
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
-    boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT)
+    boq_header_line=models.ForeignKey(BOQHeaderLineItem,null=False,blank=False,on_delete=models.PROTECT)
 
     title = models.CharField(null=False, blank=False, max_length=100)
     

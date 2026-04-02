@@ -610,7 +610,7 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
     list_display = [
         'id_short',
         'title',
-        'boq_header_link',
+        'boq_header_line_link',
         'project_info',
         'status_badge',
         'versions_count',
@@ -623,15 +623,15 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
     list_filter = [
         'status',
         'created_at',
-        ('boq_header', admin.RelatedOnlyFieldListFilter),
+        ('boq_header_line', admin.RelatedOnlyFieldListFilter),
         ('created_by', admin.RelatedOnlyFieldListFilter),
     ]
     
     search_fields = [
         'id',
         'title',
-        'boq_header__code',
-        'boq_header__project__project_code',
+        'boq_header_line__boq_header__code',
+        'boq_header_line__boq_header__project__project_code',
         'created_by__employee_full_name',
     ]
     
@@ -642,7 +642,7 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
     
     fieldsets = (
         ('Budget Information', {
-            'fields': ('id', 'boq_header', 'title', 'status')
+            'fields': ('id', 'boq_header_line', 'title', 'status')
         }),
         ('Creator', {
             'fields': ('created_by', 'created_at')
@@ -657,16 +657,16 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
         return str(obj.id)[:8] + '...'
     id_short.short_description = 'ID'
     
-    def boq_header_link(self, obj):
+    def boq_header_line_link(self, obj):
         if obj.boq_header:
             url = reverse('admin:boq_management_boqheader_change', args=[obj.boq_header.pk])
             return format_html('<a href="{}">{}</a>', url, obj.boq_header.code)
         return '-'
-    boq_header_link.short_description = 'BOQ'
+    boq_header_line_link.short_description = 'BOQ'
     
     def project_info(self, obj):
-        if obj.boq_header and obj.boq_header.project:
-            project = obj.boq_header.project
+        if obj.boq_header_line and obj.boq_header_line.boq_header.project:
+            project = obj.boq_header_line.boq_header.project
             return format_html('<span title="{}">{}</span>', project.project_name, project.project_code)
         return '-'
     project_info.short_description = 'Project'
@@ -734,8 +734,8 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         return qs.select_related(
-            'boq_header',
-            'boq_header__project',
+            'boq_header_line',
+            'boq_header_line__boq_header__project',
             'created_by'
         ).prefetch_related('boq_budget_versions', 'boq_budgeting_header')
 

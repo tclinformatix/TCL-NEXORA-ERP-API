@@ -77,12 +77,12 @@ class BOQBudgetingHeaderUtils:
             user_companies = self.user_access_service_utils.get_user_company()[1]
             SystemManager._check_user_company_permission(user_companies,company_id)
 
-            queryset = BOQBudgetingHeader.objects.select_related('boq_header','boq_header__project','created_by').all()
-            queryset = queryset.filter(boq_header__project__project_type__company__id=company_id)
+            queryset = BOQBudgetingHeader.objects.select_related('boq_header_line__boq_header','boq_header_line__boq_header__project','created_by').all()
+            queryset = queryset.filter(boq_header_line__boq_header__project__project_type__company__id=company_id)
             if boq_header_code:
-                queryset = queryset.filter(boq_header__code=boq_header_code)
+                queryset = queryset.filter(boq_header_line__boq_header__code=boq_header_code)
             if project_code:
-                queryset = queryset.filter(boq_header__project__project_code=project_code)
+                queryset = queryset.filter(boq_header_line__boq_header__project__project_code=project_code)
                  
             # Apply additional filters
             if filters:
@@ -107,7 +107,7 @@ class BOQBudgetingHeaderUtils:
         """Get detailed information about a boq budgeting header"""
         try:
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related(
-                'boq_header','created_by','boq_header__project'
+                'boq_header_line__boq_header','created_by','boq_header_line__boq_header__project'
             ).get(pk=pk)
             
             serializer = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header)
@@ -146,7 +146,7 @@ class BOQBudgetingHeaderUtils:
         from ..models import BOQBudgetVersion
         from snapshot.models import EmployeeModelSnapshot
         try:
-            existing_boq_budgeting_headers = BOQBudgetingHeader.objects.filter(boq_header=instance.boq_header,status='draft').exclude(pk=instance.pk)
+            existing_boq_budgeting_headers = BOQBudgetingHeader.objects.filter(boq_header_line=instance.boq_header_line,status='draft').exclude(pk=instance.pk)
             if existing_boq_budgeting_headers.exists():
                 raise ValidationError("BOQ Budgeting Header already exists with Draft status")
             BOQBudgetVersion.objects.create(
@@ -197,7 +197,7 @@ class BOQBudgetingHeaderUtils:
                 return False,"BOQ Budgeting Header has no line items",returned_data 
             
             model = SystemManager._get_content_type("BOQBudgetVersion")
-            signatory_engine_pk = ERPSignatoryEngine.objects.get(company=boq_budgeting_header_version.budget_header.boq_header.project.project_type.company,task_content_type=model).pk
+            signatory_engine_pk = ERPSignatoryEngine.objects.get(company=boq_budgeting_header_version.budget_header.boq_header_line.boq_header.project.project_type.company,task_content_type=model).pk
             payload = {
                 "signatory_engine_id":signatory_engine_pk,
                 "task_object_id":boq_budgeting_header_version.pk,
@@ -447,7 +447,7 @@ class BOQBudgetingHeaderUtils:
 
     def get_boq_budgeting_header_history(self,pk):
         try:
-            boq_budgeting_header=BOQBudgetingHeader.objects.select_related('boq_header','boq_header__project').get(pk=pk)
+            boq_budgeting_header=BOQBudgetingHeader.objects.select_related('boq_header_line','boq_header_line__boq_header__project').get(pk=pk)
             
             history_queryset = CRUDLog.objects.for_object(boq_budgeting_header).order_by('-timestamp')
 
@@ -522,7 +522,7 @@ class BOQBudgetingHeaderUtils:
             # Build response
             response_data = {
                 "id":boq_budgeting_header.id,
-                "boq_code":boq_budgeting_header.boq_header.code,
+                "boq_code":boq_budgeting_header.boq_header_line.boq_header.code,
                 "title":boq_budgeting_header.title,
                 "status":boq_budgeting_header.status,
                 "created_by":boq_budgeting_header.created_by.employee_full_name,
