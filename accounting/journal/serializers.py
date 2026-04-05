@@ -172,7 +172,8 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
         return None
 
     def get_signatory_details(self, obj):
-        return ERPSignatoryApprovalUtils.get_signatory_details(obj)
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
 
 ################################## JournalEntry Create Serializer ############################################
 class JournalEntryCreateSerializer(serializers.ModelSerializer):
@@ -357,4 +358,5 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         return None
 
     def get_signatory_details(self, obj):
-        return ERPSignatoryApprovalUtils.get_signatory_details(obj)
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)

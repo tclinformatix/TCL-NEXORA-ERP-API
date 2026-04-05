@@ -351,7 +351,7 @@ class JournalEntryUtils:
             journal_entry = JournalEntry.objects.get(id=pk)
         except JournalEntry.DoesNotExist:
             raise
-        return JournalEntrySerializer(journal_entry).data
+        return JournalEntrySerializer(journal_entry,context={'request':self.request}).data
     
     @transaction.atomic
     def create_draft_entry(self,header_payload:dict,doc_no:str,user_data:dict):
@@ -381,7 +381,7 @@ class JournalEntryUtils:
         # audit
         self.audit_logger.log_action(request=self.request, action='CREATE', instance=entry)
         
-        return JournalEntrySerializer(entry).data
+        return JournalEntrySerializer(entry,context={'request':self.request}).data
     
     @transaction.atomic
     def update_journal_entry(self, journal_entry: JournalEntry, payload: dict, partial: bool = False):
@@ -454,12 +454,12 @@ class JournalEntryUtils:
     def archive_journal_entry(self,entry:JournalEntry):
         try:
             from ..serializers import JournalEntrySerializer
-            previous_data=JournalEntrySerializer(entry).data
+            previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             # Only draft, submitted entries can be archived.
             if entry.status.lower() in ['draft','submitted','resubmitted']:
                 entry.status='ARCHIVED'
                 entry.save()
-                changed_data=JournalEntrySerializer(entry).data
+                changed_data=JournalEntrySerializer(entry,context={'request':self.request}).data
                 changes=self.audit_logger._get_changes(new_data=changed_data,old_data=previous_data)
                 self.audit_logger.log_action(
                     request=self.request,
@@ -479,13 +479,13 @@ class JournalEntryUtils:
             from ..serializers import JournalEntrySerializer
             if entry.status.lower() != 'posted':
                 return False, f"Only posted journal entries can be reversed"
-            previous_data=JournalEntrySerializer(entry).data
+            previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             data = self.request.data
             reversal_date = data.get('reversal_date')
             reason = data.get('reason','')
 
             self.posting_engine.reverse_entry(entry,reversal_date,reason)
-            changed_data=JournalEntrySerializer(entry).data
+            changed_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             changes=self.audit_logger._get_changes(new_data=changed_data,old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -906,11 +906,11 @@ class JournalEntryUtils:
             raise
 
     @staticmethod
-    def get_detail_information_of_journal_entry(journal_entry_id):
+    def get_detail_information_of_journal_entry(request,journal_entry_id):
         try:
             from ..serializers import JournalEntryDetailSerializer
             journal_entry = JournalEntry.objects.select_related('journal').get(pk=journal_entry_id)
-            return JournalEntryDetailSerializer(journal_entry).data
+            return JournalEntryDetailSerializer(journal_entry,context={'request':request}).data
         except ValidationError:
             raise
         except JournalEntry.DoesNotExist:

@@ -48,7 +48,8 @@ class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
 
     def get_content_type_details(self,obj):
         from ...signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-        return ERPSignatoryApprovalUtils.get_content_type_details(obj.task_content_type,obj.task_object_id)
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_content_type_details(request,obj.task_content_type,obj.task_object_id)
     
     def get_role_approvers(self, obj):
         return [{
@@ -82,4 +83,5 @@ class ERPSignatoryApprovalDetailsSerializer(serializers.ModelSerializer):
     
     def get_signatory_details(self,obj):
         from ...signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-        return ERPSignatoryApprovalUtils.get_signatory_details(obj)
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)

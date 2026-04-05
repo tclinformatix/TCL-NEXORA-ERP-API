@@ -370,7 +370,8 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
     def can_action(self, request, pk=None):
         """Check if current employee can action an approval"""
         try:
-            data = self.approval_utils.can_employee_action(pk)
+            employee_id = self.request.user.employee_id
+            data = ERPSignatoryApprovalUtils.can_employee_action(employee_id,pk)
             return Response(data, status=STATUS.HTTP_200_OK)
         except ValidationError as e:
             return Response(
@@ -390,6 +391,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
         try:
             task_content_type_id = request.query_params.get('task_content_type_id')
             task_object_id = request.query_params.get('task_object_id')
+            employee_id = self.request.user.employee_id
             
             if not task_content_type_id or not task_object_id:
                 return Response(
@@ -397,7 +399,7 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                     status=STATUS.HTTP_400_BAD_REQUEST
                 )
             
-            data = self.approval_utils.can_employee_override(task_content_type_id, task_object_id,pk)
+            data = ERPSignatoryApprovalUtils.can_employee_override(employee_id,task_content_type_id, task_object_id,pk)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Error checking override permission", exc_info=True)
