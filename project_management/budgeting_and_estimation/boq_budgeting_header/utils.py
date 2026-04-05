@@ -19,6 +19,11 @@ from sync_consumer.utils import HRMServiceClient
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
+from ...models import Project
+from ...serializers.project_serializers import ProjectListSerializer
+from ...boq_management.models import BOQHeader,BOQHeaderLineItem
+from ...boq_management.serializers.boq_header_serializer import BOQHeaderListSerializer
+from ...boq_management.serializers.boq_header_lineitem_serializer import BOQHeaderLineItemsListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -59,12 +64,45 @@ class BOQBudgetingHeaderUtils:
         try:
             informations = {}
             all_companies = self.user_access_service_utils.get_user_company()[1]
+            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project_code')
+            boq_header_pk = self.request.query_params.get('boq_header_pk')
+
+            if company_id:
+                informations['projects'] = self._get_projects(company_id)
+                if project_code:
+                    informations['boq_headers'] = self._get_boq_headers(project_code)
+                if boq_header_pk:
+                    informations['boq_header_items'] = self._get_boq_header_items(boq_header_pk)
+            
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
 
             return informations
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations from BOQ Budgeting Header Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            projects = Project.objects.filter(project_type__company__id=company_id)
+            return ProjectListSerializer(projects,many=True).data
+        except Exception as e:
+            logger.error(f"Error getting projects from BOQ Budgeting Header Utils: {str(e)}",exc_info=True)
+            raise
+    
+    def _get_boq_headers(self,project_code):
+        try:
+            boq_headers = BOQHeader.objects.filter(project__project_code=project_code)
+            return BOQHeaderListSerializer(boq_headers,many=True).data
+        except Exception as e:
+            raise
+    
+    def _get_boq_header_items(self,boq_header_pk):
+        try:
+            boq_header_items = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk)
+            return BOQHeaderLineItemsListSerializer(boq_header_items,many=True).data
+        except Exception as e:
             raise
     
     def fetch_boq_budgeting_headers(self, boq_header_code = None,project_code=None, filters=None):
