@@ -4,6 +4,7 @@ from django.db import models
 from .utils import generate_boq_header_code
 from project_management.models import Project, ProjectWorks,WorkBreakdown
 from inventory_management.models import UnitOfMeasure
+
 class BOQHeader(models.Model):
     """
     Bill of Quantities Header Model

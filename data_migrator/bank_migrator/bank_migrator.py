@@ -16,7 +16,7 @@ class BankMigrator:
         Args:
             old_db_cursor: Database cursor for old MSSQL database
             new_db_cursor: Database cursor for new PostgreSQL database
-            mapper: BankingMigrationMapper instance for ID tracking
+            mapper: BankingMigrationMapper instance for ID trackin
             config: MigrationConfig instance
         """
         self.old_db_cursor=old_db_cursor

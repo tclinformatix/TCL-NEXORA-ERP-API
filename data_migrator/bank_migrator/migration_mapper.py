@@ -45,7 +45,7 @@ class BankingMigrationMapper:
         else:
             print(f"ℹ️  No existing mapping file found. Creating new mapping file.")
     
-    def load_external_mappings(self, 
+    def  load_external_mappings(self, 
                                coa_file: str = None,
                                project_file: str = None,
                                cost_center_file: str = None,
