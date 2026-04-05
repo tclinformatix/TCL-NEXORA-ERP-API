@@ -74,7 +74,7 @@ class BOQBudgetingHeaderUtils:
                     informations['boq_headers'] = self._get_boq_headers(project_code)
                 if boq_header_pk:
                     informations['boq_header_items'] = self._get_boq_header_items(boq_header_pk)
-            
+            informations['status'] = [label for value, label in BOQBudgetingHeader.BOQ_BUDGETING_STATUS_CHOICES]
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
 
             return informations
