@@ -110,7 +110,7 @@ class BOQBudgetingHeaderUtils:
                 'boq_header_line__boq_header','created_by','boq_header_line__boq_header__project'
             ).get(pk=pk)
             
-            serializer = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header)
+            serializer = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request})
             return serializer.data
         except BOQBudgetingHeader.DoesNotExist:
             raise ValidationError(f"BOQ Budgeting Header with ID {pk} not found.")
@@ -135,7 +135,7 @@ class BOQBudgetingHeaderUtils:
                 instance=instance
             )
             
-            return BOQBudgetingHeaderDetailSerializer(instance).data
+            return BOQBudgetingHeaderDetailSerializer(instance,context={'request':self.request}).data
         except ValidationError:
             raise
         except Exception:
@@ -161,14 +161,14 @@ class BOQBudgetingHeaderUtils:
     def update_boq_budgeting_header(self, boq_budgeting_header, payload):
         """Update an existing boq budgeting header"""
         try:
-            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             
             serializer = BOQBudgetingHeaderUpdateSerializer(boq_budgeting_header, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
             
             # Log audit action
-            changed_data = BOQBudgetingHeaderDetailSerializer(instance).data
+            changed_data = BOQBudgetingHeaderDetailSerializer(instance,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -177,7 +177,7 @@ class BOQBudgetingHeaderUtils:
                 changes=changes
             )
             
-            return True, "BOQ Budgeting Header updated successfully.", BOQBudgetingHeaderDetailSerializer(instance).data
+            return True, "BOQ Budgeting Header updated successfully.", BOQBudgetingHeaderDetailSerializer(instance,context={'request':self.request}).data
         except ValidationError:
             raise
         except Exception:
@@ -402,10 +402,10 @@ class BOQBudgetingHeaderUtils:
             if boq_budgeting_header.status == 'deleted':
                 raise BOQBudgetingHeader.DoesNotExist
 
-            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             boq_budgeting_header.status = 'deleted'
             boq_budgeting_header.save()
-            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -424,14 +424,14 @@ class BOQBudgetingHeaderUtils:
             if new_status not in dict(BOQBudgetingHeader.BOQ_BUDGETING_STATUS_CHOICES):
                 return False, f"Invalid status: {new_status}"
             
-            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             old_status = boq_budgeting_header.status
             
             boq_budgeting_header.status = new_status
             boq_budgeting_header.save()
             
             # Log audit action
-            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
