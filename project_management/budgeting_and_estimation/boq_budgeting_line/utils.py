@@ -14,6 +14,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.pagination_utils import Pagination
 from collections import defaultdict
 from decimal import Decimal
+from inventory_management.models import Item,UnitOfMeasure
 import logging
 logger = logging.getLogger(__name__)
 
@@ -39,12 +40,33 @@ class BOQBudgetingLineUtils:
         try:
             informations = {}
             all_companies = self.user_access_service_utils.get_user_company()[1]
+            company_id = self.request.query_params.get('company_id')
+
+            informations['boq_item_types'] = [y for x,y in BOQBudgetingLine.BOQ_ITEM_TYPE]
+            if company_id:
+                informations['items'] = self._get_item(company_id)
+                informations['units'] = self._get_unit(company_id)
+
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
 
             return informations
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations from BOQ Budgeting Line Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_item(self,company_id):
+        try:
+            items = Item.objects.filter(company__id=company_id)
+            return ItemListSerializer(items,many=True).data
+        except Exception:
+            raise
+    
+    def _get_unit(self,company_id):
+        try:
+            units = UnitOfMeasure.objects.filter(company__id=company_id)
+            return UnitOfMeasureListSerializer(units,many=True).data
+        except Exception:
             raise
 
     def _get_user_company(self):
