@@ -42,7 +42,7 @@ class BOQBudgetingLineUtils:
             all_companies = self.user_access_service_utils.get_user_company()[1]
             company_id = self.request.query_params.get('company_id')
 
-            informations['boq_item_types'] = [y for x,y in BOQBudgetingLine.BOQ_ITEM_TYPE]
+            informations['boq_item_types'] = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
             if company_id:
                 informations['items'] = self._get_item(company_id)
                 informations['units'] = self._get_unit(company_id)
