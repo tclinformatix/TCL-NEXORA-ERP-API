@@ -278,8 +278,11 @@ class ItemListSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='sub_category.category.name', read_only=True)
     category_code = serializers.CharField(source='sub_category.category.code', read_only=True)
     sub_category_name = serializers.CharField(source='sub_category.name', read_only=True)
+    base_uom_name = serializers.CharField(source='base_uom.name', read_only=True)
     base_uom_symbol = serializers.CharField(source='base_uom.symbol', read_only=True)
+    purchase_uom_name = serializers.CharField(source='purchase_uom.name', read_only=True)
     purchase_uom_symbol = serializers.CharField(source='purchase_uom.symbol', read_only=True)
+    sale_uom_name = serializers.CharField(source='sale_uom.name', read_only=True)
     sale_uom_symbol = serializers.CharField(source='sale_uom.symbol', read_only=True)
     
     class Meta:
@@ -287,8 +290,8 @@ class ItemListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'sku', 'company', 'company_name', 'sub_category',
             'category_name', 'category_code', 'sub_category_name', 'name',
-            'base_uom', 'base_uom_symbol', 'purchase_uom', 'purchase_uom_symbol',
-            'sale_uom', 'sale_uom_symbol', 'is_stock_item', 'is_service',
+            'base_uom', 'base_uom_name','base_uom_symbol', 'purchase_uom','purchase_uom_name','purchase_uom_symbol',
+            'sale_uom', 'sale_uom_name','sale_uom_symbol', 'is_stock_item', 'is_service',
             'is_producible', 'is_tool', 'min_stock_level', 'reorder_qty',
             'is_batch_tracked', 'is_serial_tracked', 'is_active'
         ]
