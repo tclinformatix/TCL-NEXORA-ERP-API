@@ -53,12 +53,14 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
             version = None
             if version_id:
                 version = BOQBudgetVersion.objects.get(id=version_id)
+            else:
+                version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header).last()
             data = self.boq_budgeting_line_utils.fetch_boq_budgeting_line(boq_budgeting_header,version)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
+        except Exception as e:
             logger.error("Unexpected error while fetching boq budgeting line", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching boq budgeting line"},
+                {'error': f"Unexpected error occurred while fetching boq budgeting line: {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
