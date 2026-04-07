@@ -105,7 +105,7 @@ class BOQBudgetingLineUtils:
     def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None):
         """Fetch boq budgeting line with optional filters"""
         try:
-            queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','unit').all().order_by('-pk')
+            queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','boq_item__sub_category__category','unit').all().order_by('-pk')
             if boq_budgeting_header:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
             if version_id:
@@ -115,20 +115,43 @@ class BOQBudgetingLineUtils:
             page = paginator.paginate_queryset(queryset, self.request)
             serializer = BOQBudgetingLineListSerializer(page, many=True)
 
-            grouped_data = defaultdict(list)
+            grouped_data = defaultdict(lambda: defaultdict(list))
             cost_break_down = {}
             total_cost = Decimal('0.00')
+            total_quantity = Decimal('0.00')
+
             for obj, item_data in zip(page, serializer.data):
-                key = obj.boq_item_type or "unknown"
-                grouped_data[key].append(item_data)
-                if key not in cost_break_down:
-                    cost_break_down[key] = obj.planned_cost
+                item_type = obj.boq_item_type or "unknown"
+                category_name = obj.boq_item.sub_category.category.name
+
+                grouped_data[item_type][category_name].append(item_data)
+
+                if item_type not in cost_break_down:
+                    cost_break_down[item_type] = {
+                        'total_cost': obj.planned_cost,
+                        'total_quantity': obj.planned_quantity
+                    }
                 else:
-                    cost_break_down[key] += obj.planned_cost
+                    cost_break_down[item_type]['total_cost'] += obj.planned_cost
+                    cost_break_down[item_type]['total_quantity'] += obj.planned_quantity
+                
                 total_cost += obj.planned_cost
-            grouped_data['cost_break_down'] = cost_break_down
-            grouped_data['total_cost'] = total_cost
-            return paginator.get_paginated_response(grouped_data)
+                total_quantity += obj.planned_quantity
+
+            result = {}
+            for item_type, categories in grouped_data.items():
+                result[item_type] = {
+                    **dict(categories), 
+                    'total_cost': cost_break_down[item_type]['total_cost'],
+                    'total_quantity': cost_break_down[item_type]['total_quantity']
+                }
+
+            result['grand_total'] = {
+                'total_cost': total_cost,
+                'total_quantity': total_quantity
+            }
+
+            return paginator.get_paginated_response(result)
             
         except Exception:
             raise

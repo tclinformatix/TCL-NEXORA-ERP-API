@@ -17,7 +17,8 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version',
-            'boq_item','boq_item_type'
+            'boq_item','boq_item_type','planned_quantity','planned_rate','planned_cost',
+            'consumption'
         ]
     
     def get_boq_item(self,obj):
