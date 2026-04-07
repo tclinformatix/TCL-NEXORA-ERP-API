@@ -14,7 +14,8 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.pagination_utils import Pagination
 from collections import defaultdict
 from decimal import Decimal
-from inventory_management.models import Item,UnitOfMeasure
+from inventory_management.models import Item,UnitOfMeasure,ItemCategory,ItemSubCategory
+from inventory_management.manage_inventory.serializers import ItemCategoryListSerializer,ItemSubCategoryListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -41,10 +42,16 @@ class BOQBudgetingLineUtils:
             informations = {}
             all_companies = self.user_access_service_utils.get_user_company()[1]
             company_id = self.request.query_params.get('company_id')
+            item_category_pk = self.request.query_params.get('item_category_pk')
+            item_subcategory_pk = self.request.query_params.get('item_subcategory_pk')
 
             informations['boq_item_types'] = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
             if company_id:
-                informations['items'] = self._get_item(company_id)
+                informations['item_category'] = self._get_item_category(company_id)
+                if item_category_pk:
+                    informations['item_sub_category'] = self._get_item_sub_category(company_id,item_category_pk)
+                    if item_subcategory_pk:
+                        informations['items'] = self._get_item(company_id,item_subcategory_pk)
                 informations['units'] = self._get_unit(company_id)
 
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
@@ -55,9 +62,23 @@ class BOQBudgetingLineUtils:
             logger.error(f"Error getting Utility Informations from BOQ Budgeting Line Utils: {str(e)}",exc_info=True)
             raise
 
-    def _get_item(self,company_id):
+    def _get_item_category(self,company_id):
         try:
-            items = Item.objects.filter(company__id=company_id)
+            items_category = ItemCategory.objects.filter(company__id=company_id)
+            return ItemCategoryListSerializer(items_category,many=True).data
+        except Exception:
+            raise
+
+    def _get_item_sub_category(self,company_id,item_category_pk):
+        try:
+            items_subcategory = ItemSubCategory.objects.filter(category__pk=item_category_pk,category__company__id=company_id)
+            return ItemSubCategoryListSerializer(items_subcategory,many=True).data
+        except Exception:
+            raise
+
+    def _get_item(self,company_id,item_sub_category_pk):
+        try:
+            items = Item.objects.filter(company__id=company_id,sub_category__id=item_sub_category_pk)
             return ItemListSerializer(items,many=True).data
         except Exception:
             raise
