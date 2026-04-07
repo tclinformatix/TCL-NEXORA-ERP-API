@@ -34,13 +34,14 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     created_by = serializers.SerializerMethodField()
     boq_budget_versions = serializers.SerializerMethodField()
+    boq_budget_latest_version = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingHeader
         fields = [
             'id','title','boq_header_pk','boq_header_code','boq_header_project_code','boq_header_project_name',
-            'status_display','boq_budget_versions','signatory_details','created_at','created_by'
+            'status_display','boq_budget_latest_version','boq_budget_versions','signatory_details','created_at','created_by'
         ]
 
     def get_created_by(self,obj):
@@ -54,9 +55,14 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     
     def get_boq_budget_versions(self,obj):
         if obj.boq_budget_versions:
-            all_versions = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no').first()
-            return BOQBudgetVersionDetailSerializer(all_versions).data
+            all_versions = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no')
+            return BOQBudgetVersionDetailSerializer(all_versions,many=True).data
         return {}
+    
+    def get_boq_budget_latest_version(self,obj):
+        if obj.boq_budget_versions:
+            latest_verion_number = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no').first().version_no
+            return latest_verion_number
     
     def get_signatory_details(self, obj):
         request = self.context.get('request')
