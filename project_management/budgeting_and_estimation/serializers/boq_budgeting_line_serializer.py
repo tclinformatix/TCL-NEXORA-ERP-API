@@ -133,7 +133,7 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQBudgetingLine
         fields = [
-            'boq_item','planned_quantity','unit','planned_rate','planned_cost',
+            'boq_item','planned_quantity','unit','planned_rate','planned_cost','version_id',
             'consumption'
         ]
     

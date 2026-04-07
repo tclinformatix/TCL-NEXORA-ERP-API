@@ -54,8 +54,8 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     
     def get_boq_budget_versions(self,obj):
         if obj.boq_budget_versions:
-            all_versions = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no')
-            return BOQBudgetVersionDetailSerializer(all_versions,many=True).data
+            all_versions = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no').first()
+            return BOQBudgetVersionDetailSerializer(all_versions).data
         return {}
     
     def get_signatory_details(self, obj):
