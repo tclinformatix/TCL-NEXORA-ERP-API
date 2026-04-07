@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from ..models import BOQBudgetingLine
+from ..models import BOQBudgetingLine,BOQBudgetVersion
 from inventory_management.manage_inventory.serializers import (ItemListSerializer,ItemDetailSerializer,UnitOfMeasureListSerializer)
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 from snapshot.models import EmployeeModelSnapshot
@@ -178,6 +178,23 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         from django.contrib.contenttypes.models import ContentType
+
+        instance = getattr(self, 'instance', None)
+
+        version = attrs.get('version_id') or (instance.version_id if instance else None)
+        header = instance.boq_budgeting_header if instance else attrs.get('boq_budgeting_header')
+
+        if not version or not header:
+            raise serializers.ValidationError("Header and version are required.")
+
+        latest_version = BOQBudgetVersion.objects.filter(
+            budget_header=header
+        ).order_by('-version_no').first()
+
+        if version.id != latest_version.id:
+            raise serializers.ValidationError(
+                f"Only latest version -({latest_version.version_no}), is editable."
+            )
 
         version_status = self.instance.version_id.version_status
         if version_status == 'draft':
