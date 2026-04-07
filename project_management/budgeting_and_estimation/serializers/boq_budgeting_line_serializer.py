@@ -113,13 +113,6 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Planning Cost cannot be negative")
         return value
     
-    def validate_consumption(self,value):
-        if not value:
-            raise serializers.ValidationError("Consumption is required")
-        if value < 0:
-            raise serializers.ValidationError("Consumption cannot be negative")
-        return value
-    
     def validate(self, attrs):
         boq_budgeting_header = attrs.get('boq_budgeting_header')
         version_id = attrs.get('version_id')
