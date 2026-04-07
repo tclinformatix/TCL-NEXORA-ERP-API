@@ -140,18 +140,33 @@ class BOQBudgetingLineUtils:
 
             result = {}
             for item_type, categories in grouped_data.items():
-                result[item_type] = {
-                    **dict(categories), 
-                    'total_cost': cost_break_down[item_type]['total_cost'],
-                    'total_quantity': cost_break_down[item_type]['total_quantity']
-                }
+                result[item_type] = [
+                    {
+                        category: {
+                            'data': data,
+                            'total_cost': sum(item.get('total_cost', 0) for item in data),
+                            'total_quantity': sum(item.get('total_quantity', 0) for item in data)
+                        }
+                    }
+                    for category, data in categories.items()
+                ]
 
-            result['grand_total'] = {
-                'total_cost': total_cost,
-                'total_quantity': total_quantity
+            final_result = {
+                'item_types': [
+                    {
+                        item_type: result[item_type],
+                        'total_cost': cost_break_down[item_type]['total_cost'],
+                        'total_quantity': cost_break_down[item_type]['total_quantity']
+                    }
+                    for item_type in result
+                ],
+                'grand_total': {
+                    'total_cost': total_cost,
+                    'total_quantity': total_quantity
+                }
             }
 
-            return paginator.get_paginated_response(result)
+            return paginator.get_paginated_response(final_result)
             
         except Exception:
             raise
