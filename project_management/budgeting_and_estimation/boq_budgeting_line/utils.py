@@ -102,7 +102,7 @@ class BOQBudgetingLineUtils:
         except Exception:
             raise
     
-    def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None):
+    def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None,search=None):
         """Fetch boq budgeting line with optional filters"""
         try:
             queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','boq_item__sub_category__category','unit').all().order_by('-pk')
@@ -110,6 +110,13 @@ class BOQBudgetingLineUtils:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
             if version_id:
                 queryset = queryset.filter(version_id=version_id)
+            if search:
+                queryset = queryset.filter(
+                    Q(boq_item_type__icontains=search)|
+                    Q(boq_item__name__icontains = search)|
+                    Q(boq_item__sub_category__name__icontains = search)|
+                    Q(boq_item__sub_category__category__name__icontains = search)
+                    )
             
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)

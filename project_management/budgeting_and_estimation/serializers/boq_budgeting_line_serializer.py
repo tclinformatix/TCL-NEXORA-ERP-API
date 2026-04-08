@@ -11,19 +11,35 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
     boq_budgeting_header_title = serializers.CharField(source='boq_budgeting_header.title',read_only=True)
     boq_budgeting_header_version = serializers.CharField(source='version_id.version_no',read_only=True)
     boq_item = serializers.SerializerMethodField()
+    boq_item_sub_category = serializers.SerializerMethodField()
+    boq_item_category = serializers.SerializerMethodField()
 
 
     class Meta:
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version',
-            'boq_item','boq_item_type','planned_quantity','planned_rate','planned_cost',
+            'boq_item','boq_item_sub_category','boq_item_category','boq_item_type','planned_quantity','planned_rate','planned_cost',
             'consumption'
         ]
     
     def get_boq_item(self,obj):
         if obj.boq_item:
             return ItemListSerializer(obj.boq_item).data
+        return {}
+    
+    def get_boq_item_sub_category(self,obj):
+        if obj.boq_item:
+            return {'item_sub_category_id':obj.boq_item.sub_category.pk,
+                    'item_sub_category_name':obj.boq_item.sub_category.name
+                    }
+        return {}
+    
+    def get_boq_item_category(self,obj):
+        if obj.boq_item:
+            return {'item_category_id':obj.boq_item.sub_category.category.pk,
+                    'item_category_name':obj.boq_item.sub_category.category.name
+                    }
         return {}
 
 ############################## BOQBudgetingLine Detail Serializer ###############################

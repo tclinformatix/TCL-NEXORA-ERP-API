@@ -47,6 +47,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
         try:
             boq_budgeting_header_id = request.query_params.get('boq_budgeting_header_id')
             version_id = request.query_params.get('version_id')
+            search = request.query_params.get('search')
             if not boq_budgeting_header_id:
                 return Response({'error':'BOQ Budgeting Header ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
             boq_budgeting_header = BOQBudgetingHeader.objects.get(id=boq_budgeting_header_id)
@@ -55,7 +56,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 version = BOQBudgetVersion.objects.get(id=version_id)
             else:
                 version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header).last()
-            data = self.boq_budgeting_line_utils.fetch_boq_budgeting_line(boq_budgeting_header,version)
+            data = self.boq_budgeting_line_utils.fetch_boq_budgeting_line(boq_budgeting_header,version,search)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Unexpected error while fetching boq budgeting line", exc_info=True)
