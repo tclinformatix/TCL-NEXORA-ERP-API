@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from ..models import BOQBudgetingHeader
+from ..models import BOQBudgetingHeader, BOQBudgetVersion
 from .boq_budgeting_version_serializer import (BOQBudgetVersionListSerializer,BOQBudgetVersionDetailSerializer)
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
@@ -66,7 +66,8 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     
     def get_signatory_details(self, obj):
         request = self.context.get('request')
-        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+        latest_version = BOQBudgetVersion.objects.filter(budget_header=obj).order_by('-version_no').first()
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,latest_version)
         
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):

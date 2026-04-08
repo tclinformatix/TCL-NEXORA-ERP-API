@@ -202,7 +202,7 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
         if version_status == 'draft':
             return attrs
         elif version_status in ['approved','rejected','revised','deleted']:
-            raise serializers.ValidationError(f"Line items cannot be eddited as BOQ Budgeting Version for the BOQ Budgeting Header is in {self.instance.version_id.version_status}.")
+            raise serializers.ValidationError(f"Line items cannot be eddited as BOQ Budgeting Version for the BOQ Budgeting Header is {(self.instance.version_id.version_status).capitalize()}.")
         else:
             #submitted status
             request = self.context.get('request')

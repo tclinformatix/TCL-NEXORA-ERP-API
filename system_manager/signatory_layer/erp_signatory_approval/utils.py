@@ -574,6 +574,8 @@ class ERPSignatoryApprovalUtils:
             signatory_details = {}
             content_type = ContentType.objects.get_for_model(obj)
             employee_id = request.user.employee_id
+            if not employee_id:
+                raise ValidationError("Cannot access signatories using admin as requires permission checking")
             approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('sequence')
             sequence_approvals_map = {}
             for approval in approvals:
