@@ -60,6 +60,30 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 {'error': "Unexpected error occurred while fetching boq header line items"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    # @require_hrm_permission('boq-header-line-item', 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-company-boq-header-line-items', permission_classes=[IsAuthenticated])
+    def fetch_company_boq_header_line_items(self, request):
+        """Fetch all boq header line items with optional filters"""
+        try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+            filters = {
+                'project_code': self.request.query_params.get('project_code'),
+                'work_breakdown': self.request.query_params.get('work_breakdown_id'),
+                'boq_header_code': self.request.query_params.get('boq_header_code',None),
+                'search': self.request.query_params.get('search',None)
+            }
+
+            data = self.boq_header_line_items_utils.fetch_company_boq_header_line_items(company_id,filters)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception:
+            logger.error("Unexpected error while fetching company boq header line items", exc_info=True)
+            return Response(
+                {'error': "Unexpected error occurred while fetching company boq header line items"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     # @require_hrm_permission('boq-header-line-item', 'view')
     @action(detail=True, methods=['GET'], url_path='get-boq-header-line-item', permission_classes=[IsAuthenticated])

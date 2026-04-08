@@ -15,6 +15,9 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.models import UnitOfMeasure
 from django.db.models import Q
 from decimal import Decimal
+from system_manager.utils.system_manager_utils import SystemManager
+from ..models import Project
+
 
 import logging
 logger = logging.getLogger(__name__)
@@ -54,14 +57,46 @@ class BOQHeaderLineItemsUtils:
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
 
             company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project_code')
             if company_id:
                 informations['work_breakdown'] = self._get_work_breakdown(company_id)
                 informations['units'] = self._get_units(company_id)
+                informations['projects'] = self._get_projects(company_id)
+                if project_code:
+                    informations['boq_headers'] = self._get_boq_headers(company_id,project_code)
     
             return informations
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
+            raise
+    
+    def _get_boq_headers(self,company_id,project_code):
+        try:
+            data = []
+            queryset = BOQHeader.objects.filter(project__project_type__company__id=company_id,project__project_code=project_code).order_by('-created_at')
+            for item in queryset:
+                data.append({
+                    'pk':item.pk,
+                    'title':item.title,
+                    'code':item.code
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            data = []
+            queryset = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            for item in queryset:
+                data.append({
+                    'pk':item.pk,
+                    'name':item.project_name,
+                    'code':item.project_code
+                })
+            return data
+        except Exception:
             raise
     
     def _get_work_breakdown(self,company_id):
@@ -117,6 +152,38 @@ class BOQHeaderLineItemsUtils:
                     pass
 
                 queryset = queryset.filter(q)
+            
+            queryset = queryset.order_by('created_at')
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = BOQHeaderLineItemsListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        
+        except Exception:
+            raise
+
+    def fetch_company_boq_header_line_items(self,company_id,filters):
+        """Fetch company boq headers line items"""
+        try:
+            user_companies=self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+            queryset = BOQHeaderLineItem.objects.filter(boq_header__project__project_type__company__id=company_id).order_by('-created_at')
+            if filters:
+                if filters.get('project_code'):
+                    queryset = queryset.filter(boq_header__project__project_code = filters.get('project_code'))
+                if filters.get('work_breakdown'):
+                    queryset = queryset.filter(boq_header__work_breakdown__pk=filters.get('work_breakdown'))
+                if filters.get('boq_header_code'):
+                    queryset = queryset.filter(boq_header__code = filters.get('boq_header_code'))
+                if filters.get('search'):
+                    search = filters.get('search')
+                    queryset = queryset.filter(
+                        Q(code__icontains = search)|
+                        Q(item_name__icontains = search)|
+                        Q(unit__name__icontains= search)|
+                        Q(unit__symbol__icontains = search)
+                    )
             
             queryset = queryset.order_by('created_at')
             paginator = Pagination()
