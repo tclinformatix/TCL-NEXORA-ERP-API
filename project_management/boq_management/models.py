@@ -5,7 +5,7 @@ from .utils import generate_boq_header_code
 from project_management.models import Project, ProjectWorks,WorkBreakdown
 from inventory_management.models import UnitOfMeasure
 from django.utils.timezone import now
-
+import random
 
 
 class BOQHeader(models.Model):
@@ -132,6 +132,7 @@ class BOQHeaderLineItem(models.Model):
                 else:
                     next_seq = 1
                 seq_part = str(next_seq).zfill(4)
-                self.code = f"{prefix}-{date_part}-{seq_part}"
+                random_part = str(random.randint(1000, 9999))
+                self.code = f"{prefix}-{date_part}-{seq_part}-{random_part}"
 
         super().save(*args, **kwargs)
