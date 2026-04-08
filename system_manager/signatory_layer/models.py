@@ -9,6 +9,7 @@ from django.db import transaction
 
 NOTIFICATION_APPROVAL_LINK_DICT = {
     'Voucher': 'accounting/voucher-details/{id}/',
+    'BOQ Budget Version': 'project-management/budgeting/budget-items/{id}/'
 }
 
 class ERPSignatoryEngine(models.Model):
