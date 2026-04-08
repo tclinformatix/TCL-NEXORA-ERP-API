@@ -17,7 +17,8 @@ class BOQHeaderLineItemsListSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQHeaderLineItem
         fields = ['id','boq_header_title','work_type','work_breakdown_name','work_breakdown_code',
-                  'code','description','unit','quantity','rate','estimated_cost','item_name','boq_budgeting_header_pk','created_at','updated_at']
+                  'code','description','unit','quantity','rate','estimated_cost','item_name','boq_budgeting_header_pk',
+                  'reference_to_client_BOQ','created_at','updated_at']
         
     def get_boq_budgeting_header_pk(self,obj):
         boq_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header_line=obj).last()
