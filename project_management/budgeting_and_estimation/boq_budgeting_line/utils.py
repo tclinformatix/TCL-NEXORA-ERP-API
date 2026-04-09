@@ -17,6 +17,8 @@ from decimal import Decimal
 from inventory_management.models import Item,UnitOfMeasure,ItemCategory,ItemSubCategory
 from inventory_management.manage_inventory.serializers import ItemCategoryListSerializer,ItemSubCategoryListSerializer
 from system_manager.utils.system_manager_utils import SystemManager
+from ...models import Project
+from ...boq_management.models import BOQHeader,BOQHeaderLineItem
 import logging
 logger = logging.getLogger(__name__)
 
@@ -45,15 +47,22 @@ class BOQBudgetingLineUtils:
             company_id = self.request.query_params.get('company_id')
             item_category_pk = self.request.query_params.get('item_category_pk')
             item_subcategory_pk = self.request.query_params.get('item_subcategory_pk')
+            project_code = self.request.query_params.get('project_code')
 
             informations['boq_item_types'] = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
+            
             if company_id:
                 informations['item_category'] = self._get_item_category(company_id)
+                informations['projects'] = self._get_projects(company_id)
+                informations['units'] = self._get_unit(company_id)
+
                 if item_category_pk:
                     informations['item_sub_category'] = self._get_item_sub_category(company_id,item_category_pk)
                     if item_subcategory_pk:
                         informations['items'] = self._get_item(company_id,item_subcategory_pk)
-                informations['units'] = self._get_unit(company_id)
+
+                if project_code:
+                    informations['boq_headers'] = self._get_boq_headers(company_id,project_code)
 
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
 
@@ -61,6 +70,38 @@ class BOQBudgetingLineUtils:
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations from BOQ Budgeting Line Utils: {str(e)}",exc_info=True)
+            raise
+    
+    def _get_boq_header_lines(self,boq_header_code):
+        try:
+            data = []
+            boq_header_lines = BOQHeaderLineItem.objects.filter(boq_header__code=boq_header_code).order_by('-created_at')
+        except Exception:
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            data = []
+            for item in projects:
+                data.append({
+                    'project_code':item.project_code,
+                    'project_name':item.project_name
+                })
+        except Exception:
+            raise
+
+    def _get_boq_headers(self,company_id,project_code):
+        try:
+            boq_headers = BOQHeader.objects.filter(project__project_type__company__id=company_id,
+                                                   project__project_code=project_code).order_by('-created_at')
+            data = []
+            for item in boq_headers:
+                data.append({
+                    'boq_header_code':item.code,
+                    'title':item.title
+                })
+        except Exception:
             raise
 
     def _get_item_category(self,company_id):

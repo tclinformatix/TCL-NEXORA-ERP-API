@@ -47,6 +47,7 @@ class BOQHeaderLineItemsDetailSerializer(serializers.ModelSerializer):
     def get_work_breakdown(self,obj):
         if obj.work_breakdown:
             return {
+                "pk":obj.work_breakdown.pk,
                 "work_type":obj.work_breakdown.work_type.work_type,
                 "name": obj.work_breakdown.name,
                 "code": obj.work_breakdown.code
