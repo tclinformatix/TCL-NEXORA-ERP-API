@@ -64,6 +64,28 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 {'error': f"Unexpected error occurred while fetching boq budgeting line: {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=False, methods=['GET'], url_path='fetch-company-boq-budgeting-line', permission_classes=[IsAuthenticated])
+    def fetch_company_boq_budgeting_line(self, request):
+        """Fetch all company specific boq budgeting lines for boq budgeting header"""
+        try:
+            company_id = request.query_params.get('company_id')
+            filters = {
+                'project_code':request.query_params.get('project_code'),
+                'boq_header_code':request.query_params.get('boq_header_code'),
+                'boq_header_line_item_code':request.query_params.get('boq_header_line_item_code'),
+                'boq_budgeting_header_id':request.query_params.get('boq_budgeting_header_id'),
+                'version_id':request.query_params.get('version_id'),
+                'search':request.query_params.get('search')
+            }
+            data = self.boq_budgeting_line_utils.fetch_company_boq_budgeting_line(company_id,filters)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Unexpected error while fetching company specific boq budgeting line", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching company specific boq budgeting line: {str(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     @action(detail=True, methods=['GET'], url_path='get-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_line_detail(self, request, pk):
