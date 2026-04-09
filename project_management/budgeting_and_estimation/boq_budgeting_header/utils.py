@@ -28,7 +28,9 @@ from ...boq_management.serializers.boq_header_lineitem_serializer import BOQHead
 import logging
 logger = logging.getLogger(__name__)
 
-NOTIFICATION_LINK_DICT = {}
+NOTIFICATION_LINK_DICT = {
+    'BOQ Budget Version': 'project-management/budget-management/budget-items/{id}?company_id={company_id}'
+}
 
 class BOQBudgetingHeaderUtils:
     """Utils for BOQ Budgeting Header operations"""
@@ -354,8 +356,21 @@ class BOQBudgetingHeaderUtils:
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Approved for {model_name}."
             description = f"{model_name} has been Approved."
-            link = NOTIFICATION_LINK_DICT
+
+            path_template = NOTIFICATION_LINK_DICT.get(model_name)
+            if not path_template:
+                raise ValidationError("Notification link not created")
+
             api_endpoint = 'sync_provider/send-notification/'
+            company_id = CompanyModelSnapShot.objects.get(reference_id=created_by.company_reference_id).id
+            format_data = {
+                "id": boq_budget_header.pk,
+                "company_id": company_id
+            }
+            try:
+                link = path_template.format(**format_data)
+            except KeyError as e:
+                raise ValidationError(f"Missing key in URL template: {e}")
             payload = {
                 'employee_id':created_by.employee_id,
                 'company_id':created_by.company_reference_id,
@@ -396,8 +411,22 @@ class BOQBudgetingHeaderUtils:
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approval Rejected for {model_name}."
             description = f"{model_name} has been Rejected. You can resubmit after adjustments"
-            link = NOTIFICATION_LINK_DICT
+            
+            path_template = NOTIFICATION_LINK_DICT.get(model_name)
+            if not path_template:
+                raise ValidationError("Notification link not created")
+            
+            
             api_endpoint = 'sync_provider/send-notification/'
+            company_id = CompanyModelSnapShot.objects.get(reference_id=created_by.company_reference_id).id
+            format_data = {
+                "id": boq_budget_header.pk,
+                "company_id": company_id
+            }
+            try:
+                link = path_template.format(**format_data)
+            except KeyError as e:
+                raise ValidationError(f"Missing key in URL template: {e}")
             payload = {
                 'employee_id':created_by.employee_id,
                 'company_id':created_by.company_reference_id,

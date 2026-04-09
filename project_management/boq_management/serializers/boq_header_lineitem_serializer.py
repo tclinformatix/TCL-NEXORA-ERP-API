@@ -35,11 +35,13 @@ class BOQHeaderLineItemsDetailSerializer(serializers.ModelSerializer):
     boq_header_title = serializers.CharField(source='boq_header.title',read_only=True)
     boq_header_version = serializers.CharField(source='boq_header.version',read_only=True)
     work_breakdown = serializers.SerializerMethodField()
+    boq_header_pk = serializers.CharField(source='boq_header.pk',read_only=True)
+    project_code = serializers.CharField(source='boq_header.project.project_code',read_only=True)
     
     class Meta:
         model = BOQHeaderLineItem
         fields = [
-            'id','boq_header_title','boq_header_version','work_breakdown',
+            'id','boq_header_pk','project_code','boq_header_title','boq_header_version','work_breakdown',
             'code','description','unit','quantity','rate','estimated_cost','item_name','created_at', 'updated_at',
             'reference_to_client_BOQ'
         ]

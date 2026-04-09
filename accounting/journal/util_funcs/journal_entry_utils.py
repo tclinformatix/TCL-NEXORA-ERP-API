@@ -36,7 +36,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 NOTIFICATION_LINK_DICT = {
-    'Voucher': 'accounting/voucher-details/{id}/',
+    'Voucher': 'accounting/voucher-details/{id}/'
 }
 
 class JournalEntryUtils:
@@ -940,18 +940,19 @@ class JournalEntryUtils:
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Approved for {model_name}."
             description = f"{model_name} has been Approved."
-
             path_template = NOTIFICATION_LINK_DICT.get(model_name)
-            if path_template:
-                path = path_template.format(
-                    id=journal_entry_id
-                )
-            else:
+            if not path_template:
                 raise ValidationError("Notification link not created")
-            link = f"{path}"
 
             api_endpoint = 'sync_provider/send-notification/'
             for people in people_list:
+                format_data = {
+                    "id": journal_entry_id
+                }
+                try:
+                    link = path_template.format(**format_data)
+                except KeyError as e:
+                    raise ValidationError(f"Missing key in URL template: {e}")
                 payload = {
                     'employee_id':people.employee_id,
                     'company_id':people.company_reference_id,
@@ -1011,15 +1012,19 @@ class JournalEntryUtils:
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Rejected for {model_name}."
             description = f"{model_name} has been Rejected and reverted back to Draft status."
-
             path_template = NOTIFICATION_LINK_DICT.get(model_name)
             if not path_template:
                 raise ValidationError("Notification link not created")
-            link = path_template.format(id=journal_entry_id)
-
 
             api_endpoint = 'sync_provider/send-notification/'
             for people in people_list:
+                format_data = {
+                    "id": journal_entry_id
+                }
+                try:
+                    link = path_template.format(**format_data)
+                except KeyError as e:
+                    raise ValidationError(f"Missing key in URL template: {e}")
                 payload = {
                     'employee_id':people.employee_id,
                     'company_id':people.company_reference_id,

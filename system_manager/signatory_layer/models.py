@@ -9,7 +9,7 @@ from django.db import transaction
 
 NOTIFICATION_APPROVAL_LINK_DICT = {
     'Voucher': 'accounting/voucher-details/{id}/',
-    'BOQ Budget Version': 'project-management/budgeting/budget-items/{id}/'
+    'BOQ Budget Version': 'project-management/budget-management/budget-items/{id}?company_id={company_id}'
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -574,12 +574,17 @@ class ERPSignatoryApproval(models.Model):
 
         api_endpoint = 'sync_provider/send-notification/'
         for current_layer in current_approval_layer:
-            if path_template:
-                path = path_template.format(
-                    id=current_layer.task_object_id
-                )
-            else:
+            company_id = CompanyModelSnapShot.objects.get(reference_id=people.company_reference_id).id
+            if not path_template:
                 raise ValidationError("Notification link not created")
+            format_data = {
+                "id": current_layer.task_object_id,
+                "company_id": company_id
+            }
+            try:
+                path = path_template.format(**format_data)
+            except KeyError as e:
+                raise ValidationError(f"Missing key in URL template: {e}")
             
             link = f"{path}"
             people = current_layer.role_approvers.first()
