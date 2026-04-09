@@ -19,6 +19,7 @@ from inventory_management.manage_inventory.serializers import ItemCategoryListSe
 from system_manager.utils.system_manager_utils import SystemManager
 from ...models import Project
 from ...boq_management.models import BOQHeader,BOQHeaderLineItem
+from ..models import BOQBudgetingHeader
 import logging
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,11 @@ class BOQBudgetingLineUtils:
             company_id = self.request.query_params.get('company_id')
             item_category_pk = self.request.query_params.get('item_category_pk')
             item_subcategory_pk = self.request.query_params.get('item_subcategory_pk')
+
             project_code = self.request.query_params.get('project_code')
+            boq_header_pk = self.request.query_params.get('boq_header_pk')
+            boq_header_line_item_pk = self.request.query_params.get('boq_header_line_item_pk')
+            boq_budgeting_header_pk = self.request.query_params.get('boq_budgeting_header_pk')
 
             informations['boq_item_types'] = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
             
@@ -63,6 +68,12 @@ class BOQBudgetingLineUtils:
 
                 if project_code:
                     informations['boq_headers'] = self._get_boq_headers(company_id,project_code)
+                    if boq_header_pk:
+                        informations['boq_header_line_items'] = self._get_boq_header_lines(boq_header_pk)
+                        if boq_header_line_item_pk:
+                            informations['boq_budgeting_headers'] = self._get_boq_budgeting_header(boq_header_line_item_pk)
+                            if boq_budgeting_header_pk:
+                                informations['boq_budgeting_versions'] = self._get_boq_budgeting_versions(boq_budgeting_header_pk)
 
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
 
@@ -71,11 +82,43 @@ class BOQBudgetingLineUtils:
         except Exception as e:
             logger.error(f"Error getting Utility Informations from BOQ Budgeting Line Utils: {str(e)}",exc_info=True)
             raise
-    
-    def _get_boq_header_lines(self,boq_header_code):
+
+    def _get_boq_budgeting_versions(self,boq_budgeting_header_pk):
         try:
             data = []
-            boq_header_lines = BOQHeaderLineItem.objects.filter(boq_header__code=boq_header_code).order_by('-created_at')
+            boq_budgeting_versions = BOQBudgetVersion.objects.filter(budget_header__pk=boq_budgeting_header_pk).order_by('-version_no')
+            for item in boq_budgeting_versions:
+                data.append({
+                    'boq_budget_version_pk':item.pk,
+                    'version_no':item.version_no
+                })
+            return data
+        except Exception:
+            raise
+    
+    def _get_boq_budgeting_header(self,boq_header_line_item_pk):
+        try:
+            data = []
+            boq_header_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_header_line_item_pk).order_by('-created_at')
+            for item in boq_header_budgeting_header:
+                data.append({
+                    'boq_budgeting_header_pk':item.pk,
+                    'title':item.title
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_boq_header_lines(self,boq_header_pk):
+        try:
+            data = []
+            boq_header_lines = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk).order_by('-created_at')
+            for item in boq_header_lines:
+                data.append({
+                    'boq_header_line_item_pk':item.pk,
+                    'boq_header_line_item_code':item.code
+                })
+            return data
         except Exception:
             raise
 
@@ -88,6 +131,7 @@ class BOQBudgetingLineUtils:
                     'project_code':item.project_code,
                     'project_name':item.project_name
                 })
+            return data
         except Exception:
             raise
 
@@ -98,9 +142,11 @@ class BOQBudgetingLineUtils:
             data = []
             for item in boq_headers:
                 data.append({
+                    'boq_header_pk':item.pk,
                     'boq_header_code':item.code,
                     'title':item.title
                 })
+            return data
         except Exception:
             raise
 
@@ -232,10 +278,10 @@ class BOQBudgetingLineUtils:
             
             if filters.get('project_code'):
                 queryset = queryset.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=filters.get('project_code'))
-            if filters.get('boq_header_code'):
-                queryset = queryset.filter(boq_budgeting_header__boq_header_line__boq_header__code=filters.get('boq_header_code'))
-            if filters.get('boq_header_line_item_code'):
-                queryset = queryset.filter(boq_budgeting_header__boq_header_line__code=filters.get('boq_header_line_item_code'))
+            if filters.get('boq_header_pk'):
+                queryset = queryset.filter(boq_budgeting_header__boq_header_line__boq_header__pk=filters.get('boq_header_pk'))
+            if filters.get('boq_header_line_item_pk'):
+                queryset = queryset.filter(boq_budgeting_header__boq_header_line__pk=filters.get('boq_header_line_item_pk'))
             if filters.get('boq_budgeting_header_id'):
                 queryset = queryset.filter(boq_budgeting_header__id=filters.get('boq_budgeting_header_id'))
             if filters.get('version_id'):

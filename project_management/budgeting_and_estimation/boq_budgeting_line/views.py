@@ -72,8 +72,8 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
             company_id = request.query_params.get('company_id')
             filters = {
                 'project_code':request.query_params.get('project_code'),
-                'boq_header_code':request.query_params.get('boq_header_code'),
-                'boq_header_line_item_code':request.query_params.get('boq_header_line_item_code'),
+                'boq_header_pk':request.query_params.get('boq_header_pk'),
+                'boq_header_line_item_pk':request.query_params.get('boq_header_line_item_pk'),
                 'boq_budgeting_header_id':request.query_params.get('boq_budgeting_header_id'),
                 'version_id':request.query_params.get('version_id'),
                 'search':request.query_params.get('search')
