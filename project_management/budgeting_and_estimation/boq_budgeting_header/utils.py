@@ -286,36 +286,15 @@ class BOQBudgetingHeaderUtils:
             raise
 
     @transaction.atomic
-    def resubmit_for_approval(self,latest_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
+    def resubmit_for_approval(self,previous_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
         """Request for new approval after entire workfloq has been approved/rejected"""
         from snapshot.models import EmployeeModelSnapshot
         try:
-            laterst_version_number = latest_version.version_no
-            latest_version.version_status = 'revised'
-            latest_version.save()
-            user = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.username)
-            created_boq_version = BOQBudgetVersion.objects.create(
-                                budget_header = boq_budgeting_header,
-                                version_no = laterst_version_number+1,
-                                version_status='draft',
-                                created_by=user
-                            )
-            created_boq_version.version_status = 'submitted'
-            created_boq_version.save()
-            previous_line_items = BOQBudgetingLine.objects.filter(boq_budgeting_header=boq_budgeting_header,version_id=latest_version)
-            for item in previous_line_items:
-                BOQBudgetingLine.objects.create(
-                    boq_budgeting_header = boq_budgeting_header,
-                    version_id = created_boq_version,
-                    boq_item = item.boq_item,
-                    planned_quantity = item.planned_quantity,
-                    unit = item.unit,
-                    planned_rate = item.planned_rate,
-                    planned_cost = item.planned_cost,
-                    consumption = item.consumption,
-                )
+            previous_version.version_status = 'revised'
+            previous_version.save()
 
-            return self.submit_for_approval(created_boq_version)
+            latest_version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header,version_no=previous_version.version_no+1).first()
+            return self.submit_for_approval(latest_version)
             
         except ValidationError:
             raise
@@ -404,6 +383,29 @@ class BOQBudgetingHeaderUtils:
             else:
                 boq_budget_header.status = 'rejected'
                 boq_budget_header.save()
+
+            new_version = BOQBudgetVersion.objects.create(
+                budget_header=boq_budget_header,
+                version_no=boq_budget_version.version_no + 1,
+                version_status='draft',
+                created_by=boq_budget_version.created_by,
+            )
+            previous_line_items = BOQBudgetingLine.objects.filter(
+                boq_budgeting_header=boq_budget_header,
+                version_id=boq_budget_version
+            )
+            for line in previous_line_items:
+                BOQBudgetingLine.objects.create(
+                    boq_budgeting_header=boq_budget_header,
+                    version_id=new_version,
+                    boq_item=line.boq_item,
+                    planned_quantity=line.planned_quantity,
+                    unit=line.unit,
+                    planned_rate=line.planned_rate,
+                    planned_cost=line.planned_cost,
+                    consumption=line.consumption,
+                    boq_item_type=line.boq_item_type,
+                )
 
             #notify created by
             created_by = boq_budget_version.created_by

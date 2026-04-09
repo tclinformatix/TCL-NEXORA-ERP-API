@@ -574,6 +574,7 @@ class ERPSignatoryApproval(models.Model):
 
         api_endpoint = 'sync_provider/send-notification/'
         for current_layer in current_approval_layer:
+            people = current_layer.role_approvers.first()
             company_id = CompanyModelSnapShot.objects.get(reference_id=people.company_reference_id).id
             if not path_template:
                 raise ValidationError("Notification link not created")
@@ -587,7 +588,6 @@ class ERPSignatoryApproval(models.Model):
                 raise ValidationError(f"Missing key in URL template: {e}")
             
             link = f"{path}"
-            people = current_layer.role_approvers.first()
             payload = {
                 'employee_id':people.employee_id,
                 'company_id':people.company_reference_id,

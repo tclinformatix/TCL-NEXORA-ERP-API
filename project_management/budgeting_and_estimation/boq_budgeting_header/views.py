@@ -210,9 +210,9 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
         """API to check if can user resubmit for approval"""
         try:
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
-            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no')[1:2].first()
             
-            can_resubmitted = self.boq_budgeting_header_utils.can_resubmit_for_approval(latest_version)
+            can_resubmitted = self.boq_budgeting_header_utils.can_resubmit_for_approval(previous_version)
             if can_resubmitted:
                 return Response({'can_resubmit': True}, status=STATUS.HTTP_200_OK)
             return Response(
@@ -242,12 +242,12 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
         """Resubmit for approval for a BOQ Budgeting Header only if previous one is approved or rejected"""
         try:
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
-            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no')[1:2].first()
 
-            if latest_version.version_status not in ['approved','rejected']:
-                return Response({'error':f"Cannot Resubmit as budget header of version {latest_version.version_no} is not approved/rejected"},status=STATUS.HTTP_400_BAD_REQUEST)
+            if previous_version.version_status not in ['approved','rejected']:
+                return Response({'error':f"Cannot Resubmit as budget header of version {previous_version.version_no} is not approved/rejected"},status=STATUS.HTTP_400_BAD_REQUEST)
             
-            is_resubmitted, message, data = self.boq_budgeting_header_utils.resubmit_for_approval(latest_version,boq_budgeting_header)
+            is_resubmitted, message, data = self.boq_budgeting_header_utils.resubmit_for_approval(previous_version,boq_budgeting_header)
             if is_resubmitted:
                 return Response(data, status=STATUS.HTTP_200_OK)
             return Response(
