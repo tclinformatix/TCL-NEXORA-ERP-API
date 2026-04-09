@@ -20,6 +20,7 @@ from system_manager.utils.system_manager_utils import SystemManager
 from ...models import Project
 from ...boq_management.models import BOQHeader,BOQHeaderLineItem
 from ..models import BOQBudgetingHeader
+from django.db.models import Sum
 import logging
 logger = logging.getLogger(__name__)
 
@@ -205,6 +206,14 @@ class BOQBudgetingLineUtils:
                     Q(boq_item__sub_category__name__icontains = search)|
                     Q(boq_item__sub_category__category__name__icontains = search)
                     )
+                
+            overall_totals = queryset.aggregate(
+                total_cost=Sum('planned_cost'),
+                total_quantity=Sum('planned_quantity')
+            )
+
+            overall_total_cost = overall_totals['total_cost'] or Decimal('0.00')
+            overall_total_quantity = overall_totals['total_quantity'] or Decimal('0.00')
             
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
@@ -255,9 +264,13 @@ class BOQBudgetingLineUtils:
                     }
                     for item_type in result
                 ],
-                'grand_total': {
+                'page_total': {
                     'total_cost': total_cost,
                     'total_quantity': total_quantity
+                },
+                'grand_total': { 
+                    'total_cost': overall_total_cost,
+                    'total_quantity': overall_total_quantity
                 }
             }
 
@@ -295,6 +308,14 @@ class BOQBudgetingLineUtils:
                     Q(boq_item__sub_category__name__icontains = filters.get('search'))|
                     Q(boq_item__sub_category__category__name__icontains = filters.get('search'))
                 )
+
+            overall_totals = queryset.aggregate(
+                total_cost=Sum('planned_cost'),
+                total_quantity=Sum('planned_quantity')
+            )
+
+            overall_total_cost = overall_totals['total_cost'] or Decimal('0.00')
+            overall_total_quantity = overall_totals['total_quantity'] or Decimal('0.00')
             
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
@@ -345,9 +366,13 @@ class BOQBudgetingLineUtils:
                     }
                     for item_type in result
                 ],
-                'grand_total': {
+                'page_total': {
                     'total_cost': total_cost,
                     'total_quantity': total_quantity
+                },
+                'grand_total': { 
+                    'total_cost': overall_total_cost,
+                    'total_quantity': overall_total_quantity
                 }
             }
 
