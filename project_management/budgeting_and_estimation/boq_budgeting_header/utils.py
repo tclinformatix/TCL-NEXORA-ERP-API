@@ -408,11 +408,8 @@ class BOQBudgetingHeaderUtils:
             boq_budget_version.save()
 
             boq_budget_header = boq_budget_version.budget_header
-            if BOQBudgetVersion.objects.filter(budget_header=boq_budget_header).count() > 1:
-                pass
-            else:
-                boq_budget_header.status = 'rejected'
-                boq_budget_header.save()
+            boq_budget_header.status = 'rejected'
+            boq_budget_header.save()
 
             new_version = BOQBudgetVersion.objects.create(
                 budget_header=boq_budget_header,
