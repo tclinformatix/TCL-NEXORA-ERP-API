@@ -573,13 +573,18 @@ class ERPSignatoryApproval(models.Model):
         path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
 
         api_endpoint = 'sync_provider/send-notification/'
+        notification_id = (
+            task.get_notification_id()
+            if hasattr(task, 'get_notification_id')
+            else task.pk
+        )
         for current_layer in current_approval_layer:
             people = current_layer.role_approvers.first()
             company_id = CompanyModelSnapShot.objects.get(reference_id=people.company_reference_id).id
             if not path_template:
                 raise ValidationError("Notification link not created")
             format_data = {
-                "id": current_layer.task_object_id,
+                "id": notification_id,
                 "company_id": company_id
             }
             try:

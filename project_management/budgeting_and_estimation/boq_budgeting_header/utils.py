@@ -288,13 +288,47 @@ class BOQBudgetingHeaderUtils:
     @transaction.atomic
     def resubmit_for_approval(self,previous_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
         """Request for new approval after entire workfloq has been approved/rejected"""
-        from snapshot.models import EmployeeModelSnapshot
         try:
             previous_version.version_status = 'revised'
             previous_version.save()
 
             latest_version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header,version_no=previous_version.version_no+1).first()
-            return self.submit_for_approval(latest_version)
+            
+            returned_data = {}
+            boq_budgeting_header_line_items_count = BOQBudgetingLine.objects.filter(
+                    boq_budgeting_header=latest_version.budget_header,
+                    version_id=latest_version
+                ).count()
+            if boq_budgeting_header_line_items_count == 0:
+                return False,"BOQ Budgeting Header has no line items",returned_data 
+            latest_version.version_status = 'submitted'
+            latest_version.save()
+
+            content_type = ContentType.objects.get_for_model(previous_version)
+            boq_budgeting_version_approvals = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=previous_version.pk).order_by('sequence')
+            for signatory_approval in boq_budgeting_version_approvals:
+                    signatory_approval.task_object_id = latest_version.pk
+                    signatory_approval.status = 'Pending'
+                    signatory_approval.action_at = None
+                    signatory_approval.action_by = None
+                    signatory_approval.comments = ''
+                    signatory_approval.save()
+
+            if not BOQBudgetVersion.objects.filter(budget_header=latest_version.budget_header).count() > 1:
+                latest_version.budget_header.status = 'submitted'
+                latest_version.budget_header.save()
+
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approval Required for {model_name}."
+            description = f"{model_name} requires approval."
+            ERPSignatoryApproval.notify_current_layer(latest_version,title,description,model_name)
+
+            returned_data = {
+                "boq_budgeting_header_id": latest_version.pk,
+                "boq_budgeting_version_number": latest_version.version_no,
+                "approval_status": ERPSignatoryApproval.get_task_status(latest_version)
+            }
+            return True, "BOQ Budgeting Header submitted for approval", returned_data 
             
         except ValidationError:
             raise
@@ -322,12 +356,8 @@ class BOQBudgetingHeaderUtils:
             boq_budget_version.save()
 
             boq_budget_header = boq_budget_version.budget_header
-
-            if BOQBudgetVersion.objects.filter(budget_header=boq_budget_header).count() > 1:
-                pass
-            else:
-                boq_budget_header.status = 'approved'
-                boq_budget_header.save()
+            boq_budget_header.status = 'approved'
+            boq_budget_header.save()
 
             #notify created by
             created_by = boq_budget_version.created_by

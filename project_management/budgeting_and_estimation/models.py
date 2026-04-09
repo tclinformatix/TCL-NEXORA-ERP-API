@@ -61,6 +61,8 @@ class BOQBudgetVersion(models.Model):
     def __str__(self):
         return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header_line.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header_line.boq_header.pk}"
 
+    def get_notification_id(self):
+        return self.budget_header.pk
 
 class BOQBudgetingLine(models.Model):
     
