@@ -173,7 +173,7 @@ class BOQHeaderLineItemsUtils:
                 if filters.get('project_code'):
                     queryset = queryset.filter(boq_header__project__project_code = filters.get('project_code'))
                 if filters.get('work_breakdown'):
-                    queryset = queryset.filter(boq_header__work_breakdown__pk=filters.get('work_breakdown'))
+                    queryset = queryset.filter(work_breakdown__id=filters.get('work_breakdown'))
                 if filters.get('boq_header_code'):
                     queryset = queryset.filter(boq_header__code = filters.get('boq_header_code'))
                 if filters.get('search'):
