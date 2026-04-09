@@ -65,26 +65,12 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
             return latest_verion_pk
     
     def get_signatory_details(self, obj):
-        from django.contrib.contenttypes.models import ContentType
-        from system_manager.signatory_layer.models import ERPSignatoryApproval
         request = self.context.get('request')
         latest_version = BOQBudgetVersion.objects.filter(budget_header=obj).order_by('-version_no').first()
         if not latest_version:
             return {}
-        if latest_version.version_status == 'draft':
-            content_type = ContentType.objects.get_for_model(latest_version)
-            has_approvals = ERPSignatoryApproval.objects.filter(
-                task_content_type=content_type,
-                task_object_id=str(latest_version.pk)
-            ).exists()
-            if not has_approvals:
-                previous_version = BOQBudgetVersion.objects.filter(
-                    budget_header=obj,
-                    version_no=latest_version.version_no - 1
-                ).first()
-                if previous_version:
-                    latest_version = previous_version
-        return ERPSignatoryApprovalUtils.get_signatory_details(request,latest_version)
+        version_to_use = latest_version.get_approval_version()
+        return ERPSignatoryApprovalUtils.get_signatory_details(request, version_to_use)
         
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):

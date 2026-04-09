@@ -63,6 +63,39 @@ class BOQBudgetVersion(models.Model):
 
     def get_notification_id(self):
         return self.budget_header.pk
+    
+    def get_approval_version(self):
+        """Return the version that holds active approvals.
+        After rejection a new draft is auto-created, so find the most recent
+        version that actually has approvals rather than assuming version_no - 1."""
+        from django.contrib.contenttypes.models import ContentType
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
+
+        content_type = ContentType.objects.get_for_model(self)
+
+        # If this version already has approvals, use it directly
+        has_approvals = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(self.pk)
+        ).exists()
+        if has_approvals:
+            return self
+
+        all_versions = BOQBudgetVersion.objects.filter(
+            budget_header=self.budget_header
+        ).order_by('-version_no')
+
+        for version in all_versions:
+            if version.pk == self.pk:
+                continue
+            version_has_approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(version.pk)
+            ).exists()
+            if version_has_approvals:
+                return version
+
+        return self
 
 class BOQBudgetingLine(models.Model):
     

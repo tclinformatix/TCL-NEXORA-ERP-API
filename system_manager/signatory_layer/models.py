@@ -691,6 +691,9 @@ class ERPSignatoryApproval(models.Model):
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
+        if hasattr(task, 'get_approval_version'):
+            task = task.get_approval_version()
+
         content_type = ContentType.objects.get_for_model(task)
         last_sequence = cls.objects.filter(
             task_content_type=content_type,
@@ -760,6 +763,9 @@ class ERPSignatoryApproval(models.Model):
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
+        if hasattr(task, 'get_approval_version'):
+            task = task.get_approval_version()
+            
         content_type = ContentType.objects.get_for_model(task)
         last_sequence = cls.objects.filter(
             task_content_type=content_type,

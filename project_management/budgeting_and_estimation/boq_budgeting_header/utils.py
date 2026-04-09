@@ -411,9 +411,13 @@ class BOQBudgetingHeaderUtils:
             boq_budget_header.status = 'rejected'
             boq_budget_header.save()
 
+            max_version_no = BOQBudgetVersion.objects.filter(
+                budget_header=boq_budget_header
+            ).order_by('-version_no').values_list('version_no', flat=True).first() or 0
+
             new_version = BOQBudgetVersion.objects.create(
                 budget_header=boq_budget_header,
-                version_no=boq_budget_version.version_no + 1,
+                version_no=max_version_no + 1,
                 version_status='draft',
                 created_by=boq_budget_version.created_by,
             )
