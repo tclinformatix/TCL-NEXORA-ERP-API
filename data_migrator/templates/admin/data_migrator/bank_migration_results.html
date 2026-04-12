@@ -1,0 +1,193 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}Bank Migration Results{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=app_label %}">Data Migrator</a>
+  &rsaquo; <a href="{% url 'admin:data_migrator_bankmigrationproxy_changelist' %}">KGeCom Bank Migrations</a>
+  &rsaquo; Results
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+  .result-card {
+    background: var(--body-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+    max-width: 780px;
+  }
+  .result-card h2 {
+    margin-top: 0;
+    font-size: 1.1em;
+    color: var(--body-fg);
+    border-bottom: 1px solid var(--hairline-color);
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .stat-box {
+    text-align: center;
+    padding: 16px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border-color);
+  }
+  .stat-box .stat-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--body-quiet-color);
+    margin-bottom: 6px;
+  }
+  .stat-box .stat-value {
+    font-size: 28px;
+    font-weight: bold;
+    line-height: 1;
+  }
+  /* Semantic tints using rgba – visible on both light and dark backgrounds */
+  .stat-box.total   { background: rgba(65, 118, 144, 0.12); border-color: rgba(65, 118, 144, 0.35); }
+  .stat-box.total   .stat-value { color: var(--primary); }
+  .stat-box.success { background: rgba(46, 125, 50, 0.12);  border-color: rgba(46, 125, 50, 0.35); }
+  .stat-box.success .stat-value { color: #4caf50; }
+  .stat-box.skipped { background: rgba(245, 127, 23, 0.12); border-color: rgba(245, 127, 23, 0.35); }
+  .stat-box.skipped .stat-value { color: #ff9800; }
+  .stat-box.failed  { background: rgba(198, 40, 40, 0.12);  border-color: rgba(198, 40, 40, 0.35); }
+  .stat-box.failed  .stat-value { color: var(--error-fg); }
+  .error-box {
+    background: rgba(198, 40, 40, 0.10);
+    border: 1px solid rgba(198, 40, 40, 0.40);
+    border-radius: 4px;
+    padding: 14px 18px;
+    color: var(--error-fg);
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 13px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  /* Terminal log – intentionally dark regardless of theme */
+  .log-box {
+    background: #1a1a1a;
+    color: #d4d4d4;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 12.5px;
+    padding: 16px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.08);
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 420px;
+    overflow-y: auto;
+    line-height: 1.55;
+  }
+  .config-table td { padding: 5px 10px 5px 0; font-size: 13px; color: var(--body-fg); }
+  .config-table td:first-child { color: var(--body-quiet-color); min-width: 140px; }
+  .btn-row {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    margin-top: 10px;
+  }
+  .btn-primary {
+    background: transparent;
+    color: var(--link-fg);
+    border: 1px solid var(--border-color);
+    padding: 9px 20px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+  }
+  .btn-primary:hover {
+    background: var(--secondary);
+    color: var(--primary-fg);
+    border-color: var(--secondary);
+  }
+  .btn-secondary {
+    background: var(--darkened-bg);
+    color: var(--body-fg);
+    border: 1px solid var(--border-color);
+    padding: 9px 20px;
+    border-radius: 4px;
+    font-size: 13px;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+  }
+  .btn-secondary:hover { background: var(--hairline-color); }
+</style>
+
+<h1>Bank Migration Results</h1>
+
+{% if error_msg %}
+<div class="result-card">
+  <h2 style="color:var(--error-fg);">Migration Failed</h2>
+  <div class="error-box">{{ error_msg }}</div>
+</div>
+{% endif %}
+
+{% if stats %}
+<div class="result-card">
+  <h2>Migration Summary</h2>
+  <div class="stat-grid">
+    <div class="stat-box total">
+      <div class="stat-label">Total Found</div>
+      <div class="stat-value">{{ stats.total|default:"0" }}</div>
+    </div>
+    <div class="stat-box success">
+      <div class="stat-label">Migrated</div>
+      <div class="stat-value">{{ stats.migrated|default:"0" }}</div>
+    </div>
+    <div class="stat-box skipped">
+      <div class="stat-label">Skipped</div>
+      <div class="stat-value">{{ stats.skipped|default:"0" }}</div>
+    </div>
+    <div class="stat-box failed">
+      <div class="stat-label">Failed</div>
+      <div class="stat-value">{{ stats.failed|default:"0" }}</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="result-card">
+  <h2>Run Configuration</h2>
+  <table class="config-table">
+    <tr>
+      <td>Batch size</td>
+      <td><strong>{{ batch_size }}</strong></td>
+    </tr>
+    <tr>
+      <td>Continue on error</td>
+      <td><strong>{% if continue_on_error %}Yes{% else %}No{% endif %}</strong></td>
+    </tr>
+  </table>
+</div>
+
+{% if log_output %}
+<div class="result-card">
+  <h2>Migration Log</h2>
+  <div class="log-box">{{ log_output }}</div>
+</div>
+{% endif %}
+
+<div class="btn-row">
+  <a href="{% url 'admin:data_migrator_bankmigrationproxy_changelist' %}" class="btn-primary">
+    &#8634;&nbsp; Run Another Migration
+  </a>
+  <a href="{% url 'admin:index' %}" class="btn-secondary">Back to Admin Home</a>
+</div>
+{% endblock %}

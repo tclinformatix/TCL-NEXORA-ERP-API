@@ -1,3 +1,14 @@
 from django.db import models
 
-# Create your models here.
+
+class BankMigrationProxy(models.Model):
+    """
+    Proxy model (no DB table) used solely to surface the
+    Bank Migration tool inside the Django admin panel.
+    """
+
+    class Meta:
+        managed = False
+        verbose_name = 'KGeCom Bank Migration'
+        verbose_name_plural = 'KGeCom Bank Migrations'
+        app_label = 'data_migrator'

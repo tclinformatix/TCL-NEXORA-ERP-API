@@ -3,16 +3,19 @@ from django.db import models
 from django.core.exceptions import ValidationError
 from accounting.models import Account
 from authentication.models import ERPUserModel
-from snapshot.models import CompanyModelSnapShot
+from snapshot.models import CompanyModelSnapShot,EmployeeModelSnapshot
 
 class Bank(models.Model):
     id=models.UUIDField(null=False,blank=False,default=uuid.uuid4,primary_key=True)
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
     
-    name=models.CharField(null=False,blank=False,max_length=100)
-    short_name=models.CharField(null=False,blank=False,max_length=20)
+    name=models.CharField(null=False,blank=False,max_length=200)
+    short_name=models.CharField(null=False,blank=False,max_length=100)
+    
+    is_active=models.BooleanField(null=False,blank=False,default=False)
     
     created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
+    created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
     
     class Meta:
         verbose_name='Bank'

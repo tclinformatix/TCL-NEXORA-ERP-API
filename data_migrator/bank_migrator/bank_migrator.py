@@ -1,11 +1,12 @@
 import uuid
 from datetime import datetime
 from typing import List,Dict,Any,Optional
-from migration_mapper import BankingMigrationMapper
+from .migration_mapper import BankingMigrationMapper
 from ..config import DataMigratorConfiguration
 from accounting.bank_management.models import Bank
 from django.db import transaction
 from django.utils.timezone import localtime, now
+from snapshot.models import EmployeeModelSnapshot
 
 class BankMigrator:
     """Migrates Bank records from old database to new database"""
@@ -47,7 +48,6 @@ class BankMigrator:
                 CreatedBy
             FROM {self.config.OLD_DB_TABLES['bank']}
             WHERE CompanyId = {self.config.COMPANY_ID_OLD}
-            AND IsActive=1
             ORDER BY BankId
         """
         
@@ -101,7 +101,21 @@ class BankMigrator:
             name = (old_bank.get('Name') or '').strip()
             short_name = (old_bank.get('ShortName') or '').strip()
             created_at=(old_bank.get('CreatedDate')or localtime(now()))
+            is_active=(old_bank.get('IsActive') or False)
+            # Get created by ID or if null use default TCL10001
+            created_by_id=(old_bank.get('CreatedBy') or 'TCL10001') 
             
+            try:
+                # Get the object from EmployeeModelSnapshot
+                created_by_obj=EmployeeModelSnapshot.objects.get(employee_id=created_by_id)
+            except EmployeeModelSnapshot.DoesNotExist:
+                # If still id is not found in EmployeeModelSnapshot, use TCL10001 as ground truth id
+                created_by_id='TCL10001'
+                created_by_obj=EmployeeModelSnapshot.objects.get(employee_id=created_by_id)
+            except EmployeeModelSnapshot.DoesNotExist:
+                raise          
+            
+
             # Validate required fields
             if not name:
                 print(f"  ⚠️  Skipping bank ID {old_id}: Missing name")
@@ -112,7 +126,7 @@ class BankMigrator:
                 short_name = name[:20].upper().replace(' ', '')
             
             # Check if bank already exists in new DB
-            existing_uuid = self.check_existing_banks(name, short_name)
+            existing_uuid = self.check_existing_banks(name)
             if existing_uuid:
                 print(f"  ℹ️  Bank '{name}' already exists with UUID {existing_uuid}")
                 self.mapper.add_mapping('banks', old_id, existing_uuid)
@@ -122,7 +136,8 @@ class BankMigrator:
             # create a new bank
             new_bank=Bank.objects.create(
                 company=self.config.COMPANY,
-                name=name,short_name=short_name,created_at=created_at
+                name=name,short_name=short_name,created_at=created_at,
+                is_active=is_active,created_by=created_by_obj
             )
             new_bank.save()
             
@@ -166,6 +181,8 @@ class BankMigrator:
         if not old_banks:
             print("⚠️  No banks found to migrate")
             return
+        
+        print(f"Old Banks: {old_banks}")
         
         # Process in batches
         total_batches = (len(old_banks) + batch_size - 1) // batch_size

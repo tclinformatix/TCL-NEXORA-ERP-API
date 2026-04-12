@@ -1,3 +1,131 @@
-from django.contrib import admin
+import io
+import sys
+import traceback
 
-# Register your models here.
+from django.contrib import admin, messages
+from django.shortcuts import render, redirect
+from django.urls import path, reverse
+
+from .models import BankMigrationProxy
+
+
+@admin.register(BankMigrationProxy)
+class BankMigrationAdmin(admin.ModelAdmin):
+    """
+    Admin tool for migrating bank data from the KGeCom (old MSSQL) database
+    into the NEXORA ERP (new PostgreSQL/MySQL) database.
+    """
+
+    # Disable standard CRUD actions – this is a tool page, not a data list.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_staff
+
+    # ------------------------------------------------------------------
+    # Custom URLs
+    # ------------------------------------------------------------------
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                'run/',
+                self.admin_site.admin_view(self._run_migration_view),
+                name='data_migrator_run_bank_migration',
+            ),
+        ]
+        return custom_urls + urls
+
+    # ------------------------------------------------------------------
+    # Override changelist → show the migration form instead of a record list
+    # ------------------------------------------------------------------
+    def changelist_view(self, request, extra_context=None):
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Migrate Bank Data from KGeCom Database',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'default_batch_size': 100,
+            'default_max_retries': 3,
+        }
+        return render(request, 'admin/data_migrator/bank_migration_form.html', context)
+
+    # ------------------------------------------------------------------
+    # Migration execution view  (POST only)
+    # ------------------------------------------------------------------
+    def _run_migration_view(self, request):
+        if request.method != 'POST':
+            return redirect(
+                reverse('admin:data_migrator_bankmigrationproxy_changelist')
+            )
+
+        # ---- collect form values ----
+        batch_size = max(1, int(request.POST.get('batch_size', 100) or 100))
+        continue_on_error = request.POST.get('continue_on_error') == 'on'
+        migrate_banks = request.POST.get('migrate_banks') == 'on'
+
+        if not migrate_banks:
+            messages.error(request, 'Please tick at least one migration target.')
+            return redirect(
+                reverse('admin:data_migrator_bankmigrationproxy_changelist')
+            )
+
+        # ---- capture stdout so we can display it in the results page ----
+        output_buffer = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = output_buffer
+
+        stats = {}
+        error_msg = None
+
+        try:
+            from .connection import PostGresSQl, MSSM
+            from .bank_migrator.bank_migration_orchestrator import BankMigrationOrchestrator
+
+            old_conn = MSSM().get_old_db_connection()
+            new_conn = PostGresSQl().get_new_db_connection()
+
+            orchestrator = BankMigrationOrchestrator(old_conn, new_conn)
+
+            # Apply user-supplied options
+            orchestrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.bank_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+
+            # Run selected migrations
+            if migrate_banks:
+                orchestrator.bank_migrator.migrate_all(batch_size=batch_size)
+                stats = dict(orchestrator.bank_migrator.stats)
+
+            # Persist mapping file
+            orchestrator.mapper.save()
+
+            old_conn.close()
+            new_conn.close()
+
+        except Exception as exc:
+            error_msg = str(exc)
+            traceback.print_exc()   # goes into output_buffer
+        finally:
+            sys.stdout = old_stdout
+
+        log_output = output_buffer.getvalue()
+
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Bank Migration Results',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'stats': stats,
+            'error_msg': error_msg,
+            'log_output': log_output,
+            'batch_size': batch_size,
+            'continue_on_error': continue_on_error,
+        }
+        return render(request, 'admin/data_migrator/bank_migration_results.html', context)

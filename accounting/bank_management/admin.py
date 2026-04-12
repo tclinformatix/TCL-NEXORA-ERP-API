@@ -30,13 +30,16 @@ class BankAdmin(admin.ModelAdmin):
         'name',
         'short_name',
         'company',
+        'is_active',
         'total_accounts',
         'created_at',
+        'created_by'
     )
     
     list_filter = (
         'company',
         'created_at',
+        'is_active'
     )
     
     search_fields = (
@@ -54,7 +57,7 @@ class BankAdmin(admin.ModelAdmin):
     
     fieldsets = (
         ('Basic Information', {
-            'fields': ('id', 'company', 'name', 'short_name')
+            'fields': ('id', 'company', 'name', 'short_name','is_active')
         }),
         ('Statistics', {
             'fields': ('total_accounts', 'accounts_summary'),
