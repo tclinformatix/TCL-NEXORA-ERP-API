@@ -3,10 +3,13 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetCategory
+from ..models import AssetCategory,DepreciationMethod
 from ..serializers import AssetCategorySerializer,AssetCategoryListSerializer
 from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
 
 logger=logging.getLogger(__name__)
 
@@ -34,50 +37,61 @@ class AssetCategoryUtils:
         except Exception:
             raise
     
-    def _get_queryset(self,company):
-        return AssetCategory.objects.filter(company=company)
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['asset_depreciation_method'] = dict(DepreciationMethod.choices)
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
+            raise
     
     def list_categories(self):
-        company = self._get_user_company()
-        qs = self._get_queryset(company)
-        return AssetCategoryListSerializer(qs, many=True).data
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        user_companies = self.user_access_service_utils.get_user_company()[1]
+        SystemManager._check_user_company_permission(user_companies,company_id)
+        
+        qs = AssetCategory.objects.filter(company__id=company_id).order_by('-created_at')
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = AssetCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
 
     def get_category(self, pk):
-        company = self._get_user_company()
         try:
-            instance = self._get_queryset(company).get(pk=pk)
+            instance = AssetCategory.objects.get(id=pk)
         except AssetCategory.DoesNotExist:
             raise ValidationError(f"Asset category with id {pk} not found.")
         return AssetCategorySerializer(instance).data
 
     def create_category(self):
         with transaction.atomic():
-            company = self._get_user_company()
             data    = self.request.data.copy()
-            
-            # FIX #4: never pass code_prefix — model.save() generates it
             data.pop("code_prefix", None)
-            data["company"] = company.id
 
             serializer = AssetCategorySerializer(data=data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
-            logger.info(f"AssetCategory '{instance.name}' created for company {company.id}")
+            logger.info(f"AssetCategory '{instance.name}' created for company {data['company']}")
             return AssetCategorySerializer(instance).data
 
     def update_category(self, pk):
         with transaction.atomic():
-            company = self._get_user_company()
             try:
-                instance = self._get_queryset(company).get(pk=pk)
+                instance = AssetCategory.objects.get(id=pk)
             except AssetCategory.DoesNotExist:
                 raise ValidationError(f"Asset category with id {pk} not found.")
 
             data = self.request.data.copy()
-            
-            # code_prefix is auto-generated — strip before passing to serializer
             data.pop("code_prefix", None)
             data.pop("company",     None)
 
@@ -95,9 +109,8 @@ class AssetCategoryUtils:
 
     def delete_category(self, pk):
         with transaction.atomic():
-            company = self._get_user_company()
             try:
-                instance = self._get_queryset(company).get(pk=pk)
+                instance = AssetCategory.objects.get(id=pk)
             except AssetCategory.DoesNotExist:
                 raise ValidationError(f"Asset category with id {pk} not found.")
 

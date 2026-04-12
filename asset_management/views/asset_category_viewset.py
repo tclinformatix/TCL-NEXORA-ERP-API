@@ -86,7 +86,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
         """Blocked if assets or sub-categories are assigned to this category."""
         try:
             self._utils(request).delete_category(pk)
-            return Response(status=status.HTTP_204_NO_CONTENT)
+            return Response({'success':True,'message':f'Asset category with id {pk} is deleted'},status=status.HTTP_204_NO_CONTENT)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
