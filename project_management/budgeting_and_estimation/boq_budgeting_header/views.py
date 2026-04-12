@@ -41,6 +41,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @require_hrm_permission('budget-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def fetch_boq_budgeting_headers(self, request):
         """Fetch all boq budgeting headers with optional filters"""
@@ -63,6 +64,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'view')
     @action(detail=True, methods=['GET'], url_path='get-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_header_detail(self, request, pk):
         """Get detailed information about a specific boq budgeting header"""
@@ -81,6 +83,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def create_boq_budgeting_header(self, request):
         """Create a new boq budgeting header"""
@@ -107,6 +110,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def update_boq_budgeting_header(self, request, pk):
         """Update an existing boq budgeting header"""
@@ -141,6 +145,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-for-approval', permission_classes=[IsAuthenticated])
     def submit_for_approval(self,request,pk=None):
         """Post for approval for a BOQ Budgeting Header"""
@@ -173,6 +178,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'restricted')
     @action(detail=True, methods=['POST'], url_path='unsubmit-for-approval', permission_classes=[IsAuthenticated])
     def unsubmit_for_approval(self,request,pk=None):
         """Unsubmit for approval for a BOQ Budgeting Header only if in no one approves it"""
@@ -205,6 +211,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'submit')
     @action(detail=True, methods=['GET'], url_path='can-resubmit-for-approval', permission_classes=[IsAuthenticated])
     def can_resubmit_for_approval(self,request,pk=None):
         """API to check if can user resubmit for approval"""
@@ -237,6 +244,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'resubmit')
     @action(detail=True, methods=['POST'], url_path='resubmit-approval', permission_classes=[IsAuthenticated])
     def resubmit_for_approval(self,request,pk=None):
         """Resubmit for approval for a BOQ Budgeting Header only if previous one is approved or rejected"""
@@ -272,6 +280,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'delete')
     @action(detail=True, methods=['PATCH','PUT'], url_path='delete-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def delete_boq_budgeting_header(self, request, pk):
         """Delete a boq budgeting header"""
@@ -302,6 +311,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'update')
     @action(detail=True, methods=['POST'], url_path='change-status', permission_classes=[IsAuthenticated])
     def change_boq_budgeting_header_status(self, request, pk):
         """Change the status of a boq budgeting header"""
@@ -340,6 +350,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-management', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='get-boq-budgeting-header-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_header_history(self, request, pk=None):
         try:
@@ -366,6 +377,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('budget-management', 'audit-model-view')
     @action(detail=False,methods=['GET'],url_path='get-boq-budgeting-header-model-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_header_model_history(self,request):
         try:

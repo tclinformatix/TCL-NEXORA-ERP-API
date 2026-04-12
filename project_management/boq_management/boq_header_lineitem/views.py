@@ -41,7 +41,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
-    @require_hrm_permission('boq-header-line-item', 'view')
+    @require_hrm_permission('boq-items', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-boq-header-line-items', permission_classes=[IsAuthenticated])
     def fetch_boq_header_line_items(self, request):
         """Fetch all boq header line items with optional filters"""
@@ -61,7 +61,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('boq-header-line-item', 'view')
+    @require_hrm_permission('boq-items', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-company-boq-header-line-items', permission_classes=[IsAuthenticated])
     def fetch_company_boq_header_line_items(self, request):
         """Fetch all boq header line items with optional filters"""
@@ -85,7 +85,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header-line-item', 'view')
+    @require_hrm_permission('boq-items', 'view')
     @action(detail=True, methods=['GET'], url_path='get-boq-header-line-item', permission_classes=[IsAuthenticated])
     def get_boq_header_line_item_detail(self, request, pk):
         """Get detailed information about a specific boq header line item"""
@@ -104,7 +104,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header-line-item', 'create')
+    @require_hrm_permission('boq-items', 'create')
     @action(detail=False, methods=['POST'], url_path='create-boq-header-line-item', permission_classes=[IsAuthenticated])
     def create_boq_header_line_item(self, request):
         """Create a new boq header line item"""
@@ -131,7 +131,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header-line-item', 'update')
+    @require_hrm_permission('boq-items', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-header-line-item', permission_classes=[IsAuthenticated])
     def update_boq_header_line_item(self, request, pk):
         """Update an existing boq header line item"""
@@ -166,7 +166,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('boq-header-line-item', 'delete')
+    @require_hrm_permission('boq-items', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-boq-header-line-item', permission_classes=[IsAuthenticated])
     def delete_boq_header_line_item(self, request, pk):
         """Delete a boq header line item"""
@@ -198,7 +198,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
             )
     
         
-    @require_hrm_permission('boq-header-line-item', 'view')
+    @require_hrm_permission('boq-items', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='get-boq-header-line-item-history', permission_classes=[IsAuthenticated])
     def get_boq_header_line_item_history(self, request, pk=None):
         try:
@@ -225,7 +225,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('boq-header-line-item', 'view')  
+    @require_hrm_permission('boq-items', 'audit-view-model')  
     @action(detail=False,methods=['GET'],url_path='get-boq-header-line-item-model-history', permission_classes=[IsAuthenticated])
     def get_boq_header_line_item_model_history(self,request):
         try:
