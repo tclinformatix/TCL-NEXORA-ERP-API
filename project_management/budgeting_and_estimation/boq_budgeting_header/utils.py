@@ -117,7 +117,7 @@ class BOQBudgetingHeaderUtils:
             user_companies = self.user_access_service_utils.get_user_company()[1]
             SystemManager._check_user_company_permission(user_companies,company_id)
 
-            queryset = BOQBudgetingHeader.objects.select_related('boq_header_line__boq_header','boq_header_line__boq_header__project','created_by').all().order_by('-created_at')
+            queryset = BOQBudgetingHeader.objects.select_related('boq_header_line__boq_header','boq_header_line__boq_header__project','created_by').all()
             queryset = queryset.filter(boq_header_line__boq_header__project__project_type__company__id=company_id)
             if boq_header_code:
                 queryset = queryset.filter(boq_header_line__boq_header__code=boq_header_code)
