@@ -14,6 +14,8 @@ from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
+from django.db.models import Q, CharField
+from django.db.models.functions import Cast
 
 logger=logging.getLogger(__name__)
 
@@ -56,12 +58,26 @@ class AssetCategoryUtils:
     
     def list_categories(self):
         company_id = self.request.query_params.get('company_id')
+        search = self.request.query_params.get('search')
         if not company_id:
             raise ValidationError("Company ID is required")
         user_companies = self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,company_id)
         
         qs = AssetCategory.objects.filter(company__id=company_id).order_by('-created_at')
+        if search:
+            qs = qs.annotate(
+                life_str=Cast('default_useful_life_months', CharField()),
+                residual_str=Cast('default_residual_value', CharField()),
+                rate_str=Cast('depreciation_rate_annual', CharField()),
+            ).filter(
+                Q(name__icontains=search) |
+                Q(code_prefix__icontains=search) |
+                Q(description__icontains=search) |
+                Q(life_str__icontains=search) |
+                Q(residual_str__icontains=search) |
+                Q(rate_str__icontains=search)
+            )
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         serializer = AssetCategoryListSerializer(page, many=True)
