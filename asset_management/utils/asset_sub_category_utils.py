@@ -4,7 +4,8 @@ from django.db import transaction
 from audit.mixins import AuditLogMixin
 from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
 from ..models import AssetSubCategory,AssetCategory
 from ..serializers import *
 
@@ -46,7 +47,7 @@ class AssetSubCategoryUtils:
         company  = self._get_user_company()
         qs       = self._get_queryset(company)
         # Optional filter by category
-        cat_id = self.request.query_params.get("category")
+        cat_id = self.request.query_params.get("category_id")
         if cat_id:
             qs = qs.filter(category_id=cat_id)
         return AssetSubCategoryListSerializer(qs, many=True).data

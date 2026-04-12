@@ -86,15 +86,22 @@ class AssetCategoryUtils:
 
     def get_category(self, pk):
         try:
-            instance = AssetCategory.objects.get(id=pk)
+            instance = AssetCategory.objects.select_related('company').get(id=pk)
         except AssetCategory.DoesNotExist:
             raise ValidationError(f"Asset category with id {pk} not found.")
+
+        user_companies = self.user_access_service_utils.get_user_company()[1]
+        SystemManager._check_user_company_permission(user_companies,instance.company.id)
+
         return AssetCategorySerializer(instance).data
 
     def create_category(self):
         with transaction.atomic():
             data    = self.request.data.copy()
             data.pop("code_prefix", None)
+
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,data['company'])
 
             serializer = AssetCategorySerializer(data=data)
             serializer.is_valid(raise_exception=True)
@@ -107,9 +114,12 @@ class AssetCategoryUtils:
     def update_category(self, pk):
         with transaction.atomic():
             try:
-                instance = AssetCategory.objects.get(id=pk)
+                instance = AssetCategory.objects.select_related('company').get(id=pk)
             except AssetCategory.DoesNotExist:
                 raise ValidationError(f"Asset category with id {pk} not found.")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,instance.company.id)
 
             data = self.request.data.copy()
             data.pop("code_prefix", None)
@@ -130,9 +140,12 @@ class AssetCategoryUtils:
     def delete_category(self, pk):
         with transaction.atomic():
             try:
-                instance = AssetCategory.objects.get(id=pk)
+                instance = AssetCategory.objects.select_related('company').get(id=pk)
             except AssetCategory.DoesNotExist:
                 raise ValidationError(f"Asset category with id {pk} not found.")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,instance.company.id)
 
             if instance.assets.exists():
                 raise ValidationError("Cannot delete this category — it has assets assigned to it.")
