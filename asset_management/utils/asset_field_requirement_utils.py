@@ -55,21 +55,6 @@ class AssetFieldRequirementUtils:
         except AssetSubCategory.DoesNotExist:
             raise ValidationError(f"Asset sub-category with id {sub_category_id} not found.")
     
-    def _get_queryset(self, company):
-        return AssetFieldRequirement.objects.filter(
-            # Either linked to a category that belongs to the company,
-            # or linked to a sub-category whose category belongs to the company.
-            **{}
-        ).filter(
-            # Build OR via Q objects
-            *[],
-        ).filter(
-            # Simple approach: get all, then filter by company scope
-            category__company=company
-        ) | AssetFieldRequirement.objects.filter(
-            sub_category__category__company=company
-        )
-    
     def list_requirements(self):
         """
         Returns all field requirements for the user's company.
