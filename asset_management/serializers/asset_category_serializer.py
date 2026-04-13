@@ -12,7 +12,7 @@ class AssetCategoryDetailsSerializer(serializers.ModelSerializer):
             'id','company','name','description',
             'default_useful_life_months','default_residual_value',
             'depreciation_method','depreciation_rate_annual',
-            'category_asset_field_requirement'
+            'asset_field_requirements'
         ]
         read_only_fields = ["id"]
 

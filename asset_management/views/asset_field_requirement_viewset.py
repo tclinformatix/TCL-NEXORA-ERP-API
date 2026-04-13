@@ -39,7 +39,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
 
     # POST /asset-management/category/{category_pk}/field-requirement/set/
     @action(detail=False, methods=["POST"], url_path="set", permission_classes=[IsAuthenticated])
-    def set_requirement(self, request, category_pk=None):
+    def set_requirement(self,request,category_pk=None):
         """
         Set (create or update) a single field requirement rule.
 
@@ -52,13 +52,23 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
         Idempotent — calling with the same field_name updates it.
         """
         try:
-            request._category_pk = category_pk  # utils reads this first
-            data = self._utils(request).create_requirement()
+            data = self._utils(request).create_requirement(category_pk)
             return Response(data, status=status.HTTP_200_OK)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error setting field requirement for category {category_pk}: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error setting field requirement for category: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
+    def update_requirement(self, request,category_pk=None,pk=None):
+        try:
+            data = self._utils(request).update_requirement(category_pk,pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating field requirement for category: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # POST /asset-management/category/{category_pk}/field-requirement/bulk-set/
@@ -95,7 +105,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
         """Removes the rule — field reverts to OPTIONAL (implicit default)."""
         try:
             self._utils(request).delete_requirement(pk)
-            return Response(status=status.HTTP_204_NO_CONTENT)
+            return Response({'success':True,'message':f'Field requirement with id {pk} deleted successfully'},status=status.HTTP_204_NO_CONTENT)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:

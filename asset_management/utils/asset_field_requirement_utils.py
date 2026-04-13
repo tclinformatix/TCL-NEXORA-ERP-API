@@ -107,39 +107,38 @@ class AssetFieldRequirementUtils:
 
         return AssetFieldRequirementDetailsSerializer(instance).data
     
-    def create_requirement(self):
+    def create_requirement(self,category_pk):
         with transaction.atomic():
 
             company_id = self.request.data.get("company_id")
-            cat_id = self.request.data.get("category_id")
-            sub_cat_id  = self.request.data.get("sub_category")
+            sub_cat_id  = self.request.data.get("sub_category_id",None)
+            data = self.request.data.copy()
+            data['category'] = category_pk
 
             if not company_id:
                 raise ValidationError("Company ID is required")
 
-            if not cat_id and not sub_cat_id:
-                raise ValidationError("Either category or sub_category must be provided.")
-            if cat_id:
-                self._get_category(cat_id, company_id)
+            if category_pk:
+                self._get_category(category_pk, company_id)
             if sub_cat_id:
                 self._get_sub_category(sub_cat_id, company_id)
 
-            serializer = AssetFieldRequirementCreateSerializer(data=self.request.data)
+            serializer = AssetFieldRequirementCreateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
             logger.info(
                 f"FieldRequirement created: "
-                f"cat={cat_id} sub_cat={sub_cat_id} "
+                f"cat={category_pk} sub_cat={sub_cat_id} "
                 f"field={instance.field_name} req={instance.requirement}"
             )
             return AssetFieldRequirementDetailsSerializer(instance).data
     
-    def update_requirement(self, pk):
+    def update_requirement(self, category_pk, pk):
         with transaction.atomic():
             try:
-                instance = AssetFieldRequirement.objects.select_related("category", "sub_category").get(pk=pk)
+                instance = AssetFieldRequirement.objects.select_related("category", "sub_category").get(category__pk=category_pk,pk=pk)
             except AssetFieldRequirement.DoesNotExist:
                 raise ValidationError(f"Field requirement with id {pk} not found.")
 

@@ -1,8 +1,8 @@
 from rest_framework import serializers
 from .models import (
-    AssetCategory,AssetSubCategory,Asset,
+    AssetSubCategory,Asset,
     AssetAssignment,
-    AssetAccountingProfile,AssetFieldRequirement,
+    AssetAccountingProfile,
     AssetMeterReading,AssetWorkLog,AssetFuelLog,
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart
 )

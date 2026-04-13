@@ -59,15 +59,11 @@ class AssetFieldRequirementCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ["id"]
 
     def validate(self, attrs):
-        """Mirror model clean() so errors surface as 400 not 500."""
-        category     = attrs.get("category")
+        print(attrs)
+        instance = self.instance
         sub_category = attrs.get("sub_category")
 
-        if not category and not sub_category:
-            raise serializers.ValidationError(
-                "Either category or sub_category must be provided."
-            )
-        if category and sub_category and sub_category.category_id != category.id:
+        if sub_category and instance.category and sub_category.category_id != instance.category.id:
             raise serializers.ValidationError(
                 "The sub-category does not belong to the selected category."
             )
