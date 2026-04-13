@@ -6,7 +6,10 @@ from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
+from django.db import DatabaseError
 from ..utils.asset_category_utils import AssetCategoryUtils
+from ..models import AssetCategory
+from audit.utils import get_model_class_history
 
 logger=logging.getLogger(__name__)
 
@@ -86,9 +89,49 @@ class AssetCategoryViewset(viewsets.ViewSet):
         """Blocked if assets or sub-categories are assigned to this category."""
         try:
             self._utils(request).delete_category(pk)
-            return Response(status=status.HTTP_204_NO_CONTENT)
+            return Response({'success':True,'message':f'Asset category with id {pk} is deleted'},status=status.HTTP_204_NO_CONTENT)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error deleting category {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=["GET"], url_path="get-asset-category-history", permission_classes=[IsAuthenticated])
+    def get_asset_category_history(self, request, pk=None):
+        try:
+            audit_history = self._utils(request).get_asset_category_history(pk)
+            return Response(audit_history,status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Project works model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Project Works model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Project Works model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-asset-category-model-history', permission_classes=[IsAuthenticated])
+    def get_asset_category_model_history(self,request):
+        try:
+            asset_category_model_history = get_model_class_history(AssetCategory)
+            return Response(asset_category_model_history,status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Asset Category model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Asset Category model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Asset Category model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )

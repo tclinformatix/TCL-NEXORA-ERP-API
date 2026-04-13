@@ -41,11 +41,12 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @require_hrm_permission('budget-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def fetch_boq_budgeting_headers(self, request):
         """Fetch all boq budgeting headers with optional filters"""
         try:
-            boq_budgeting_header = request.query_params.get('boq_budgeting_header')
+            boq_budgeting_header_code = request.query_params.get('boq_budgeting_header_code')
             project_code = request.query_params.get('project_code')
             filters = {
                 'status':request.query_params.get('status'),
@@ -54,7 +55,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             # Remove None values
             filters = {k: v for k, v in filters.items() if v}
             
-            data = self.boq_budgeting_header_utils.fetch_boq_budgeting_headers(boq_budgeting_header,project_code, filters)
+            data = self.boq_budgeting_header_utils.fetch_boq_budgeting_headers(boq_budgeting_header_code,project_code, filters)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Unexpected error while fetching boq budgeting headers", exc_info=True)
@@ -63,6 +64,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'view')
     @action(detail=True, methods=['GET'], url_path='get-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_header_detail(self, request, pk):
         """Get detailed information about a specific boq budgeting header"""
@@ -81,6 +83,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def create_boq_budgeting_header(self, request):
         """Create a new boq budgeting header"""
@@ -107,11 +110,12 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def update_boq_budgeting_header(self, request, pk):
         """Update an existing boq budgeting header"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             payload = request.data.copy()
             
             is_updated, message, data = self.boq_budgeting_header_utils.update_boq_budgeting_header(boq_budgeting_header, payload)
@@ -141,11 +145,12 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-for-approval', permission_classes=[IsAuthenticated])
     def submit_for_approval(self,request,pk=None):
         """Post for approval for a BOQ Budgeting Header"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
             
             is_updated, message, data = self.boq_budgeting_header_utils.submit_for_approval(latest_version)
@@ -173,11 +178,12 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'restricted')
     @action(detail=True, methods=['POST'], url_path='unsubmit-for-approval', permission_classes=[IsAuthenticated])
     def unsubmit_for_approval(self,request,pk=None):
         """Unsubmit for approval for a BOQ Budgeting Header only if in no one approves it"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
             
             is_unsubmitted, message, data = self.boq_budgeting_header_utils.unsubmit_for_approval(latest_version)
@@ -205,14 +211,15 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'submit')
     @action(detail=True, methods=['GET'], url_path='can-resubmit-for-approval', permission_classes=[IsAuthenticated])
     def can_resubmit_for_approval(self,request,pk=None):
         """API to check if can user resubmit for approval"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
-            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
+            previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no')[1:2].first()
             
-            can_resubmitted = self.boq_budgeting_header_utils.can_resubmit_for_approval(latest_version)
+            can_resubmitted = self.boq_budgeting_header_utils.can_resubmit_for_approval(previous_version)
             if can_resubmitted:
                 return Response({'can_resubmit': True}, status=STATUS.HTTP_200_OK)
             return Response(
@@ -237,17 +244,18 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'resubmit')
     @action(detail=True, methods=['POST'], url_path='resubmit-approval', permission_classes=[IsAuthenticated])
     def resubmit_for_approval(self,request,pk=None):
         """Resubmit for approval for a BOQ Budgeting Header only if previous one is approved or rejected"""
         try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header', 'boq_header__project').get(pk=pk)
-            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
+            previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no')[1:2].first()
 
-            if latest_version.version_status not in ['approved','rejected']:
-                return Response({'error':f"Cannot Resubmit as budget header of version {latest_version.version_no} is not approved/rejected"},status=STATUS.HTTP_400_BAD_REQUEST)
+            if previous_version.version_status not in ['approved','rejected']:
+                return Response({'error':f"Cannot Resubmit as budget header of version {previous_version.version_no} is not approved/rejected"},status=STATUS.HTTP_400_BAD_REQUEST)
             
-            is_resubmitted, message, data = self.boq_budgeting_header_utils.resubmit_for_approval(latest_version,boq_budgeting_header)
+            is_resubmitted, message, data = self.boq_budgeting_header_utils.resubmit_for_approval(previous_version,boq_budgeting_header)
             if is_resubmitted:
                 return Response(data, status=STATUS.HTTP_200_OK)
             return Response(
@@ -272,6 +280,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'delete')
     @action(detail=True, methods=['PATCH','PUT'], url_path='delete-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def delete_boq_budgeting_header(self, request, pk):
         """Delete a boq budgeting header"""
@@ -302,6 +311,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-management', 'update')
     @action(detail=True, methods=['POST'], url_path='change-status', permission_classes=[IsAuthenticated])
     def change_boq_budgeting_header_status(self, request, pk):
         """Change the status of a boq budgeting header"""
@@ -340,6 +350,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-management', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='get-boq-budgeting-header-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_header_history(self, request, pk=None):
         try:
@@ -366,6 +377,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('budget-management', 'audit-model-view')
     @action(detail=False,methods=['GET'],url_path='get-boq-budgeting-header-model-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_header_model_history(self,request):
         try:

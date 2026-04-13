@@ -2,8 +2,10 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 
-from ..models import Project
-from snapshot.models import CompanyModelSnapShot
+from ..models import Project,ProjectType
+from ..serializers.project_type_serializers import ProjectTypeListSerializer
+from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot, EmployeeModelSnapshot
+from snapshot.serializers import CompanyModelSnapshotListSerializer, LocationModelSnapshotListSerializer, EmployeeModelSnapshotListSerialier
 from ..serializers.project_serializers import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -11,6 +13,8 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
 import logging
 logger = logging.getLogger(__name__)
 
@@ -41,14 +45,66 @@ class ProjectUtils:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
+
+    def _get_project_types(self,company_id):
+        project_types = ProjectType.objects.filter(company__id=company_id).order_by('type_name')
+        return ProjectTypeListSerializer(project_types,many=True).data
+
+    def _get_locations(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return LocationModelSnapshotListSerializer(locations,many=True).data
+        except Exception:
+            raise
+    
+    def _get_employees(self,company_id,location_id):
+        try:
+            location = LocationModelSnapshot.objects.get(id=location_id)
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,working_location_id=location.reference_id)
+            return EmployeeModelSnapshotListSerialier(employees,many=True).data
+        except Exception:
+            raise
+
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['project_types'] = []
+            informations['location'] = []
+            informations['employees'] = []
+
+            company_id = self.request.query_params.get('company_id')
+            location_id = self.request.query_params.get('location_id')
+
+            if company_id:
+                informations['project_types'] = self._get_project_types(company_id)
+                informations['location'] = self._get_locations(company_id)
+            
+            if location_id:
+                informations['employees'] = self._get_employees(company_id,location_id)
+
+
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from Project Type Utils: {str(e)}",exc_info=True)
+            raise
     
     def fetch_projects(self, filters=None):
         """Fetch all projects with optional filters"""
         try:
-            company = self._get_user_company()
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
             
             queryset = Project.objects.filter(
-                project_type__company=company
+                project_type__company__id=company_id
             ).select_related(
                 'project_type', 'project_type__company',
                 'project_location', 'manager'
@@ -69,10 +125,14 @@ class ProjectUtils:
                         Q(project_code__icontains=search_term) |
                         Q(short_name__icontains=search_term)
                     )
-            
             queryset = queryset.order_by('-created_at')
-            serializer = ProjectListSerializer(queryset, many=True)
-            return serializer.data
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = ProjectListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        
         except Exception:
             raise
 

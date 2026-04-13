@@ -10,7 +10,10 @@ from django.db import DatabaseError
 from ..models import ERPSignatoryApproval, ERPSignatoryEngine
 from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
-from django.db.models import Q
+from system_manager.utils.pagination_utils import Pagination
+from django.db.models import Min,Q
+from django.utils.timezone import now
+from datetime import datetime
 import logging
 logger = logging.getLogger(__name__)
 
@@ -119,18 +122,29 @@ class ERPSignatoryApprovalUtils:
             ).exists()
 
             if has_override:
-                task_ids_with_sequences = employee_approvals.values_list(
+                task_ids_with_sequences = list(employee_approvals.values_list(
                     'task_object_id', 'sequence'
-                )
-                override_filter = Q()
-                for task_object_id, sequence in task_ids_with_sequences:
-                    override_filter |= Q(
-                        task_object_id=task_object_id,
-                        sequence__lt=sequence,
-                    )
-                lower_approvals = ERPSignatoryApproval.objects.filter(
-                    task_content_type_id=task_content_type,
-                ).filter(override_filter) if override_filter else ERPSignatoryApproval.objects.none()
+                ))
+
+                if task_ids_with_sequences:
+                    override_filter = Q()
+                    for task_object_id, sequence in task_ids_with_sequences:
+                        override_filter |= Q(
+                            task_object_id=task_object_id,
+                            sequence__lt=sequence,
+                        )
+
+                    lower_approval_ids = ERPSignatoryApproval.objects.filter(
+                        task_content_type_id=task_content_type,
+                    ).filter(override_filter).values(
+                        'task_object_id', 'sequence'
+                    ).annotate(
+                        min_pk=Min('pk')
+                    ).values_list('min_pk', flat=True)
+
+                    lower_approvals = ERPSignatoryApproval.objects.filter(pk__in=lower_approval_ids)
+                else:
+                    lower_approvals = ERPSignatoryApproval.objects.none()
 
                 queryset = (employee_approvals | lower_approvals).distinct()
             else:
@@ -142,10 +156,13 @@ class ERPSignatoryApprovalUtils:
             
             queryset = queryset.select_related(
                 'layer', 'action_by', 'layer__engine'
-            ).prefetch_related('role_approvers').order_by('-created_at')
-            
-            serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)
-            return serializer.data
+            ).prefetch_related('role_approvers').order_by('-pk','-created_at')
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = ERPSignatoryApprovalListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except Exception:
             raise
 
@@ -156,7 +173,7 @@ class ERPSignatoryApprovalUtils:
                 'layer', 'layer__engine', 'action_by'
             ).prefetch_related('role_approvers').get(pk=pk)
             
-            serializer = ERPSignatoryApprovalDetailsSerializer(approval)
+            serializer = ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request})
             return serializer.data
         except ERPSignatoryApproval.DoesNotExist:
             raise ValidationError(f"{MODEL_NAME} with key: {pk} not found.")
@@ -211,7 +228,7 @@ class ERPSignatoryApprovalUtils:
                 changes={'status': {'old': previous_status, 'new': 'Approved'}}
             )
             
-            return True, "Approved successfully.", ERPSignatoryApprovalDetailsSerializer(approval).data
+            return True, "Approved successfully.", ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request}).data
         except ValidationError:
             raise
         except Exception:
@@ -234,7 +251,7 @@ class ERPSignatoryApprovalUtils:
                 changes={'status': {'old': previous_status, 'new': 'Rejected'}}
             )
             
-            return True, "Rejected successfully.", ERPSignatoryApprovalDetailsSerializer(approval).data
+            return True, "Rejected successfully.", ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request}).data
         except ValidationError:
             raise
         except Exception:
@@ -263,7 +280,7 @@ class ERPSignatoryApprovalUtils:
                 changes={'status': {'old': 'Pending', 'new': 'Approved (Override)'}}
             )
             
-            return True, "Override approved successfully.", ERPSignatoryApprovalDetailsSerializer(approval).data
+            return True, "Override approved successfully.", ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request}).data
         except ValidationError:
             raise
         except ContentType.DoesNotExist:
@@ -293,7 +310,7 @@ class ERPSignatoryApprovalUtils:
                 changes={'status': {'old': 'Pending', 'new': 'Rejected (Override)'}}
             )
             
-            return True, "Override rejected successfully.", ERPSignatoryApprovalDetailsSerializer(approval).data
+            return True, "Override rejected successfully.", ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request}).data
         except ValidationError:
             raise
         except ContentType.DoesNotExist:
@@ -354,15 +371,14 @@ class ERPSignatoryApprovalUtils:
             raise
         except Exception:
             raise
-
-    def can_employee_action(self, approval_pk):
+    
+    @staticmethod
+    def can_employee_action(employee_id,approval_pk):
         """Check if current employee can action an approval"""
         try:
-            employee = self.request.user.employee_id
-            employee = EmployeeModelSnapshot.objects.get(employee_id=employee)
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
             approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
             approval_allowed = approval.can_be_actioned_by(employee)
-            
             return {
                 'can_action': approval_allowed[0],
                 'message':approval_allowed[1]
@@ -395,16 +411,18 @@ class ERPSignatoryApprovalUtils:
             return []
         except Exception:
             raise
-
-    def can_employee_override(self, task_content_type_id, task_object_id):
+    
+    @staticmethod
+    def can_employee_override(employee,task_content_type_id, task_object_id, pk):
         """Check if current employee can override (is last layer signatory)"""
         try:
-            employee = self.request.user.employee_id
             
             last_sequence_number = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
                 task_object_id=task_object_id
-            ).order_by('-sequence').first().sequence
+            ).order_by('-sequence').first()
+
+            last_sequence_number = last_sequence_number.sequence if last_sequence_number else None
 
             last_approvals = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
@@ -416,8 +434,14 @@ class ERPSignatoryApprovalUtils:
                 return {'can_override': False, 'reason': 'No approvals found.'}
             
             can_override = last_approvals.filter(
+                pk=pk,
                 role_approvers__employee_id=employee
             ).exists()
+
+            try:
+                ERPSignatoryApproval.check_override_approve_time(last_approvals.first(),last_approvals.first()._get_engine())
+            except ValidationError:
+                return {'can_override':False,'reason':'Time limit to override exceeded'}
             
             return {
                 'can_override': can_override,
@@ -523,33 +547,68 @@ class ERPSignatoryApprovalUtils:
         except Exception as e:
             logger.error(f"Unexpected error fetching {MODEL_NAME} history: {str(e)}", exc_info=True)
             raise
+    
+    @staticmethod
+    def get_layer_final_status(sequence_approvals) -> str:
+        latest_dt = None
+        latest_status = 'Pending'
+
+        for approval in sequence_approvals:
+            for timestamp_str, data in approval.meta_data.items():
+                if not isinstance(data, dict):
+                    continue
+                try:
+                    dt = datetime.fromisoformat(timestamp_str)
+                    new_status = data.get('layer_new_status')
+                    if new_status and (latest_dt is None or dt > latest_dt):
+                        latest_dt = dt
+                        latest_status = new_status
+                except (ValueError, TypeError):
+                    continue
+
+        return latest_status
 
     @staticmethod
-    def get_signatory_details(obj):
+    def get_signatory_details(request,obj):
         try:
             signatory_details = {}
             content_type = ContentType.objects.get_for_model(obj)
-
-            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('-sequence')
+            employee_id = request.user.employee_id
+            if not employee_id:
+                raise ValidationError("Cannot access signatories using admin as requires permission checking")
+            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('sequence')
+            sequence_approvals_map = {}
+            for approval in approvals:
+                sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
+            
             for approval in approvals:
                 approver = approval.role_approvers.first()
+                layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
+                    sequence_approvals_map[approval.sequence]
+                )
                 result = {
+                    'pk':approval.pk,
+                    'layer_final_status':layer_final_status,
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
+                    'can_approve': ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk),
+                    'can_override':ERPSignatoryApprovalUtils.can_employee_override(employee_id,approval.task_content_type.id,approval.task_object_id,approval.pk),
                     'sequence_approver_informtion':
                     {
-                        'id':approver.employee_id,
-                        'full_name':approver.employee_full_name,
-                        'department_name':approver.employee_department_name,
-                        'designation_title':approver.employee_designation_title,
+                        'id':approver.employee_id if approver else approval.approver_employee_id,
+                        'full_name':approver.employee_full_name if approver else approval.approver_name,
+                        'department_name':approver.employee_department_name if approver else approval.approver_department,
+                        'designation_title':approver.employee_designation_title if approver else approval.approver_designation,
+                        'comments':approval.comments,
+                        'layer_status':approval.status
                     },
                     'action_by_information':
                     {
-                        'full_name':approval.action_by.employee_full_name,
-                        'id':approval.action_by.employee_id,
-                        'department_name':approval.action_by.employee_department_name,
-                        'designation_title':approval.action_by.employee_designation_title
+                        'full_name':approval.action_by.employee_full_name if approval.action_by else approval.action_by_name,
+                        'id':approval.action_by.employee_id if approval.action_by else approval.action_by_employee_id,
+                        'department_name':approval.action_by.employee_department_name if approval.action_by else approval.action_by_department,
+                        'designation_title':approval.action_by.employee_designation_title if approval.action_by else approval.action_by_designation
                     } if approval.action_by else {},
                     'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
                     'extra_informations':
@@ -582,9 +641,6 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             JournalEntryUtils.post_approval_logic(task_object_id)
-
-        #notify user
-        # notification_to_user_method()
     
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -611,3 +667,17 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             return JournalEntryUtils.get_status_of_journal_entry(task_object_id)
+
+    @staticmethod
+    def get_content_type_list_details(task_content_type: ContentType,task_object_id):
+        
+        if task_content_type.model == JOURNAL_ENTRY:
+            from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+            return JournalEntryUtils.get_list_information_of_journal_entry(task_object_id)
+
+    @staticmethod
+    def get_content_type_details(request,task_content_type: ContentType,task_object_id):
+        
+        if task_content_type.model == JOURNAL_ENTRY:
+            from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+            return JournalEntryUtils.get_detail_information_of_journal_entry(request,task_object_id)

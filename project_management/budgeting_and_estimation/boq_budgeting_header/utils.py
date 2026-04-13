@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializers.boq_budgeting_header_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -17,11 +18,19 @@ from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.pagination_utils import Pagination
+from ...models import Project
+from ...serializers.project_serializers import ProjectListSerializer
+from ...boq_management.models import BOQHeader,BOQHeaderLineItem
+from ...boq_management.serializers.boq_header_serializer import BOQHeaderListSerializer
+from ...boq_management.serializers.boq_header_lineitem_serializer import BOQHeaderLineItemsListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
 
-NOTIFICATION_LINK_DICT = {}
+NOTIFICATION_LINK_DICT = {
+    'BOQ Budget Version': 'project-management/budget-management/budget-items/{id}?company_id={company_id}'
+}
 
 class BOQBudgetingHeaderUtils:
     """Utils for BOQ Budgeting Header operations"""
@@ -44,7 +53,7 @@ class BOQBudgetingHeaderUtils:
     def _get_user_company(self):
         """Get the user's company from request"""
         try:
-            company = self.user_access_service_utils.get_user_company[0]
+            company = self.user_access_service_utils.get_user_company()[0]
             if not company:
                 raise ValidationError("User company not found.")
             return company
@@ -52,22 +61,73 @@ class BOQBudgetingHeaderUtils:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
+
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project_code')
+            boq_header_pk = self.request.query_params.get('boq_header_pk')
+
+            if company_id:
+                informations['projects'] = self._get_projects(company_id)
+                if project_code:
+                    informations['boq_headers'] = self._get_boq_headers(project_code)
+                if boq_header_pk:
+                    informations['boq_header_items'] = self._get_boq_header_items(boq_header_pk)
+            informations['status'] = [label for value, label in BOQBudgetingHeader.BOQ_BUDGETING_STATUS_CHOICES]
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from BOQ Budgeting Header Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            projects = Project.objects.filter(project_type__company__id=company_id)
+            return ProjectListSerializer(projects,many=True).data
+        except Exception as e:
+            logger.error(f"Error getting projects from BOQ Budgeting Header Utils: {str(e)}",exc_info=True)
+            raise
+    
+    def _get_boq_headers(self,project_code):
+        try:
+            boq_headers = BOQHeader.objects.filter(project__project_code=project_code)
+            return BOQHeaderListSerializer(boq_headers,many=True).data
+        except Exception as e:
+            raise
+    
+    def _get_boq_header_items(self,boq_header_pk):
+        try:
+            boq_header_items = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk)
+            return BOQHeaderLineItemsListSerializer(boq_header_items,many=True).data
+        except Exception as e:
+            raise
     
     def fetch_boq_budgeting_headers(self, boq_header_code = None,project_code=None, filters=None):
         """Fetch boq headers with optional filters"""
         try:
-            queryset = BOQBudgetingHeader.objects.select_related('boq_header','boq_header__project','created_by').all()
-            company = self._get_user_company()
-            queryset = queryset.filter(boq_header__project__project_type__company=company)
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+
+            queryset = BOQBudgetingHeader.objects.select_related('boq_header_line__boq_header','boq_header_line__boq_header__project','created_by').all()
+            queryset = queryset.filter(boq_header_line__boq_header__project__project_type__company__id=company_id)
             if boq_header_code:
-                queryset = queryset.filter(boq_header__code=boq_header_code)
+                queryset = queryset.filter(boq_header_line__boq_header__code=boq_header_code)
             if project_code:
-                queryset = queryset.filter(boq_header__project__project_code=project_code)
+                queryset = queryset.filter(boq_header_line__boq_header__project__project_code=project_code)
                  
             # Apply additional filters
             if filters:
                 if filters.get('status'):
-                    queryset = queryset.filter(status=filters['status'])
+                    queryset = queryset.filter(status=filters['status'].lower())
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(
@@ -75,8 +135,11 @@ class BOQBudgetingHeaderUtils:
                     )
             
             queryset = queryset.order_by('created_at')
-            serializer = BOQBudgetingHeaderListSerializer(queryset, many=True)
-            return serializer.data
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = BOQBudgetingHeaderListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except Exception:
             raise
 
@@ -84,10 +147,10 @@ class BOQBudgetingHeaderUtils:
         """Get detailed information about a boq budgeting header"""
         try:
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related(
-                'boq_header','created_by','boq_header__project'
+                'boq_header_line__boq_header','created_by','boq_header_line__boq_header__project'
             ).get(pk=pk)
             
-            serializer = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header)
+            serializer = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request})
             return serializer.data
         except BOQBudgetingHeader.DoesNotExist:
             raise ValidationError(f"BOQ Budgeting Header with ID {pk} not found.")
@@ -98,6 +161,8 @@ class BOQBudgetingHeaderUtils:
     def create_boq_budgeting_header(self, payload):
         """Create a new boq budgeting header"""
         try:
+
+            payload['created_by'] = self.request.user
             serializer = BOQBudgetingHeaderCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -110,7 +175,7 @@ class BOQBudgetingHeaderUtils:
                 instance=instance
             )
             
-            return BOQBudgetingHeaderDetailSerializer(instance).data
+            return BOQBudgetingHeaderDetailSerializer(instance,context={'request':self.request}).data
         except ValidationError:
             raise
         except Exception:
@@ -121,7 +186,7 @@ class BOQBudgetingHeaderUtils:
         from ..models import BOQBudgetVersion
         from snapshot.models import EmployeeModelSnapshot
         try:
-            existing_boq_budgeting_headers = BOQBudgetingHeader.objects.filter(boq_header=instance.boq_header,status='draft').exclude(pk=instance.pk)
+            existing_boq_budgeting_headers = BOQBudgetingHeader.objects.filter(boq_header_line=instance.boq_header_line,status='draft').exclude(pk=instance.pk)
             if existing_boq_budgeting_headers.exists():
                 raise ValidationError("BOQ Budgeting Header already exists with Draft status")
             BOQBudgetVersion.objects.create(
@@ -136,14 +201,14 @@ class BOQBudgetingHeaderUtils:
     def update_boq_budgeting_header(self, boq_budgeting_header, payload):
         """Update an existing boq budgeting header"""
         try:
-            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             
             serializer = BOQBudgetingHeaderUpdateSerializer(boq_budgeting_header, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
             
             # Log audit action
-            changed_data = BOQBudgetingHeaderDetailSerializer(instance).data
+            changed_data = BOQBudgetingHeaderDetailSerializer(instance,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -152,7 +217,7 @@ class BOQBudgetingHeaderUtils:
                 changes=changes
             )
             
-            return True, "BOQ Budgeting Header updated successfully.", BOQBudgetingHeaderDetailSerializer(instance).data
+            return True, "BOQ Budgeting Header updated successfully.", BOQBudgetingHeaderDetailSerializer(instance,context={'request':self.request}).data
         except ValidationError:
             raise
         except Exception:
@@ -172,7 +237,7 @@ class BOQBudgetingHeaderUtils:
                 return False,"BOQ Budgeting Header has no line items",returned_data 
             
             model = SystemManager._get_content_type("BOQBudgetVersion")
-            signatory_engine_pk = ERPSignatoryEngine.objects.get(company=boq_budgeting_header_version.budget_header.boq_header.project.project_type.company,task_content_type=model).pk
+            signatory_engine_pk = ERPSignatoryEngine.objects.get(company=boq_budgeting_header_version.budget_header.boq_header_line.boq_header.project.project_type.company,task_content_type=model).pk
             payload = {
                 "signatory_engine_id":signatory_engine_pk,
                 "task_object_id":boq_budgeting_header_version.pk,
@@ -221,36 +286,49 @@ class BOQBudgetingHeaderUtils:
             raise
 
     @transaction.atomic
-    def resubmit_for_approval(self,latest_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
+    def resubmit_for_approval(self,previous_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
         """Request for new approval after entire workfloq has been approved/rejected"""
-        from snapshot.models import EmployeeModelSnapshot
         try:
-            laterst_version_number = latest_version.version_no
-            latest_version.version_status = 'revised'
-            latest_version.save()
-            user = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.username)
-            created_boq_version = BOQBudgetVersion.objects.create(
-                                budget_header = boq_budgeting_header,
-                                version_no = laterst_version_number+1,
-                                version_status='draft',
-                                created_by=user
-                            )
-            created_boq_version.version_status = 'submitted'
-            created_boq_version.save()
-            previous_line_items = BOQBudgetingLine.objects.filter(boq_budgeting_header=boq_budgeting_header,version_id=latest_version)
-            for item in previous_line_items:
-                BOQBudgetingLine.objects.create(
-                    boq_budgeting_header = boq_budgeting_header,
-                    version_id = created_boq_version,
-                    boq_item = item.boq_item,
-                    planned_quantity = item.planned_quantity,
-                    unit = item.unit,
-                    planned_rate = item.planned_rate,
-                    planned_cost = item.planned_cost,
-                    consumption = item.consumption,
-                )
+            previous_version.version_status = 'revised'
+            previous_version.save()
 
-            return self.submit_for_approval(created_boq_version)
+            latest_version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header,version_no=previous_version.version_no+1).first()
+            
+            returned_data = {}
+            boq_budgeting_header_line_items_count = BOQBudgetingLine.objects.filter(
+                    boq_budgeting_header=latest_version.budget_header,
+                    version_id=latest_version
+                ).count()
+            if boq_budgeting_header_line_items_count == 0:
+                return False,"BOQ Budgeting Header has no line items",returned_data 
+            latest_version.version_status = 'submitted'
+            latest_version.save()
+
+            content_type = ContentType.objects.get_for_model(previous_version)
+            boq_budgeting_version_approvals = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=previous_version.pk).order_by('sequence')
+            for signatory_approval in boq_budgeting_version_approvals:
+                    signatory_approval.task_object_id = latest_version.pk
+                    signatory_approval.status = 'Pending'
+                    signatory_approval.action_at = None
+                    signatory_approval.action_by = None
+                    signatory_approval.comments = ''
+                    signatory_approval.save()
+
+            if not BOQBudgetVersion.objects.filter(budget_header=latest_version.budget_header).count() > 1:
+                latest_version.budget_header.status = 'submitted'
+                latest_version.budget_header.save()
+
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approval Required for {model_name}."
+            description = f"{model_name} requires approval."
+            ERPSignatoryApproval.notify_current_layer(latest_version,title,description,model_name)
+
+            returned_data = {
+                "boq_budgeting_header_id": latest_version.pk,
+                "boq_budgeting_version_number": latest_version.version_no,
+                "approval_status": ERPSignatoryApproval.get_task_status(latest_version)
+            }
+            return True, "BOQ Budgeting Header submitted for approval", returned_data 
             
         except ValidationError:
             raise
@@ -278,12 +356,8 @@ class BOQBudgetingHeaderUtils:
             boq_budget_version.save()
 
             boq_budget_header = boq_budget_version.budget_header
-
-            if BOQBudgetVersion.objects.filter(budget_header=boq_budget_header).count() > 1:
-                pass
-            else:
-                boq_budget_header.status = 'approved'
-                boq_budget_header.save()
+            boq_budget_header.status = 'approved'
+            boq_budget_header.save()
 
             #notify created by
             created_by = boq_budget_version.created_by
@@ -291,8 +365,21 @@ class BOQBudgetingHeaderUtils:
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Approved for {model_name}."
             description = f"{model_name} has been Approved."
-            link = NOTIFICATION_LINK_DICT
+
+            path_template = NOTIFICATION_LINK_DICT.get(model_name)
+            if not path_template:
+                raise ValidationError("Notification link not created")
+
             api_endpoint = 'sync_provider/send-notification/'
+            company_id = CompanyModelSnapShot.objects.get(reference_id=created_by.company_reference_id).id
+            format_data = {
+                "id": boq_budget_header.pk,
+                "company_id": company_id
+            }
+            try:
+                link = path_template.format(**format_data)
+            except KeyError as e:
+                raise ValidationError(f"Missing key in URL template: {e}")
             payload = {
                 'employee_id':created_by.employee_id,
                 'company_id':created_by.company_reference_id,
@@ -321,11 +408,35 @@ class BOQBudgetingHeaderUtils:
             boq_budget_version.save()
 
             boq_budget_header = boq_budget_version.budget_header
-            if BOQBudgetVersion.objects.filter(budget_header=boq_budget_header).count() > 1:
-                pass
-            else:
-                boq_budget_header.status = 'rejected'
-                boq_budget_header.save()
+            boq_budget_header.status = 'rejected'
+            boq_budget_header.save()
+
+            max_version_no = BOQBudgetVersion.objects.filter(
+                budget_header=boq_budget_header
+            ).order_by('-version_no').values_list('version_no', flat=True).first() or 0
+
+            new_version = BOQBudgetVersion.objects.create(
+                budget_header=boq_budget_header,
+                version_no=max_version_no + 1,
+                version_status='draft',
+                created_by=boq_budget_version.created_by,
+            )
+            previous_line_items = BOQBudgetingLine.objects.filter(
+                boq_budgeting_header=boq_budget_header,
+                version_id=boq_budget_version
+            )
+            for line in previous_line_items:
+                BOQBudgetingLine.objects.create(
+                    boq_budgeting_header=boq_budget_header,
+                    version_id=new_version,
+                    boq_item=line.boq_item,
+                    planned_quantity=line.planned_quantity,
+                    unit=line.unit,
+                    planned_rate=line.planned_rate,
+                    planned_cost=line.planned_cost,
+                    consumption=line.consumption,
+                    boq_item_type=line.boq_item_type,
+                )
 
             #notify created by
             created_by = boq_budget_version.created_by
@@ -333,8 +444,22 @@ class BOQBudgetingHeaderUtils:
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approval Rejected for {model_name}."
             description = f"{model_name} has been Rejected. You can resubmit after adjustments"
-            link = NOTIFICATION_LINK_DICT
+            
+            path_template = NOTIFICATION_LINK_DICT.get(model_name)
+            if not path_template:
+                raise ValidationError("Notification link not created")
+            
+            
             api_endpoint = 'sync_provider/send-notification/'
+            company_id = CompanyModelSnapShot.objects.get(reference_id=created_by.company_reference_id).id
+            format_data = {
+                "id": boq_budget_header.pk,
+                "company_id": company_id
+            }
+            try:
+                link = path_template.format(**format_data)
+            except KeyError as e:
+                raise ValidationError(f"Missing key in URL template: {e}")
             payload = {
                 'employee_id':created_by.employee_id,
                 'company_id':created_by.company_reference_id,
@@ -377,10 +502,10 @@ class BOQBudgetingHeaderUtils:
             if boq_budgeting_header.status == 'deleted':
                 raise BOQBudgetingHeader.DoesNotExist
 
-            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             boq_budgeting_header.status = 'deleted'
             boq_budgeting_header.save()
-            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -399,14 +524,14 @@ class BOQBudgetingHeaderUtils:
             if new_status not in dict(BOQBudgetingHeader.BOQ_BUDGETING_STATUS_CHOICES):
                 return False, f"Invalid status: {new_status}"
             
-            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             old_status = boq_budgeting_header.status
             
             boq_budgeting_header.status = new_status
             boq_budgeting_header.save()
             
             # Log audit action
-            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header).data
+            changed_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -422,7 +547,7 @@ class BOQBudgetingHeaderUtils:
 
     def get_boq_budgeting_header_history(self,pk):
         try:
-            boq_budgeting_header=BOQBudgetingHeader.objects.select_related('boq_header','boq_header__project').get(pk=pk)
+            boq_budgeting_header=BOQBudgetingHeader.objects.select_related('boq_header_line','boq_header_line__boq_header__project').get(pk=pk)
             
             history_queryset = CRUDLog.objects.for_object(boq_budgeting_header).order_by('-timestamp')
 
@@ -497,7 +622,7 @@ class BOQBudgetingHeaderUtils:
             # Build response
             response_data = {
                 "id":boq_budgeting_header.id,
-                "boq_code":boq_budgeting_header.boq_header.code,
+                "boq_code":boq_budgeting_header.boq_header_line.boq_header.code,
                 "title":boq_budgeting_header.title,
                 "status":boq_budgeting_header.status,
                 "created_by":boq_budgeting_header.created_by.employee_full_name,

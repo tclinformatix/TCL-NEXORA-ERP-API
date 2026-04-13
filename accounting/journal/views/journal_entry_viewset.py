@@ -15,7 +15,8 @@ from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,J
 from ..util_funcs.journal_entry_line_utils import JournalEntryLineUtils
 from audit.utils import get_model_class_history
 from django.db import DatabaseError
-
+from datetime import datetime
+from django.utils.timezone import now
 
 import logging
 logger=logging.getLogger(__name__)
@@ -33,14 +34,19 @@ class JournalEntryViewset(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @require_hrm_permission('voucher-management', 'view')
     @action(detail=False,methods=['GET'],url_path='get-next-journal-doc-no',permission_classes=[IsAuthenticated])
     def get_next_journal_doc_no(self,request):
         try:
             journal_pk=request.query_params.get('journal_pk')
             tx_date=request.query_params.get('tx_date')
+
+            if not journal_pk or not tx_date:
+                return Response({'error':'Journal ID and transaction date is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+ 
             journal=Journal.objects.get(pk=journal_pk)
-            get_year=self.journal_entry_utils.extract_year_from_date_string(tx_date)
-            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=get_year)
+            tx_year = datetime.fromisoformat(tx_date).year
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_year)[0]
             return Response(
                 doc_no,status=STATUS.HTTP_200_OK
             )
@@ -56,6 +62,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error getting next doc no with journal {journal},{message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('voucher-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-journal-entries', permission_classes=[IsAuthenticated])
     def fetch_journal_entries(self, request):
         """Fetch journal entries for the user's company (optionally filter by status/journal/date)"""
@@ -67,6 +74,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response({'error': f"Unexpected error occurred while fetching journal entries: {str(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('voucher-management', 'view')
     @action(detail=True, methods=['GET'], url_path='fetch-journal-entry', permission_classes=[IsAuthenticated])
     def fetch_journal_entry(self, request, pk=None):
         """Fetch a journal entry"""
@@ -78,6 +86,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response({'error': f"Unexpected error occurred while fetching journal entry with pk {pk}: {str(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    @require_hrm_permission('voucher-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create-journal-entry', permission_classes=[IsAuthenticated])
     def create_draft_entry(self, request):
         """Create a DRAFT journal entry (header only)"""
@@ -111,7 +120,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             period = self.journal_entry_utils._find_period_for_date(company, tx_date, require_open=True)
 
             # Generate the doc no
-            doc_no=JournalSequence.next_doc_no(journal=journal,tx_year=self.journal_entry_utils._get_year_from_payload_date(date_value=tx_date))
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_date.year)[0]
             
             # TODO: HANDLE AUTO ASSIGNING OF COA ENTITY TO ENTRIES
             if accounting_config.coa_type=='SINGLE':
@@ -151,8 +160,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
             
             created_instance = self.journal_entry_utils.create_draft_entry(doc_no=doc_no,header_payload=header_payload,user_data=user_data)
-            
-            return Response(created_instance, status=STATUS.HTTP_201_CREATED)
+            return Response({'id':created_instance.get('id')}, status=STATUS.HTTP_201_CREATED)
         
         except ValidationError as e:
             message = flatten_error(e)
@@ -165,7 +173,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response({'error': f"Unexpected error occurred while creating journal entry,{message}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    
+    @require_hrm_permission('voucher-management', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-journal-entry', permission_classes=[IsAuthenticated])
     def update_journal_entry(self, request, pk):
         """Update a journal entry if it's in DRAFT status."""
@@ -206,6 +214,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='fetch-journal-entry-history',permission_classes=[IsAuthenticated])
     def fetch_journal_entry_history(self,request,pk):
         try:
@@ -232,6 +241,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='fetch-journal-entry-model-history',permission_classes=[IsAuthenticated])
     def fetch_journal_entry_model_history(self,request):
         try:
@@ -251,9 +261,25 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @require_hrm_permission('voucher-management', 'export')
+    @action(detail=True,methods=['GET'],url_path='export-journal-entry',permission_classes=[IsAuthenticated])
+    def export_journl_entry(self,request,pk=None):
+        try:
+            return self.journal_entry_utils.export_journal_entry(pk)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in exporting journal entry: {str(e)}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     # ########## Journal Lines #########
     
+    # TODO: Add separate permission for journal lines instead of same voucher-management
+
+    @require_hrm_permission('voucher-management', 'view')
     @action(detail=True,methods=['GET'],url_path='fetch-journal-lines',permission_classes=[IsAuthenticated])
     def fetch_journal_lines(self,request,pk):
         try:
@@ -281,6 +307,8 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    # TODO: Bulk upload journl line templates
+    @require_hrm_permission('voucher-management', 'restricted')
     @action(detail=False,methods=['GET'],url_path='download-journal-line-template',permission_classes=[IsAuthenticated])
     def download_journal_line_template(self,request):
         try:
@@ -304,6 +332,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Unexpected error occured while downloading journal entry line bulk upload template: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'restricted')
     @action(detail=False,methods=['POST'],url_path='bulk-upload-journal-line',permission_classes=[IsAuthenticated])
     def bulk_upload_jounral_line(self,request):
         try:
@@ -325,6 +354,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Unexpected error occured while bulk uploading journal lines: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'create')
     @action(detail=False, methods=['POST'], url_path='add-journal-line', permission_classes=[IsAuthenticated])
     def add_journal_line(self,request):
         try:
@@ -358,6 +388,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Unexpected error occured while adding lines to journal: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('voucher-management', 'update')
     @action(detail=True, methods=['PATCH'], url_path='update-journal-line', permission_classes=[IsAuthenticated])
     def update_journal_line(self, request, pk):
         """Update a journal line if the parent journal entry is in DRAFT status."""
@@ -394,6 +425,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('voucher-management', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-journal-line', permission_classes=[IsAuthenticated])
     def delete_journal_line(self, request, pk):
         """Delete a journal line if the parent journal entry is in DRAFT status."""
@@ -430,6 +462,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('voucher-management', 'submit')
     @action(detail=True,methods=['POST'],url_path='submit-journal-entry',permission_classes=[IsAuthenticated])
     def submit_journal(self,request,pk):
         try:
@@ -454,6 +487,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'resubmit')
     @action(detail=True,methods=['GET'],url_path='can-resubmit-journal-entry',permission_classes=[IsAuthenticated])
     def can_resubmit_journal(self,request,pk):
         try:
@@ -478,6 +512,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error varifying if journal entry can be resubmitted. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'resubmit')
     @action(detail=True,methods=['POST'],url_path='resubmit-journal-entry',permission_classes=[IsAuthenticated])
     def resubmit_journal(self,request,pk):
         try:
@@ -502,6 +537,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error resubmitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'update')
     @action(detail=True,methods=['PATCH'],url_path='reverse-journal-entry',permission_classes=[IsAuthenticated])
     def reverse_journal_entry(self,request,pk):
         try:
@@ -531,6 +567,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error reversing journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('voucher-management', 'update')
     @action(detail=True,methods=['PATCH'],url_path='archive-journal-entry',permission_classes=[IsAuthenticated])
     def archive_journal_entry(self,request,pk):
         try:
@@ -560,6 +597,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error archiving journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='fetch-journal-line-history',permission_classes=[IsAuthenticated])
     def fetch_journal_line_history(self,request,pk):
         try:
@@ -586,6 +624,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('voucher-management', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='fetch-journal-line-model-history',permission_classes=[IsAuthenticated])
     def fetch_journal_line_model_history(self,request):
         try:

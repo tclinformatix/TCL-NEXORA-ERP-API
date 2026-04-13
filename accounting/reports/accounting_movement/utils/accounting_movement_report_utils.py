@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from ....models import Account
 from django.utils import timezone
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch, mm, cm
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
@@ -79,7 +79,7 @@ class AccountingMovementReportUtils:
         ]]
         
         # Calculate widths (A4 width - margins = ~535 points)
-        col_widths = [80, 375, 80]  # Adjust based on your needs
+        col_widths = [80, 622, 80]  # Adjust based on your needs
         
         header_table = Table(header_data, colWidths=col_widths)
         header_table.setStyle(TableStyle([
@@ -214,7 +214,7 @@ class AccountingMovementReportUtils:
 
         # Column widths
         last_row_index = len(table_data) - 1
-        col_widths = [70, 150, 80, 70, 70, 80]
+        col_widths = [90, 280, 100, 100, 100, 92]
         
         table = Table(table_data, colWidths=col_widths, repeatRows=1)
         
@@ -286,7 +286,7 @@ class AccountingMovementReportUtils:
         file_name = f"{company_name}_AccCode:{acc_code}_Accounting_Movement_Report_{time}"
         doc = SimpleDocTemplate(
             buffer,
-            pagesize=A4,
+            pagesize=landscape(A4),
             rightMargin=30,
             leftMargin=30,
             topMargin=30,

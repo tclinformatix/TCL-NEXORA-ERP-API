@@ -7,7 +7,7 @@ from ..models import (
     Asset, AssetCategory, AssetSubCategory, AssetFieldRequirement,
     AssetAssignment, AssetStatus,
 )
-from ..serializers import (
+from ..serializer import (
     AssetSerializer, AssetListSerializer,
     AssetAssignmentSerializer,
 )

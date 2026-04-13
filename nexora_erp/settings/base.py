@@ -100,8 +100,13 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = 'nexora_erp.urls'
 
-CORS_ALLOW_ALL_ORIGINS = True
 CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Custom-Header"]
+
+CORS_ALLOWED_ORIGINS = [
+    'http://localhost:3000',   
+    'http://localhost:4000',
+    'http://127.0.0.1:3000',
+]
 
 # CORS Configuration
 CORS_ALLOW_CREDENTIALS = True

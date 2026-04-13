@@ -6,7 +6,7 @@ from django.db.models import Sum
 
 from audit.mixins import AuditLogMixin
 from ..models import Asset, AssetFuelLog, AssetWorkLog
-from ..serializers import AssetFuelLogSerializer, AssetFuelLogListSerializer
+from ..serializer import AssetFuelLogSerializer, AssetFuelLogListSerializer
 
 from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils

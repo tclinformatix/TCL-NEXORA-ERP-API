@@ -69,9 +69,9 @@ class AccountUtils:
                 raise DRFValidationError("No entity type provided")
             
             data = {}
-            if entity_type in ['LOCATION', 'Location/Branch']:
+            if entity_type in ['LOCATION/BRANCH', 'Location/Branch']:
                 entity = self.user_access_service_utils.get_user_location()[1]
-                data  =  self.get_structured_hierarcy(entity,'LOCATION')
+                data  =  self.get_structured_hierarcy(entity,'LOCATION/BRANCH')
             elif entity_type in ['SISTER_CONCERN', 'Sister Concern']:
                 pass
             elif entity_type in ['PROJECT', 'Project']:
@@ -715,7 +715,7 @@ class AccountUtils:
         try:
             result = []
             for _ in queryset:
-                if entity_type == 'LOCATION':
+                if entity_type == 'LOCATION/BRANCH':
                     result.append({
                         'id':_.id,
                         'name':_.location_name

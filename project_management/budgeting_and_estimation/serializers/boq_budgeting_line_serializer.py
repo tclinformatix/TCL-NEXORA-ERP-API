@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from ..models import BOQBudgetingLine
+from ..models import BOQBudgetingLine,BOQBudgetVersion
 from inventory_management.manage_inventory.serializers import (ItemListSerializer,ItemDetailSerializer,UnitOfMeasureListSerializer)
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 from snapshot.models import EmployeeModelSnapshot
@@ -11,18 +11,35 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
     boq_budgeting_header_title = serializers.CharField(source='boq_budgeting_header.title',read_only=True)
     boq_budgeting_header_version = serializers.CharField(source='version_id.version_no',read_only=True)
     boq_item = serializers.SerializerMethodField()
+    boq_item_sub_category = serializers.SerializerMethodField()
+    boq_item_category = serializers.SerializerMethodField()
 
 
     class Meta:
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version',
-            'boq_item'
+            'boq_item','boq_item_sub_category','boq_item_category','boq_item_type','planned_quantity','planned_rate','planned_cost',
+            'consumption'
         ]
     
     def get_boq_item(self,obj):
         if obj.boq_item:
             return ItemListSerializer(obj.boq_item).data
+        return {}
+    
+    def get_boq_item_sub_category(self,obj):
+        if obj.boq_item:
+            return {'item_sub_category_id':obj.boq_item.sub_category.pk,
+                    'item_sub_category_name':obj.boq_item.sub_category.name
+                    }
+        return {}
+    
+    def get_boq_item_category(self,obj):
+        if obj.boq_item:
+            return {'item_category_id':obj.boq_item.sub_category.category.pk,
+                    'item_category_name':obj.boq_item.sub_category.category.name
+                    }
         return {}
 
 ############################## BOQBudgetingLine Detail Serializer ###############################
@@ -37,7 +54,7 @@ class BOQBudgetingLineDetailSerializer(serializers.ModelSerializer):
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version','boq_item','planned_quantity',
-            'unit','planned_rate','planned_cost','consumption'
+            'unit','planned_rate','planned_cost','consumption','boq_item_type'
         ]
 
     def get_boq_item(self,obj):
@@ -65,7 +82,7 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
         fields = [
             'boq_budgeting_header','version_id','boq_item',
             'planned_quantity','unit','planned_rate','planned_cost',
-            'consumption'
+            'consumption','boq_item_type'
         ]
     
     def validate_boq_budgeting_header(self,value):
@@ -112,13 +129,6 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Planning Cost cannot be negative")
         return value
     
-    def validate_consumption(self,value):
-        if not value:
-            raise serializers.ValidationError("Consumption is required")
-        if value < 0:
-            raise serializers.ValidationError("Consumption cannot be negative")
-        return value
-    
     def validate(self, attrs):
         boq_budgeting_header = attrs.get('boq_budgeting_header')
         version_id = attrs.get('version_id')
@@ -133,8 +143,7 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQBudgetingLine
         fields = [
-            'boq_item','planned_quantity','unit','planned_rate','planned_cost',
-            'consumption'
+            'boq_item','planned_quantity','unit','planned_rate','planned_cost','version_id'
         ]
     
     def validate_boq_item(self,value):
@@ -168,22 +177,32 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
         if value < 0:
             raise serializers.ValidationError("Planning Cost cannot be negative")
         return value
-    
-    def validate_consumption(self,value):
-        if not value:
-            raise serializers.ValidationError("Consumption is required")
-        if value < 0:
-            raise serializers.ValidationError("Consumption cannot be negative")
-        return value
 
     def validate(self, attrs):
         from django.contrib.contenttypes.models import ContentType
+
+        instance = getattr(self, 'instance', None)
+
+        version = attrs.get('version_id') or (instance.version_id if instance else None)
+        header = instance.boq_budgeting_header if instance else attrs.get('boq_budgeting_header')
+
+        if not version or not header:
+            raise serializers.ValidationError("Header and version are required.")
+
+        latest_version = BOQBudgetVersion.objects.filter(
+            budget_header=header
+        ).order_by('-version_no').first()
+
+        if version.id != latest_version.id:
+            raise serializers.ValidationError(
+                f"Only latest version -({latest_version.version_no}), is editable."
+            )
 
         version_status = self.instance.version_id.version_status
         if version_status == 'draft':
             return attrs
         elif version_status in ['approved','rejected','revised','deleted']:
-            raise serializers.ValidationError(f"Line items cannot be eddited as BOQ Budgeting Version for the BOQ Budgeting Header is in {self.instance.version_id.version_status}.")
+            raise serializers.ValidationError(f"Line items cannot be eddited as BOQ Budgeting Version for the BOQ Budgeting Header is {(self.instance.version_id.version_status).capitalize()}.")
         else:
             #submitted status
             request = self.context.get('request')

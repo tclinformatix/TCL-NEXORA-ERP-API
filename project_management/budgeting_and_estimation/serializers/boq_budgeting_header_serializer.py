@@ -1,14 +1,14 @@
 from rest_framework import serializers
-from ..models import BOQBudgetingHeader
+from ..models import BOQBudgetingHeader, BOQBudgetVersion
 from .boq_budgeting_version_serializer import (BOQBudgetVersionListSerializer,BOQBudgetVersionDetailSerializer)
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 ############################## BOQBudgetingHeader List Serializer ###############################
 class BOQBudgetingHeaderListSerializer(serializers.ModelSerializer):
 
-    boq_header_code = serializers.CharField(source='boq_header.code',read_only=True)
-    boq_header_pk = serializers.CharField(source='boq_header.pk')
-    boq_header_project_code = serializers.CharField(source='boq_header.project.project_code')
+    boq_header_code = serializers.CharField(source='boq_header_line.boq_header.code',read_only=True)
+    boq_header_pk = serializers.CharField(source='boq_header_line.boq_header.pk')
+    boq_header_project_code = serializers.CharField(source='boq_header_line.boq_header.project.project_code')
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     boq_budget_versions = serializers.SerializerMethodField()
 
@@ -27,19 +27,21 @@ class BOQBudgetingHeaderListSerializer(serializers.ModelSerializer):
 ############################## BOQBudgetingHeader Detail Serializer ###############################
 class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
 
-    boq_header_code = serializers.CharField(source='boq_header.code',read_only=True)
-    boq_header_pk = serializers.CharField(source='boq_header.pk')
-    boq_header_project_code = serializers.CharField(source='boq_header.project.project_code')
-    boq_header_project_name = serializers.CharField(source='boq_header.project.project_name',read_only=True)
+    boq_header_code = serializers.CharField(source='boq_header_line.boq_header.code',read_only=True)
+    boq_header_pk = serializers.CharField(source='boq_header_line.boq_header.pk')
+    boq_header_project_code = serializers.CharField(source='boq_header_line.boq_header.project.project_code')
+    boq_header_project_name = serializers.CharField(source='boq_header_line.boq_header.project.project_name',read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     created_by = serializers.SerializerMethodField()
     boq_budget_versions = serializers.SerializerMethodField()
+    boq_budget_latest_version_pk = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingHeader
         fields = [
             'id','title','boq_header_pk','boq_header_code','boq_header_project_code','boq_header_project_name',
-            'status_display','boq_budget_versions','created_at','created_by'
+            'status_display','boq_budget_latest_version_pk','boq_budget_versions','signatory_details','created_at','created_by'
         ]
 
     def get_created_by(self,obj):
@@ -56,13 +58,26 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
             all_versions = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no')
             return BOQBudgetVersionDetailSerializer(all_versions,many=True).data
         return {}
+    
+    def get_boq_budget_latest_version_pk(self,obj):
+        if obj.boq_budget_versions:
+            latest_verion_pk = obj.boq_budget_versions.filter(budget_header=obj).order_by('-version_no').first().pk
+            return latest_verion_pk
+    
+    def get_signatory_details(self, obj):
+        request = self.context.get('request')
+        latest_version = BOQBudgetVersion.objects.filter(budget_header=obj).order_by('-version_no').first()
+        if not latest_version:
+            return {}
+        version_to_use = latest_version.get_approval_version()
+        return ERPSignatoryApprovalUtils.get_signatory_details(request, version_to_use)
         
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQBudgetingHeader
         fields = [
-            'title','boq_header','created_by'
+            'title','boq_header_line','created_by'
         ]
     
     def validate_title(self,value):
@@ -71,10 +86,10 @@ class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Title cannot be empty.")
         return value.strip()
     
-    def validate_boq_header(self,value):
-        """Validate Boq Budgeting Header"""
+    def validate_boq_header_line(self,value):
+        """Validate Boq Budgeting Header line item"""
         if not value:
-            raise serializers.ValidationError("BOQBudgeting Header is required.")
+            raise serializers.ValidationError("BOQBudgeting Header Line is required.")
         return value
     
     def validate_created_by(self,value):

@@ -1,7 +1,7 @@
 from django.db import models
 from snapshot.models import EmployeeModelSnapshot
 from inventory_management.models import Item,UnitOfMeasure
-from project_management.boq_management.models import BOQHeader
+from project_management.boq_management.models import BOQHeaderLineItem
 import uuid
 
 class BOQBudgetingHeader(models.Model):
@@ -15,7 +15,7 @@ class BOQBudgetingHeader(models.Model):
     )
     
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
-    boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT)
+    boq_header_line=models.ForeignKey(BOQHeaderLineItem,null=False,blank=False,on_delete=models.PROTECT)
 
     title = models.CharField(null=False, blank=False, max_length=100)
     
@@ -59,13 +59,47 @@ class BOQBudgetVersion(models.Model):
         verbose_name_plural="BOQ Budget Versions"
     
     def __str__(self):
-        return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header.pk}"
+        return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header_line.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header_line.boq_header.pk}"
 
+    def get_notification_id(self):
+        return self.budget_header.pk
+    
+    def get_approval_version(self):
+        """Return the version that holds active approvals.
+        After rejection a new draft is auto-created, so find the most recent
+        version that actually has approvals rather than assuming version_no - 1."""
+        from django.contrib.contenttypes.models import ContentType
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
 
-# TODO: DO Implement Multiple Signatory Layer Approval Process
+        content_type = ContentType.objects.get_for_model(self)
+
+        # If this version already has approvals, use it directly
+        has_approvals = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(self.pk)
+        ).exists()
+        if has_approvals:
+            return self
+
+        all_versions = BOQBudgetVersion.objects.filter(
+            budget_header=self.budget_header
+        ).order_by('-version_no')
+
+        for version in all_versions:
+            if version.pk == self.pk:
+                continue
+            version_has_approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(version.pk)
+            ).exists()
+            if version_has_approvals:
+                return version
+
+        return self
+
 class BOQBudgetingLine(models.Model):
     
-    BOQ_ITEM_TYPE=(
+    BOQ_ITEM_TYPE=( 
         ('raw_material','Raw Material'),
         ('service','Service'),
         ('overhead','Overhead')
@@ -75,7 +109,7 @@ class BOQBudgetingLine(models.Model):
     boq_budgeting_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.PROTECT,related_name='boq_budgeting_header')
     version_id=models.ForeignKey(BOQBudgetVersion,null=False,blank=False,on_delete=models.PROTECT)
     
-    boq_item_type=models.CharField(null=True,blank=True,max_length=20) #it should be mandatory in frontend
+    boq_item_type=models.CharField(null=True,blank=True,max_length=20,choices=BOQ_ITEM_TYPE) #it should be mandatory in frontend
     boq_item=models.ForeignKey(Item,null=False,blank=False,on_delete=models.PROTECT)
     planned_quantity=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
     unit=models.ForeignKey(UnitOfMeasure,null=False,on_delete=models.PROTECT)

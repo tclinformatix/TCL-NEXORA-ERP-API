@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializers.boq_budgeting_line_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -10,6 +11,16 @@ from django.db import DatabaseError
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.pagination_utils import Pagination
+from collections import defaultdict
+from decimal import Decimal
+from inventory_management.models import Item,UnitOfMeasure,ItemCategory,ItemSubCategory
+from inventory_management.manage_inventory.serializers import ItemCategoryListSerializer,ItemSubCategoryListSerializer
+from system_manager.utils.system_manager_utils import SystemManager
+from ...models import Project
+from ...boq_management.models import BOQHeader,BOQHeaderLineItem
+from ..models import BOQBudgetingHeader
+from django.db.models import Sum
 import logging
 logger = logging.getLogger(__name__)
 
@@ -30,7 +41,143 @@ class BOQBudgetingLineUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+    
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            company_id = self.request.query_params.get('company_id')
+            item_category_pk = self.request.query_params.get('item_category_pk')
+            item_subcategory_pk = self.request.query_params.get('item_subcategory_pk')
 
+            project_code = self.request.query_params.get('project_code')
+            boq_header_pk = self.request.query_params.get('boq_header_pk')
+            boq_header_line_item_pk = self.request.query_params.get('boq_header_line_item_pk')
+            boq_budgeting_header_pk = self.request.query_params.get('boq_budgeting_header_pk')
+
+            informations['boq_item_types'] = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
+            
+            if company_id:
+                informations['item_category'] = self._get_item_category(company_id)
+                informations['projects'] = self._get_projects(company_id)
+                informations['units'] = self._get_unit(company_id)
+
+                if item_category_pk:
+                    informations['item_sub_category'] = self._get_item_sub_category(company_id,item_category_pk)
+                    if item_subcategory_pk:
+                        informations['items'] = self._get_item(company_id,item_subcategory_pk)
+
+                if project_code:
+                    informations['boq_headers'] = self._get_boq_headers(company_id,project_code)
+                    if boq_header_pk:
+                        informations['boq_header_line_items'] = self._get_boq_header_lines(boq_header_pk)
+                        if boq_header_line_item_pk:
+                            informations['boq_budgeting_headers'] = self._get_boq_budgeting_header(boq_header_line_item_pk)
+                            if boq_budgeting_header_pk:
+                                informations['boq_budgeting_versions'] = self._get_boq_budgeting_versions(boq_budgeting_header_pk)
+
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from BOQ Budgeting Line Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_boq_budgeting_versions(self,boq_budgeting_header_pk):
+        try:
+            data = []
+            boq_budgeting_versions = BOQBudgetVersion.objects.filter(budget_header__pk=boq_budgeting_header_pk).order_by('-version_no')
+            for item in boq_budgeting_versions:
+                data.append({
+                    'boq_budget_version_pk':item.pk,
+                    'version_no':item.version_no
+                })
+            return data
+        except Exception:
+            raise
+    
+    def _get_boq_budgeting_header(self,boq_header_line_item_pk):
+        try:
+            data = []
+            boq_header_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_header_line_item_pk).order_by('-created_at')
+            for item in boq_header_budgeting_header:
+                data.append({
+                    'boq_budgeting_header_pk':item.pk,
+                    'title':item.title
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_boq_header_lines(self,boq_header_pk):
+        try:
+            data = []
+            boq_header_lines = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk).order_by('-created_at')
+            for item in boq_header_lines:
+                data.append({
+                    'boq_header_line_item_pk':item.pk,
+                    'boq_header_line_item_code':item.code
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            data = []
+            for item in projects:
+                data.append({
+                    'project_code':item.project_code,
+                    'project_name':item.project_name
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_boq_headers(self,company_id,project_code):
+        try:
+            boq_headers = BOQHeader.objects.filter(project__project_type__company__id=company_id,
+                                                   project__project_code=project_code).order_by('-created_at')
+            data = []
+            for item in boq_headers:
+                data.append({
+                    'boq_header_pk':item.pk,
+                    'boq_header_code':item.code,
+                    'title':item.title
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_item_category(self,company_id):
+        try:
+            items_category = ItemCategory.objects.filter(company__id=company_id)
+            return ItemCategoryListSerializer(items_category,many=True).data
+        except Exception:
+            raise
+
+    def _get_item_sub_category(self,company_id,item_category_pk):
+        try:
+            items_subcategory = ItemSubCategory.objects.filter(category__pk=item_category_pk,category__company__id=company_id)
+            return ItemSubCategoryListSerializer(items_subcategory,many=True).data
+        except Exception:
+            raise
+
+    def _get_item(self,company_id,item_sub_category_pk):
+        try:
+            items = Item.objects.filter(company__id=company_id,sub_category__id=item_sub_category_pk)
+            return ItemListSerializer(items,many=True).data
+        except Exception:
+            raise
+    
+    def _get_unit(self,company_id):
+        try:
+            units = UnitOfMeasure.objects.filter(company__id=company_id)
+            return UnitOfMeasureListSerializer(units,many=True).data
+        except Exception:
+            raise
 
     def _get_user_company(self):
         """Get the user's company from request"""
@@ -44,16 +191,193 @@ class BOQBudgetingLineUtils:
         except Exception:
             raise
     
-    def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None):
+    def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None,search=None):
         """Fetch boq budgeting line with optional filters"""
         try:
-            queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','unit').all().order_by('-pk')
+            queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','boq_item__sub_category__category','unit').all().order_by('-pk')
             if boq_budgeting_header:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
             if version_id:
                 queryset = queryset.filter(version_id=version_id)
-            serializer = BOQBudgetingLineListSerializer(queryset, many=True)
-            return serializer.data
+            if search:
+                queryset = queryset.filter(
+                    Q(boq_item_type__icontains=search)|
+                    Q(boq_item__name__icontains = search)|
+                    Q(boq_item__sub_category__name__icontains = search)|
+                    Q(boq_item__sub_category__category__name__icontains = search)
+                    )
+                
+            overall_totals = queryset.aggregate(
+                total_cost=Sum('planned_cost'),
+                total_quantity=Sum('planned_quantity')
+            )
+
+            overall_total_cost = overall_totals['total_cost'] or Decimal('0.00')
+            overall_total_quantity = overall_totals['total_quantity'] or Decimal('0.00')
+            
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = BOQBudgetingLineListSerializer(page, many=True)
+
+            grouped_data = defaultdict(lambda: defaultdict(list))
+            cost_break_down = {}
+            total_cost = Decimal('0.00')
+            total_quantity = Decimal('0.00')
+
+            for obj, item_data in zip(page, serializer.data):
+                item_type = obj.boq_item_type or "unknown"
+                category_name = obj.boq_item.sub_category.category.name
+
+                grouped_data[item_type][category_name].append(item_data)
+
+                if item_type not in cost_break_down:
+                    cost_break_down[item_type] = {
+                        'total_cost': obj.planned_cost,
+                        'total_quantity': obj.planned_quantity
+                    }
+                else:
+                    cost_break_down[item_type]['total_cost'] += obj.planned_cost
+                    cost_break_down[item_type]['total_quantity'] += obj.planned_quantity
+                
+                total_cost += obj.planned_cost
+                total_quantity += obj.planned_quantity
+
+            result = {}
+            for item_type, categories in grouped_data.items():
+                result[item_type] = [
+                    {
+                        category: {
+                            'data': data,
+                            'total_cost': sum(item.get('total_cost', 0) for item in data),
+                            'total_quantity': sum(item.get('total_quantity', 0) for item in data)
+                        }
+                    }
+                    for category, data in categories.items()
+                ]
+
+            final_result = {
+                'item_types': [
+                    {
+                        item_type: result[item_type],
+                        'total_cost': cost_break_down[item_type]['total_cost'],
+                        'total_quantity': cost_break_down[item_type]['total_quantity']
+                    }
+                    for item_type in result
+                ],
+                'page_total': {
+                    'total_cost': total_cost,
+                    'total_quantity': total_quantity
+                },
+                'grand_total': { 
+                    'total_cost': overall_total_cost,
+                    'total_quantity': overall_total_quantity
+                }
+            }
+
+            return paginator.get_paginated_response(final_result)
+            
+        except Exception:
+            raise
+
+    def fetch_company_boq_budgeting_line(self,company_id,filters):
+        """Fetch boq budgeting line with optional filters"""
+        try:
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            user_companies=self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+            queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','boq_item__sub_category__category',
+                'unit').filter(boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__id=company_id).order_by('-pk')
+            
+            if filters.get('project_code'):
+                queryset = queryset.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=filters.get('project_code'))
+            if filters.get('boq_header_pk'):
+                queryset = queryset.filter(boq_budgeting_header__boq_header_line__boq_header__pk=filters.get('boq_header_pk'))
+            if filters.get('boq_header_line_item_pk'):
+                queryset = queryset.filter(boq_budgeting_header__boq_header_line__pk=filters.get('boq_header_line_item_pk'))
+            if filters.get('boq_budgeting_header_id'):
+                queryset = queryset.filter(boq_budgeting_header__id=filters.get('boq_budgeting_header_id'))
+            if filters.get('version_id'):
+                if not filters.get('boq_budgeting_header_id'):
+                    raise ValidationError("To get version specific budget lines, BOQ Budgeting Header is required")
+                queryset = queryset.filter(version_id=filters.get('version_id'),boq_budgeting_header__id=filters.get('boq_budgeting_header_id'))
+            if filters.get('search'):
+                queryset = queryset.filter(
+                    Q(boq_item_type__icontains=filters.get('search'))|
+                    Q(boq_item__name__icontains = filters.get('search'))|
+                    Q(boq_item__sub_category__name__icontains = filters.get('search'))|
+                    Q(boq_item__sub_category__category__name__icontains = filters.get('search'))
+                )
+
+            overall_totals = queryset.aggregate(
+                total_cost=Sum('planned_cost'),
+                total_quantity=Sum('planned_quantity')
+            )
+
+            overall_total_cost = overall_totals['total_cost'] or Decimal('0.00')
+            overall_total_quantity = overall_totals['total_quantity'] or Decimal('0.00')
+            
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = BOQBudgetingLineListSerializer(page, many=True)
+
+            grouped_data = defaultdict(lambda: defaultdict(list))
+            cost_break_down = {}
+            total_cost = Decimal('0.00')
+            total_quantity = Decimal('0.00')
+
+            for obj, item_data in zip(page, serializer.data):
+                item_type = obj.boq_item_type or "unknown"
+                category_name = obj.boq_item.sub_category.category.name
+
+                grouped_data[item_type][category_name].append(item_data)
+
+                if item_type not in cost_break_down:
+                    cost_break_down[item_type] = {
+                        'total_cost': obj.planned_cost,
+                        'total_quantity': obj.planned_quantity
+                    }
+                else:
+                    cost_break_down[item_type]['total_cost'] += obj.planned_cost
+                    cost_break_down[item_type]['total_quantity'] += obj.planned_quantity
+                
+                total_cost += obj.planned_cost
+                total_quantity += obj.planned_quantity
+
+            result = {}
+            for item_type, categories in grouped_data.items():
+                result[item_type] = [
+                    {
+                        category: {
+                            'data': data,
+                            'total_cost': sum(item.get('total_cost', 0) for item in data),
+                            'total_quantity': sum(item.get('total_quantity', 0) for item in data)
+                        }
+                    }
+                    for category, data in categories.items()
+                ]
+
+            final_result = {
+                'item_types': [
+                    {
+                        item_type: result[item_type],
+                        'total_cost': cost_break_down[item_type]['total_cost'],
+                        'total_quantity': cost_break_down[item_type]['total_quantity']
+                    }
+                    for item_type in result
+                ],
+                'page_total': {
+                    'total_cost': total_cost,
+                    'total_quantity': total_quantity
+                },
+                'grand_total': { 
+                    'total_cost': overall_total_cost,
+                    'total_quantity': overall_total_quantity
+                }
+            }
+
+            return paginator.get_paginated_response(final_result)
+            
         except Exception:
             raise
 

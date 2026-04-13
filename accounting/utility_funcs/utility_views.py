@@ -9,6 +9,7 @@ from ..journal.util_funcs.journal_utils import JournalUtils
 from ..journal.util_funcs.journal_entry_utils import JournalEntryUtils
 from ..journal.util_funcs.journal_entry_line_utils import JournalEntryLineUtils
 from system_manager.utils.coa_entity_utils import COAEntityUtils
+from permission_manager.decorators import require_hrm_permission
 
 logger=logging.getLogger(__name__)
 class AccountingUtilityViewset(viewsets.ViewSet):
@@ -37,7 +38,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
     def coa_entity_utils(self):
         return COAEntityUtils(self.request)
     
-    
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False,methods=['GET'],url_path='accounting-configuration/utils',permission_classes=[IsAuthenticated])
     def get_accounting_configuration_utility_informations(self,request):
         try:
@@ -47,7 +48,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching accounting config utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while fetching accounting config utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
-    
+    @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False,methods=['GET'],url_path='account/utils',permission_classes=[IsAuthenticated])
     def get_account_utility_informations(self,request):
         try:
@@ -57,6 +58,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching account utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while fetching account utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_hrm_permission('voucher-type-management', 'view')
     @action(detail=False,methods=['GET'],url_path='journal/utils',permission_classes=[IsAuthenticated])
     def get_journal_utility_informations(self,request):
         try:
@@ -66,6 +68,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching journal utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while fetching journal utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('voucher-management', 'view')
     @action(detail=False,methods=['GET'],url_path='journal-entries/utils',permission_classes=[IsAuthenticated])
     def get_journal_entry_utility_informations(self,request):
         try:
@@ -75,6 +78,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching journal entry utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while fetching journal entry utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('voucher-management', 'view')
     @action(detail=False,methods=['GET'],url_path='journal-lines/utils',permission_classes=[IsAuthenticated])
     def get_journal_lines_utility_informations(self,request):
         try:

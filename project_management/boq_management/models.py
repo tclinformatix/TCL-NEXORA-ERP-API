@@ -1,9 +1,12 @@
 import uuid
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models,transaction
 from .utils import generate_boq_header_code
 from project_management.models import Project, ProjectWorks,WorkBreakdown
 from inventory_management.models import UnitOfMeasure
+from django.utils.timezone import now
+import random
+
 
 class BOQHeader(models.Model):
     """
@@ -89,8 +92,10 @@ class BOQHeaderLineItem(models.Model):
     work_breakdown=models.ForeignKey(WorkBreakdown,null=True,blank=True,on_delete=models.PROTECT)
     reference_to_client_BOQ=models.CharField(null=True,blank=True,max_length=200) # MUST BE MANDATORY In frontend
 
+    code = models.CharField(max_length=1000,unique=True,null=True,blank=True)
     description=models.TextField(null=False,blank=False)
     unit=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT)
+    item_name = models.CharField(max_length=200,null=True,blank=True)
     
     quantity=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
     rate=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
@@ -106,3 +111,28 @@ class BOQHeaderLineItem(models.Model):
     
     def __str__(self):
         return f'''BOQ Header Line Item: BOQ Header Code:{self.boq_header.code if self.boq_header else ''} | Work Breakdown Code: {self.work_breakdown.code if self.work_breakdown else ''} | Work Quantity: {self.quantity} | Rate: {self.rate} | Estimated Cost {self.estimated_cost}'''
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            with transaction.atomic():
+                boq_header = self.boq_header
+                project_code = boq_header.project.project_code
+                prefix = "-".join(project_code.split("-")[:2])
+                date_part = now().strftime("%d%m")
+                last_item = BOQHeaderLineItem.objects.select_for_update().filter(
+                    boq_header=boq_header
+                ).order_by("-code").first()
+
+                if last_item and last_item.code:
+                    try:
+                        last_seq = int(last_item.code.split("-")[-1])
+                        next_seq = last_seq + 1
+                    except:
+                        next_seq = 1
+                else:
+                    next_seq = 1
+                seq_part = str(next_seq).zfill(4)
+                random_part = str(random.randint(1000, 9999))
+                self.code = f"{prefix}-{date_part}-{seq_part}-{random_part}"
+
+        super().save(*args, **kwargs)

@@ -93,6 +93,7 @@ from .views.asset_meter_worklog_views import AssetMeterReadingViewSet,AssetWorkL
 from .views.asset_fuel_log_viewset import AssetFuelLogViewSet
 from .views.asset_maintenance_plan_viewset import AssetMaintenancePlanViewSet
 from .views.asset_posting_viewset import AssetPostingViewSet
+from .utility_views.utility_views import AssetManagementUtilityViewset
 
 app_name='asset_management'
 
@@ -155,6 +156,7 @@ asset_router.register(
     basename="asset-posting"
 )
 
+root_router.register(r'utils',AssetManagementUtilityViewset,basename='utils')
 
 
 

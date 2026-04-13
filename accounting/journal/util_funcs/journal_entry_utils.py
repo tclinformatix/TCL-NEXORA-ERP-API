@@ -29,11 +29,15 @@ from django.utils.timezone import localtime, now
 from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Q
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from ...accounting_movement.utils.account_balance_utils import AccountBalanceUtils
+from ...reports.accounting_movement.utils.accounting_movement_report_journal_entry_utils import AccountingMovementJournalEntryReportUtils
 
 import logging
 logger = logging.getLogger(__name__)
 
-NOTIFICATION_LINK_DICT = {}
+NOTIFICATION_LINK_DICT = {
+    'Voucher': 'accounting/voucher-details/{id}/'
+}
 
 class JournalEntryUtils:
     """Utils for Journal Entry operations"""
@@ -102,7 +106,7 @@ class JournalEntryUtils:
             except CompanyModelSnapShot.DoesNotExist:
                 logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
                 raise
-            journal = Journal.objects.filter(company=company)
+            journal = Journal.objects.filter(company=company).order_by('-created_at')
             return JournalSerializer(journal,many=True).data
         return {}
     
@@ -201,16 +205,6 @@ class JournalEntryUtils:
                 .prefetch_related('lines', 'lines__account'))
         
     def get_next_doc_no_for_journal(self, journal: Journal, tx_year: int) -> str:
-        """
-        Returns the *suggested* next document number for the given journal & year
-        WITHOUT mutating the JournalSequence.
-
-        Logic:
-          - If reset == YEAR and last_reset_year != tx_year => next_no = 1
-          - Else => next_no = current_no + 1
-          - Prefix = journal.sequence_prefix or derived from name
-          - Format = "{prefix}-{tx_year}-{next_no:06d}"
-        """
         # ---- sanity checks ----
         if not isinstance(tx_year, int) or tx_year < 1900 or tx_year > 9999:
             raise ValidationError("Invalid tx_year. Provide a 4-digit year (e.g., 2025).")
@@ -218,33 +212,41 @@ class JournalEntryUtils:
         user_company = self.user_access_service_utils.get_user_company()[0]
         if not user_company:
             raise ValidationError("User company not found.")
-        
+
         if journal.company.id != getattr(user_company, "id", None):
             raise ValidationError("Journal does not belong to the current user's company.")
+
+        # Use sequence_prefix if set, otherwise fall back to first word of journal name
+        first_word_prefix = journal.name.split()[0].upper() if journal.name and journal.name.split() else "JRNL"
+        prefix = journal.sequence_prefix or first_word_prefix
 
         try:
             seq = JournalSequence.objects.select_related('journal').get(journal=journal)
         except JournalSequence.DoesNotExist:
-            prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
             logger.warning(
                 "Sequence missing for journal %s (%s). Suggesting first number without persisting.",
-                journal.id, journal.code or journal.name
+                journal.id, journal.code or journal.name,
             )
-            doc_no=f"{prefix}-{tx_year}-000001"
-            next_no=1
-            return doc_no,next_no
+            next_no = 1
         except Exception as e:
             logger.error("Unable to get next document no for Journal. %s", str(e), exc_info=True)
             raise
-
-        if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
-            next_no = 1
         else:
-            next_no = (seq.current_no or 0) + 1
+            if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
+                next_no = 1
+            else:
+                next_no = (seq.current_no or 0) + 1
 
-        prefix = journal.sequence_prefix or self._derive_prefix(journal.name)
-        doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
-        return doc_no,next_no
+        while True:
+            doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
+            if not JournalEntry.objects.filter(journal=journal, doc_no=doc_no).exists():
+                break
+            if first_word_prefix != prefix:
+                prefix = first_word_prefix 
+            else:
+                next_no += 1               
+
+        return doc_no, next_no
     
     def _update_journal_update_info(self,entry:JournalEntry,user_data:dict):
         try:
@@ -306,16 +308,16 @@ class JournalEntryUtils:
         
         user_companies=self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,company_id)
-        qs = self.get_queryset().filter(company__id=company_id).order_by('-doc_no','-date')
+        qs = self.get_queryset().filter(company__id=company_id).order_by('-created_at','-doc_no','-date')
 
         # Optional Filters
         status_filter = self.request.query_params.get('status','All')
-        journal_id = self.request.query_params.get('journal')
+        journal_id = self.request.query_params.get('journal_id')
         date_start = self.request.query_params.get('start_date')
         date_end = self.request.query_params.get('end_date')
         search = self.request.query_params.get('search')
 
-        if status_filter != 'All':
+        if status_filter.lower() != 'all':
             qs = qs.filter(status=status_filter)
         if journal_id:
             qs = qs.filter(journal_id=journal_id)
@@ -349,7 +351,7 @@ class JournalEntryUtils:
             journal_entry = JournalEntry.objects.get(id=pk)
         except JournalEntry.DoesNotExist:
             raise
-        return JournalEntrySerializer(journal_entry).data
+        return JournalEntrySerializer(journal_entry,context={'request':self.request}).data
     
     @transaction.atomic
     def create_draft_entry(self,header_payload:dict,doc_no:str,user_data:dict):
@@ -379,7 +381,7 @@ class JournalEntryUtils:
         # audit
         self.audit_logger.log_action(request=self.request, action='CREATE', instance=entry)
         
-        return JournalEntrySerializer(entry).data
+        return JournalEntrySerializer(entry,context={'request':self.request}).data
     
     @transaction.atomic
     def update_journal_entry(self, journal_entry: JournalEntry, payload: dict, partial: bool = False):
@@ -452,12 +454,12 @@ class JournalEntryUtils:
     def archive_journal_entry(self,entry:JournalEntry):
         try:
             from ..serializers import JournalEntrySerializer
-            previous_data=JournalEntrySerializer(entry).data
+            previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             # Only draft, submitted entries can be archived.
             if entry.status.lower() in ['draft','submitted','resubmitted']:
                 entry.status='ARCHIVED'
                 entry.save()
-                changed_data=JournalEntrySerializer(entry).data
+                changed_data=JournalEntrySerializer(entry,context={'request':self.request}).data
                 changes=self.audit_logger._get_changes(new_data=changed_data,old_data=previous_data)
                 self.audit_logger.log_action(
                     request=self.request,
@@ -477,13 +479,13 @@ class JournalEntryUtils:
             from ..serializers import JournalEntrySerializer
             if entry.status.lower() != 'posted':
                 return False, f"Only posted journal entries can be reversed"
-            previous_data=JournalEntrySerializer(entry).data
+            previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             data = self.request.data
             reversal_date = data.get('reversal_date')
             reason = data.get('reason','')
 
             self.posting_engine.reverse_entry(entry,reversal_date,reason)
-            changed_data=JournalEntrySerializer(entry).data
+            changed_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             changes=self.audit_logger._get_changes(new_data=changed_data,old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -605,6 +607,21 @@ class JournalEntryUtils:
             logger.error(f"Unexpected error fetching journal entry history: {str(e)}", exc_info=True)
             raise
     
+    def export_journal_entry(self,journal_entry_pk):
+        try:
+            
+            journal_entry = JournalEntry.objects.select_related('company').get(pk=journal_entry_pk)
+            self.request._request.GET = self.request._request.GET.copy()
+            self.request._request.GET['company_reference_id'] = journal_entry.company.reference_id
+            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.reference_id)
+            journal_entry = accounting_balance_utils._get_journal_entry_information(journal_entry)
+            report_generation = AccountingMovementJournalEntryReportUtils(request=self.request,inline_pdf=True)
+            return report_generation._generate_pdf(journal_entry)
+
+        except Exception:
+            raise
+    
+    
     @transaction.atomic
     def fetch_journal_lines(self,entry:JournalEntry):
         try:
@@ -616,6 +633,7 @@ class JournalEntryUtils:
             if get_all_lines_for_journal:
                 data=JournalLineSerializer(get_all_lines_for_journal,many=True).data
                 return data,debit_total,credit_total
+            return {},Decimal('0.00'), Decimal('0.00')
         except Exception:
             raise
     
@@ -683,6 +701,9 @@ class JournalEntryUtils:
             serializer_data['debit'] = payload['debit']
         if 'credit' in payload:
             serializer_data['credit'] = payload['credit']
+        
+        if Decimal(payload['debit']) > Decimal('0.00') and Decimal(payload['credit']) > Decimal('0.00'):
+            raise ValidationError("Cannot entry both debit and credit balance")
         
         # Use serializer for validation and update
         serializer = JournalLineUpdateSerializer(
@@ -826,12 +847,19 @@ class JournalEntryUtils:
                     transaction.set_rollback(True)
                     return False,f"Cannot resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
 
+                journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).order_by('sequence')
+                for signatory_approval in journal_entry_signatories:
+                    signatory_approval.status = 'Pending'
+                    signatory_approval.action_at = None
+                    signatory_approval.action_by = None
+                    signatory_approval.comments = ''
+                    signatory_approval.save()
+
                 content_type = ContentType.objects.get_for_model(entry)
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
                 title = f"Approval Required for {model_name}."
                 description = f"{model_name} requires approval."
-                link = NOTIFICATION_LINK_DICT
-                ERPSignatoryApproval.notify_current_layer(entry,title,description,link)
+                ERPSignatoryApproval.notify_current_layer(entry,title,description,model_name)
                 
                 self.audit_logger.log_action(
                     request=self.request,
@@ -860,33 +888,82 @@ class JournalEntryUtils:
             raise
 
     @staticmethod
+    def get_list_information_of_journal_entry(journal_entry_id):
+        try:
+            information = {}
+            journal_entry = JournalEntry.objects.select_related('journal').get(pk=journal_entry_id)
+            
+            information['journal_doc_no'] = journal_entry.doc_no
+            information['journal_type'] = journal_entry.journal.name
+            information['date'] = journal_entry.date
+
+            return information
+        except ValidationError:
+            raise
+        except JournalEntry.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
+    def get_detail_information_of_journal_entry(request,journal_entry_id):
+        try:
+            from ..serializers import JournalEntryDetailSerializer
+            journal_entry = JournalEntry.objects.select_related('journal').get(pk=journal_entry_id)
+            return JournalEntryDetailSerializer(journal_entry,context={'request':request}).data
+        except ValidationError:
+            raise
+        except JournalEntry.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
     @transaction.atomic
     def post_approval_logic(journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'POSTED'
             journal_entry.save()
-            #notify submited by person.
-            submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
+            # Nofity every one ( submitted by and all signatories )
+            submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-pk').first()
             employee_id = submitted_by.submitted_by_user_id
-            people = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+
+            people_list = []
+            people_list.append(EmployeeModelSnapshot.objects.get(employee_id=employee_id))
+
+            all_approvers = ERPSignatoryApproval.objects.filter(task_object_id=journal_entry_id)
+            for approver in all_approvers:
+                people_list.append(approver.role_approvers.first())
 
             content_type = ContentType.objects.get_for_model(journal_entry)
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Approved for {model_name}."
             description = f"{model_name} has been Approved."
-            link = NOTIFICATION_LINK_DICT
+            path_template = NOTIFICATION_LINK_DICT.get(model_name)
+            if not path_template:
+                raise ValidationError("Notification link not created")
+
             api_endpoint = 'sync_provider/send-notification/'
-            payload = {
-                'employee_id':people.employee_id,
-                'company_id':people.company_reference_id,
-                'link':link,
-                'title':title,
-                'description':description
-            }
-            sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
-            if not sent_notification:
-                raise ValidationError("Notification not sent")
+            for people in people_list:
+                format_data = {
+                    "id": journal_entry_id
+                }
+                try:
+                    link = path_template.format(**format_data)
+                except KeyError as e:
+                    raise ValidationError(f"Missing key in URL template: {e}")
+                payload = {
+                    'employee_id':people.employee_id,
+                    'company_id':people.company_reference_id,
+                    'link':link,
+                    'title':title,
+                    'description':description
+                }
+
+                sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
+                if not sent_notification:
+                    raise ValidationError("Notification not sent")
 
         except ValidationError:
             raise
@@ -904,35 +981,60 @@ class JournalEntryUtils:
             journal_entry.can_resubmit = True
             journal_entry.save()
             content_type = ContentType.objects.get_for_model(journal_entry)
-            journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=journal_entry_id).order_by('sequence')
-            for signatory_approval in journal_entry_signatories:
-                signatory_approval.status = 'Pending'
-                signatory_approval.action_at = None
-                signatory_approval.action_by = None
-                signatory_approval.comments = ''
-                signatory_approval.save()
 
-            #notify submited by person.
-            submitted_by = JournalEntrySubmittedBy.objects.get(journal_entry=journal_entry)
-            employee_id = submitted_by.submitted_by_user_id
-            people = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+            rejected_approval = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=journal_entry_id,
+                status='Rejected'
+            ).order_by('-sequence').first()
 
-            content_type = ContentType.objects.get_for_model(journal_entry)
+            people_list = []
+            submitted_by = JournalEntrySubmittedBy.objects.filter(
+                journal_entry=journal_entry
+            ).order_by('-pk').first()
+
+            if submitted_by:
+                people_list.append(
+                    EmployeeModelSnapshot.objects.get(employee_id=submitted_by.submitted_by_user_id)
+                )
+
+            if rejected_approval:
+                relevant_approvals = ERPSignatoryApproval.objects.filter(
+                    task_content_type=content_type,
+                    task_object_id=journal_entry_id,
+                    sequence__lte=rejected_approval.sequence
+                )
+                for approver in relevant_approvals:
+                    role_approver = approver.role_approvers.first()
+                    if role_approver:
+                        people_list.append(role_approver)
+
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approvals Rejected for {model_name}."
             description = f"{model_name} has been Rejected and reverted back to Draft status."
-            link = NOTIFICATION_LINK_DICT
+            path_template = NOTIFICATION_LINK_DICT.get(model_name)
+            if not path_template:
+                raise ValidationError("Notification link not created")
+
             api_endpoint = 'sync_provider/send-notification/'
-            payload = {
-                'employee_id':people.employee_id,
-                'company_id':people.company_reference_id,
-                'link':link,
-                'title':title,
-                'description':description
-            }
-            sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
-            if not sent_notification:
-                raise ValidationError("Notification not sent")
+            for people in people_list:
+                format_data = {
+                    "id": journal_entry_id
+                }
+                try:
+                    link = path_template.format(**format_data)
+                except KeyError as e:
+                    raise ValidationError(f"Missing key in URL template: {e}")
+                payload = {
+                    'employee_id':people.employee_id,
+                    'company_id':people.company_reference_id,
+                    'link':link,
+                    'title':title,
+                    'description':description
+                }
+                sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
+                if not sent_notification:
+                    raise ValidationError("Notification not sent")
 
         except ValidationError:
             raise

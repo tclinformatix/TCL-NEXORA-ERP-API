@@ -44,7 +44,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
-    #@require_hrm_permission('erp-signatory-engine', 'view')
+    @require_hrm_permission('erp-signatory-engine', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-erp-signatory-engine', permission_classes=[IsAuthenticated])
     def fetch_erp_signatory_engine(self, request):
         """Fetch all erp signatory engine for the user's company with optional filters"""
@@ -65,7 +65,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    #@require_hrm_permission('erp-signatory-engine', 'view')
+    @require_hrm_permission('erp-signatory-engine', 'view')
     @action(detail=True, methods=['GET'], url_path='get-erp-signatory-engine', permission_classes=[IsAuthenticated])
     def get_erp_signatory_engine_detail(self, request, pk):
         """Get detailed information about a specific ERP Signatory Engine"""
@@ -84,7 +84,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    #@require_hrm_permission('erp-signatory-engine', 'create')
+    @require_hrm_permission('erp-signatory-engine', 'create')
     @action(detail=False, methods=['POST'], url_path='create-erp-signatory-engine', permission_classes=[IsAuthenticated])
     def create_erp_signatory_engine(self, request):
         """Create a new ERP Signatory Engine"""
@@ -111,7 +111,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    #@require_hrm_permission('erp-signatory-engine', 'update')
+    @require_hrm_permission('erp-signatory-engine', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-erp-signatory-engine', permission_classes=[IsAuthenticated])
     def update_erp_signatory_engine(self, request, pk):
         """Update an existing erp signatory engine"""
@@ -148,7 +148,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    #@require_hrm_permission('erp-signatory-engine', 'delete')
+    @require_hrm_permission('erp-signatory-engine', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-erp-signatory-engine', permission_classes=[IsAuthenticated])
     def delete_erp_signatory_engine(self, request, pk):
         """Delete a erp signatory engine"""
@@ -185,7 +185,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
             )
 
         
-    #@require_hrm_permission('erp-signatory-engine', 'view')
+    @require_hrm_permission('erp-signatory-engine', 'view')
     @action(detail=True,methods=['GET'],url_path='get-erp-signatory-engine-history', permission_classes=[IsAuthenticated])
     def get_erp_signatory_engine_history(self, request, pk=None):
         try:
@@ -212,7 +212,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    #@require_hrm_permission('erp-signatory-engine', 'view')  
+    @require_hrm_permission('erp-signatory-engine', 'view')  
     @action(detail=False,methods=['GET'],url_path='get-erp-signatory-engine-model-history', permission_classes=[IsAuthenticated])
     def get_erp_signatory_engine_model_history(self,request):
         try:

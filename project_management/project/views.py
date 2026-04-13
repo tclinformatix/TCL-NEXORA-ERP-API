@@ -58,10 +58,10 @@ class ProjectViewSet(viewsets.ViewSet):
             
             data = self.project_utils.fetch_projects(filters)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching projects", exc_info=True)
+        except Exception as e:
+            logger.error(f"Unexpected error while fetching projects, {str(e)}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching projects"},
+                {'error': f"Unexpected error occurred while fetching projects, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -77,10 +77,10 @@ class ProjectViewSet(viewsets.ViewSet):
                 {'error': str(e)},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except Exception:
-            logger.error(f"Error fetching project with code: {pk}", exc_info=True)
+        except Exception as e:
+            logger.error(f"Error fetching project with code: {pk}, {str(e)}", exc_info=True)
             return Response(
-                {'error': f"Error fetching project with code: {pk}"},
+                {'error': f"Error fetching project with code: {pk}, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -104,10 +104,10 @@ class ProjectViewSet(viewsets.ViewSet):
                 {'error': f"Error validating project data. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while creating project", exc_info=True)
+        except Exception as e:
+            logger.error(f"Unexpected error while creating project, {str(e)}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while creating project"},
+                {'error': f"Unexpected error occurred while creating project, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -141,10 +141,10 @@ class ProjectViewSet(viewsets.ViewSet):
                 {'error': f"Error validating project update request. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error updating project with code: {pk}", exc_info=True)
+        except Exception as e:
+            logger.error(f"Error updating project with code: {pk}, {str(e)}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while updating project"},
+                {'error': f"Unexpected error occurred while updating project, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -195,10 +195,10 @@ class ProjectViewSet(viewsets.ViewSet):
                 {'error': str(e)},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except Exception:
-            logger.error(f"Error fetching statistics for project: {pk}", exc_info=True)
+        except Exception as e:
+            logger.error(f"Error fetching statistics for project: {pk}, {str(e)}", exc_info=True)
             return Response(
-                {'error': f"Error fetching project statistics"},
+                {'error': f"Error fetching project statistics, {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         

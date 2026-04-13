@@ -41,27 +41,55 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @require_hrm_permission('budget-items', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def fetch_boq_budgeting_line(self, request):
         """Fetch all boq budgeting lines for boq budgeting header"""
         try:
             boq_budgeting_header_id = request.query_params.get('boq_budgeting_header_id')
             version_id = request.query_params.get('version_id')
+            search = request.query_params.get('search')
             if not boq_budgeting_header_id:
                 return Response({'error':'BOQ Budgeting Header ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
             boq_budgeting_header = BOQBudgetingHeader.objects.get(id=boq_budgeting_header_id)
             version = None
             if version_id:
                 version = BOQBudgetVersion.objects.get(id=version_id)
-            data = self.boq_budgeting_line_utils.fetch_boq_budgeting_line(boq_budgeting_header,version)
+            else:
+                version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header).last()
+            data = self.boq_budgeting_line_utils.fetch_boq_budgeting_line(boq_budgeting_header,version,search)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
+        except Exception as e:
             logger.error("Unexpected error while fetching boq budgeting line", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching boq budgeting line"},
+                {'error': f"Unexpected error occurred while fetching boq budgeting line: {str(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @require_hrm_permission('budget-items', 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-company-boq-budgeting-line', permission_classes=[IsAuthenticated])
+    def fetch_company_boq_budgeting_line(self, request):
+        """Fetch all company specific boq budgeting lines for boq budgeting header"""
+        try:
+            company_id = request.query_params.get('company_id')
+            filters = {
+                'project_code':request.query_params.get('project_code'),
+                'boq_header_pk':request.query_params.get('boq_header_pk'),
+                'boq_header_line_item_pk':request.query_params.get('boq_header_line_item_pk'),
+                'boq_budgeting_header_id':request.query_params.get('boq_budgeting_header_id'),
+                'version_id':request.query_params.get('version_id'),
+                'search':request.query_params.get('search')
+            }
+            data = self.boq_budgeting_line_utils.fetch_company_boq_budgeting_line(company_id,filters)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Unexpected error while fetching company specific boq budgeting line", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching company specific boq budgeting line: {str(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-items', 'view')
     @action(detail=True, methods=['GET'], url_path='get-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_line_detail(self, request, pk):
         """Get detailed information about a specific boq budgeting line"""
@@ -80,6 +108,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-items', 'create')
     @action(detail=False, methods=['POST'], url_path='create-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def create_boq_budgeting_line(self, request):
         """Create a new boq budgeting line"""
@@ -106,6 +135,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('budget-items', 'update')
     @action(detail=True, methods=['GET'], url_path='can-update-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def can_update_boq_budgeting_line(self, request, pk):
         """check if exisiting boq budgeting line can be edited"""
@@ -118,7 +148,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
             
             return Response(
                 {'Can Edit':False},
-                status=STATUS.HTTP_400_BAD_REQUEST
+                status=STATUS.HTTP_200_OK
             )
         except BOQBudgetingLine.DoesNotExist:
             return Response(
@@ -138,6 +168,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-items', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def update_boq_budgeting_line(self, request, pk):
         """Update an existing boq budgeting line """
@@ -172,6 +203,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-items', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def delete_boq_budgeting_line(self, request, pk):
         """Delete a boq budgeting line"""
@@ -202,7 +234,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-        
+    @require_hrm_permission('budget-items', 'audit-view')  
     @action(detail=True,methods=['GET'],url_path='get-boq-budgeting-line-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_line_history(self, request, pk=None):
         try:
@@ -229,6 +261,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('budget-items', 'audit-model-view')
     @action(detail=False,methods=['GET'],url_path='get-boq-budgeting-line-model-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_line_model_history(self,request):
         try:

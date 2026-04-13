@@ -241,7 +241,7 @@ class CompanyAccountingConfig(models.Model):
     ]
     
     COA_ENTITY_TYPE_CHOICES = [
-        ('LOCATION', 'Location/Branch'),
+        ('LOCATION/BRANCH', 'Location/Branch'),
         ('SISTER_CONCERN', 'Sister Concern'),
         ('PROJECT', 'Project'),
         ('DEPARTMENT', 'Department'),
@@ -1037,10 +1037,12 @@ class Journal(models.Model):
     required_fields_values = models.JSONField(default=dict, null=True, blank=True) # Actual values: {"Balance": 4000, "Menu": "opt1", "Menu_Options": "opt2"}
 
     # Numbering
-    sequence_prefix = models.CharField(max_length=10, blank=True, default='GEN')
+    sequence_prefix = models.CharField(max_length=10, blank=True, null=True)
 
     # Currency
     default_currency = models.ForeignKey(Currency, on_delete=models.PROTECT)
+
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         indexes = [
@@ -1162,10 +1164,12 @@ class JournalEntry(models.Model):
 
     # field to track resubmit
     can_resubmit = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
         
     class Meta:
-        verbose_name="Journal Entry"
-        verbose_name_plural="Journal Entries"
+        verbose_name="Voucher"
+        verbose_name_plural="Vouchers"
         
         indexes=[
             models.Index(fields=['company', 'journal', 'date']),
@@ -1275,7 +1279,7 @@ class JournalLine(models.Model):
     # Analysis tags
     cost_center=models.ForeignKey(CostCenter,null=False,blank=False,on_delete=models.PROTECT)
 
-    description=models.TextField(null=True)
+    description=models.TextField(null=True,blank=True)
     
     # Amounts in base currency (company currency) for the TB/GL
     debit = models.DecimalField(max_digits=18, decimal_places=2, default=0)
@@ -1339,13 +1343,15 @@ class JournalLine(models.Model):
             
     def save(self,*args, **kwargs):
         # Find lines for the journal by line no in descending order
-        last_line_no=JournalLine.objects.filter(
-            entry=self.entry
-        ).values('line_no').order_by('-line_no').first()
-        if last_line_no:
-            self.line_no=last_line_no['line_no']+1
-        else:
-            self.line_no=1
+        if self._state.adding:
+            last_line_no = JournalLine.objects.filter(
+                entry=self.entry
+            ).values('line_no').order_by('-line_no').first()
+
+            if last_line_no:
+                self.line_no = last_line_no['line_no'] + 1
+            else:
+                self.line_no = 1
         if self.subsidiary_entity:
             self.subsidiary_entity_type = self.subsidiary_entity.entity_type
             self.subsidiary_code = self.subsidiary_entity.code or ""

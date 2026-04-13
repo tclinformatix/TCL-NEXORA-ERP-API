@@ -170,13 +170,35 @@ class AssetCategory(models.Model):
         max_digits=6, decimal_places=2, null=True, blank=True
     )
 
+    created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
+
     class Meta:
         unique_together     = ("company", "name")
         verbose_name        = "Asset Category"
         verbose_name_plural = "Asset Categories"
     
     def save(self,*args, **kwargs):
-        self.code_prefix=self.name[:3]
+        base_prefix = (self.name[:3] or "").upper()
+        existing = AssetCategory.objects.filter(
+            company=self.company,
+            code_prefix__startswith=base_prefix
+        ).values_list('code_prefix', flat=True)
+
+        if base_prefix not in existing:
+            self.code_prefix = base_prefix
+        else:
+            numbers = []
+            for code in existing:
+                if "-" in code:
+                    try:
+                        num = int(code.split("-")[-1])
+                        numbers.append(num)
+                    except ValueError:
+                        continue
+
+            next_number = (max(numbers) + 1) if numbers else 1
+            self.code_prefix = f"{base_prefix}-{next_number:04d}"
         return super().save(*args, **kwargs)
 
     def __str__(self):

@@ -4,9 +4,11 @@ from django.db import transaction
 from audit.mixins import AuditLogMixin
 from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
-from ..models import AssetSubCategory,AssetCategory
-from ..serializers import *
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
+from ..models import AssetSubCategory,AssetCategory,AssetField,FieldRequirementLevel
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from ..serializer import *
 
 logger=logging.getLogger(__name__)
 
@@ -32,6 +34,20 @@ class AssetSubCategoryUtils:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
+
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['asset_field_choices'] = dict(AssetField.choices)
+            informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
+            raise
     
     def _get_category(self,category_id,company):
         try:
@@ -42,13 +58,13 @@ class AssetSubCategoryUtils:
     def _get_queryset(self,company):
         return AssetSubCategory.objects.filter(category__company=company).select_related("category")
 
-    def list_sub_categories(self):
-        company  = self._get_user_company()
-        qs       = self._get_queryset(company)
-        # Optional filter by category
-        cat_id = self.request.query_params.get("category")
-        if cat_id:
-            qs = qs.filter(category_id=cat_id)
+    def list_sub_categories(self,category_id):
+        company_id = self.request.query_params.get('company_id')
+        search = self.request.query_params.get('search')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs = AssetSubCategory.objects.get(category__id=category_id)
+        
         return AssetSubCategoryListSerializer(qs, many=True).data
     
     def get_sub_category(self, pk):

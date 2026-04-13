@@ -36,6 +36,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.http import JsonResponse
 from .client import HRMAuthClient, AuthenticationError
 from .models import ERPUser
+from django.conf import settings
 
 # Configure loggers for different types of events
 logger = logging.getLogger(__name__)
@@ -246,39 +247,23 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
     
     def _extract_token(self, request):
         """
-        Extract JWT token from Authorization header
-        
-        This method extracts JWT tokens from the standard HTTP Authorization
-        header using the Bearer token format: "Authorization: Bearer <token>"
-        
-        Args:
-            request (HttpRequest): Django HTTP request object
-        
-        Returns:
-            str or None: JWT token string if found, None otherwise
-        
-        Header Format:
-            Expected format: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-            - Must start with "Bearer " (note the space)
-            - Token follows after the "Bearer " prefix
-        
-        Security Notes:
-            - Only extracts from Authorization header (secure)
-            - Does not extract from URL parameters (prevents token leakage in logs)
-            - Case-sensitive header matching for security
+        Extract JWT token — cookie first (browser), Authorization header as fallback (mobile/API)
         """
-        # Get Authorization header from request META
+
+        cookie_name = getattr(settings, 'HRM_ACCESS_TOKEN_COOKIE_NAME', 'access_token')
+        token = request.COOKIES.get(cookie_name)
+        
+        if token and token not in ('null', 'undefined', 'None', ''):
+            return token
+
+        # Authorization header (for mobile apps)
         auth_header = request.META.get('HTTP_AUTHORIZATION', '')
-        
-        # Check if header uses Bearer token format
-        if not auth_header.startswith('Bearer '):
-            return None
-        
-        # Extract token by removing 'Bearer ' prefix (7 characters)
-        token = auth_header[7:].strip()
-        
-        # Return token if it's not empty
-        return token if token else None
+        if auth_header.startswith('Bearer '):
+            token = auth_header[7:].strip()
+            if token and token not in ('null', 'undefined', 'None', ''):
+                return token
+
+        return None
     
     def _get_client_ip(self, request):
         """

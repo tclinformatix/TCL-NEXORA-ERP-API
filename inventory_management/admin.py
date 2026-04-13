@@ -19,6 +19,7 @@ class UnitOfMeasureAdmin(admin.ModelAdmin):
     
     # List Display
     list_display = [
+        'pk',
         'symbol',
         'name',
         'company_name',

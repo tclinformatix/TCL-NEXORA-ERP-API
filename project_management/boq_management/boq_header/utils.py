@@ -10,6 +10,11 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from ...serializers.project_serializers import ProjectListSerializer
+from ...serializers.project_work_serializers import ProjectWorksListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -41,16 +46,51 @@ class BOQHeaderUtils:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
+
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['boq_header_statuses'] = [choice[0] for choice in BOQHeader.BOQHeader_STATUS_CHOICES]
+
+            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project_code')
+
+            if company_id:
+                informations['projects'] = self._get_projects(company_id)
+            if project_code:
+                informations['project_works'] = self._get_project_works(project_code)
+
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_project_works(self,project_code):
+        project_works = ProjectWorks.objects.filter(project__project_code=project_code)
+        return ProjectWorksListSerializer(project_works,many=True).data
+
+    def _get_projects(self,company_id):
+        projects = Project.objects.filter(project_type__company__id=company_id)
+        return ProjectListSerializer(projects,many=True).data
     
     def fetch_boq_headers(self, project_code=None, filters=None):
         """Fetch boq headers with optional filters"""
         try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
+            
             queryset = BOQHeader.objects.select_related(
                 'project', 'project__project_type',
                 'project_work'
             )
-            company = self._get_user_company()
-            queryset = queryset.filter(project__project_type__company=company)
+            queryset = queryset.filter(project__project_type__company__id=company_id)
             
             # Filter by project code if specified
             if project_code:
@@ -66,10 +106,16 @@ class BOQHeaderUtils:
                         Q(title__icontains=search_term) |
                         Q(version__icontains=search_term)
                     )
-            
+                if filters.get('project_work_id'):
+                    queryset = queryset.filter(project_work__project_work_id=filters['project_work_id'])
+
             queryset = queryset.order_by('created_at')
-            serializer = BOQHeaderListSerializer(queryset, many=True)
-            return serializer.data
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = BOQHeaderListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        
         except Exception:
             raise
 

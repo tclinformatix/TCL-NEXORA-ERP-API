@@ -187,11 +187,8 @@ class ERPSignatoryLayerUtils:
     @transaction.atomic
     def delete_erp_signatory_layer(self, layer):
         """Delete a layer"""
-        try:
-            approval_count = ERPSignatoryApproval.objects.filter(layer=layer).count()
-            if approval_count > 0:
-                return False, f"Cannot delete {MODEL_NAME}. {approval_count} approval(s) are associated with this layer."
-            
+        try:     
+                   
             self.audit_logger.log_action(
                 request=self.request,
                 action='DELETE',

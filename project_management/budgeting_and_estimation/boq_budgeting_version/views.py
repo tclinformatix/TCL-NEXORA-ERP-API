@@ -41,6 +41,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @require_hrm_permission('budget-version', 'restricted')
     @action(detail=False, methods=['GET'], url_path='fetch-boq-budget-version', permission_classes=[IsAuthenticated])
     def fetch_boq_budget_version(self, request):
         """Fetch all boq budget versions with optional filters"""
@@ -63,6 +64,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-version', 'restricted')
     @action(detail=True, methods=['GET'], url_path='get-boq-budget-version', permission_classes=[IsAuthenticated])
     def get_boq_budget_version_detail(self, request, pk):
         """Get detailed information about a specific boq budget version"""
@@ -81,6 +83,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-version', 'restricted')
     @action(detail=False, methods=['POST'], url_path='create-boq-budget-version', permission_classes=[IsAuthenticated])
     def create_boq_budget_version(self, request):
         """Create a new boq budget version"""
@@ -107,6 +110,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-version', 'restricted')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-boq-budget-version', permission_classes=[IsAuthenticated])
     def update_boq_budget_version(self, request, pk):
         """Update an existing boq budget version"""
@@ -141,6 +145,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-version', 'restricted')
     @action(detail=True, methods=['DELETE'], url_path='delete-boq-budget-version', permission_classes=[IsAuthenticated])
     def delete_boq_budget_version(self, request, pk):
         """Delete a boq budget version"""
@@ -171,7 +176,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-        
+    @require_hrm_permission('budget-version', 'restricted')  
     @action(detail=True,methods=['GET'],url_path='get-boq-budget-version-history', permission_classes=[IsAuthenticated])
     def get_boq_budget_version_history(self, request, pk=None):
         try:
@@ -197,7 +202,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+    @require_hrm_permission('budget-version', 'restricted')
     @action(detail=False,methods=['GET'],url_path='get-boq-budget-version-model-history', permission_classes=[IsAuthenticated])
     def get_boq_budget_version_model_history(self,request):
         try:
