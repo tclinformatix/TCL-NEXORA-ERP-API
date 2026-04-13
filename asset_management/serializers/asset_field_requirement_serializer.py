@@ -4,6 +4,7 @@ from ..models import (
 )
 
 class AssetFieldRequirementCategoryDetailsSerializer(serializers.ModelSerializer):
+    '''Serializer to get details requirements field for asset category'''
     category_name = serializers.CharField(source="category.name",read_only=True, allow_null=True)
     field_name = serializers.SerializerMethodField()
     requirement = serializers.SerializerMethodField()
@@ -28,7 +29,22 @@ class AssetFieldRequirementCategoryDetailsSerializer(serializers.ModelSerializer
         return None
     
 
-class AssetFieldRequirementSerializer(serializers.ModelSerializer):
+class AssetFieldRequirementDetailsSerializer(serializers.ModelSerializer):
+    category_name     = serializers.CharField(source="category.name",     read_only=True, allow_null=True)
+    sub_category_name = serializers.CharField(source="sub_category.name", read_only=True, allow_null=True)
+
+    class Meta:
+        model  = AssetFieldRequirement
+        fields = [
+            "id",
+            "category", "category_name",
+            "sub_category", "sub_category_name",
+            "field_name", "requirement",
+        ]
+        read_only_fields = ["id"]
+    
+
+class AssetFieldRequirementCreateSerializer(serializers.ModelSerializer):
     category_name     = serializers.CharField(source="category.name",     read_only=True, allow_null=True)
     sub_category_name = serializers.CharField(source="sub_category.name", read_only=True, allow_null=True)
 
@@ -56,3 +72,12 @@ class AssetFieldRequirementSerializer(serializers.ModelSerializer):
                 "The sub-category does not belong to the selected category."
             )
         return attrs
+    
+class AssetFieldRequirementUpdateSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model  = AssetFieldRequirement
+        fields = [
+            "requirement"
+        ]
+        read_only_fields = ["id"]
