@@ -9,7 +9,7 @@ from ..models import (
     Asset, AssetMaintenancePlan, AssetWorkOrder,
     AssetWorkOrderPart, AssetStatus, WorkOrderStatus,
 )
-from ..serializers import (
+from ..serializer import (
     AssetMaintenancePlanSerializer,
     AssetWorkOrderSerializer,
     AssetWorkOrderListSerializer,

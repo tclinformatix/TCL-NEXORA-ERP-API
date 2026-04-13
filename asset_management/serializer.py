@@ -7,21 +7,7 @@ from .models import (
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart
 )
 
-class AssetCategorySerializer(serializers.ModelSerializer):
-    class Meta:
-        model=AssetCategory
-        fields=[
-            'id','company','name','description',
-            'default_useful_life_months','default_residual_value',
-            'depreciation_method','depreciation_rate_annual',
-        ]
-        read_only_fields = ["id"]
 
-class AssetCategoryListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for dropdown / list views."""
-    class Meta:
-        model = AssetCategory
-        fields = ["id", "name", "code_prefix", "depreciation_method"]
 
 class AssetSubCategorySerializer(serializers.ModelSerializer):
     class Meta:
@@ -37,34 +23,6 @@ class AssetSubCategoryListSerializer(serializers.ModelSerializer):
         fields=[
             "id","category","name","code_prefix"
         ]
-class AssetFieldRequirementSerializer(serializers.ModelSerializer):
-    category_name     = serializers.CharField(source="category.name",     read_only=True, allow_null=True)
-    sub_category_name = serializers.CharField(source="sub_category.name", read_only=True, allow_null=True)
-
-    class Meta:
-        model  = AssetFieldRequirement
-        fields = [
-            "id",
-            "category", "category_name",
-            "sub_category", "sub_category_name",
-            "field_name", "requirement",
-        ]
-        read_only_fields = ["id"]
-
-    def validate(self, attrs):
-        """Mirror model clean() so errors surface as 400 not 500."""
-        category     = attrs.get("category")
-        sub_category = attrs.get("sub_category")
-
-        if not category and not sub_category:
-            raise serializers.ValidationError(
-                "Either category or sub_category must be provided."
-            )
-        if category and sub_category and sub_category.category_id != category.id:
-            raise serializers.ValidationError(
-                "The sub-category does not belong to the selected category."
-            )
-        return attrs
     
 class AssetSerializer(serializers.ModelSerializer):
     category_name=serializers.CharField(source="category.name",read_only=True)

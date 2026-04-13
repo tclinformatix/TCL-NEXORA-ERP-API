@@ -4,7 +4,7 @@ from django.db import transaction
 
 from audit.mixins import AuditLogMixin
 from ..models import AssetFieldRequirement,AssetCategory,AssetSubCategory
-from ..serializers import AssetFieldRequirementSerializer
+from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementSerializer
 from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 

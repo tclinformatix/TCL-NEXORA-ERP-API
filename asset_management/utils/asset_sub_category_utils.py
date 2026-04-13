@@ -7,7 +7,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from ..models import AssetSubCategory,AssetCategory
-from ..serializers import *
+from ..serializer import *
 
 logger=logging.getLogger(__name__)
 

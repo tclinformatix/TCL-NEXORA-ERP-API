@@ -3,8 +3,9 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetCategory,DepreciationMethod
-from ..serializers import AssetCategorySerializer,AssetCategoryListSerializer
+from ..models import AssetCategory,DepreciationMethod,AssetField,FieldRequirementLevel
+from ..serializers.asset_category_serializer import (AssetCategoryDetailsSerializer,
+                                                     AssetCategoryListSerializer,AssetCategoryCreateUpdateSerializer)
 from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
@@ -13,7 +14,7 @@ from system_manager.utils.pagination_utils import Pagination
 from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
-from django.db import DatabaseError
+from django.db import DatabaseError 
 from django.db.models import Q, CharField
 from django.db.models.functions import Cast
 
@@ -49,6 +50,8 @@ class AssetCategoryUtils:
             all_companies = self.user_access_service_utils.get_user_company()[1]
 
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['asset_field_choices'] = dict(AssetField.choices)
+            informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
             informations['asset_depreciation_method'] = dict(DepreciationMethod.choices)
             return informations
 
@@ -93,7 +96,7 @@ class AssetCategoryUtils:
         user_companies = self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,instance.company.id)
 
-        return AssetCategorySerializer(instance).data
+        return AssetCategoryDetailsSerializer(instance).data
 
     def create_category(self):
         with transaction.atomic():
@@ -103,13 +106,13 @@ class AssetCategoryUtils:
             user_companies = self.user_access_service_utils.get_user_company()[1]
             SystemManager._check_user_company_permission(user_companies,data['company'])
 
-            serializer = AssetCategorySerializer(data=data)
+            serializer = AssetCategoryCreateUpdateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
             logger.info(f"AssetCategory '{instance.name}' created for company {data['company']}")
-            return AssetCategorySerializer(instance).data
+            return AssetCategoryDetailsSerializer(instance).data
 
     def update_category(self, pk):
         with transaction.atomic():
@@ -125,17 +128,17 @@ class AssetCategoryUtils:
             data.pop("code_prefix", None)
             data.pop("company",     None)
 
-            old_data   = AssetCategorySerializer(instance).data
-            serializer = AssetCategorySerializer(instance, data=data, partial=True)
+            old_data   = AssetCategoryDetailsSerializer(instance).data
+            serializer = AssetCategoryCreateUpdateSerializer(instance, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
             updated = serializer.save()
 
             changes = self.audit_logger._get_changes(
-                old_data=old_data, new_data=AssetCategorySerializer(updated).data
+                old_data=old_data, new_data=AssetCategoryDetailsSerializer(updated).data
             )
             self.audit_logger.log_action(request=self.request, action="UPDATE", instance=updated, changes=changes)
             logger.info(f"AssetCategory {pk} updated.")
-            return AssetCategorySerializer(updated).data
+            return AssetCategoryDetailsSerializer(updated).data
 
     def delete_category(self, pk):
         with transaction.atomic():
@@ -155,7 +158,7 @@ class AssetCategoryUtils:
 
             self.audit_logger.log_action(
                 request=self.request, action="DELETE",
-                instance=instance, changes=AssetCategorySerializer(instance).data
+                instance=instance, changes=AssetCategoryDetailsSerializer(instance).data
             )
             instance.delete()
             logger.info(f"AssetCategory {pk} deleted.")

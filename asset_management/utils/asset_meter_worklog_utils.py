@@ -5,7 +5,7 @@ from django.db import transaction
 
 from audit.mixins import AuditLogMixin
 from ..models import Asset, AssetMeterReading, AssetWorkLog, MeterType
-from ..serializers import (
+from ..serializer import (
     AssetMeterReadingSerializer,
     AssetWorkLogSerializer,
     AssetWorkLogListSerializer,
