@@ -1,0 +1,236 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}Migrate Chart of Accounts – KGeCom{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=app_label %}">Data Migrator</a>
+  &rsaquo; Migrate Chart of Accounts from KGeCom Database
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+  .migration-card {
+    background: var(--body-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+    max-width: 700px;
+  }
+  .migration-card h2 {
+    margin-top: 0;
+    font-size: 1.1em;
+    color: var(--secondary);
+    border-bottom: 1px solid var(--hairline-color);
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+  .field-row {
+    display: flex;
+    align-items: flex-start;
+    margin-bottom: 14px;
+    gap: 14px;
+  }
+  .field-row label {
+    min-width: 160px;
+    font-weight: bold;
+    color: var(--body-fg);
+    padding-top: 4px;
+  }
+  .field-row input[type=number] {
+    width: 120px;
+    padding: 5px 8px;
+    background: var(--darkened-bg);
+    color: var(--body-fg);
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    font-size: 14px;
+  }
+  .field-help {
+    color: var(--body-quiet-color);
+    font-size: 12px;
+    margin-top: 3px;
+  }
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--hairline-color);
+    border-radius: 3px;
+    background: var(--darkened-bg);
+  }
+  .checkbox-row label {
+    font-weight: bold;
+    color: var(--body-fg);
+    cursor: pointer;
+  }
+  .badge {
+    font-size: 10px;
+    border-radius: 3px;
+    padding: 1px 5px;
+  }
+  .badge.available { background: var(--secondary); color: var(--primary-fg); }
+  .info-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .info-table td {
+    padding: 5px 8px;
+    border: 1px solid var(--hairline-color);
+    color: var(--body-fg);
+  }
+  .info-table td:first-child {
+    font-weight: bold;
+    background: var(--darkened-bg);
+    width: 160px;
+    color: var(--body-quiet-color);
+  }
+  .submit-row {
+    margin-top: 20px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .btn-migrate {
+    background: var(--default-button-bg);
+    color: var(--button-fg);
+    border: none;
+    padding: 10px 22px;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    letter-spacing: 0.3px;
+  }
+  .btn-migrate:hover { background: var(--default-button-hover-bg); }
+  .btn-cancel {
+    color: var(--body-quiet-color);
+    font-size: 13px;
+    text-decoration: none;
+  }
+  .btn-cancel:hover { color: var(--body-fg); }
+  .warning-box {
+    background: rgba(192, 57, 43, 0.82);
+    border: 1px solid rgba(192, 57, 43, 0.5);
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    max-width: 700px;
+    font-size: 13px;
+    color: #fff;
+  }
+  .warning-box code {
+    background: rgba(0,0,0,0.2);
+    border-radius: 3px;
+    padding: 1px 4px;
+    color: #fff;
+  }
+  .info-box {
+    background: rgba(33, 97, 140, 0.15);
+    border: 1px solid rgba(33, 97, 140, 0.40);
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    max-width: 700px;
+    font-size: 13px;
+    color: var(--body-fg);
+  }
+</style>
+
+<div class="warning-box">
+  <strong>Before you proceed:</strong> Ensure the environment variables
+  (<code>COMPANY_ID_OLD</code>, <code>COMPANY_ID_NEW</code>,
+  <code>old_database_server</code>, <code>old_database_name</code>)
+  are correctly set in your <code>.env</code> file, and that a
+  <strong>CompanyAccountingConfig</strong> record exists for the target company.
+</div>
+
+<div class="info-box">
+  <strong>Migration order:</strong>
+  <code>Head1</code> → <code>Head2</code> → <code>Head3</code> →
+  <code>Head4</code> → <code>Head5</code> → <code>HeadGL</code>
+  (leaf posting accounts).
+  The migration is <strong>resumable</strong> — already-migrated accounts are
+  skipped using the persisted mapping file.
+</div>
+
+<form method="post" action="{% url 'admin:data_migrator_run_coa_migration' %}">
+  {% csrf_token %}
+
+  <!-- Migration Target -->
+  <div class="migration-card">
+    <h2>Migration Target</h2>
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="migrate_coa" name="migrate_coa" checked>
+      <label for="migrate_coa">Chart of Accounts (COA)</label>
+      <span class="badge available">Available</span>
+      <span style="color:var(--body-fg); font-size:13px;">
+        Migrates all accounts from
+        <code>Head1</code>–<code>Head5</code> and <code>HeadGL</code>
+        tables, preserving the parent-child hierarchy.
+      </span>
+    </div>
+  </div>
+
+  <!-- What gets migrated -->
+  <div class="migration-card">
+    <h2>Old DB Tables → New Model</h2>
+    <table class="info-table">
+      <tr><td>Old table</td><td>Head1, Head2, Head3, Head4, Head5 (headers) + HeadGL (leaf accounts)</td></tr>
+      <tr><td>New model</td><td><code>accounting.Account</code></td></tr>
+      <tr><td>is_header</td><td>TRUE for Head1–Head5 &nbsp;|&nbsp; FALSE for HeadGL</td></tr>
+      <tr><td>Code generation</td><td>Reads <code>CompanyAccountingConfig</code> (HIERARCHICAL / SEQUENTIAL + spacing)</td></tr>
+      <tr><td>Audit user</td><td>BULK_IMPORT / "KGeCom Migration Script"</td></tr>
+    </table>
+  </div>
+
+  <!-- Batch Options -->
+  <div class="migration-card">
+    <h2>Batch Options</h2>
+    <div class="field-row">
+      <label for="batch_size">Batch Size</label>
+      <div>
+        <input type="number" id="batch_size" name="batch_size"
+               value="{{ default_batch_size }}" min="1" max="2000">
+        <div class="field-help">
+          Records processed per batch (default: {{ default_batch_size }}).
+          Smaller values use less memory; larger values are faster.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Error Handling -->
+  <div class="migration-card">
+    <h2>Error Handling</h2>
+    <div class="field-row">
+      <label></label>
+      <div>
+        <label style="display:flex; align-items:center; gap:8px; font-weight:normal; color:var(--body-fg);">
+          <input type="checkbox" name="continue_on_error" id="continue_on_error" checked>
+          Continue on error
+        </label>
+        <div class="field-help">
+          If checked, a failed account is logged and skipped rather than
+          aborting the entire migration run.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="submit-row">
+    <button type="submit" class="btn-migrate">
+      &#9654;&nbsp; Start COA Migration
+    </button>
+    <a href="{% url 'admin:index' %}" class="btn-cancel">Cancel</a>
+  </div>
+</form>
+{% endblock %}

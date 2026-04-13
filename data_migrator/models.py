@@ -1,5 +1,13 @@
 from django.db import models
 
+class COAMigrationProxy(models.Model):
+    
+    class Meta:
+        managed=False
+        verbose_name = 'KGeCom COA Migration'
+        verbose_name_plural = 'KGeCom COA Migrations'
+        app_label = 'data_migrator'
+
 
 class BankMigrationProxy(models.Model):
     """

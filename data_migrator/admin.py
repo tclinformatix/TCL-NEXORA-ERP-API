@@ -6,7 +6,7 @@ from django.contrib import admin, messages
 from django.shortcuts import render, redirect
 from django.urls import path, reverse
 
-from .models import BankMigrationProxy
+from .models import BankMigrationProxy, COAMigrationProxy
 
 
 @admin.register(BankMigrationProxy)
@@ -129,3 +129,120 @@ class BankMigrationAdmin(admin.ModelAdmin):
             'continue_on_error': continue_on_error,
         }
         return render(request, 'admin/data_migrator/bank_migration_results.html', context)
+
+
+# ===========================================================================
+# COA Migration
+# ===========================================================================
+
+@admin.register(COAMigrationProxy)
+class COAMigrationAdmin(admin.ModelAdmin):
+    """
+    Admin tool for migrating the Chart of Accounts from KGeCom (old MSSQL)
+    into Nexora ERP.  No DB table is involved – this is a pure migration tool.
+    """
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_staff
+
+    # ------------------------------------------------------------------
+    # Custom URLs
+    # ------------------------------------------------------------------
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                'run/',
+                self.admin_site.admin_view(self._run_migration_view),
+                name='data_migrator_run_coa_migration',
+            ),
+        ]
+        return custom_urls + urls
+
+    # ------------------------------------------------------------------
+    # Override changelist → show the migration form
+    # ------------------------------------------------------------------
+    def changelist_view(self, request, extra_context=None):
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Migrate Chart of Accounts from KGeCom Database',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'default_batch_size': 100,
+        }
+        return render(request, 'admin/data_migrator/coa_migration_form.html', context)
+
+    # ------------------------------------------------------------------
+    # Migration execution view  (POST only)
+    # ------------------------------------------------------------------
+    def _run_migration_view(self, request):
+        if request.method != 'POST':
+            return redirect(
+                reverse('admin:data_migrator_coamigrationproxy_changelist')
+            )
+
+        batch_size = max(1, int(request.POST.get('batch_size', 100) or 100))
+        continue_on_error = request.POST.get('continue_on_error') == 'on'
+        migrate_coa = request.POST.get('migrate_coa') == 'on'
+
+        if not migrate_coa:
+            messages.error(request, 'Please tick the COA migration checkbox to proceed.')
+            return redirect(
+                reverse('admin:data_migrator_coamigrationproxy_changelist')
+            )
+
+        output_buffer = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = output_buffer
+
+        stats = {}
+        error_msg = None
+
+        try:
+            from .connection import MSSM
+            from .accounting_migrator.account_migration_orchestrator import (
+                AccountMigrationOrchestrator,
+            )
+
+            old_conn = MSSM().get_old_db_connection()
+
+            orchestrator = AccountMigrationOrchestrator(old_conn)
+            orchestrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.coa_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+
+            orchestrator.run_migration(batch_size=batch_size)
+            stats = orchestrator.get_stats()
+
+        except Exception as exc:
+            error_msg = str(exc)
+            traceback.print_exc()
+        finally:
+            sys.stdout = old_stdout
+            try:
+                orchestrator.cleanup()
+            except Exception:
+                pass
+
+        log_output = output_buffer.getvalue()
+
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'COA Migration Results',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'stats': stats,
+            'error_msg': error_msg,
+            'log_output': log_output,
+            'batch_size': batch_size,
+            'continue_on_error': continue_on_error,
+        }
+        return render(request, 'admin/data_migrator/coa_migration_results.html', context)

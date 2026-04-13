@@ -12,7 +12,7 @@ class Bank(models.Model):
     name=models.CharField(null=False,blank=False,max_length=200)
     short_name=models.CharField(null=False,blank=False,max_length=100)
     
-    is_active=models.BooleanField(null=False,blank=False,default=False)
+    is_active=models.BooleanField(null=False,blank=False,default=True)
     
     created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
     created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
@@ -51,7 +51,11 @@ class BankAccount(models.Model):
     city=models.CharField(null=False,blank=False,max_length=50)
     zip_code=models.CharField(null=False,blank=False,max_length=50)
     
+    is_active=models.BooleanField(null=False,blank=False,default=True)
+    
     created_at=models.DateTimeField(auto_now_add=True)
+    created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
+
     
     class Meta:
         verbose_name='Bank Account'
