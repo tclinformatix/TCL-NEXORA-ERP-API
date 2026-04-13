@@ -100,8 +100,13 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = 'nexora_erp.urls'
 
-CORS_ALLOW_ALL_ORIGINS = True
 CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Custom-Header"]
+
+CORS_ALLOWED_ORIGINS = [
+    'http://localhost:3000',   
+    'http://localhost:4000',
+    'http://127.0.0.1:3000',
+]
 
 # CORS Configuration
 CORS_ALLOW_CREDENTIALS = True
@@ -423,3 +428,4 @@ PERMISSION_CACHE_FALLBACK_TTL = 3600
 SYNC_NOTIFICATION_EMAIL = os.environ.get('SYNC_NOTIFICATION_EMAIL')
 FIXER_API_KEY=os.environ.get('FIXER_API_KEY')
 SERVICE_SECRET_HRM_TO_ERP=os.environ.get('SERVICE_SECRET_HRM_SERIVCE_TO_ERP')
+HRM_ACCESS_TOKEN_COOKIE_NAME = 'access_token'
