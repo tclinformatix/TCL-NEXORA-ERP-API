@@ -119,6 +119,7 @@ category_router.register(
 )
 
 root_router.register(r"asset",    AssetViewSet,         basename="asset")
+root_router.register(r"sub-category", AssetSubCategoryViewset,basename='sub-category')
 
 # ─────────────────────────────────────────────────────────────────────────────
 # NESTED UNDER /asset/{asset_pk}/

@@ -25,7 +25,7 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_sub_categories(self, request, category_pk=None):
         try:
-            data = self._utils(request).list_sub_categories()
+            data = self._utils(request).list_sub_categories(category_pk)
             return Response(data, status=status.HTTP_200_OK)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
