@@ -46,20 +46,22 @@ class CurrencyAdmin(admin.ModelAdmin):
 
 @admin.register(FiscalYear)
 class FiscalYearAdmin(admin.ModelAdmin):
-    list_display = ['id','company__company_name','start_date', 'end_date', 'is_active', 'is_closed']
+    list_display = ['id','start_date', 'end_date','company__company_name', 'is_active', 'is_closed']
     search_fields = ['start_date', 'end_date']
     list_filter = ['company']
     
     fieldsets = (
         ('Fiscal Year Details', {
-            'fields': ('company','start_date', 'end_date')
+            'fields': ('company','start_date', 'end_date','is_active', 'is_closed')
         }),
     )
 @admin.register(FiscalPeriod)
-class FiscalYearAdmin(admin.ModelAdmin):
+class FiscalYPeriodAdmin(admin.ModelAdmin):
     list_display=['id','fiscal_year','name','start_date','end_date','status']
-    search_fields=['name','start_date','end_date']
+    search_fields=['name','fiscal_year','start_date','end_date','status']
     list_filter=['fiscal_year']
+    ordering=['-start_date']
+
 
 @admin.register(FxRate)
 class FxRateAdmin(admin.ModelAdmin):

@@ -79,7 +79,7 @@ class FiscalYear(models.Model):
         ]
     
     def __str__(self):
-        return f"Fiscal Year - ID: {self.id} - {self.start_date} to {self.end_date} for {self.company.company_name or 'Unknown'} -> Active: {self.is_active} Closed: {self.is_closed}"
+        return f"Fiscal Year: {self.start_date} to {self.end_date}"
     
     def clean(self):
         errors = {}
@@ -151,7 +151,7 @@ class FiscalPeriod(models.Model):
         ]
     
     def __str__(self):
-        return f"Fiscal Period - ID: {self.id} - {self.name} ({self.start_date} to {self.end_date}) Status: {self.status} for Fiscal Year ID: {self.fiscal_year.id}"
+        return f"Fiscal Period: {self.name} ({self.start_date} to {self.end_date})"
     
     def clean(self):
         errors = {}
