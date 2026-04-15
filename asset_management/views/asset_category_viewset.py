@@ -103,14 +103,14 @@ class AssetCategoryViewset(viewsets.ViewSet):
             return Response(audit_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in get Project works model history: {message}", exc_info=True)
+            logger.error(f"Database error in get Asset Category model history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Project Works model history.{message}"},
+                {"error": f"Database error occurred while fetching Asset Category model history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in get Project Works model history: {message}", exc_info=True)
+            logger.error(f"Unexpected error in get Asset Category model history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
