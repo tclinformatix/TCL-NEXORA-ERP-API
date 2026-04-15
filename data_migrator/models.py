@@ -20,3 +20,16 @@ class BankMigrationProxy(models.Model):
         verbose_name = 'KGeCom Bank Migration'
         verbose_name_plural = 'KGeCom Bank Migrations'
         app_label = 'data_migrator'
+
+
+class JournalMigrationProxy(models.Model):
+    """
+    Proxy model (no DB table) used to surface the
+    Journal Migration tool inside the Django admin panel.
+    """
+
+    class Meta:
+        managed = False
+        verbose_name = 'KGeCom Journal Migration'
+        verbose_name_plural = 'KGeCom Journal Migrations'
+        app_label = 'data_migrator'

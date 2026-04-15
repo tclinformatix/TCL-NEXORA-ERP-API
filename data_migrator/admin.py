@@ -6,7 +6,7 @@ from django.contrib import admin, messages
 from django.shortcuts import render, redirect
 from django.urls import path, reverse
 
-from .models import BankMigrationProxy, COAMigrationProxy
+from .models import BankMigrationProxy, COAMigrationProxy, JournalMigrationProxy
 
 
 @admin.register(BankMigrationProxy)
@@ -246,3 +246,133 @@ class COAMigrationAdmin(admin.ModelAdmin):
             'continue_on_error': continue_on_error,
         }
         return render(request, 'admin/data_migrator/coa_migration_results.html', context)
+
+
+# ===========================================================================
+# Journal Migration
+# ===========================================================================
+
+@admin.register(JournalMigrationProxy)
+class JournalMigrationAdmin(admin.ModelAdmin):
+    """
+    Admin tool for migrating Journals (VoucherType) and Vouchers from
+    KGeCom (old MSSQL) into Nexora ERP via Django ORM.
+    No DB table is involved – this is a pure migration tool.
+    """
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_staff
+
+    # ------------------------------------------------------------------
+    # Custom URLs
+    # ------------------------------------------------------------------
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                'run/',
+                self.admin_site.admin_view(self._run_migration_view),
+                name='data_migrator_run_journal_migration',
+            ),
+        ]
+        return custom_urls + urls
+
+    # ------------------------------------------------------------------
+    # Override changelist → show the migration form
+    # ------------------------------------------------------------------
+    def changelist_view(self, request, extra_context=None):
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Migrate Journals & Vouchers from KGeCom Database',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'default_batch_size': 100,
+        }
+        return render(request, 'admin/data_migrator/journal_migration_form.html', context)
+
+    # ------------------------------------------------------------------
+    # Migration execution view  (POST only)
+    # ------------------------------------------------------------------
+    def _run_migration_view(self, request):
+        if request.method != 'POST':
+            return redirect(
+                reverse('admin:data_migrator_journalmigrationproxy_changelist')
+            )
+
+        batch_size = max(1, int(request.POST.get('batch_size', 100) or 100))
+        continue_on_error = request.POST.get('continue_on_error') == 'on'
+        migrate_journals = request.POST.get('migrate_journals') == 'on'
+        migrate_vouchers = request.POST.get('migrate_vouchers') == 'on'
+        journals_only = request.POST.get('journals_only') == 'on'
+        vouchers_only = request.POST.get('vouchers_only') == 'on'
+
+        if not any([migrate_journals, migrate_vouchers, journals_only, vouchers_only]):
+            messages.error(request, 'Please select at least one migration option.')
+            return redirect(
+                reverse('admin:data_migrator_journalmigrationproxy_changelist')
+            )
+
+        output_buffer = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = output_buffer
+
+        stats = {}
+        error_msg = None
+        orchestrator = None
+
+        try:
+            from .connection import MSSM
+            from .accounting_migrator.journal_migrator.journal_migration_orchestrator import (
+                JournalMigrationOrchestrator,
+            )
+
+            old_conn = MSSM().get_old_db_connection()
+            orchestrator = JournalMigrationOrchestrator(old_conn)
+            orchestrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.journal_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.voucher_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+
+            if journals_only:
+                orchestrator.run_journals_only(batch_size=batch_size)
+            elif vouchers_only:
+                orchestrator.run_vouchers_only(batch_size=batch_size)
+            else:
+                # Full migration (journals + vouchers) or selective
+                orchestrator.run_migration(batch_size=batch_size)
+
+            stats = orchestrator.get_stats()
+
+        except Exception as exc:
+            error_msg = str(exc)
+            traceback.print_exc()
+        finally:
+            sys.stdout = old_stdout
+            if orchestrator:
+                try:
+                    orchestrator.cleanup()
+                except Exception:
+                    pass
+
+        log_output = output_buffer.getvalue()
+
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Journal Migration Results',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'stats': stats,
+            'error_msg': error_msg,
+            'log_output': log_output,
+            'batch_size': batch_size,
+            'continue_on_error': continue_on_error,
+        }
+        return render(request, 'admin/data_migrator/journal_migration_results.html', context)
