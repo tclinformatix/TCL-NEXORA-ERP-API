@@ -464,9 +464,14 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     total_estimated_cost.short_description = 'Total Cost'
     
     def budget_count(self, obj):
-        count = obj.boqbudgetingheader_set.count()
+        count = BOQBudgetingHeader.objects.filter(
+            boq_header_line__boq_header=obj
+        ).count()
         if count > 0:
-            url = reverse('admin:budgeting_and_estimation_boqbudgetingheader_changelist') + f'?boq_header__id__exact={obj.pk}'
+            url = (
+                reverse('admin:budgeting_and_estimation_boqbudgetingheader_changelist')
+                + f'?boq_header_line__boq_header__id__exact={obj.pk}'
+            )
             return format_html('<a href="{}">{}</a>', url, count)
         return '0'
     budget_count.short_description = 'Budgets'
@@ -490,7 +495,7 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     def duplicate_boq(self, request, queryset):
         count = 0
         for boq in queryset:
-            line_items = list(boq.boqheaderlineitem_set.all())
+            line_items = list(boq.boq_header_lineitems.all())
             boq.pk = None
             boq.code = None
             boq.version += 1
@@ -512,7 +517,7 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     
     def get_queryset(self, request):
         qs = super().get_queryset(request)
-        return qs.select_related('project', 'project_work').prefetch_related('boq_header_lineitems', 'boqbudgetingheader_set')
+        return qs.select_related('project', 'project_work').prefetch_related('boq_header_lineitems', 'boq_header_lineitems__boqbudgetingheader_set')
 
 # ==================== BOQ HEADER LINE ITEM ADMIN ====================
 
