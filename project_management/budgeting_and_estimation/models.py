@@ -15,7 +15,7 @@ class BOQBudgetingHeader(models.Model):
     )
     
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
-    boq_header_line=models.ForeignKey(BOQHeaderLineItem,null=False,blank=False,on_delete=models.PROTECT)
+    boq_header_line=models.ForeignKey(BOQHeaderLineItem,null=True,blank=True,on_delete=models.PROTECT)
 
     title = models.CharField(null=False, blank=False, max_length=100)
     
@@ -59,7 +59,17 @@ class BOQBudgetVersion(models.Model):
         verbose_name_plural="BOQ Budget Versions"
     
     def __str__(self):
-        return f"BOQ Budget Version: {self.version_no} | Project: {self.budget_header.boq_header_line.boq_header.project.project_name} | Budget Header: {self.budget_header.pk} | BOQ Header: {self.budget_header.boq_header_line.boq_header.pk}"
+        line = self.budget_header.boq_header_line if self.budget_header else None
+        boq = line.boq_header if line else None
+        project_name = boq.project.project_name if boq and boq.project else 'N/A'
+        boq_pk = boq.pk if boq else 'N/A'
+        header_pk = self.budget_header.pk if self.budget_header else 'N/A'
+        return (
+            f"BOQ Budget Version: {self.version_no} | "
+            f"Project: {project_name} | "
+            f"Budget Header: {header_pk} | "
+            f"BOQ Header: {boq_pk}"
+        )
 
     def get_notification_id(self):
         return self.budget_header.pk
