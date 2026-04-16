@@ -21,17 +21,29 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
     def _utils(self,request):
         return AssetSubCategoryUtils(request=request)
     
-    # GET /asset-management/category/{category_pk}/sub-category/list/
+    # GET /asset-management/sub-category/list/
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
-    def list_sub_categories(self, request, category_pk=None):
+    def list_sub_categories(self, request):
         try:
-            data = self._utils(request).list_sub_categories(category_pk)
+            data = self._utils(request).list_sub_categories()
             return Response(data, status=status.HTTP_200_OK)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error listing sub-categories for category {category_pk}: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error listing sub-categories: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    # GET /asset-management/category/{category_pk}/sub-category/list/
+    # @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
+    # def list_sub_categories(self, request, category_pk=None):
+    #     try:
+    #         data = self._utils(request).list_sub_categories(category_pk)
+    #         return Response(data, status=status.HTTP_200_OK)
+    #     except ValidationError as e:
+    #         return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+    #     except Exception as e:
+    #         logger.error(f"Error listing sub-categories for category {category_pk}: {flatten_error(e)}", exc_info=True)
+    #         return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # GET /asset-management/category/{category_pk}/sub-category/{pk}/detail/
     @action(detail=True, methods=["GET"], url_path="detail", permission_classes=[IsAuthenticated])

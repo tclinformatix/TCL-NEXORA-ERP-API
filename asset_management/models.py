@@ -234,6 +234,9 @@ class AssetSubCategory(models.Model):
     )
     description = models.TextField(blank=True)
 
+    created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
+
     class Meta:
         unique_together     = ("category", "name")
         verbose_name        = "Asset Sub-Category"

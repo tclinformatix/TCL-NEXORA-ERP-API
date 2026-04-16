@@ -8,7 +8,10 @@ from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from ..models import AssetSubCategory,AssetCategory,AssetField,FieldRequirementLevel
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-from ..serializer import *
+from ..serializers.asset_sub_category_serializer import (AssetSubCategoryListSerializer,
+                                                         AssetSubCategoryCreateSerializer,
+                                                         AssetSubCategoryDetailSerializer)
+from django.db.models import Q
 
 logger=logging.getLogger(__name__)
 
@@ -49,16 +52,16 @@ class AssetSubCategoryUtils:
             logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
             raise
     
-    def _get_category(self,category_id,company):
+    def _get_category(self,category_id,company_id):
         try:
-            return AssetCategory.objects.get(pk=category_id,company=company)
+            return AssetCategory.objects.get(pk=category_id,company__id=company_id)
         except AssetCategory.DoesNotExist:
             raise ValidationError(f"Asset category with id {category_id} not found for this company.")
     
     def _get_queryset(self,company):
         return AssetSubCategory.objects.filter(category__company=company).select_related("category")
-
-    def list_sub_categories(self,category_pk):
+    
+    def list_sub_categories(self):
         company_id = self.request.query_params.get('company_id')
         search = self.request.query_params.get('search')
         if not company_id:
@@ -66,10 +69,30 @@ class AssetSubCategoryUtils:
         user_companies = self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,company_id)
         
-        qs = AssetSubCategory.objects.get(category__id=category_pk).order_by('-created_at')
+        qs = AssetSubCategory.objects.filter(category__company__id=company_id).order_by('-created_at')
+        if search:
+            qs = qs.filter(
+                Q(name__icontains=search) |
+                Q(code_prefix__icontains=search) |
+                Q(description__icontains=search))
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = AssetSubCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
+
+    # def list_sub_categories(self,category_pk):
+    #     company_id = self.request.query_params.get('company_id')
+    #     search = self.request.query_params.get('search')
+    #     if not company_id:
+    #         raise ValidationError("Company ID is required")
+    #     user_companies = self.user_access_service_utils.get_user_company()[1]
+    #     SystemManager._check_user_company_permission(user_companies,company_id)
+        
+    #     qs = AssetSubCategory.objects.get(category__id=category_pk).order_by('-created_at')
 
         
-        return AssetSubCategoryListSerializer(qs, many=True).data
+    #     return AssetSubCategoryListSerializer(qs, many=True).data
     
     def get_sub_category(self, pk):
         company = self._get_user_company()
@@ -77,31 +100,25 @@ class AssetSubCategoryUtils:
             instance = self._get_queryset(company).get(pk=pk)
         except AssetSubCategory.DoesNotExist:
             raise ValidationError(f"Asset sub-category with id {pk} not found.")
-        return AssetSubCategorySerializer(instance).data
+        return AssetSubCategoryDetailSerializer(instance).data
     
     def create_sub_category(self):
         with transaction.atomic():
-            company     = self._get_user_company()
-            data        = self.request.data.copy()
-            # Priority: URL param (category_pk injected by view) > body
-            category_id = getattr(self.request, "_category_pk", None) or data.get("category")
-            if not category_id:
-                raise ValidationError("category is required.")
-            data["category"] = category_id  # ensure serializer gets it
+            data = self.request.data
+            print(data)
+            company_id = self.request.data.get('company_id')
+            if not company_id:
+                raise ValidationError("Company Id is required")
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,company_id)
 
-            # Verify category belongs to user's company
-            self._get_category(category_id, company)
-
-            # code_prefix auto-generated — strip it
-            data.pop("code_prefix", None)
-
-            serializer = AssetSubCategorySerializer(data=data)
+            serializer = AssetSubCategoryCreateSerializer(data=self.request.data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
-            logger.info(f"AssetSubCategory '{instance.name}' created under category {category_id}")
-            return AssetSubCategorySerializer(instance).data
+            logger.info(f"AssetSubCategory '{instance.name}' created under category {self.request.data['category']}")
+            return AssetSubCategoryDetailSerializer(instance).data
     
     def update_sub_category(self, pk):
         with transaction.atomic():
