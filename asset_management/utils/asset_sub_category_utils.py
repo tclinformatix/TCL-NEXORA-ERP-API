@@ -10,6 +10,7 @@ from ..models import AssetSubCategory,AssetCategory,AssetField,FieldRequirementL
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializers.asset_sub_category_serializer import (AssetSubCategoryListSerializer,
                                                          AssetSubCategoryCreateSerializer,
+                                                         AssetSubCategoryUpdateSerializer,
                                                          AssetSubCategoryDetailSerializer)
 from django.db.models import Q
 
@@ -104,8 +105,6 @@ class AssetSubCategoryUtils:
     
     def create_sub_category(self):
         with transaction.atomic():
-            data = self.request.data
-            print(data)
             company_id = self.request.data.get('company_id')
             if not company_id:
                 raise ValidationError("Company Id is required")
@@ -122,38 +121,27 @@ class AssetSubCategoryUtils:
     
     def update_sub_category(self, pk):
         with transaction.atomic():
-            company = self._get_user_company()
             try:
-                instance = self._get_queryset(company).get(pk=pk)
+                instance = AssetSubCategory.objects.get(pk=pk)
             except AssetSubCategory.DoesNotExist:
                 raise ValidationError(f"Asset sub-category with id {pk} not found.")
 
-            data = self.request.data.copy()
-            # Prevent moving sub-category to a different category
-            if "category" in data and str(data["category"]) != str(instance.category_id):
-                raise ValidationError("Sub-category's parent category cannot be changed.")
-            
-            # code_prefix auto-generated
-            data.pop("code_prefix", None)
-            data.pop("category",    None)
-
-            old_data   = AssetSubCategorySerializer(instance).data
-            serializer = AssetSubCategorySerializer(instance, data=data, partial=True)
+            old_data   = AssetSubCategoryDetailSerializer(instance).data
+            serializer = AssetSubCategoryUpdateSerializer(instance, data=self.request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             updated = serializer.save()
 
             changes = self.audit_logger._get_changes(
-                old_data=old_data, new_data=AssetSubCategorySerializer(updated).data
+                old_data=old_data, new_data=AssetSubCategoryDetailSerializer(updated).data
             )
             self.audit_logger.log_action(request=self.request, action="UPDATE", instance=updated, changes=changes)
             logger.info(f"AssetSubCategory {pk} updated.")
-            return AssetSubCategorySerializer(updated).data
+            return AssetSubCategoryDetailSerializer(updated).data
     
     def delete_sub_category(self, pk):
         with transaction.atomic():
-            company = self._get_user_company()
             try:
-                instance = self._get_queryset(company).get(pk=pk)
+                instance = AssetSubCategory.objects.get(pk=pk)
             except AssetSubCategory.DoesNotExist:
                 raise ValidationError(f"Asset sub-category with id {pk} not found.")
 
@@ -162,7 +150,7 @@ class AssetSubCategoryUtils:
 
             self.audit_logger.log_action(
                 request=self.request, action="DELETE",
-                instance=instance, changes=AssetSubCategorySerializer(instance).data
+                instance=instance, changes=AssetSubCategoryDetailSerializer(instance).data
             )
             instance.delete()
             logger.info(f"AssetSubCategory {pk} deleted.")

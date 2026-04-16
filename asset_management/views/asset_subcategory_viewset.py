@@ -56,10 +56,22 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching sub-category {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    # POST /asset-management/sub-category/create/
+    @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
+    def create_sub_category(self, request):
+        try:
+            data = self._utils(request).create_sub_category()
+            return Response(data, status=status.HTTP_201_CREATED)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error creating sub-category: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # POST /asset-management/category/{category_pk}/sub-category/create/
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
-    def create_sub_category(self, request, category_pk=None):
+    def _create_sub_category(self, request, category_pk=None):
         """
         Body:
           - name (required):        e.g. "Excavators"
@@ -79,9 +91,21 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
             logger.error(f"Error creating sub-category for category {category_pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    # PUT /asset-management/sub-category/{pk}/update/
+    @action(detail=True, methods=["PUT"], url_path="update", permission_classes=[IsAuthenticated])
+    def update_sub_category(self, request, pk=None):
+        try:
+            data = self._utils(request).update_sub_category(pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating sub-category {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
     # PUT /asset-management/category/{category_pk}/sub-category/{pk}/update/
     @action(detail=True, methods=["PUT"], url_path="update", permission_classes=[IsAuthenticated])
-    def update_sub_category(self, request, category_pk=None, pk=None):
+    def _update_sub_category(self, request, category_pk=None, pk=None):
         try:
             data = self._utils(request).update_sub_category(pk)
             return Response(data, status=status.HTTP_200_OK)
@@ -93,11 +117,24 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
 
     # DELETE /asset-management/category/{category_pk}/sub-category/{pk}/delete/
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
-    def delete_sub_category(self, request, category_pk=None, pk=None):
+    def delete_sub_category(self, request, pk=None):
         """Blocked if any assets are assigned to this sub-category."""
         try:
             self._utils(request).delete_sub_category(pk)
-            return Response(status=status.HTTP_204_NO_CONTENT)
+            return Response({'success':True,'message':f'Asset Subcategory with id: {pk} deleted.'},status=status.HTTP_204_NO_CONTENT)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error deleting sub-category {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    # DELETE /asset-management/category/{category_pk}/sub-category/{pk}/delete/
+    @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
+    def _delete_sub_category(self, request, category_pk=None, pk=None):
+        """Blocked if any assets are assigned to this sub-category."""
+        try:
+            self._utils(request).delete_sub_category(pk)
+            return Response({'success':True,'message':f'Asset Subcategory with id: {pk} deleted.'},status=status.HTTP_204_NO_CONTENT)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
