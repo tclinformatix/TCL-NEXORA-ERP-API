@@ -1,14 +1,29 @@
 from rest_framework import serializers
 from ..models import (
-    AssetSubCategory
+    AssetSubCategory,
+    AssetFieldRequirement
 )
+from .asset_field_requirement_serializer import AssetFieldRequirementCategoryDetailsSerializer
 
 class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
+    category_name = serializers.CharField(source="category.name",read_only=True, allow_null=True)
+    category_id = serializers.CharField(source="category.id",read_only=True, allow_null=True)
+    inherited_field_requirements = serializers.SerializerMethodField()
+    
     class Meta:
         model=AssetSubCategory
         fields=[
-            "id","category","name","code_prefix","description"
+            "id","category_name","category_id","name","code_prefix","description",
+            "inherited_field_requirements"
         ]
+
+    def get_inherited_field_requirements(self,obj):
+        try:
+            category = obj.category
+            field_requirements_for_category = AssetFieldRequirement.objects.filter(category=category).order_by('-created_at')
+            return AssetFieldRequirementCategoryDetailsSerializer(field_requirements_for_category,many=True).data
+        except Exception:
+            raise
 
 class AssetSubCategoryListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for dropdown / list views."""

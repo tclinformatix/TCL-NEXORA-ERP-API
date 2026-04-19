@@ -59,14 +59,27 @@ class AssetFieldRequirementCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ["id"]
 
     def validate(self, attrs):
-        print(attrs)
-        instance = self.instance
         sub_category = attrs.get("sub_category")
+        category = attrs.get("category")
+        field_name = attrs.get("field_name")
 
-        if sub_category and instance.category and sub_category.category_id != instance.category.id:
+        # If assigning to a sub-category, block if parent category already defines this field
+        if sub_category and field_name:
+            parent_category = sub_category.category
+            if AssetFieldRequirement.objects.filter(
+                category=parent_category,
+                sub_category__isnull=True,
+                field_name=field_name
+            ).exists():
+                raise serializers.ValidationError({
+                    "field_name": "This field is already defined at the parent category level and is inherited."
+                })
+            
+        if sub_category and category and sub_category.category_id != category.id:
             raise serializers.ValidationError(
                 "The sub-category does not belong to the selected category."
             )
+
         return attrs
     
 class AssetFieldRequirementUpdateSerializer(serializers.ModelSerializer):

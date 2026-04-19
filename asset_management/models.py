@@ -281,6 +281,9 @@ class AssetFieldRequirement(models.Model):
         default=FieldRequirementLevel.OPTIONAL
     )
 
+    created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
+
     class Meta:
         verbose_name        = "Asset Field Requirement"
         verbose_name_plural = "Asset Field Requirements"
@@ -323,20 +326,20 @@ class AssetFieldRequirement(models.Model):
         Returns:
             "REQUIRED" | "OPTIONAL" | "HIDDEN"
         """
-        # 1. Sub-category config (highest priority)
-        if sub_category:
-            req = cls.objects.filter(
-                sub_category=sub_category, field_name=field_name
-            ).first()
-            if req:
-                return req.requirement
-
-        # 2. Category config
+        # 1. Category config (highest priority — inherited by all sub-categories)
         if category:
             req = cls.objects.filter(
                 category=category,
                 sub_category__isnull=True,
                 field_name=field_name
+            ).first()
+            if req:
+                return req.requirement
+
+        # 2. Sub-category config (only for fields NOT defined at category level)
+        if sub_category:
+            req = cls.objects.filter(
+                sub_category=sub_category, field_name=field_name
             ).first()
             if req:
                 return req.requirement

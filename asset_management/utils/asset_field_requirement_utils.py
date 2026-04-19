@@ -12,6 +12,7 @@ from django.db import DatabaseError
 from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
+from system_manager.utils.system_manager_utils import SystemManager
 
 
 logger = logging.getLogger(__name__)
@@ -44,20 +45,6 @@ class AssetFieldRequirementUtils:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
-    
-    def _get_category(self, category_id, company_id):
-        try:
-            return AssetCategory.objects.get(pk=category_id, company__id=company_id)
-        except AssetCategory.DoesNotExist:
-            raise ValidationError(f"Asset category with id {category_id} not found.")
-    
-    def _get_sub_category(self, sub_category_id, company_id):
-        try:
-            return AssetSubCategory.objects.select_related("category").get(
-                pk=sub_category_id, category__company__id=company_id
-            )
-        except AssetSubCategory.DoesNotExist:
-            raise ValidationError(f"Asset sub-category with id {sub_category_id} not found.")
     
     def list_requirements(self):
         """
@@ -96,21 +83,17 @@ class AssetFieldRequirementUtils:
 
         return AssetFieldRequirementDetailsSerializer(instance).data
     
-    def create_requirement(self,category_pk):
+    def create_category_requirement(self,category_pk):
         with transaction.atomic():
 
-            company_id = self.request.data.get("company_id")
-            sub_cat_id  = self.request.data.get("sub_category_id",None)
             data = self.request.data.copy()
             data['category'] = category_pk
 
-            if not company_id:
+            if not data['company_id']:
                 raise ValidationError("Company ID is required")
 
-            if category_pk:
-                self._get_category(category_pk, company_id)
-            if sub_cat_id:
-                self._get_sub_category(sub_cat_id, company_id)
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,data['company_id'])
 
             serializer = AssetFieldRequirementCreateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
@@ -119,19 +102,54 @@ class AssetFieldRequirementUtils:
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
             logger.info(
                 f"FieldRequirement created: "
-                f"cat={category_pk} sub_cat={sub_cat_id} "
+                f"cat={category_pk} "
                 f"field={instance.field_name} req={instance.requirement}"
             )
             return AssetFieldRequirementDetailsSerializer(instance).data
     
-    def update_requirement(self, category_pk, pk):
+    def create_sub_category_requirement(self,sub_category_pk):
+        with transaction.atomic():
+
+            data = self.request.data.copy()
+            data['sub_category'] = sub_category_pk
+
+            data['category'] = AssetSubCategory.objects.get(id=sub_category_pk).category.pk
+            
+            if not data['company_id']:
+                raise ValidationError("Company ID is required")
+
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            SystemManager._check_user_company_permission(user_companies,data['company_id'])
+            
+            serializer = AssetFieldRequirementCreateSerializer(data=data)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+
+
+            self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
+            logger.info(
+                f"FieldRequirement created: "
+                f"sub_cat={sub_category_pk} "
+                f"field={instance.field_name} req={instance.requirement}"
+            )
+            return AssetFieldRequirementDetailsSerializer(instance).data
+    
+    def update_requirement(self, pk, category_pk=None, sub_category_pk=None):
         with transaction.atomic():
             try:
-                instance = AssetFieldRequirement.objects.select_related("category", "sub_category").get(category__pk=category_pk,pk=pk)
+                lookup = {"pk": pk}
+                if sub_category_pk:
+                    lookup["sub_category__pk"] = sub_category_pk
+                elif category_pk:
+                    lookup["category__pk"] = category_pk
+
+                instance = AssetFieldRequirement.objects.select_related(
+                    "category", "sub_category"
+                ).get(**lookup)
             except AssetFieldRequirement.DoesNotExist:
                 raise ValidationError(f"Field requirement with id {pk} not found.")
 
-            old_data   = AssetFieldRequirementDetailsSerializer(instance).data
+            old_data = AssetFieldRequirementDetailsSerializer(instance).data
             serializer = AssetFieldRequirementUpdateSerializer(instance, data=self.request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             updated = serializer.save()
@@ -207,10 +225,18 @@ class AssetFieldRequirementUtils:
             )
             return results
     
-    def delete_requirement(self, pk):
+    def delete_requirement(self, pk, category_pk=None, sub_category_pk=None):
         with transaction.atomic():
             try:
-                instance = AssetFieldRequirement.objects.get(pk=pk)
+                lookup = {"pk": pk}
+                if sub_category_pk:
+                    lookup["sub_category__pk"] = sub_category_pk
+                elif category_pk:
+                    lookup["category__pk"] = category_pk
+
+                instance = AssetFieldRequirement.objects.select_related(
+                    "category", "sub_category"
+                ).get(**lookup)
             except AssetFieldRequirement.DoesNotExist:
                 raise ValidationError(f"Field requirement with id {pk} not found.")
 
