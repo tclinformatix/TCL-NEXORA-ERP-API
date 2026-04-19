@@ -12,6 +12,7 @@ from ..serializers.asset_sub_category_serializer import (AssetSubCategoryListSer
                                                          AssetSubCategoryCreateSerializer,
                                                          AssetSubCategoryUpdateSerializer,
                                                          AssetSubCategoryDetailSerializer)
+from ..serializers.asset_category_serializer import (AssetCategoryListSerializer)
 from django.db.models import Q
 from audit.models import CRUDLog
 from django.utils.timezone import localtime
@@ -47,14 +48,24 @@ class AssetSubCategoryUtils:
         try:
             informations = {}
             all_companies = self.user_access_service_utils.get_user_company()[1]
+            company_id = self.request.query_params.get('company_id')
 
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
             informations['asset_field_choices'] = dict(AssetField.choices)
             informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
+            if company_id:
+                informations['categories'] = self._get_categories(company_id)
             return informations
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
+            raise
+    
+    def _get_categories(self,company_id):
+        try:
+            categories = AssetCategory.objects.filter(company__id=company_id).order_by('-created_at')
+            return AssetCategoryListSerializer(categories,many=True).data
+        except Exception:
             raise
     
     def _get_category(self,category_id,company_id):
