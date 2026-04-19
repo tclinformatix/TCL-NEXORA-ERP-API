@@ -10,7 +10,7 @@ class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name",read_only=True, allow_null=True)
     category_id = serializers.CharField(source="category.id",read_only=True, allow_null=True)
     inherited_field_requirements = serializers.SerializerMethodField()
-    asset_sub_category_field_requirements = AssetFieldRequirementSubCategoryDetailsSerializer(source='field_requirements',many=True,read_only=True)
+    asset_sub_category_field_requirements = serializers.SerializerMethodField()
     
     class Meta:
         model=AssetSubCategory
@@ -19,10 +19,23 @@ class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
             "inherited_field_requirements","asset_sub_category_field_requirements"
         ]
 
+    def get_asset_sub_category_field_requirements(self, obj):
+        inherited_fields = AssetFieldRequirement.objects.filter(
+            category=obj.category,
+            sub_category__isnull=True
+        ).values_list('field_name', flat=True)
+
+        qs = AssetFieldRequirement.objects.filter(
+            sub_category=obj
+        ).exclude(
+            field_name__in=inherited_fields
+        ).order_by('-created_at')
+        return AssetFieldRequirementSubCategoryDetailsSerializer(qs, many=True).data
+
     def get_inherited_field_requirements(self,obj):
         try:
             category = obj.category
-            field_requirements_for_category = AssetFieldRequirement.objects.filter(category=category).order_by('-created_at')
+            field_requirements_for_category = AssetFieldRequirement.objects.filter(category=category,sub_category__isnull=True).order_by('-created_at')
             return AssetFieldRequirementCategoryDetailsSerializer(field_requirements_for_category,many=True).data
         except Exception:
             raise
