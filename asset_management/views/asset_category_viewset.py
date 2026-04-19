@@ -135,3 +135,23 @@ class AssetCategoryViewset(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=True, methods=["GET"], url_path="get-asset-field-requirement-history", permission_classes=[IsAuthenticated])
+    def get_asset_field_requirement_history(self, request, category_pk=None,pk=None):
+        try:
+            audit_history = self._utils(request).get_asset_field_requirement_history(pk)
+            return Response(audit_history,status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Asset Field Requirement model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Asset Field Requirement model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Asset Field Requirement model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )

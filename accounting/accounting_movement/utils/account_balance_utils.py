@@ -281,6 +281,7 @@ class AccountBalanceUtils:
                 'control_head': line.account.parent.name if line.account.parent else '',
                 'account_code': line.account.code,
                 'account_name': line.account.name,
+                'project':line.cost_center.cost_center_project.project_name if line.cost_center.cost_center_project else '',
                 'cost_center': line.cost_center.cost_center_name,
                 'particulars': line.description,
                 'subsidiary_entity_type':line.subsidiary_entity_type or '',
