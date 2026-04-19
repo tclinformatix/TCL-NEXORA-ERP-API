@@ -278,7 +278,7 @@ class AccountBalanceUtils:
                                                                                        'cost_center__cost_center_project')
         for i,line in enumerate(journal_lines):
             data[f"{i+1}"] = {
-                'control_head': line.account.parent.name if line.account.parent else '',
+                'control_head': f"{line.account.parent.name} ({line.account.code})" if line.account.parent else '',
                 'account_code': line.account.code,
                 'account_name': line.account.name,
                 'project':line.cost_center.cost_center_project.project_name if line.cost_center.cost_center_project else '',

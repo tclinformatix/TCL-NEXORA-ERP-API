@@ -225,7 +225,7 @@ class AccountingMovementJournalEntryReportUtils:
 
         # Column widths
         last_row_index = len(table_data) - 1
-        col_widths = [85, 65, 100, 90, 90, 140, 100, 80, 80]
+        col_widths = [80, 60, 95, 85, 85, 130, 95, 76, 76]
         
         table = Table(table_data, colWidths=col_widths, repeatRows=1)
         
