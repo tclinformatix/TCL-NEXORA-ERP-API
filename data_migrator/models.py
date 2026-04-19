@@ -33,3 +33,16 @@ class JournalMigrationProxy(models.Model):
         verbose_name = 'KGeCom Journal Migration'
         verbose_name_plural = 'KGeCom Journal Migrations'
         app_label = 'data_migrator'
+
+
+class InventoryMigrationProxy(models.Model):
+    """
+    Proxy model (no DB table) used to surface the
+    Inventory Migration tool inside the Django admin panel.
+    """
+
+    class Meta:
+        managed = False
+        verbose_name = 'KGeCom Inventory Migration'
+        verbose_name_plural = 'KGeCom Inventory Migrations'
+        app_label = 'data_migrator'

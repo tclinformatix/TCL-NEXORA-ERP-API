@@ -28,7 +28,8 @@ class DataMigratorConfiguration:
     PROJECT_MAPPING_FILE = 'project_migration_mappings.json'
     COST_CENTER_MAPPING_FILE = 'migration_cost_center_mappings.json'
     SUPPLIER_MAPPING_FILE = 'migration_supplier_mappings.json'
-    JOURNAL_MAPPING_FILE = 'migration_journal_mappings.json'    
+    JOURNAL_MAPPING_FILE = 'migration_journal_mappings.json'
+    INVENTORY_MAPPING_FILE = 'inventory_mappings.json'
     
     
     # OLD DB Table names
@@ -37,6 +38,10 @@ class DataMigratorConfiguration:
         'bank_account':'BankBranch',
         'cheque_book':'Erp.ChequeBook',
         'cheque_register':'ChequeRegister',
+        'unit': 'Erp.unit',
+        'product_category': 'Erp.ProductCategory',
+        'product_subcategory': 'Erp.ProductSubCategory',
+        'product': 'Erp.Product',
     }
     
     # NEW DB Table names

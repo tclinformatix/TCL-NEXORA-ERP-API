@@ -6,7 +6,7 @@ from django.contrib import admin, messages
 from django.shortcuts import render, redirect
 from django.urls import path, reverse
 
-from .models import BankMigrationProxy, COAMigrationProxy, JournalMigrationProxy
+from .models import BankMigrationProxy, COAMigrationProxy, JournalMigrationProxy, InventoryMigrationProxy
 
 
 @admin.register(BankMigrationProxy)
@@ -389,3 +389,136 @@ class JournalMigrationAdmin(admin.ModelAdmin):
             'continue_on_error': continue_on_error,
         }
         return render(request, 'admin/data_migrator/journal_migration_results.html', context)
+
+
+# ===========================================================================
+# Inventory Migration
+# ===========================================================================
+
+@admin.register(InventoryMigrationProxy)
+class InventoryMigrationAdmin(admin.ModelAdmin):
+    """
+    Admin tool for migrating inventory data from KGeCom (old MSSQL)
+    into Nexora ERP via Django ORM.
+    """
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_staff
+
+    # ------------------------------------------------------------------
+    # Custom URLs
+    # ------------------------------------------------------------------
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                'run/',
+                self.admin_site.admin_view(self._run_migration_view),
+                name='data_migrator_run_inventory_migration',
+            ),
+        ]
+        return custom_urls + urls
+
+    # ------------------------------------------------------------------
+    # Override changelist → show the migration form
+    # ------------------------------------------------------------------
+    def changelist_view(self, request, extra_context=None):
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Migrate Inventory Data from KGeCom Database',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'default_batch_size': 100,
+        }
+        return render(request, 'admin/data_migrator/inventory_migration_form.html', context)
+
+    # ------------------------------------------------------------------
+    # Migration execution view  (POST only)
+    # ------------------------------------------------------------------
+    def _run_migration_view(self, request):
+        if request.method != 'POST':
+            return redirect(
+                reverse('admin:data_migrator_inventorymigrationproxy_changelist')
+            )
+
+        batch_size = max(1, int(request.POST.get('batch_size', 100) or 100))
+        continue_on_error = request.POST.get('continue_on_error') == 'on'
+        migrate_units = request.POST.get('migrate_units') == 'on'
+        migrate_categories = request.POST.get('migrate_categories') == 'on'
+        migrate_subcategories = request.POST.get('migrate_subcategories') == 'on'
+        migrate_items = request.POST.get('migrate_items') == 'on'
+
+        if not any([migrate_units, migrate_categories, migrate_subcategories, migrate_items]):
+            messages.error(request, 'Please tick at least one migration target.')
+            return redirect(
+                reverse('admin:data_migrator_inventorymigrationproxy_changelist')
+            )
+
+        output_buffer = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = output_buffer
+
+        stats = {}
+        error_msg = None
+        orchestrator = None
+
+        try:
+            from .connection import MSSM
+            from .inventory_migrator.inventory_migration_orchestrator import InventoryMigrationOrchestrator
+
+            old_conn = MSSM().get_old_db_connection()
+            orchestrator = InventoryMigrationOrchestrator(old_conn)
+
+            orchestrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.unit_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.category_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.subcategory_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.item_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+
+            if migrate_units:
+                orchestrator.unit_migrator.migrate_all(batch_size=batch_size)
+            if migrate_categories:
+                orchestrator.category_migrator.migrate_all(batch_size=batch_size)
+            if migrate_subcategories:
+                orchestrator.subcategory_migrator.migrate_all(batch_size=batch_size)
+            if migrate_items:
+                orchestrator.item_migrator.migrate_all(batch_size=batch_size)
+
+            orchestrator.mapper.save()
+            stats = orchestrator.get_stats()
+            old_conn.close()
+
+        except Exception as exc:
+            error_msg = str(exc)
+            traceback.print_exc()
+        finally:
+            sys.stdout = old_stdout
+            if orchestrator:
+                try:
+                    orchestrator.cleanup()
+                except Exception:
+                    pass
+
+        log_output = output_buffer.getvalue()
+
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Inventory Migration Results',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'stats': stats,
+            'error_msg': error_msg,
+            'log_output': log_output,
+            'batch_size': batch_size,
+            'continue_on_error': continue_on_error,
+        }
+        return render(request, 'admin/data_migrator/inventory_migration_results.html', context)
