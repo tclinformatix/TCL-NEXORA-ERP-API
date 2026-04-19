@@ -101,7 +101,10 @@ class AssetSubCategoryUtils:
     
     def get_sub_category(self, pk):
         try:
-            instance = AssetSubCategory.objects.select_related('category','category__company').get(pk=pk)
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            instance = AssetSubCategory.objects.select_related('category','category__company').filter(pk=pk,category__company__in=user_companies).first()
+            if not instance:
+                raise ValidationError("You do not have permission to view this.")
         except AssetSubCategory.DoesNotExist:
             raise ValidationError(f"Asset sub-category with id {pk} not found.")
         

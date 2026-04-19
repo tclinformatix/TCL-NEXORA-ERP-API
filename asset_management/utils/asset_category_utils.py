@@ -89,7 +89,10 @@ class AssetCategoryUtils:
 
     def get_category(self, pk):
         try:
-            instance = AssetCategory.objects.select_related('company').get(id=pk)
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            instance = AssetCategory.objects.select_related('company').filter(id=pk,company__in=user_companies).first()
+            if not instance:
+                raise ValidationError("You do not have access to view this.")
         except AssetCategory.DoesNotExist:
             raise ValidationError(f"Asset category with id {pk} not found.")
 
