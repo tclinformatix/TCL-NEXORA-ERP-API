@@ -34,7 +34,9 @@ class DataMigratorConfiguration:
     # OLD DB Table names
     OLD_DB_TABLES={
         'bank':'Bank',
-        'bank_account':'BankBranch'
+        'bank_account':'BankBranch',
+        'cheque_book':'Erp.ChequeBook',
+        'cheque_register':'ChequeRegister',
     }
     
     # NEW DB Table names

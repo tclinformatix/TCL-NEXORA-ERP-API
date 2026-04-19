@@ -19,7 +19,7 @@
     border-radius: 4px;
     padding: 24px 28px;
     margin-bottom: 20px;
-    max-width: 680px;
+    max-width: 720px;
   }
   .migration-card h2 {
     margin-top: 0;
@@ -57,32 +57,29 @@
   }
   .checkbox-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 10px;
     margin-bottom: 12px;
-    padding: 10px 12px;
+    padding: 12px 14px;
     border: 1px solid var(--hairline-color);
     border-radius: 3px;
     background: var(--darkened-bg);
   }
-  .checkbox-row.disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .checkbox-row label {
-    font-weight: bold;
-    color: var(--body-fg);
-    cursor: pointer;
-  }
-  .checkbox-row .badge {
+  .checkbox-row input[type=checkbox] { margin-top: 3px; flex-shrink: 0; }
+  .checkbox-row .cb-info { flex: 1; }
+  .checkbox-row .cb-title { font-weight: bold; color: var(--body-fg); }
+  .checkbox-row .cb-desc  { color: var(--body-quiet-color); font-size: 12px; margin-top: 3px; }
+  .badge {
     font-size: 10px;
-    background: var(--close-button-bg);
-    color: var(--button-fg);
     border-radius: 3px;
-    padding: 1px 5px;
+    padding: 2px 6px;
+    margin-left: 8px;
+    font-weight: bold;
   }
-  .badge.available { background: var(--secondary); color: var(--primary-fg); }
-  .badge.soon      { background: var(--close-button-bg); color: var(--button-fg); }
+  .badge.step1 { background: #17a2b8; color: #fff; }
+  .badge.step2 { background: #6f42c1; color: #fff; }
+  .badge.step3 { background: #28a745; color: #fff; }
+  .badge.step4 { background: #fd7e14; color: #fff; }
   .submit-row {
     margin-top: 20px;
     display: flex;
@@ -113,7 +110,7 @@
     border-radius: 4px;
     padding: 12px 16px;
     margin-bottom: 20px;
-    max-width: 680px;
+    max-width: 720px;
     font-size: 13px;
     color: #fff;
   }
@@ -123,59 +120,101 @@
     padding: 1px 4px;
     color: #fff;
   }
+  .info-box {
+    background: rgba(33, 97, 140, 0.15);
+    border: 1px solid rgba(33, 97, 140, 0.40);
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    max-width: 720px;
+    font-size: 13px;
+    color: var(--body-fg);
+  }
+  .divider { border: none; border-top: 1px solid var(--hairline-color); margin: 10px 0; }
 </style>
 
 <div class="warning-box">
   <strong>Before you proceed:</strong> Ensure the environment variables
   (<code>COMPANY_ID_OLD</code>, <code>COMPANY_ID_NEW</code>,
-  <code>old_database_server</code>, <code>old_database_name</code>,
-  <code>new_db_type</code>, <code>new_host</code>, <code>new_port</code>,
-  <code>new_postgres_database</code>, <code>new_user</code>, <code>password</code>)
+  <code>old_database_server</code>, <code>old_database_name</code>)
   are correctly set in your <code>.env</code> file.
+</div>
+
+<div class="info-box">
+  <strong>Migration order:</strong>
+  Step 1 migrates <code>Bank</code>,
+  Step 2 migrates <code>BankBranch → BankAccount</code> (requires COA migration),
+  Step 3 migrates <code>ChequeBook</code> + generates <code>ChequeLeaf</code> rows,
+  Step 4 migrates <code>ChequeRegister → Cheque</code> (requires Projects &amp; COA).
+  All steps are <strong>resumable</strong> — already-migrated records are skipped.
 </div>
 
 <form method="post" action="{% url 'admin:data_migrator_run_bank_migration' %}">
   {% csrf_token %}
 
-  <!-- ── Migration Targets ── -->
+  <!-- Migration Targets -->
   <div class="migration-card">
     <h2>Migration Targets</h2>
 
     <div class="checkbox-row">
       <input type="checkbox" id="migrate_banks" name="migrate_banks" checked>
-      <label for="migrate_banks">Banks</label>
-      <span class="badge available">Available</span>
-      <span style="color:var(--body-fg); font-size:13px;">
-        Migrates all active banks from KGeCom <code>Bank</code> table
-      </span>
+      <div class="cb-info">
+        <div class="cb-title">
+          Banks (Bank → Bank)
+          <span class="badge step1">Step 1</span>
+        </div>
+        <div class="cb-desc">Migrates all banks from KGeCom <code>Bank</code> table.</div>
+      </div>
     </div>
 
-    <div class="checkbox-row disabled">
-      <input type="checkbox" id="migrate_bank_accounts" name="migrate_bank_accounts" disabled>
-      <label for="migrate_bank_accounts">Bank Accounts</label>
-      <span class="badge soon">Coming Soon</span>
-      <span style="color:var(--body-quiet-color); font-size:13px;">
-        Migrates bank accounts from KGeCom <code>BankBranch</code> table
-      </span>
+    <hr class="divider">
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="migrate_bank_accounts" name="migrate_bank_accounts">
+      <div class="cb-info">
+        <div class="cb-title">
+          Bank Accounts (BankBranch → BankAccount)
+          <span class="badge step2">Step 2</span>
+        </div>
+        <div class="cb-desc">
+          Migrates bank accounts from <code>BankBranch</code> table. Links tagged ledger
+          accounts via COA mapping — <strong>COA migration must be completed first.</strong>
+        </div>
+      </div>
     </div>
 
-    <div class="checkbox-row disabled">
-      <input type="checkbox" id="migrate_cheque_books" name="migrate_cheque_books" disabled>
-      <label for="migrate_cheque_books">Cheque Books</label>
-      <span class="badge soon">Coming Soon</span>
+    <div class="checkbox-row">
+      <input type="checkbox" id="migrate_cheque_books" name="migrate_cheque_books">
+      <div class="cb-info">
+        <div class="cb-title">
+          Cheque Books &amp; Leaves (ChequeBook → ChequeBook + ChequeLeaf)
+          <span class="badge step3">Step 3</span>
+        </div>
+        <div class="cb-desc">
+          Migrates cheque books and auto-generates cheque leaf records for every page range.
+          Requires <strong>Bank Accounts</strong> to be migrated first.
+        </div>
+      </div>
     </div>
 
-    <div class="checkbox-row disabled">
-      <input type="checkbox" id="migrate_cheques" name="migrate_cheques" disabled>
-      <label for="migrate_cheques">Cheques</label>
-      <span class="badge soon">Coming Soon</span>
+    <div class="checkbox-row">
+      <input type="checkbox" id="migrate_cheques" name="migrate_cheques">
+      <div class="cb-info">
+        <div class="cb-title">
+          Cheques (ChequeRegister → Cheque)
+          <span class="badge step4">Step 4</span>
+        </div>
+        <div class="cb-desc">
+          Migrates issued cheques. Requires Bank Accounts, Cheque Books, COA, and
+          <strong>Project/Cost Center</strong> mappings to be present.
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- ── Batch Options ── -->
+  <!-- Batch Options -->
   <div class="migration-card">
     <h2>Batch Options</h2>
-
     <div class="field-row">
       <label for="batch_size">Batch Size</label>
       <div>
@@ -189,10 +228,9 @@
     </div>
   </div>
 
-  <!-- ── Error Handling ── -->
+  <!-- Error Handling -->
   <div class="migration-card">
     <h2>Error Handling</h2>
-
     <div class="field-row">
       <label></label>
       <div>

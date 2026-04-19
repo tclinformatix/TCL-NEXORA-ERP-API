@@ -70,8 +70,11 @@ class BankMigrationAdmin(admin.ModelAdmin):
         batch_size = max(1, int(request.POST.get('batch_size', 100) or 100))
         continue_on_error = request.POST.get('continue_on_error') == 'on'
         migrate_banks = request.POST.get('migrate_banks') == 'on'
+        migrate_bank_accounts = request.POST.get('migrate_bank_accounts') == 'on'
+        migrate_cheque_books = request.POST.get('migrate_cheque_books') == 'on'
+        migrate_cheques = request.POST.get('migrate_cheques') == 'on'
 
-        if not migrate_banks:
+        if not any([migrate_banks, migrate_bank_accounts, migrate_cheque_books, migrate_cheques]):
             messages.error(request, 'Please tick at least one migration target.')
             return redirect(
                 reverse('admin:data_migrator_bankmigrationproxy_changelist')
@@ -84,36 +87,46 @@ class BankMigrationAdmin(admin.ModelAdmin):
 
         stats = {}
         error_msg = None
+        orchestrator = None
 
         try:
-            from .connection import PostGresSQl, MSSM
+            from .connection import MSSM
             from .bank_migrator.bank_migration_orchestrator import BankMigrationOrchestrator
 
             old_conn = MSSM().get_old_db_connection()
-            new_conn = PostGresSQl().get_new_db_connection()
+            orchestrator = BankMigrationOrchestrator(old_conn)
 
-            orchestrator = BankMigrationOrchestrator(old_conn, new_conn)
-
-            # Apply user-supplied options
+            # Apply user-supplied options to all migrators
             orchestrator.config.CONTINUE_ON_ERROR = continue_on_error
             orchestrator.bank_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.bank_account_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.cheque_book_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.cheque_migrator.config.CONTINUE_ON_ERROR = continue_on_error
 
-            # Run selected migrations
+            # Run selected migrations in dependency order
             if migrate_banks:
                 orchestrator.bank_migrator.migrate_all(batch_size=batch_size)
-                stats = dict(orchestrator.bank_migrator.stats)
+            if migrate_bank_accounts:
+                orchestrator.bank_account_migrator.migrate_all(batch_size=batch_size)
+            if migrate_cheque_books:
+                orchestrator.cheque_book_migrator.migrate_all(batch_size=batch_size)
+            if migrate_cheques:
+                orchestrator.cheque_migrator.migrate_all(batch_size=batch_size)
 
-            # Persist mapping file
             orchestrator.mapper.save()
-
+            stats = orchestrator.get_stats()
             old_conn.close()
-            new_conn.close()
 
         except Exception as exc:
             error_msg = str(exc)
-            traceback.print_exc()   # goes into output_buffer
+            traceback.print_exc()
         finally:
             sys.stdout = old_stdout
+            if orchestrator:
+                try:
+                    orchestrator.cleanup()
+                except Exception:
+                    pass
 
         log_output = output_buffer.getvalue()
 

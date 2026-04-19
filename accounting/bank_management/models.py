@@ -71,6 +71,6 @@ class BankAccount(models.Model):
         return super().save(*args, **kwargs)
     
     def __str__(self):
-        return f"Bank Account: {self.get_account_type_display()} - {self.account_number} - Branch: {self.branch_name} | Company: {self.bank.company.company_name}"
+        return f"{self.bank.name}: {self.get_account_type_display()} - {self.account_number} - Branch: {self.branch_name} | Company: {self.bank.company.company_name}"
             
             
