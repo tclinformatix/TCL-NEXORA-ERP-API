@@ -42,10 +42,11 @@ class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
 
 class AssetSubCategoryListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for dropdown / list views."""
+    category_name = serializers.CharField(source="category.name",read_only=True, allow_null=True)
     class Meta:
         model=AssetSubCategory
         fields=[
-            "id","category","name","code_prefix"
+            "id","category","category_name","name","code_prefix"
         ]
 
 

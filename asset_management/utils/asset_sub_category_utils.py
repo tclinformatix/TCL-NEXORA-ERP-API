@@ -80,14 +80,19 @@ class AssetSubCategoryUtils:
     def list_sub_categories(self):
         company_id = self.request.query_params.get('company_id')
         search = self.request.query_params.get('search')
+        category_id = self.request.query_params.get('category_id')
+
         if not company_id:
             raise ValidationError("Company ID is required")
         user_companies = self.user_access_service_utils.get_user_company()[1]
         SystemManager._check_user_company_permission(user_companies,company_id)
         
         qs = AssetSubCategory.objects.filter(category__company__id=company_id).order_by('-created_at')
+        if category_id:
+            qs = qs.filter(category__id=category_id)
         if search:
             qs = qs.filter(
+                Q(category__name__icontains=search) |
                 Q(name__icontains=search) |
                 Q(code_prefix__icontains=search) |
                 Q(description__icontains=search))
