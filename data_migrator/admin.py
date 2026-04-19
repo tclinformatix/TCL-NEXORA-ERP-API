@@ -456,8 +456,9 @@ class InventoryMigrationAdmin(admin.ModelAdmin):
         migrate_categories = request.POST.get('migrate_categories') == 'on'
         migrate_subcategories = request.POST.get('migrate_subcategories') == 'on'
         migrate_items = request.POST.get('migrate_items') == 'on'
+        migrate_warehouses = request.POST.get('migrate_warehouses') == 'on'
 
-        if not any([migrate_units, migrate_categories, migrate_subcategories, migrate_items]):
+        if not any([migrate_units, migrate_categories, migrate_subcategories, migrate_items, migrate_warehouses]):
             messages.error(request, 'Please tick at least one migration target.')
             return redirect(
                 reverse('admin:data_migrator_inventorymigrationproxy_changelist')
@@ -483,6 +484,7 @@ class InventoryMigrationAdmin(admin.ModelAdmin):
             orchestrator.category_migrator.config.CONTINUE_ON_ERROR = continue_on_error
             orchestrator.subcategory_migrator.config.CONTINUE_ON_ERROR = continue_on_error
             orchestrator.item_migrator.config.CONTINUE_ON_ERROR = continue_on_error
+            orchestrator.warehouse_migrator.config.CONTINUE_ON_ERROR = continue_on_error
 
             if migrate_units:
                 orchestrator.unit_migrator.migrate_all(batch_size=batch_size)
@@ -492,6 +494,8 @@ class InventoryMigrationAdmin(admin.ModelAdmin):
                 orchestrator.subcategory_migrator.migrate_all(batch_size=batch_size)
             if migrate_items:
                 orchestrator.item_migrator.migrate_all(batch_size=batch_size)
+            if migrate_warehouses:
+                orchestrator.warehouse_migrator.migrate_all(batch_size=batch_size)
 
             orchestrator.mapper.save()
             stats = orchestrator.get_stats()

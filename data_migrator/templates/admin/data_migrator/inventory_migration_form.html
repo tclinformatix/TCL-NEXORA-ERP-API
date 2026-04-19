@@ -80,6 +80,7 @@
   .badge.step2 { background: #6f42c1; color: #fff; }
   .badge.step3 { background: #28a745; color: #fff; }
   .badge.step4 { background: #fd7e14; color: #fff; }
+  .badge.step5 { background: #e83e8c; color: #fff; }
   .submit-row {
     margin-top: 20px;
     display: flex;
@@ -146,6 +147,7 @@
   Step 2 migrates <code>Erp.ProductCategory → ItemCategory</code>,
   Step 3 migrates <code>Erp.ProductSubCategory → ItemSubCategory</code> (requires Step 2),
   Step 4 migrates <code>Erp.Product → Item</code> (requires Steps 1–3).
+  Step 5 migrates <code>Erp.StockInfo → Warehouse</code> (independent — no dependencies).
   All steps are <strong>resumable</strong> — already-migrated records are skipped automatically.
 </div>
 
@@ -206,6 +208,22 @@
         <div class="cb-desc">
           Migrates all products. Requires <strong>Units, Categories, and Sub-Categories</strong>
           to be migrated first. SKU is taken from <code>ProductCode</code>.
+        </div>
+      </div>
+    </div>
+
+    <hr class="divider">
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="migrate_warehouses" name="migrate_warehouses">
+      <div class="cb-info">
+        <div class="cb-title">
+          Warehouses (Erp.StockInfo → Warehouse)
+          <span class="badge step5">Step 5</span>
+        </div>
+        <div class="cb-desc">
+          Migrates all stock locations. <code>StockType</code> is mapped to warehouse type
+          (D→YARD, C→CENTRAL, S→SITE, P→PLANT). No dependencies — can run independently.
         </div>
       </div>
     </div>

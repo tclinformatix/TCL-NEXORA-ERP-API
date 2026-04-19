@@ -144,7 +144,7 @@
 {% endif %}
 
 {% if stats %}
-  {% with un=stats.units cat=stats.categories sub=stats.subcategories it=stats.items %}
+  {% with un=stats.units cat=stats.categories sub=stats.subcategories it=stats.items wh=stats.warehouses %}
 
   <!-- Step 1: Units -->
   {% if un %}
@@ -252,6 +252,31 @@
       <div class="stat-box failed">
         <div class="stat-label">Unit N/F</div>
         <div class="stat-value">{{ it.unit_not_found|default:"0" }}</div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Step 5: Warehouses -->
+  {% if wh %}
+  <div class="result-card">
+    <h2>Step 5 — Warehouses (Erp.StockInfo → Warehouse)</h2>
+    <div class="stat-grid">
+      <div class="stat-box total">
+        <div class="stat-label">Total Found</div>
+        <div class="stat-value">{{ wh.total|default:"0" }}</div>
+      </div>
+      <div class="stat-box success">
+        <div class="stat-label">Migrated</div>
+        <div class="stat-value">{{ wh.migrated|default:"0" }}</div>
+      </div>
+      <div class="stat-box skipped">
+        <div class="stat-label">Skipped</div>
+        <div class="stat-value">{{ wh.skipped|default:"0" }}</div>
+      </div>
+      <div class="stat-box failed">
+        <div class="stat-label">Failed</div>
+        <div class="stat-value">{{ wh.failed|default:"0" }}</div>
       </div>
     </div>
   </div>

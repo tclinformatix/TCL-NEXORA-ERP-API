@@ -42,6 +42,7 @@ class DataMigratorConfiguration:
         'product_category': 'Erp.ProductCategory',
         'product_subcategory': 'Erp.ProductSubCategory',
         'product': 'Erp.Product',
+        'stock_info': 'Erp.StockInfo',
     }
     
     # NEW DB Table names
@@ -125,6 +126,18 @@ class DataMigratorConfiguration:
     CONTINUE_ON_ERROR = True
     MAX_RETRY_ATTEMPTS = 3
     
+    # =============================
+    # WAREHOUSE / STOCK TYPE MAP
+    # =============================
+    # Old StockType values → new warehouse_type choices
+    STOCK_TYPE_MAPPING = {
+        'D': 'YARD',     # Depot
+        'C': 'CENTRAL',  # Central
+        'S': 'SITE',     # Site
+        'P': 'PLANT',    # Plant
+        '':  'CENTRAL',  # empty → default
+    }
+
     # Account Type ID to Type Name mapping (from old database)
     ACCOUNT_TYPE_ID_MAP = {
         1: 'Current Account',

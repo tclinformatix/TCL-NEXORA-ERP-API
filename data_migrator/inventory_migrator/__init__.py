@@ -3,4 +3,5 @@ from .unit_migrator import UnitMigrator
 from .category_migrator import CategoryMigrator
 from .sub_category_migrator import SubCategoryMigrator
 from .item_migrator import ItemMigrator
+from .warehouse_migrator import WarehouseMigrator
 from .inventory_migration_orchestrator import InventoryMigrationOrchestrator

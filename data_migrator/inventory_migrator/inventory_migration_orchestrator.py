@@ -1,10 +1,11 @@
 """
 Inventory Migration Orchestrator
-Coordinates the 4-step inventory migration pipeline:
+Coordinates the 5-step inventory migration pipeline:
   Step 1 – Units of Measure   (Erp.unit → UnitOfMeasure)
   Step 2 – Item Categories    (Erp.ProductCategory → ItemCategory)
   Step 3 – Item Sub-Categories(Erp.ProductSubCategory → ItemSubCategory)
   Step 4 – Items              (Erp.Product → Item)
+  Step 5 – Warehouses         (Erp.StockInfo → Warehouse)
 """
 import os
 from ..config import DataMigratorConfiguration
@@ -13,6 +14,7 @@ from .unit_migrator import UnitMigrator
 from .category_migrator import CategoryMigrator
 from .sub_category_migrator import SubCategoryMigrator
 from .item_migrator import ItemMigrator
+from .warehouse_migrator import WarehouseMigrator
 
 
 class InventoryMigrationOrchestrator:
@@ -37,17 +39,19 @@ class InventoryMigrationOrchestrator:
         self.category_migrator = CategoryMigrator(self.old_db_cursor, self.mapper, self.config)
         self.subcategory_migrator = SubCategoryMigrator(self.old_db_cursor, self.mapper, self.config)
         self.item_migrator = ItemMigrator(self.old_db_cursor, self.mapper, self.config)
+        self.warehouse_migrator = WarehouseMigrator(self.old_db_cursor, self.mapper, self.config)
 
     # ------------------------------------------------------------------
     # Run helpers
     # ------------------------------------------------------------------
 
     def run_migration(self, batch_size: int = 100) -> None:
-        """Run the full 4-step migration in dependency order."""
+        """Run the full 5-step migration in dependency order."""
         self.unit_migrator.migrate_all(batch_size=batch_size)
         self.category_migrator.migrate_all(batch_size=batch_size)
         self.subcategory_migrator.migrate_all(batch_size=batch_size)
         self.item_migrator.migrate_all(batch_size=batch_size)
+        self.warehouse_migrator.migrate_all(batch_size=batch_size)
         self.mapper.save()
 
     def run_units_only(self, batch_size: int = 100) -> None:
@@ -66,6 +70,10 @@ class InventoryMigrationOrchestrator:
         self.item_migrator.migrate_all(batch_size=batch_size)
         self.mapper.save()
 
+    def run_warehouses_only(self, batch_size: int = 100) -> None:
+        self.warehouse_migrator.migrate_all(batch_size=batch_size)
+        self.mapper.save()
+
     # ------------------------------------------------------------------
     # Stats / Cleanup
     # ------------------------------------------------------------------
@@ -77,6 +85,7 @@ class InventoryMigrationOrchestrator:
             'categories': dict(self.category_migrator.stats),
             'subcategories': dict(self.subcategory_migrator.stats),
             'items': dict(self.item_migrator.stats),
+            'warehouses': dict(self.warehouse_migrator.stats),
         }
 
     def cleanup(self) -> None:

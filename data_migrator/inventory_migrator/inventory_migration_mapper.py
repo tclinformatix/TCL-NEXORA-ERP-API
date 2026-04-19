@@ -1,7 +1,7 @@
 """
 Inventory Migration Mapper
 Persists old_id → new_uuid mappings for inventory entities:
-  units, categories, subcategories, items
+  units, categories, subcategories, items, warehouses
 """
 import json
 import uuid
@@ -12,7 +12,7 @@ from pathlib import Path
 class InventoryMigrationMapper:
     """Manages ID mappings for the inventory migration pipeline."""
 
-    ENTITY_TYPES = ('units', 'categories', 'subcategories', 'items')
+    ENTITY_TYPES = ('units', 'categories', 'subcategories', 'items', 'warehouses')
 
     def __init__(self, mapping_file_path: str = 'data_migrator/mappings/inventory_mappings.json'):
         self.mapping_file_path = Path(mapping_file_path)
@@ -82,6 +82,9 @@ class InventoryMigrationMapper:
 
     def get_item_uuid(self, old_id: Any) -> Optional[uuid.UUID]:
         return self.get_new_uuid('items', old_id)
+
+    def get_warehouse_uuid(self, old_id: Any) -> Optional[uuid.UUID]:
+        return self.get_new_uuid('warehouses', old_id)
 
     # ------------------------------------------------------------------
     # Stats / Utilities
