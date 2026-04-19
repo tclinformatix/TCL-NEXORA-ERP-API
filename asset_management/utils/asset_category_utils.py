@@ -173,7 +173,7 @@ class AssetCategoryUtils:
                 return{
                     "asset_category_id":str(asset_category.pk),
                     "total_changes":0,
-                    "message":"No history available for this project works",
+                    "message":"No history available for this asset category",
                     "history":[]
                 }
             
