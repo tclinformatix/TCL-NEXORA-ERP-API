@@ -4,17 +4,19 @@ from ..models import (
     AssetFieldRequirement
 )
 from .asset_field_requirement_serializer import AssetFieldRequirementCategoryDetailsSerializer
+from .asset_field_requirement_serializer import AssetFieldRequirementSubCategoryDetailsSerializer
 
 class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name",read_only=True, allow_null=True)
     category_id = serializers.CharField(source="category.id",read_only=True, allow_null=True)
     inherited_field_requirements = serializers.SerializerMethodField()
+    asset_sub_category_field_requirements = AssetFieldRequirementSubCategoryDetailsSerializer(source='field_requirements',many=True,read_only=True)
     
     class Meta:
         model=AssetSubCategory
         fields=[
             "id","category_name","category_id","name","code_prefix","description",
-            "inherited_field_requirements"
+            "inherited_field_requirements","asset_sub_category_field_requirements"
         ]
 
     def get_inherited_field_requirements(self,obj):
