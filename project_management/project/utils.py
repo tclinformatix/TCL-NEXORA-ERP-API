@@ -139,11 +139,13 @@ class ProjectUtils:
     def get_project_detail(self, project_code):
         """Get detailed information about a project"""
         try:
+            user_companies=self.user_access_service_utils.get_user_company()[1]
             project = Project.objects.select_related(
                 'project_type', 'project_type__company',
                 'project_location', 'manager'
-            ).prefetch_related('works').get(project_code=project_code)
-            
+            ).prefetch_related('works').filter(project_code=project_code,project_type__company__in=user_companies).first()
+            if not project:
+                raise ValidationError("You do not have access to view this.")
             serializer = ProjectDetailSerializer(project)
             return serializer.data
         except Project.DoesNotExist:

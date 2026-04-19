@@ -122,11 +122,13 @@ class BOQHeaderUtils:
     def get_boq_header_detail(self, pk):
         """Get detailed information about a boq header"""
         try:
+            user_companies=self.user_access_service_utils.get_user_company()[1]
             boq_header = BOQHeader.objects.select_related(
                 'project', 'project__project_type',
                 'project_work'
-            ).get(pk=pk)
-            
+            ).filter(pk=pk,project__project_type__company__in=user_companies).first()
+            if not boq_header:
+                raise ValidationError("You do not have access to view this.")
             serializer = BOQHeaderDetailSerializer(boq_header)
             return serializer.data
         except BOQHeader.DoesNotExist:

@@ -198,10 +198,13 @@ class BOQHeaderLineItemsUtils:
     def get_boq_header_line_item_detail(self, pk):
         """Get detailed information about a boq header line item"""
         try:
+            user_companies=self.user_access_service_utils.get_user_company()[1]
             boq_header_lineitems = BOQHeaderLineItem.objects.select_related(
-                'boq_header','work_breakdown'
-            ).get(pk=pk)
-            
+                'boq_header','work_breakdown','boq_header__project',
+                'boq_header__project__project_type'
+            ).filter(pk=pk,boq_header__project__project_type__company__in=user_companies).first()
+            if not boq_header_lineitems:
+                raise ValidationError("You do not have permission to view this.")
             serializer = BOQHeaderLineItemsDetailSerializer(boq_header_lineitems)
             return serializer.data
         except BOQHeaderLineItem.DoesNotExist:

@@ -95,11 +95,13 @@ class ProjectWorkUtils:
     def get_project_work_detail(self, work_id):
         """Get detailed information about a project work"""
         try:
+            user_companies=self.user_access_service_utils.get_user_company()[1]
             work = ProjectWorks.objects.select_related(
                 'project', 'project__project_type',
                 'parent_work'
-            ).prefetch_related('sub_works').get(project_work_id=work_id)
-            
+            ).prefetch_related('sub_works').filter(project_work_id=work_id,project__project_type__company__in=user_companies).first()
+            if not work:
+                raise ValidationError("You do not have access to view this.")
             serializer = ProjectWorksDetailSerializer(work)
             return serializer.data
         except ProjectWorks.DoesNotExist:

@@ -348,7 +348,10 @@ class JournalEntryUtils:
     def get_journal_entry(self,pk):
         from ..serializers import JournalEntrySerializer
         try:
-            journal_entry = JournalEntry.objects.get(id=pk)
+            user_companies=self.user_access_service_utils.get_user_company()[1]
+            journal_entry = JournalEntry.objects.filter(company__in=user_companies,id=pk).first()
+            if not journal_entry:
+                raise ValidationError("You do not have access to view this.")
         except JournalEntry.DoesNotExist:
             raise
         return JournalEntrySerializer(journal_entry,context={'request':self.request}).data

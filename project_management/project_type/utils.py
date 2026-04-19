@@ -83,7 +83,10 @@ class ProjectTypeUtils:
     def get_project_type_detail(self, project_type_id):
         """Get detailed information about a project type"""
         try:
-            project_type = ProjectType.objects.select_related('company').get(id=project_type_id)
+            user_companies =self.user_access_service_utils.get_user_company()[1]
+            project_type = ProjectType.objects.select_related('company').filter(id=project_type_id,company__in=user_companies).first()
+            if not project_type:
+                raise ValidationError("You do not have access to view this.")
             serializer = ProjectTypeDetailSerializer(project_type)
             return serializer.data
         except ProjectType.DoesNotExist:

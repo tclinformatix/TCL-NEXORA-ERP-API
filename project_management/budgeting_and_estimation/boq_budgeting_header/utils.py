@@ -146,10 +146,13 @@ class BOQBudgetingHeaderUtils:
     def get_boq_budgeting_header_detail(self, pk):
         """Get detailed information about a boq budgeting header"""
         try:
+            user_companies=self.user_access_service_utils.get_user_company()[1]
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related(
-                'boq_header_line__boq_header','created_by','boq_header_line__boq_header__project'
-            ).get(pk=pk)
-            
+                'boq_header_line__boq_header','created_by','boq_header_line__boq_header__project',
+                'boq_header_line__boq_header__project__project_type'
+            ).filter(pk=pk,boq_header_line__boq_header__project__project_type__company__in=user_companies).first()
+            if not boq_budgeting_header:
+                raise ValidationError("You do not have permission to view this.")
             serializer = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request})
             return serializer.data
         except BOQBudgetingHeader.DoesNotExist:

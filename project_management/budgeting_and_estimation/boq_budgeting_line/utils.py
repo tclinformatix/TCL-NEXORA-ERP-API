@@ -384,9 +384,13 @@ class BOQBudgetingLineUtils:
     def get_boq_budgeting_line_detail(self, pk):
         """Get detailed information about a boq budgeting line"""
         try:
+            user_companies=self.user_access_service_utils.get_user_company()[1]
             boq_budgeting_line = BOQBudgetingLine.objects.select_related(
-                'boq_budgeting_header','version_id','boq_item','unit'
-            ).get(pk=pk)
+                'boq_budgeting_header','version_id','boq_item','unit',
+                'boq_budgeting_header__boq_header_line__boq_header__project__project_type'
+            ).filter(pk=pk,boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__in=user_companies).first()
+            if not boq_budgeting_line:
+                raise ValidationError("You do not have permission to do this.")
             
             serializer = BOQBudgetingLineDetailSerializer(boq_budgeting_line)
             return serializer.data
