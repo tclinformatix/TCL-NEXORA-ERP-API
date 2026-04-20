@@ -15,10 +15,12 @@ from ..serializers.asset_category_serializer import AssetCategoryListSerializer
 from ..serializers.asset_sub_category_serializer import AssetSubCategoryDetailSerializer
 from ..serializers.asset_serializer import (AssetDetailsSerializer,AssetCreateSerializer,
                                             AssetUpdateSerializer)
-from snapshot.models import CompanyModelSnapShot
-from snapshot.serializers import CompanyModelSnapshotListSerializer
+from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot,EmployeeModelSnapshot
+from snapshot.serializers import (CompanyModelSnapshotListSerializer,LocationModelSnapshotListSerializer,
+                                  EmployeeModelSnapshotListSerialier)
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
+from project_management.models import Project
 
 logger = logging.getLogger(__name__)
 
@@ -75,14 +77,48 @@ class AssetUtils:
             category_id = self.request.query_params.get('category_id')
 
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['asset_status'] = dict(AssetStatus.choices)
             if company_id:
                 informations['asset_categories'] = self._get_asset_categories(company_id)
+                informations['locations'] = self._get_locations(company_id)
+                informations['projects'] = self._get_project(company_id)
+                informations['employees'] = self._get_employee(company_id)
                 if category_id:
                     informations['asset_sub_categories'] = self._get_asset_sub_categories(company_id,category_id)
             
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Asset Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_employee(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employee_list = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return EmployeeModelSnapshotListSerialier(employee_list,many=True).data
+        except Exception:
+            raise
+    
+    def _get_project(self,company_id):
+        try:
+            data = []
+            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            for item in projects:
+                data.append({
+                    'code':item.project_code,
+                    'name':item.project_name,
+                })
+            return data
+        except Exception:
+            raise
+    
+
+    def _get_locations(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return LocationModelSnapshotListSerializer(locations,many=True).data
+        except Exception:
             raise
 
     def _get_asset_categories(self,company_id):
@@ -104,7 +140,6 @@ class AssetUtils:
         status = self.request.query_params.get("status")
         category_id = self.request.query_params.get("category_id")
         sub_category_id = self.request.query_params.get("sub_category_id")
-        asset_code = self.request.query_params.get('asset_code')
         search = self.request.query_params.get('search')
         current_location_id = self.request.query_params.get('current_location_id')
         project_code = self.request.query_params.get('project_code')
@@ -125,8 +160,6 @@ class AssetUtils:
             qs = qs.filter(category__id=category_id)
         if sub_category_id:
             qs = qs.filter(sub_category__id=sub_category_id)
-        if asset_code:
-            qs = qs.filter(asset_code=asset_code)
         if current_location_id:
             qs = qs.filter(current_location__id=current_location_id)
         if project_code:
