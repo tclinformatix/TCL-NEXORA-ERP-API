@@ -21,6 +21,8 @@ from snapshot.serializers import (CompanyModelSnapshotListSerializer,LocationMod
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from project_management.models import Project
+from system_manager.utils.pagination_utils import Pagination
+from django.utils.dateparse import parse_date
 
 logger = logging.getLogger(__name__)
 
@@ -135,8 +137,7 @@ class AssetUtils:
         except Exception:
             raise
     
-    def list_assets(self):
-        company_id = self.request.query_params.get('company_id')
+    def list_assets(self,company_pk):
         status = self.request.query_params.get("status")
         category_id = self.request.query_params.get("category_id")
         sub_category_id = self.request.query_params.get("sub_category_id")
@@ -147,12 +148,10 @@ class AssetUtils:
         purchase_start_date = self.request.query_params.get('purchase_start_date')
         purchase_end_date = self.request.query_params.get('purchase_end_date')
 
-        if not company_id:
-            raise ValidationError("Company ID is required")
         user_companies = self.user_access_service_utils.get_user_company()[1]
-        SystemManager._check_user_company_permission(user_companies,company_id)
+        SystemManager._check_user_company_permission(user_companies,company_pk)
 
-        qs = Asset.objects.filter(company__id=company_id).order_by('-created_at')
+        qs = Asset.objects.filter(company__id=company_pk).order_by('-created_at')
 
         if status:
             qs = qs.filter(status=status)
@@ -167,9 +166,15 @@ class AssetUtils:
         if custodian_employee_id:
             qs = qs.filter(custodian__employee_id=custodian_employee_id)
         if purchase_start_date:
+            start_date = parse_date(purchase_start_date)
+            if not start_date:
+                raise ValidationError("Invalid purchase_start_date")
             qs = qs.filter(purchase_date__gte=purchase_start_date)
         if purchase_end_date:
-             qs = qs.filter(purchase_date__lte=purchase_end_date)
+            end_date = parse_date(purchase_end_date)
+            if not end_date:
+                raise ValidationError("Invalid purchase_end_date")
+            qs = qs.filter(purchase_date__lte=purchase_end_date)
         if search:
             qs = qs.filter(Q(status__icontains=search)|
                            Q(category__name__icontains=search)|
@@ -179,8 +184,12 @@ class AssetUtils:
                            Q(current_location__location_name__icontains=search)|
                            Q(project__project_code__icontains=search)|
                            Q(custodian__employee_full_name__icontains=search))
-
-        return AssetListSerializer(qs, many=True).data
+            
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = AssetListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
 
     def get_asset(self, pk):
         try:
