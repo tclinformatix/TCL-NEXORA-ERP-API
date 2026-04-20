@@ -5,7 +5,8 @@ from django.db.models import Q
 from audit.mixins import AuditLogMixin
 from ..models import (
     Asset, AssetCategory, AssetSubCategory,
-    AssetAssignment, AssetStatus,
+    AssetAssignment, AssetStatus,DepreciationMethod,
+    LandAreaUnit
 )
 from ..serializer import (
     AssetSerializer, AssetListSerializer,
@@ -83,6 +84,8 @@ class AssetUtils:
             category_id = self.request.query_params.get('category_id')
 
             informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['depreciation_method'] = dict(DepreciationMethod.choices)
+            informations['land_area_units'] = dict(LandAreaUnit.choices)
             informations['asset_status'] = dict(AssetStatus.choices)
             if company_id:
                 informations['asset_categories'] = self._get_asset_categories(company_id)
