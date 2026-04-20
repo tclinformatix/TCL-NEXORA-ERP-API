@@ -126,7 +126,7 @@ subcategory_router.register(
     basename="asset-field-requirement"
 )
 
-root_router.register(r"asset",    AssetViewSet,         basename="asset")
+root_router.register(r"asset",AssetViewSet,basename="asset")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

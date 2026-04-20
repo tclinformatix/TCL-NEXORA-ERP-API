@@ -1,28 +1,12 @@
 from rest_framework import serializers
 from .models import (
-    AssetSubCategory,Asset,
+    Asset,
     AssetAssignment,
     AssetAccountingProfile,
     AssetMeterReading,AssetWorkLog,AssetFuelLog,
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart
 )
 
-
-
-class AssetSubCategorySerializer(serializers.ModelSerializer):
-    class Meta:
-        model=AssetSubCategory
-        fields=[
-            "id","category","name","code_prefix","description"
-        ]
-
-class AssetSubCategoryListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for dropdown / list views."""
-    class Meta:
-        model=AssetSubCategory
-        fields=[
-            "id","category","name","code_prefix"
-        ]
     
 class AssetSerializer(serializers.ModelSerializer):
     category_name=serializers.CharField(source="category.name",read_only=True)

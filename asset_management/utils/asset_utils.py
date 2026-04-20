@@ -4,14 +4,17 @@ from django.db import transaction
 
 from audit.mixins import AuditLogMixin
 from ..models import (
-    Asset, AssetCategory, AssetSubCategory, AssetFieldRequirement,
+    Asset, AssetCategory, AssetSubCategory,
     AssetAssignment, AssetStatus,
 )
 from ..serializer import (
     AssetSerializer, AssetListSerializer,
     AssetAssignmentSerializer,
 )
+from ..serializers.asset_category_serializer import AssetCategoryListSerializer
+from ..serializers.asset_sub_category_serializer import AssetSubCategoryDetailSerializer
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger = logging.getLogger(__name__)
@@ -60,6 +63,38 @@ class AssetUtils:
             raise ValidationError(
                 f"Asset sub-category with id {sub_category_id} not found under category '{category.name}'."
             )
+        
+    def utility_informations(self):
+        try:
+            informations = {}
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            company_id = self.request.query_params.get('company_id')
+            category_id = self.request.query_params.get('category_id')
+
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            if company_id:
+                informations['asset_categories'] = self._get_asset_categories(company_id)
+                if category_id:
+                    informations['asset_sub_categories'] = self._get_asset_sub_categories(company_id,category_id)
+            
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from Asset Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_asset_categories(self,company_id):
+        try:
+            categories = AssetCategory.objects.filter(company__id=company_id).order_by('-created_at')
+            return AssetCategoryListSerializer(categories,many=True).data
+        except Exception:
+            raise
+    
+    def _get_asset_sub_categories(self,company_id,category_id):
+        try:
+            sub_categories = AssetSubCategory.objects.filter(category__id=category_id,category__company__id=company_id).order_by('-created_at')
+            return AssetSubCategoryDetailSerializer(sub_categories,many=True).data
+        except Exception:
+            raise
     
     def list_assets(self):
         company = self._get_user_company()

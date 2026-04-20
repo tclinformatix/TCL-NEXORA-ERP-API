@@ -58,7 +58,7 @@ class AssetSubCategoryUtils:
             return informations
 
         except Exception as e:
-            logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
+            logger.error(f"Error getting Utility Informations from Asset Sub Category Utils: {str(e)}",exc_info=True)
             raise
     
     def _get_categories(self,company_id):
