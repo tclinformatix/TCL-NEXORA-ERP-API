@@ -314,19 +314,7 @@ class AssetFieldRequirement(models.Model):
     # ------------------------------------------------------------------
     @classmethod
     def resolve(cls, category, sub_category, field_name: str) -> str:
-        """
-        Returns the resolved FieldRequirementLevel string for one field.
-        Call this from service layer before saving an asset.
-
-        Args:
-            category:     AssetCategory instance
-            sub_category: AssetSubCategory instance (can be None)
-            field_name:   One of AssetField values
-
-        Returns:
-            "REQUIRED" | "OPTIONAL" | "HIDDEN"
-        """
-        # 1. Category config (highest priority — inherited by all sub-categories)
+        # 1. Category config (inherited by all sub-categories)
         if category:
             req = cls.objects.filter(
                 category=category,
@@ -336,35 +324,43 @@ class AssetFieldRequirement(models.Model):
             if req:
                 return req.requirement
 
-        # 2. Sub-category config (only for fields NOT defined at category level)
+        # 2. Sub-category config (additional fields on top of category)
         if sub_category:
             req = cls.objects.filter(
-                sub_category=sub_category, field_name=field_name
+                sub_category=sub_category,
+                field_name=field_name
             ).first()
             if req:
                 return req.requirement
 
-        # 3. Default
-        return FieldRequirementLevel.OPTIONAL
+        # 3. Not configured at either level → hide it
+        return FieldRequirementLevel.HIDDEN
 
     @classmethod
     def get_schema_for(cls, category, sub_category=None) -> dict:
-        """
-        Returns the full field schema for a category/sub-category pair.
-        Useful for driving dynamic forms on the frontend.
+        schema = {field.value: FieldRequirementLevel.HIDDEN for field in AssetField}
 
-        Returns:
-            {
-                "brand":               "OPTIONAL",
-                "serial_no":           "REQUIRED",
-                "registration_no":     "REQUIRED",
-                "land_area":           "HIDDEN",
-                ...
-            }
-        """
-        schema = {}
-        for field in AssetField:
-            schema[field.value] = cls.resolve(category, sub_category, field.value)
+        if not category:
+            return schema
+        cat_reqs = cls.objects.filter(
+            category=category,
+            sub_category__isnull=True
+        ).values_list("field_name", "requirement")
+
+        cat_fields = set()
+        for field_name, requirement in cat_reqs:
+            schema[field_name] = requirement
+            cat_fields.add(field_name)
+
+        if sub_category:
+            sub_reqs = (
+                cls.objects.filter(sub_category=sub_category)
+                .exclude(field_name__in=cat_fields)
+                .values_list("field_name", "requirement")
+            )
+            for field_name, requirement in sub_reqs:
+                schema[field_name] = requirement
+
         return schema
 
 class Asset(models.Model):

@@ -107,7 +107,7 @@ class AssetViewSet(viewsets.ViewSet):
         """Blocked if asset is ACTIVE or has GL entries."""
         try:
             self._utils(request).delete_asset(pk)
-            return Response(status=status.HTTP_204_NO_CONTENT)
+            return Response({'success':True,'message':f'Asset with id {pk} deleted'},status=status.HTTP_204_NO_CONTENT)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
