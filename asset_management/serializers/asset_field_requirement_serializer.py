@@ -57,6 +57,7 @@ class AssetFieldRequirementSubCategoryDetailsSerializer(serializers.ModelSeriali
 class AssetFieldRequirementDetailsSerializer(serializers.ModelSerializer):
     category_name     = serializers.CharField(source="category.name",     read_only=True, allow_null=True)
     sub_category_name = serializers.CharField(source="sub_category.name", read_only=True, allow_null=True)
+    field_name = serializers.SerializerMethodField()
 
     class Meta:
         model  = AssetFieldRequirement
@@ -67,6 +68,16 @@ class AssetFieldRequirementDetailsSerializer(serializers.ModelSerializer):
             "field_name", "requirement",
         ]
         read_only_fields = ["id"]
+
+    def get_field_name(self,obj):
+        if obj.field_name:
+            return obj.get_field_name_display()
+        return None
+        
+    def get_requirement(self,obj):
+        if obj.requirement:
+            return obj.get_requirement_display()
+        return None
     
 
 class AssetFieldRequirementCreateSerializer(serializers.ModelSerializer):
