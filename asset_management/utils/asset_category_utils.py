@@ -31,18 +31,6 @@ class AssetCategoryUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-        
-    def _get_user_company(self) -> CompanyModelSnapShot:
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
     
     def utility_informations(self):
         try:
@@ -90,9 +78,7 @@ class AssetCategoryUtils:
     def get_category(self, pk):
         try:
             user_companies = self.user_access_service_utils.get_user_company()[1]
-            instance = AssetCategory.objects.select_related('company').filter(id=pk,company__in=user_companies).first()
-            if not instance:
-                raise ValidationError("You do not have access to view this.")
+            instance = SystemManager.validate_user_access(AssetCategory,pk,user_companies)
         except AssetCategory.DoesNotExist:
             raise ValidationError(f"Asset category with id {pk} not found.")
 
@@ -168,8 +154,8 @@ class AssetCategoryUtils:
 
     def get_asset_category_history(self,pk):
         try:
-            asset_category=AssetCategory.objects.get(pk=pk)
-            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            asset_category = SystemManager.validate_user_access(AssetCategory,pk,user_companies)
             history_queryset = CRUDLog.objects.for_object(asset_category).order_by('-timestamp')
 
             if not history_queryset.exists():
@@ -278,8 +264,8 @@ class AssetCategoryUtils:
 
     def get_asset_field_requirement_history(self,pk):
         try:
-            asset_field_requirement=AssetFieldRequirement.objects.get(pk=pk)
-            
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            asset_field_requirement = SystemManager.validate_user_access(AssetFieldRequirement,pk,filter_kwargs={"category__company__in": user_companies}) 
             history_queryset = CRUDLog.objects.for_object(asset_field_requirement).order_by('-timestamp')
 
             if not history_queryset.exists():

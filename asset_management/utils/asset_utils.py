@@ -201,7 +201,7 @@ class AssetUtils:
     def get_asset(self, pk):
         try:
             user_companies = self.user_access_service_utils.get_user_company()[1]
-            instance = Asset.objects.filter(company__in=user_companies,pk=pk).first()
+            instance = SystemManager.validate_user_access(Asset,pk,user_companies)
         except Asset.DoesNotExist:
             raise ValidationError(f"Asset with id {pk} not found.")
         return AssetDetailsSerializer(instance).data
@@ -316,7 +316,8 @@ class AssetUtils:
 
     def get_asset_history(self,pk):
         try:
-            asset=Asset.objects.select_related('category','sub_category').get(pk=pk)
+            user_companies = self.user_access_service_utils.get_user_company()[1]
+            asset = SystemManager.validate_user_access(Asset,pk,user_companies)
             
             history_queryset = CRUDLog.objects.for_object(asset).order_by('-timestamp')
 
