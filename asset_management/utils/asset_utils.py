@@ -138,6 +138,7 @@ class AssetUtils:
             raise
     
     def list_assets(self,company_pk):
+        print(company_pk)
         status = self.request.query_params.get("status")
         category_id = self.request.query_params.get("category_id")
         sub_category_id = self.request.query_params.get("sub_category_id")
