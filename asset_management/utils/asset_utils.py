@@ -1,7 +1,7 @@
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
-
+from django.db.models import Q
 from audit.mixins import AuditLogMixin
 from ..models import (
     Asset, AssetCategory, AssetSubCategory,
@@ -16,6 +16,7 @@ from ..serializers.asset_sub_category_serializer import AssetSubCategoryDetailSe
 from snapshot.models import CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
 
 logger = logging.getLogger(__name__)
 
@@ -97,20 +98,42 @@ class AssetUtils:
             raise
     
     def list_assets(self):
-        company = self._get_user_company()
-        qs      = self._get_queryset(company)
+        company_id = self.request.query_params.get('company_id')
+        status = self.request.query_params.get("status")
+        category_id = self.request.query_params.get("category_id")
+        sub_category_id = self.request.query_params.get("sub_category_id")
+        asset_code = self.request.query_params.get('asset_code')
+        search = self.request.query_params.get('search')
+        current_location_id = self.request.query_params.get('current_location_id')
+        project_code = self.request.query_params.get('project_code')
 
-        # Optional filters
-        status      = self.request.query_params.get("status")
-        category    = self.request.query_params.get("category")
-        sub_category = self.request.query_params.get("sub_category")
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        user_companies = self.user_access_service_utils.get_user_company()[1]
+        SystemManager._check_user_company_permission(user_companies,company_id)
+
+        qs = Asset.objects.filter(company__id=company_id).order_by('-created_at')
 
         if status:
             qs = qs.filter(status=status)
-        if category:
-            qs = qs.filter(category_id=category)
-        if sub_category:
-            qs = qs.filter(sub_category_id=sub_category)
+        if category_id:
+            qs = qs.filter(category__id=category_id)
+        if sub_category_id:
+            qs = qs.filter(sub_category__id=sub_category_id)
+        if asset_code:
+            qs = qs.filter(asset_code=asset_code)
+        if current_location_id:
+            qs = qs.filter(current_location__id=current_location_id)
+        if project_code:
+            qs = qs.filter(project__project_code=project_code)
+        if search:
+            qs = qs.filter(Q(status__icontains=search)|
+                           Q(category__name__icontains=search)|
+                           Q(sub_category__name__icontains=search)|
+                           Q(asset_code__icontains=search)|
+                           Q(name__icontains=search)|
+                           Q(current_location__location_name__icontains=search)|
+                           Q(project__project_code__icontains=search))
 
         return AssetListSerializer(qs, many=True).data
 

@@ -9,7 +9,7 @@ class AssetCategoryDetailsSerializer(serializers.ModelSerializer):
     class Meta:
         model=AssetCategory
         fields=[
-            'id','company','name','description',
+            'id','company','name','description','code_prefix',
             'default_useful_life_months','default_residual_value',
             'depreciation_method','depreciation_rate_annual',
             'asset_field_requirements'
