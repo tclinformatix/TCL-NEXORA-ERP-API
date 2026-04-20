@@ -26,16 +26,17 @@ class AssetViewSet(viewsets.ViewSet):
         return AssetUtils(request)
     
     # GET /asset-management/asset/{company_pk}/list/
-    @action(detail=False, methods=["GET"], url_path=r"list/(?P<company_pk>[^/.]+)", permission_classes=[IsAuthenticated])
-    def list_assets(self, request,company_pk=None):
+    @action(detail=True, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
+    def list_assets(self, request,pk=None):
         """
+        - pk: Company UUID
         Query params (all optional):
           - status:       DRAFT | ACTIVE | IDLE | BREAKDOWN | UNDER_MAINTENANCE | DISPOSED | SOLD | LOST
           - category:     category id
           - sub_category: sub-category id
         """
         try:
-            data = self._utils(request).list_assets(company_pk)
+            data = self._utils(request).list_assets(pk)
             return Response(data, status=status.HTTP_200_OK)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
