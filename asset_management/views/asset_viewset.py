@@ -7,6 +7,9 @@ from rest_framework.response import Response
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 from ..utils.asset_utils import AssetUtils
+from django.db import DatabaseError
+from audit.utils import get_model_class_history
+from ..models import Asset
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +117,46 @@ class AssetViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error deleting asset {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=["GET"], url_path="get-asset-history", permission_classes=[IsAuthenticated])
+    def get_asset_history(self, request, pk=None):
+        try:
+            audit_history = self._utils(request).get_asset_history(pk)
+            return Response(audit_history,status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Asset model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Asset model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Asset model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-asset-model-history', permission_classes=[IsAuthenticated])
+    def get_asset_model_history(self,request):
+        try:
+            asset_category_model_history = get_model_class_history(Asset)
+            return Response(asset_category_model_history,status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Asset model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Asset model history.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Asset model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     # PATCH /asset-management/asset/{pk}/change-status/
     @action(detail=True, methods=["PATCH"], url_path="change-status", permission_classes=[IsAuthenticated])
