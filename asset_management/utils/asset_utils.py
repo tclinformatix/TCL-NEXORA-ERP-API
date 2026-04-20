@@ -142,7 +142,6 @@ class AssetUtils:
             raise
     
     def list_assets(self,company_pk):
-        print(company_pk)
         status = self.request.query_params.get("status")
         category_id = self.request.query_params.get("category_id")
         sub_category_id = self.request.query_params.get("sub_category_id")
@@ -223,7 +222,7 @@ class AssetUtils:
 
             # ── Field-requirement validation (transient instance) ─────────
             model_field_names = {f.name for f in Asset._meta.get_fields()}
-            explicit_fields = {"company", "category", "sub_category", "asset_code"}
+            explicit_fields = {"company", "category", "sub_category", "asset_code","current_location","project","custodian"}
             asset_kwargs = {
                 k: v for k, v in data.items()
                 if k in model_field_names and k not in explicit_fields
