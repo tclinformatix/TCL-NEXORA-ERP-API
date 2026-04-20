@@ -15,7 +15,7 @@ class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model=AssetSubCategory
         fields=[
-            "id","category_name","category_id","name","code_prefix","description",
+            "id","name","category_name","category_id","name","code_prefix","description",
             "inherited_field_requirements","asset_sub_category_field_requirements"
         ]
 
