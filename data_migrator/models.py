@@ -46,3 +46,29 @@ class InventoryMigrationProxy(models.Model):
         verbose_name = 'KGeCom Inventory Migration'
         verbose_name_plural = 'KGeCom Inventory Migrations'
         app_label = 'data_migrator'
+
+
+class ProjectCostCenterMigrationProxy(models.Model):
+    """
+    Proxy model (no DB table) used to surface the
+    Project / Cost-Center Migration tool inside the Django admin panel.
+    """
+
+    class Meta:
+        managed = False
+        verbose_name = 'KGeCom Project & Cost-Center Migration'
+        verbose_name_plural = 'KGeCom Project & Cost-Center Migrations'
+        app_label = 'data_migrator'
+
+
+class BOQMigrationProxy(models.Model):
+    """
+    Proxy model (no DB table) used to surface the
+    BOQ & Budget Migration tool inside the Django admin panel.
+    """
+
+    class Meta:
+        managed = False
+        verbose_name = 'KGeCom BOQ & Budget Migration'
+        verbose_name_plural = 'KGeCom BOQ & Budget Migrations'
+        app_label = 'data_migrator'

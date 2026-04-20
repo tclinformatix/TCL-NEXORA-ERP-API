@@ -132,6 +132,32 @@
     color: var(--body-fg);
   }
   .divider { border: none; border-top: 1px solid var(--hairline-color); margin: 10px 0; }
+  .danger-zone {
+    border: 1px solid rgba(192,57,43,0.4);
+    border-radius: 4px;
+    padding: 16px 20px;
+    margin-top: 32px;
+    max-width: 720px;
+    background: rgba(192,57,43,0.05);
+  }
+  .danger-zone h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: #c0392b;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .danger-zone p { margin: 0 0 10px; font-size: 12px; color: var(--body-quiet-color); }
+  .btn-danger-link {
+    color: #c0392b;
+    font-size: 13px;
+    text-decoration: none;
+    border: 1px solid rgba(192,57,43,0.4);
+    padding: 6px 14px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+  .btn-danger-link:hover { background: rgba(192,57,43,0.1); }
 </style>
 
 <div class="warning-box">
@@ -270,4 +296,13 @@
     <a href="{% url 'admin:index' %}" class="btn-cancel">Cancel</a>
   </div>
 </form>
+
+{% if delete_url %}
+<div class="danger-zone">
+  <h3>&#9888; Danger Zone</h3>
+  <p>Undo the migration — permanently delete all migrated Units, Categories, Sub-Categories,
+     Items, and Warehouses, and clear the mapping file.</p>
+  <a href="{{ delete_url }}" class="btn-danger-link">&#128465;&nbsp; Delete Migration Data</a>
+</div>
+{% endif %}
 {% endblock %}
