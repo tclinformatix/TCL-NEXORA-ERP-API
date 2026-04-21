@@ -118,7 +118,7 @@ class BOQHeaderLineItem(models.Model):
                 boq_header = self.boq_header
                 project_short_name = boq_header.project.project_name.upper()
                 prefix = "-".join(project_short_name.split("-")[:2])
-                date_part = now().strftime("%y%m")
+                date_part = now().strftime("%m%y")
                 last_item = BOQHeaderLineItem.objects.select_for_update().filter(
                     boq_header=boq_header
                 ).order_by("-code").first()
