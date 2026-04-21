@@ -3,16 +3,19 @@ from django.db import models
 from django.core.exceptions import ValidationError
 from accounting.models import Account
 from authentication.models import ERPUserModel
-from snapshot.models import CompanyModelSnapShot
+from snapshot.models import CompanyModelSnapShot,EmployeeModelSnapshot
 
 class Bank(models.Model):
     id=models.UUIDField(null=False,blank=False,default=uuid.uuid4,primary_key=True)
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
     
-    name=models.CharField(null=False,blank=False,max_length=100)
-    short_name=models.CharField(null=False,blank=False,max_length=20)
+    name=models.CharField(null=False,blank=False,max_length=200)
+    short_name=models.CharField(null=False,blank=False,max_length=100)
+    
+    is_active=models.BooleanField(null=False,blank=False,default=True)
     
     created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
+    created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
     
     class Meta:
         verbose_name='Bank'
@@ -48,7 +51,11 @@ class BankAccount(models.Model):
     city=models.CharField(null=False,blank=False,max_length=50)
     zip_code=models.CharField(null=False,blank=False,max_length=50)
     
+    is_active=models.BooleanField(null=False,blank=False,default=True)
+    
     created_at=models.DateTimeField(auto_now_add=True)
+    created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
+
     
     class Meta:
         verbose_name='Bank Account'
@@ -64,6 +71,6 @@ class BankAccount(models.Model):
         return super().save(*args, **kwargs)
     
     def __str__(self):
-        return f"Bank Account: {self.get_account_type_display()} - {self.account_number} - Branch: {self.branch_name} | Company: {self.bank.company.company_name}"
+        return f"{self.bank.name}: {self.get_account_type_display()} - {self.account_number} - Branch: {self.branch_name} | Company: {self.bank.company.company_name}"
             
             

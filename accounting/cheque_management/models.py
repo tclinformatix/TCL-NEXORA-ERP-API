@@ -51,8 +51,8 @@ class ChequeBook(models.Model):
     id=models.UUIDField(null=False,blank=False,default=uuid.uuid4,primary_key=True)
     
     bank_account=models.ForeignKey(BankAccount,null=False,blank=False,on_delete=models.PROTECT)
-    cheque_book_no=models.CharField(null=False,blank=False,max_length=20)
-    cheque_book_name=models.CharField(null=True,blank=True,max_length=50)
+    cheque_book_no=models.CharField(null=False,blank=False,max_length=200)
+    cheque_book_name=models.TextField(null=True,blank=True)
     prefix = models.CharField(max_length=20, blank=True, default="")
 
     # book page
@@ -68,11 +68,11 @@ class ChequeBook(models.Model):
     class Meta:
         verbose_name="Cheque Book"
         verbose_name_plural="Cheque Books"
-        unique_together = ("bank_account", "cheque_book_name")
+        unique_together = ("bank_account", "cheque_book_no")
         ordering=['-created_at']
     
     def __str__(self):
-        return f"Cheque Book: {self.cheque_book_name} ({self.first_page_number} - {self.last_page_number}) ({self.total_pages}) - Bank Account: {self.bank_account}"
+        return f"Cheque Book No: {self.cheque_book_no} ({self.first_page_number} - {self.last_page_number}) ({self.total_pages}) - Bank Account: {self.bank_account}"
     
     def calculate_total_pages(self):
         return (self.last_page_number-self.first_page_number)+1

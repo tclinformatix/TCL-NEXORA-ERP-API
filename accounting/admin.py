@@ -10,6 +10,7 @@ from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 from django.http import HttpResponse, JsonResponse
+from django.shortcuts import render
 from accounting.accounts.utility_funcs.account_funcs import AccountUtils
 from django.utils.timezone import localtime, now
 from system_manager.signatory_layer.models import ERPSignatoryApproval
@@ -45,20 +46,22 @@ class CurrencyAdmin(admin.ModelAdmin):
 
 @admin.register(FiscalYear)
 class FiscalYearAdmin(admin.ModelAdmin):
-    list_display = ['id','company__company_name','start_date', 'end_date', 'is_active', 'is_closed']
+    list_display = ['id','start_date', 'end_date','company__company_name', 'is_active', 'is_closed']
     search_fields = ['start_date', 'end_date']
     list_filter = ['company']
     
     fieldsets = (
         ('Fiscal Year Details', {
-            'fields': ('company','start_date', 'end_date')
+            'fields': ('company','start_date', 'end_date','is_active', 'is_closed')
         }),
     )
 @admin.register(FiscalPeriod)
-class FiscalYearAdmin(admin.ModelAdmin):
+class FiscalYPeriodAdmin(admin.ModelAdmin):
     list_display=['id','fiscal_year','name','start_date','end_date','status']
-    search_fields=['name','start_date','end_date']
+    search_fields=['name','fiscal_year','start_date','end_date','status']
     list_filter=['fiscal_year']
+    ordering=['-start_date']
+
 
 @admin.register(FxRate)
 class FxRateAdmin(admin.ModelAdmin):
@@ -511,14 +514,16 @@ class CompanyAccountingConfigAdmin(admin.ModelAdmin):
 @admin.register(Account)
 class AccountAdmin(admin.ModelAdmin):
     """Admin interface for Account model with comprehensive visualization"""
-    
+
+    change_list_template = 'admin/accounting/account_changelist.html'
+
     list_display = ['id',
         'code_display', 'name_with_hierarchy', 'account_type_badge',
         'coa_identifier_badge', 'parent_display', 'level_indicator',
         'status_badge', 'header_badge', 'synced_badge',
         'normal_balance_badge'
     ]
-    
+
     list_filter = [
         'account_type',
         'is_active',
@@ -528,14 +533,14 @@ class AccountAdmin(admin.ModelAdmin):
         'company',
         'normal_balance',
     ]
-    
+
     search_fields = [
         'code', 'name', 'description',
         'company__company_name',
         'coa_entity_name',
         'reference_id'
     ]
-    
+
     readonly_fields = [
         'id', 'code', 'created_at', 'updated_at',
         'hierarchy_visualization',
@@ -544,14 +549,130 @@ class AccountAdmin(admin.ModelAdmin):
         'audit_trail_panel',
         'full_path_display'
     ]
-    
+
     autocomplete_fields = ['parent', 'mother_account']
-    
+
     actions = [
         'activate_accounts', 'deactivate_accounts',
         'export_as_csv', 'export_as_json', 'export_as_pdf',
         'export_coa_tree_csv', 'export_coa_tree_pdf'
     ]
+
+    # ------------------------------------------------------------------
+    # Custom URLs: tree view page + JSON data API
+    # ------------------------------------------------------------------
+    def get_urls(self):
+        from django.urls import path
+        urls = super().get_urls()
+        custom = [
+            path(
+                'tree-view/',
+                self.admin_site.admin_view(self._tree_view),
+                name='accounting_account_tree_view',
+            ),
+            path(
+                'tree-data/',
+                self.admin_site.admin_view(self._tree_data_api),
+                name='accounting_account_tree_data',
+            ),
+        ]
+        return custom + urls
+
+    def _tree_view(self, request):
+        """Render the interactive COA tree view page."""
+        from snapshot.models import CompanyModelSnapShot
+        companies = CompanyModelSnapShot.objects.all().order_by('company_name')
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Chart of Accounts – Tree View',
+            'opts': self.model._meta,
+            'app_label': self.model._meta.app_label,
+            'companies': companies,
+            'account_types': Account.ACCOUNT_TYPES,
+        }
+        return render(request, 'admin/accounting/account_tree_view.html', context)
+
+    def _tree_data_api(self, request):
+        """
+        Return the full COA tree as JSON for the given company.
+
+        Query params:
+          company_id  – required UUID
+          types       – comma-separated account_type values  (optional, default all)
+          active      – 'true' | 'false' | '' (default: all)
+          entity_type – coa_entity_type value  (optional)
+        """
+        company_id = request.GET.get('company_id', '').strip()
+        if not company_id:
+            return JsonResponse({'error': 'company_id is required'}, status=400)
+
+        qs = Account.objects.filter(company_id=company_id).select_related('parent')
+
+        # Optional filters
+        types = [t for t in request.GET.get('types', '').split(',') if t]
+        if types:
+            qs = qs.filter(account_type__in=types)
+
+        active_param = request.GET.get('active', '').strip().lower()
+        if active_param == 'true':
+            qs = qs.filter(is_active=True)
+        elif active_param == 'false':
+            qs = qs.filter(is_active=False)
+
+        entity_type = request.GET.get('entity_type', '').strip()
+        if entity_type:
+            qs = qs.filter(coa_entity_type=entity_type)
+
+        # Build flat lookup then assemble tree
+        accounts_by_id = {}
+        children_map = {}   # parent_id → [child_id, ...]
+
+        for acc in qs.order_by('code'):
+            edit_url = reverse('admin:accounting_account_change', args=[acc.pk])
+            accounts_by_id[acc.pk] = {
+                'id': acc.pk,
+                'code': acc.code,
+                'name': acc.name,
+                'account_type': acc.account_type,
+                'account_type_display': acc.get_account_type_display(),
+                'normal_balance': acc.normal_balance,
+                'is_header': acc.is_header,
+                'is_active': acc.is_active,
+                'coa_entity_type': acc.coa_entity_type or '',
+                'coa_entity_name': acc.coa_entity_name or '',
+                'reference_id': acc.reference_id or '',
+                'description': acc.description or '',
+                'parent_id': acc.parent_id,
+                'edit_url': edit_url,
+                'children': [],
+            }
+            parent_id = acc.parent_id
+            children_map.setdefault(parent_id, []).append(acc.pk)
+
+        # Wire up children lists
+        for parent_id, child_ids in children_map.items():
+            if parent_id and parent_id in accounts_by_id:
+                accounts_by_id[parent_id]['children'] = child_ids
+
+        # Collect root nodes (parent is None OR parent was filtered out)
+        roots = [
+            acc for acc in accounts_by_id.values()
+            if acc['parent_id'] is None or acc['parent_id'] not in accounts_by_id
+        ]
+        roots.sort(key=lambda a: a['code'])
+
+        def build_node(acc_data):
+            """Recursively convert child_id list to nested dicts."""
+            node = {k: v for k, v in acc_data.items() if k != 'children'}
+            node['children'] = [
+                build_node(accounts_by_id[cid])
+                for cid in sorted(acc_data['children'], key=lambda x: accounts_by_id[x]['code'])
+                if cid in accounts_by_id
+            ]
+            return node
+
+        tree = [build_node(r) for r in roots]
+        return JsonResponse({'tree': tree}, safe=False)
     
     fieldsets = (
         ('Account Information', {

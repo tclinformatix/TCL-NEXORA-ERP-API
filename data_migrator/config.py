@@ -25,17 +25,44 @@ class DataMigratorConfiguration:
     # Map individual mapping files (already migrated entities and upcoming entities)
     BANK_MAPPING_FILE='bank_mappings.json'
     COA_MAPPING_FILE = 'coa_mapping.json'
-    PROJECT_MAPPING_FILE = 'project_migration_mappings.json'
+    PROJECT_MAPPING_FILE = 'project_mappings.json'
+    # Flat compat file: old_cost_center_id → cost_center_uuid  (consumed by bank mapper)
     COST_CENTER_MAPPING_FILE = 'migration_cost_center_mappings.json'
+    # Flat compat file: old_cost_center_id → project_code      (consumed by bank mapper)
+    PROJECT_CODE_COMPAT_FILE = 'project_migration_mappings.json'
     SUPPLIER_MAPPING_FILE = 'migration_supplier_mappings.json'
-    JOURNAL_MAPPING_FILE = 'migration_journal_mappings.json'    
-    
-    
+    JOURNAL_MAPPING_FILE = 'migration_journal_mappings.json'
+    INVENTORY_MAPPING_FILE = 'inventory_mappings.json'
+    BOQ_MAPPING_FILE = 'boq_mappings.json'
+
+
     # OLD DB Table names
     OLD_DB_TABLES={
         'bank':'Bank',
-        'bank_account':'BankBranch'
+        'bank_account':'BankBranch',
+        'cheque_book':'Erp.ChequeBook',
+        'cheque_register':'ChequeRegister',
+        'unit': 'Erp.unit',
+        'product_category': 'Erp.ProductCategory',
+        'product_subcategory': 'Erp.ProductSubCategory',
+        'product': 'Erp.Product',
+        'stock_info': 'Erp.StockInfo',
+        'cost_center_type': 'Accounting_CostCenterType',
+        'cost_center': 'Accounting_CostCenter',
+        'order_master': 'Erp.OrderMaster',
+        'order_detail': 'Erp.OrderDetail',
+        'finish_product_bom': 'Erp.FinishProductBOM',
     }
+
+    # =============================
+    # EMPLOYEE ID PREFIX
+    # =============================
+    # Old DB stores integer ManagerId; new DB uses EmployeeModelSnapshot.employee_id (e.g. 'TCL10001')
+    EMPLOYEE_ID_PREFIX = 'TCL'
+
+    # Default employee used as created_by in BOQ Budget headers/versions
+    # Format: EMPLOYEE_ID_PREFIX + number (e.g. 'TCL10076')
+    DEFAULT_BUDGET_EMPLOYEE_ID = 'TCL10076'
     
     # NEW DB Table names
     NEW_DB_TABLES={
@@ -118,6 +145,18 @@ class DataMigratorConfiguration:
     CONTINUE_ON_ERROR = True
     MAX_RETRY_ATTEMPTS = 3
     
+    # =============================
+    # WAREHOUSE / STOCK TYPE MAP
+    # =============================
+    # Old StockType values → new warehouse_type choices
+    STOCK_TYPE_MAPPING = {
+        'D': 'YARD',     # Depot
+        'C': 'CENTRAL',  # Central
+        'S': 'SITE',     # Site
+        'P': 'PLANT',    # Plant
+        '':  'CENTRAL',  # empty → default
+    }
+
     # Account Type ID to Type Name mapping (from old database)
     ACCOUNT_TYPE_ID_MAP = {
         1: 'Current Account',
