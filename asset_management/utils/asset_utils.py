@@ -432,12 +432,7 @@ class AssetUtils:
     
     def change_status(self, pk):
         with transaction.atomic():
-            company = self._get_user_company()
-            try:
-                instance = self._get_queryset(company).get(pk=pk)
-            except Asset.DoesNotExist:
-                raise ValidationError(f"Asset with id {pk} not found.")
-
+            instance = SystemManager.validate_user_access(Asset,pk,self.user_companies)
             new_status = self.request.data.get("status")
             if not new_status:
                 raise ValidationError("status is required.")
@@ -460,7 +455,7 @@ class AssetUtils:
                 changes={"status": {"old": old_status, "new": new_status}}
             )
             logger.info(f"Asset {pk} status: {old_status} → {new_status}")
-            return AssetSerializer(instance).data
+            return AssetDetailsSerializer(instance).data
     
     def assign_asset(self, pk):
         with transaction.atomic():
