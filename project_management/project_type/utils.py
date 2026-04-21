@@ -34,18 +34,6 @@ class ProjectTypeUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
-    def _get_user_company(self):
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
-
     def utility_informations(self):
         try:
             informations = {}
@@ -117,8 +105,8 @@ class ProjectTypeUtils:
     def update_project_type(self, project_type, payload):
         """Update an existing project type"""
         try:
-            previous_data = ProjectTypeDetailSerializer(project_type).data
             SystemManager._check_user_company_permission(self.user_companies,project_type.company.id)
+            previous_data = ProjectTypeDetailSerializer(project_type).data
             
             serializer = ProjectTypeUpdateSerializer(project_type, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)

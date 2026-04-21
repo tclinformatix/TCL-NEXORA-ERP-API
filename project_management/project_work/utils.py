@@ -25,6 +25,7 @@ class ProjectWorkUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     @property
     def user_handler(self):
@@ -34,18 +35,6 @@ class ProjectWorkUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-
-    def _get_user_company(self):
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
     
     def fetch_project_works(self, project_code=None, filters=None):
         """Fetch project works with optional filters"""
@@ -53,9 +42,7 @@ class ProjectWorkUtils:
             company_id = self.request.query_params.get('company_id')
             if not company_id:
                 raise ValidationError("Company ID is required")
-            
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,company_id)
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
 
             queryset = ProjectWorks.objects.select_related(
                 'project', 'project__project_type',
@@ -95,13 +82,7 @@ class ProjectWorkUtils:
     def get_project_work_detail(self, work_id):
         """Get detailed information about a project work"""
         try:
-            user_companies=self.user_access_service_utils.get_user_company()[1]
-            work = ProjectWorks.objects.select_related(
-                'project', 'project__project_type',
-                'parent_work'
-            ).prefetch_related('sub_works').filter(project_work_id=work_id,project__project_type__company__in=user_companies).first()
-            if not work:
-                raise ValidationError("You do not have access to view this.")
+            work = SystemManager.validate_user_access(ProjectWorks,work_id,self.user_companies,{"project__project_type__company__in":self.user_companies})
             serializer = ProjectWorksDetailSerializer(work)
             return serializer.data
         except ProjectWorks.DoesNotExist:
@@ -113,6 +94,9 @@ class ProjectWorkUtils:
     def create_project_work(self, payload):
         """Create a new project work"""
         try:
+            if not self.user_company:
+                raise ValidationError("Permission Denied: No Company Found")
+            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = ProjectWorksCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -134,8 +118,8 @@ class ProjectWorkUtils:
     def update_project_work(self, work, payload):
         """Update an existing project work"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,work.project.project_type.company.pk)   
             previous_data = ProjectWorksDetailSerializer(work).data
-            
             serializer = ProjectWorksUpdateSerializer(work, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -160,6 +144,7 @@ class ProjectWorkUtils:
     def delete_project_work(self, work):
         """Delete a project work"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,work.project.project_type.company.pk) 
             # Check if there are sub-works under this work
             sub_works_count = work.sub_works.count()
             if sub_works_count > 0:
@@ -181,6 +166,7 @@ class ProjectWorkUtils:
     def change_work_status(self, work, new_status):
         """Change the status of a project work"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,work.project.project_type.company.pk)
             if new_status not in dict(ProjectWorks.PROJECT_WORK_STATUS_CHOICES):
                 return False, f"Invalid status: {new_status}"
             
@@ -207,7 +193,7 @@ class ProjectWorkUtils:
 
     def get_project_works_history(self,pk):
         try:
-            project_works=ProjectWorks.objects.get(pk=pk)
+            project_works=SystemManager.validate_user_access(ProjectWorks,pk,self.user_companies,{"work__project__project_type__company__in":self.user_companies})
             
             history_queryset = CRUDLog.objects.for_object(project_works).order_by('-timestamp')
 
