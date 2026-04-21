@@ -49,6 +49,7 @@ class JournalEntryUtils:
         self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
         self.posting_engine = PostingEngine()
         self.user_access_service_utils = UserAccessServiceUtils(request)
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     @property
     def user_handler(self):
@@ -61,9 +62,8 @@ class JournalEntryUtils:
         try:
             all_statuses = list(map(lambda x:x[1],JournalEntry.STATUS))
             all_statuses.insert(0,'All')
-            all_company = self.user_access_service_utils.get_user_company()[1]
             informations['journal_entry_statuses'] = all_statuses
-            informations['companies'] = CompanyModelSnapshotSerializer(all_company,many=True).data
+            informations['companies'] = CompanyModelSnapshotSerializer(self.user_companies,many=True).data
             informations['company_journals'] = self.get_journal()
             informations['company_fiscal_period'] = self.get_fiscal_year_and_periods()
             informations['company_currency'] = self.get_currency()
@@ -152,13 +152,6 @@ class JournalEntryUtils:
             raise ValidationError("User company not found.")
         return company
 
-    def _get_year_from_payload_date(self, date_value):
-        if hasattr(date_value, "year"):
-            return date_value.year
-        try:
-            return dateparser.parse(str(date_value), fuzzy=True).year
-        except Exception:
-            raise ValidationError(f"Invalid date: {date_value}")
 
     def _find_period_for_date(self, company, on_date, require_open=True):
         qs = FiscalPeriod.objects.filter(
@@ -174,30 +167,7 @@ class JournalEntryUtils:
         if not period:
             raise ValidationError(f"No fiscal period found for {on_date}.")
         return period
-
-    def _sum_entry(self, entry: JournalEntry):
-        agg = entry.lines.aggregate(
-            d=Coalesce(Sum('debit'), Decimal('0')),
-            c=Coalesce(Sum('credit'), Decimal('0')),
-        )
-        return agg['d'], agg['c']
-
-    def _ensure_draft(self, entry: JournalEntry):
-        if entry.status != 'DRAFT':
-            raise ValidationError("Only DRAFT entries can be modified.")
-
-    def _apply_submitted_by(self, payload: dict):
-        u = self.user_handler.prepare_user_data(user=self.request.user)
-        # Expecting: user_type, content_type, user_id, display_name
-        payload.update({
-            'submitted_by_user_type': u.get('user_type'),
-            'submitted_by_user_content_type': u.get('user_content_type'),
-            'submitted_by_user_id': u.get('user_content_type'),
-            'submitted_by_user_display_name': u.get('user_content_type'),
-        })
-        return payload    
-
-                
+    
     
     def get_queryset(self):
         return (JournalEntry.objects
@@ -306,8 +276,7 @@ class JournalEntryUtils:
         if not company_id:
             raise ValidationError("Company ID is required")
         
-        user_companies=self.user_access_service_utils.get_user_company()[1]
-        SystemManager._check_user_company_permission(user_companies,company_id)
+        SystemManager._check_user_company_permission(self.user_companies,company_id)
         qs = self.get_queryset().filter(company__id=company_id).order_by('-created_at','-doc_no','-date')
 
         # Optional Filters
@@ -348,10 +317,7 @@ class JournalEntryUtils:
     def get_journal_entry(self,pk):
         from ..serializers import JournalEntrySerializer
         try:
-            user_companies=self.user_access_service_utils.get_user_company()[1]
-            journal_entry = JournalEntry.objects.filter(company__in=user_companies,id=pk).first()
-            if not journal_entry:
-                raise ValidationError("You do not have access to view this.")
+            journal_entry = SystemManager.validate_user_access(JournalEntry,pk,self.user_companies)
         except JournalEntry.DoesNotExist:
             raise
         return JournalEntrySerializer(journal_entry,context={'request':self.request}).data
@@ -369,6 +335,7 @@ class JournalEntryUtils:
         }
         """
         from ..serializers import (JournalEntrySerializer,JournalEntryCreateSerializer)
+        SystemManager._check_user_company_permission(self.user_companies,header_payload['company'])
         serializer = JournalEntryCreateSerializer(data=header_payload)
         serializer.is_valid(raise_exception=True)        
         entry: JournalEntry = serializer.save(doc_no=doc_no)
@@ -397,6 +364,7 @@ class JournalEntryUtils:
         """
         from ..serializers import JournalEntryUpdateSerializer
         # Prepare data for serializer - map payload keys
+        SystemManager._check_user_company_permission(self.user_companies,journal_entry.company.id)
         serializer_data = {}
         
         field_mapping = {
@@ -457,6 +425,7 @@ class JournalEntryUtils:
     def archive_journal_entry(self,entry:JournalEntry):
         try:
             from ..serializers import JournalEntrySerializer
+            SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             # Only draft, submitted entries can be archived.
             if entry.status.lower() in ['draft','submitted','resubmitted']:
@@ -480,6 +449,7 @@ class JournalEntryUtils:
     def reverse_journal_entry(self,entry:JournalEntry):
         try:
             from ..serializers import JournalEntrySerializer
+            SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             if entry.status.lower() != 'posted':
                 return False, f"Only posted journal entries can be reversed"
             previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
@@ -502,7 +472,7 @@ class JournalEntryUtils:
 
     def get_journal_entry_history(self,pk):
         try:
-            journal_entry = JournalEntry.objects.select_related('company','journal','period','currency').get(pk=pk)
+            journal_entry = SystemManager.validate_user_access(JournalEntry,pk,self.user_companies)
             history_queryset = CRUDLog.objects.for_object(journal_entry).order_by('-timestamp')
 
             if not history_queryset.exists():
@@ -613,7 +583,7 @@ class JournalEntryUtils:
     def export_journal_entry(self,journal_entry_pk):
         try:
             
-            journal_entry = JournalEntry.objects.select_related('company').get(pk=journal_entry_pk)
+            journal_entry = SystemManager.validate_user_access(JournalEntry,journal_entry_pk,self.user_companies)
             self.request._request.GET = self.request._request.GET.copy()
             self.request._request.GET['company_reference_id'] = journal_entry.company.reference_id
             accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.reference_id)
@@ -629,6 +599,7 @@ class JournalEntryUtils:
     def fetch_journal_lines(self,entry:JournalEntry):
         try:
             from ..serializers import JournalLineSerializer
+            SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             get_all_lines_for_journal=JournalLine.objects.filter(
                 entry=entry
             ).order_by('line_no').all()
@@ -644,6 +615,7 @@ class JournalEntryUtils:
     def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit,subsidiary_entity_id=None):
         from ..serializers import JournalLineCreateSerializer,JournalLineSerializer
         try:
+            SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             payload={
                 'entry':entry,
                 'account':account_id,
@@ -692,6 +664,7 @@ class JournalEntryUtils:
         #     )
         
         # Prepare data for serializer - only include provided fields
+        SystemManager._check_user_company_permission(self.user_companies,journal_line.entry.company.id)
         serializer_data = {}
         
         if 'account_id' in payload:
@@ -743,6 +716,7 @@ class JournalEntryUtils:
         Lines are only deletable if Journal is in DRAFT status.
         """
         # Early return if journal is not in DRAFT status
+        SystemManager._check_user_company_permission(self.user_companies,journal_line.entry.company.id)
         if journal_line.entry.status != 'DRAFT':
             return False, (
                 f"Line no {journal_line.line_no} cannot be deleted. "
@@ -775,6 +749,7 @@ class JournalEntryUtils:
     @transaction.atomic
     def submit_journal(self,entry:JournalEntry):
         try:
+            SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             content_type = ContentType.objects.get_for_model(entry)
             if ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).exists():
                 return False, f"Cannot Submit Journl Entry Now. Can be Resubmitted"
@@ -830,6 +805,7 @@ class JournalEntryUtils:
     @transaction.atomic
     def resubmit_journal(self,entry:JournalEntry):
         try:
+            SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             content_type = ContentType.objects.get_for_model(entry)
             can_resubmit,message = self.can_resubmit_journal(entry)
             if not can_resubmit:
