@@ -116,9 +116,9 @@ class BOQHeaderLineItem(models.Model):
         if not self.code:
             with transaction.atomic():
                 boq_header = self.boq_header
-                project_code = boq_header.project.project_code
-                prefix = "-".join(project_code.split("-")[:2])
-                date_part = now().strftime("%d%m")
+                project_short_name = boq_header.project.project_name.upper()
+                prefix = "-".join(project_short_name.split("-")[:2])
+                date_part = now().strftime("%y%m")
                 last_item = BOQHeaderLineItem.objects.select_for_update().filter(
                     boq_header=boq_header
                 ).order_by("-code").first()
@@ -132,7 +132,7 @@ class BOQHeaderLineItem(models.Model):
                 else:
                     next_seq = 1
                 seq_part = str(next_seq).zfill(4)
-                random_part = str(random.randint(1000, 9999))
-                self.code = f"{prefix}-{date_part}-{seq_part}-{random_part}"
+                # random_part = str(random.randint(1000, 9999))
+                self.code = f"BOQI-{prefix}-{date_part}-{seq_part}"
 
         super().save(*args, **kwargs)
