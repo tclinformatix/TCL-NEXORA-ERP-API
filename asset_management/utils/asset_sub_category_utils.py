@@ -27,6 +27,7 @@ class AssetSubCategoryUtils:
     def __init__(self,request):
         self.request=request
         self.audit_logger=AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
         
     @property
     def user_access_service_utils(self):
@@ -72,9 +73,7 @@ class AssetSubCategoryUtils:
 
         if not company_id:
             raise ValidationError("Company ID is required")
-        
-        user_companies = self.user_access_service_utils.get_user_company()[1]
-        SystemManager._check_user_company_permission(user_companies,company_id)
+        SystemManager._check_user_company_permission(self.user_companies,company_id)
         
         qs = AssetSubCategory.objects.filter(category__company__id=company_id).order_by('-created_at')
         if category_id:
@@ -93,13 +92,9 @@ class AssetSubCategoryUtils:
     
     def get_sub_category(self, pk):
         try:
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            instance = SystemManager.validate_user_access(AssetSubCategory,pk,user_companies,filter_kwargs={"category__company__in": user_companies})
+            instance = SystemManager.validate_user_access(AssetSubCategory,pk,self.user_companies,filter_kwargs={"category__company__in": self.user_companies})
         except AssetSubCategory.DoesNotExist:
             raise ValidationError(f"Asset sub-category with id {pk} not found.")
-        
-        user_companies = self.user_access_service_utils.get_user_company()[1]
-        SystemManager._check_user_company_permission(user_companies,instance.category.company.id)
 
         return AssetSubCategoryDetailSerializer(instance).data
     
@@ -108,8 +103,7 @@ class AssetSubCategoryUtils:
             company_id = self.request.data.get('company_id')
             if not company_id:
                 raise ValidationError("Company Id is required")
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,company_id)
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
 
             serializer = AssetSubCategoryCreateSerializer(data=self.request.data)
             serializer.is_valid(raise_exception=True)
@@ -125,9 +119,7 @@ class AssetSubCategoryUtils:
                 instance = AssetSubCategory.objects.select_related('category','category__company').get(pk=pk)
             except AssetSubCategory.DoesNotExist:
                 raise ValidationError(f"Asset sub-category with id {pk} not found.")
-            
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,instance.category.company.pk)
+            SystemManager._check_user_company_permission(self.user_companies,instance.category.company.pk)
 
             old_data   = AssetSubCategoryDetailSerializer(instance).data
             serializer = AssetSubCategoryUpdateSerializer(instance, data=self.request.data, partial=True)
@@ -147,9 +139,7 @@ class AssetSubCategoryUtils:
                 instance = AssetSubCategory.objects.select_related('category','category__company').get(pk=pk)
             except AssetSubCategory.DoesNotExist:
                 raise ValidationError(f"Asset sub-category with id {pk} not found.")
-            
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,instance.category.company.pk)
+            SystemManager._check_user_company_permission(self.user_companies,instance.category.company.pk)
 
             if instance.assets.exists():
                 raise ValidationError("Cannot delete — assets are using this sub-category.")
@@ -163,8 +153,7 @@ class AssetSubCategoryUtils:
 
     def get_asset_sub_category_history(self,pk):
         try:
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            asset_sub_category = SystemManager.validate_user_access(AssetSubCategory,pk,user_companies,filter_kwargs={"category__company__in": user_companies})            
+            asset_sub_category = SystemManager.validate_user_access(AssetSubCategory,pk,self.user_companies,filter_kwargs={"category__company__in": self.user_companies})            
             history_queryset = CRUDLog.objects.for_object(asset_sub_category).order_by('-timestamp')
 
             if not history_queryset.exists():
@@ -268,8 +257,7 @@ class AssetSubCategoryUtils:
     
     def get_asset_field_requirement_history(self,pk):
         try:
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            asset_field_requirement = SystemManager.validate_user_access(AssetFieldRequirement,pk,user_companies,filter_kwargs={"category__company__in": user_companies})
+            asset_field_requirement = SystemManager.validate_user_access(AssetFieldRequirement,pk,self.user_companies,filter_kwargs={"category__company__in": self.user_companies})
             
             history_queryset = CRUDLog.objects.for_object(asset_field_requirement).order_by('-timestamp')
 

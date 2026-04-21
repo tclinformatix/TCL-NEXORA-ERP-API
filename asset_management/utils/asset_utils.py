@@ -38,6 +38,7 @@ class AssetUtils:
     def __init__(self, request):
         self.request      = request
         self.audit_logger = AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     @property
     def user_access_service_utils(self):
@@ -155,8 +156,7 @@ class AssetUtils:
         purchase_start_date = self.request.query_params.get('purchase_start_date')
         purchase_end_date = self.request.query_params.get('purchase_end_date')
 
-        user_companies = self.user_access_service_utils.get_user_company()[1]
-        SystemManager._check_user_company_permission(user_companies,company_pk)
+        SystemManager._check_user_company_permission(self.user_companies,company_pk)
 
         qs = Asset.objects.filter(company__id=company_pk).order_by('-created_at')
 
@@ -200,8 +200,7 @@ class AssetUtils:
 
     def get_asset(self, pk):
         try:
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            instance = SystemManager.validate_user_access(Asset,pk,user_companies)
+            instance = SystemManager.validate_user_access(Asset,pk,self.user_companies)
         except Asset.DoesNotExist:
             raise ValidationError(f"Asset with id {pk} not found.")
         return AssetDetailsSerializer(instance).data
@@ -209,8 +208,7 @@ class AssetUtils:
     def create_asset(self):
         with transaction.atomic():
             data = self.request.data.copy()
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies, data['company'])
+            SystemManager._check_user_company_permission(self.user_companies, data['company'])
 
             if not data.get('category'):
                 raise ValidationError("Category is required")
@@ -259,9 +257,7 @@ class AssetUtils:
                 instance = Asset.objects.get(pk=pk)
             except Asset.DoesNotExist:
                 raise ValidationError(f"Asset with id {pk} not found.")
-            
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,instance.company.id)
+            SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
 
             data = self.request.data.copy()
 
@@ -298,9 +294,7 @@ class AssetUtils:
                 instance = Asset.objects.get(pk=pk)
             except Asset.DoesNotExist:
                 raise ValidationError(f"Asset with id {pk} not found.")
-            
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,instance.company.id)
+            SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
 
             if instance.status == AssetStatus.ACTIVE:
                 raise ValidationError("Cannot delete an active asset. Dispose or idle it first.")
@@ -316,8 +310,7 @@ class AssetUtils:
 
     def get_asset_history(self,pk):
         try:
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            asset = SystemManager.validate_user_access(Asset,pk,user_companies)
+            asset = SystemManager.validate_user_access(Asset,pk,self.user_companies)
             
             history_queryset = CRUDLog.objects.for_object(asset).order_by('-timestamp')
 
