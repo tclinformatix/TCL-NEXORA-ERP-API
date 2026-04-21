@@ -40,6 +40,7 @@ class BOQBudgetingHeaderUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     @property
     def user_handler(self):
@@ -50,22 +51,9 @@ class BOQBudgetingHeaderUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
-    def _get_user_company(self):
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
-
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
             company_id = self.request.query_params.get('company_id')
             project_code = self.request.query_params.get('project_code')
             boq_header_pk = self.request.query_params.get('boq_header_pk')
@@ -77,7 +65,7 @@ class BOQBudgetingHeaderUtils:
                 if boq_header_pk:
                     informations['boq_header_items'] = self._get_boq_header_items(boq_header_pk)
             informations['status'] = [label for value, label in BOQBudgetingHeader.BOQ_BUDGETING_STATUS_CHOICES]
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
 
             return informations
 
@@ -113,9 +101,7 @@ class BOQBudgetingHeaderUtils:
             company_id = self.request.query_params.get('company_id')
             if not company_id:
                 raise ValidationError("Company ID is required")
-            
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,company_id)
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
 
             queryset = BOQBudgetingHeader.objects.select_related('boq_header_line__boq_header','boq_header_line__boq_header__project','created_by').all()
             queryset = queryset.filter(boq_header_line__boq_header__project__project_type__company__id=company_id)
@@ -146,13 +132,7 @@ class BOQBudgetingHeaderUtils:
     def get_boq_budgeting_header_detail(self, pk):
         """Get detailed information about a boq budgeting header"""
         try:
-            user_companies=self.user_access_service_utils.get_user_company()[1]
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related(
-                'boq_header_line__boq_header','created_by','boq_header_line__boq_header__project',
-                'boq_header_line__boq_header__project__project_type'
-            ).filter(pk=pk,boq_header_line__boq_header__project__project_type__company__in=user_companies).first()
-            if not boq_budgeting_header:
-                raise ValidationError("You do not have permission to view this.")
+            boq_budgeting_header = SystemManager.validate_user_access(BOQBudgetingHeader,pk,self.user_companies,{"boq_header_line__boq_header__project__project_type__company__in":self.user_companies})
             serializer = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request})
             return serializer.data
         except BOQBudgetingHeader.DoesNotExist:
@@ -164,7 +144,9 @@ class BOQBudgetingHeaderUtils:
     def create_boq_budgeting_header(self, payload):
         """Create a new boq budgeting header"""
         try:
-
+            if not self.user_company:
+                raise ValidationError("Permission Denied: No Company Found")
+            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             payload['created_by'] = self.request.user
             serializer = BOQBudgetingHeaderCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
@@ -189,6 +171,7 @@ class BOQBudgetingHeaderUtils:
         from ..models import BOQBudgetVersion
         from snapshot.models import EmployeeModelSnapshot
         try:
+            SystemManager._check_user_company_permission(self.user_companies,instance.boq_header_line.boq_header.project.project_type.company.pk)
             existing_boq_budgeting_headers = BOQBudgetingHeader.objects.filter(boq_header_line=instance.boq_header_line,status='draft').exclude(pk=instance.pk)
             if existing_boq_budgeting_headers.exists():
                 raise ValidationError("BOQ Budgeting Header already exists with Draft status")
@@ -204,6 +187,7 @@ class BOQBudgetingHeaderUtils:
     def update_boq_budgeting_header(self, boq_budgeting_header, payload):
         """Update an existing boq budgeting header"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_header.boq_header_line.boq_header.project.project_type.company.pk)
             previous_data = BOQBudgetingHeaderDetailSerializer(boq_budgeting_header,context={'request':self.request}).data
             
             serializer = BOQBudgetingHeaderUpdateSerializer(boq_budgeting_header, data=payload, partial=True)
@@ -231,6 +215,7 @@ class BOQBudgetingHeaderUtils:
         """Submit for signatory approval"""
         try:
             # Validation
+            SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_header_version.budget_header.boq_header_line.boq_header.project.project_type.company.pk)
             returned_data = {}
             boq_budgeting_header_line_items_count = BOQBudgetingLine.objects.filter(
                     boq_budgeting_header=boq_budgeting_header_version.budget_header,
@@ -269,6 +254,7 @@ class BOQBudgetingHeaderUtils:
     def unsubmit_for_approval(self,boq_budgeting_header_version: BOQBudgetVersion):
         """UnSubmit for signatory approval"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_header_version.budget_header.boq_header_line.boq_header.project.project_type.company.pk)
             # Validation
             returned_data = {}
             is_deleted, message = ERPSignatoryApproval.delete_all_approvals(boq_budgeting_header_version)
@@ -292,6 +278,7 @@ class BOQBudgetingHeaderUtils:
     def resubmit_for_approval(self,previous_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
         """Request for new approval after entire workfloq has been approved/rejected"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_header.boq_header_line.boq_header.project.project_type.company.pk)
             previous_version.version_status = 'revised'
             previous_version.save()
 
@@ -341,6 +328,7 @@ class BOQBudgetingHeaderUtils:
     def can_resubmit_for_approval(self,boq_budget_version: BOQBudgetVersion):
         """Checks if resubmitting is allowed"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_budget_version.budget_header.boq_header_line.boq_header.project.project_type.company.pk)
             if boq_budget_version.version_status in ['approved','rejected']:
                 return True
             return False
@@ -502,6 +490,7 @@ class BOQBudgetingHeaderUtils:
             # if boq_budgeting_header_lineitems_count > 0:
             #     return False, f"Cannot delete BOQ Budgeting Header. {boq_budgeting_header_lineitems_count} boq budgeting header lineitem(s) are under this boq budgeting header."
             
+            SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_header.boq_header_line.boq_header.project.project_type.company.pk)
             if boq_budgeting_header.status == 'deleted':
                 raise BOQBudgetingHeader.DoesNotExist
 
@@ -524,6 +513,7 @@ class BOQBudgetingHeaderUtils:
     def change_boq_budgeting_header_status(self, boq_budgeting_header: BOQBudgetingHeader, new_status):
         """Change the status of a BOQ Budgeting Header"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_header.boq_header_line.boq_header.project.project_type.company.pk)
             if new_status not in dict(BOQBudgetingHeader.BOQ_BUDGETING_STATUS_CHOICES):
                 return False, f"Invalid status: {new_status}"
             
@@ -550,8 +540,7 @@ class BOQBudgetingHeaderUtils:
 
     def get_boq_budgeting_header_history(self,pk):
         try:
-            boq_budgeting_header=BOQBudgetingHeader.objects.select_related('boq_header_line','boq_header_line__boq_header__project').get(pk=pk)
-            
+            boq_budgeting_header=SystemManager.validate_user_access(BOQBudgetingHeader,pk,self.user_companies,{"boq_header_line__boq_header__project__project_type__company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(boq_budgeting_header).order_by('-timestamp')
 
             if not history_queryset.exists():
