@@ -59,8 +59,7 @@ class ProjectUtils:
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['project_types'] = []
             informations['location'] = []
             informations['employees'] = []
@@ -88,16 +87,10 @@ class ProjectUtils:
             company_id = self.request.query_params.get('company_id')
             if not company_id:
                 raise ValidationError("Company ID is required")
-            
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,company_id)
-            
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
             queryset = Project.objects.filter(
                 project_type__company__id=company_id
-            ).select_related(
-                'project_type', 'project_type__company',
-                'project_location', 'manager'
-            ).prefetch_related('works')
+            )
             
             # Apply filters if provided
             if filters:

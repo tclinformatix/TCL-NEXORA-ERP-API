@@ -37,8 +37,7 @@ class ProjectTypeUtils:
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
 
             return informations
 

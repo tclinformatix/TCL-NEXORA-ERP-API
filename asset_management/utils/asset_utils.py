@@ -80,11 +80,10 @@ class AssetUtils:
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
             company_id = self.request.query_params.get('company_id')
             category_id = self.request.query_params.get('category_id')
 
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['depreciation_method'] = dict(DepreciationMethod.choices)
             informations['land_area_units'] = dict(LandAreaUnit.choices)
             informations['asset_status'] = dict(AssetStatus.choices)

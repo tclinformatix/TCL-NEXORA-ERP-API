@@ -63,10 +63,14 @@ class JournalEntryLineUtils:
                 raise ValidationError("Company ID is required")
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
+                company_accounting_configuration = CompanyAccountingConfig.objects.get(company=company)
             except CompanyModelSnapShot.DoesNotExist:
                 logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
                 raise
-            accounts = Account.objects.filter(company=company)
+            if company_accounting_configuration.coa_type == 'SINGLE':
+                accounts = Account.objects.filter(company=company,coa_entity_id='')
+            else:
+                accounts = Account.objects.filter(company=company)
             return AccountListSerializer(accounts,many=True).data
         except Exception:
             raise

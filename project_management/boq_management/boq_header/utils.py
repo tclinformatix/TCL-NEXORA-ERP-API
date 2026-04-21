@@ -25,6 +25,7 @@ class BOQHeaderUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     @property
     def user_handler(self):
@@ -35,23 +36,10 @@ class BOQHeaderUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
-    def _get_user_company(self):
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
-
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['boq_header_statuses'] = [choice[0] for choice in BOQHeader.BOQHeader_STATUS_CHOICES]
 
             company_id = self.request.query_params.get('company_id')
@@ -83,8 +71,7 @@ class BOQHeaderUtils:
             if not company_id:
                 raise ValidationError("Company ID is required")
 
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,company_id)
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
             
             queryset = BOQHeader.objects.select_related(
                 'project', 'project__project_type',
@@ -122,13 +109,7 @@ class BOQHeaderUtils:
     def get_boq_header_detail(self, pk):
         """Get detailed information about a boq header"""
         try:
-            user_companies=self.user_access_service_utils.get_user_company()[1]
-            boq_header = BOQHeader.objects.select_related(
-                'project', 'project__project_type',
-                'project_work'
-            ).filter(pk=pk,project__project_type__company__in=user_companies).first()
-            if not boq_header:
-                raise ValidationError("You do not have access to view this.")
+            boq_header = SystemManager.validate_user_access(BOQHeader,pk,self.user_companies,{"project__project_type__company__in":self.user_companies})
             serializer = BOQHeaderDetailSerializer(boq_header)
             return serializer.data
         except BOQHeader.DoesNotExist:
@@ -153,6 +134,9 @@ class BOQHeaderUtils:
     def create_boq_header(self, payload):
         """Create a new boq header"""
         try:
+            if not self.user_company:
+                raise ValidationError("Permission Denied: No Company Found")
+            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = BOQHeaderCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -174,6 +158,7 @@ class BOQHeaderUtils:
     def update_boq_heder(self, boq_header, payload):
         """Update an existing boq header"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_header.project.project_type.company.pk)
             previous_data = BOQHeaderDetailSerializer(boq_header).data
             
             serializer = BOQHeaderUpdateSerializer(boq_header, data=payload, partial=True)
@@ -200,6 +185,7 @@ class BOQHeaderUtils:
     def delete_boq_header(self, boq_header):
         """Delete a boq header"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_header.project.project_type.company.pk)
             # Check if there are boq line items under this boq header
             boq_header_lineitems_count = boq_header.boq_header_lineitems.count()
             if boq_header_lineitems_count > 0:
@@ -221,6 +207,7 @@ class BOQHeaderUtils:
     def change_boq_header_status(self, boq_header: BOQHeader, new_status):
         """Change the status of a BOQ Header"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_header.project.project_type.company.pk)
             if new_status not in dict(BOQHeader.BOQHeader_STATUS_CHOICES):
                 return False, f"Invalid status: {new_status}"
             
@@ -247,7 +234,7 @@ class BOQHeaderUtils:
 
     def get_boq_header_history(self,pk):
         try:
-            boq_header=BOQHeader.objects.select_related('project','project_work').get(pk=pk)
+            boq_header=SystemManager.validate_user_access(BOQHeader,pk,self.user_companies,{"project__project_type__company__in":self.user_companies})
             
             history_queryset = CRUDLog.objects.for_object(boq_header).order_by('-timestamp')
 

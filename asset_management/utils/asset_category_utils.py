@@ -36,9 +36,8 @@ class AssetCategoryUtils:
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
 
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['asset_field_choices'] = dict(AssetField.choices)
             informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
             informations['asset_depreciation_method'] = dict(DepreciationMethod.choices)

@@ -29,6 +29,7 @@ class AssetFieldRequirementUtils:
     def __init__(self, request):
         self.request      = request
         self.audit_logger = AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     @property
     def user_access_service_utils(self):
@@ -92,8 +93,7 @@ class AssetFieldRequirementUtils:
             if not data['company_id']:
                 raise ValidationError("Company ID is required")
 
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,data['company_id'])
+            SystemManager._check_user_company_permission(self.user_companies,data['company_id'])
 
             serializer = AssetFieldRequirementCreateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
@@ -118,8 +118,7 @@ class AssetFieldRequirementUtils:
             if not data['company_id']:
                 raise ValidationError("Company ID is required")
 
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,data['company_id'])
+            SystemManager._check_user_company_permission(self.user_companies,data['company_id'])
             
             serializer = AssetFieldRequirementCreateSerializer(data=data)
             serializer.is_valid(raise_exception=True)

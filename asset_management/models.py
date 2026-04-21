@@ -130,12 +130,6 @@ class AssetField(models.TextChoices):
     INSURANCE_EXPIRY    = "insurance_expiry",    "Insurance Expiry Date"
     INSURED_VALUE       = "insured_value",       "Insured / Sum Assured Value"
 
-    # ── Depreciation ─────────────────────────────────────────────────────
-    USEFUL_LIFE_MONTHS       = "useful_life_months",       "Useful Life (Months)"
-    RESIDUAL_VALUE           = "residual_value",           "Residual / Salvage Value"
-    DEPRECIATION_METHOD      = "depreciation_method",      "Depreciation Method"
-    DEPRECIATION_RATE_ANNUAL = "depreciation_rate_annual", "Depreciation Rate (Annual %)"
-
     # ── Assignment ───────────────────────────────────────────────────────
     CUSTODIAN        = "custodian",        "Custodian / Responsible Person"
     PROJECT          = "project",          "Project"
