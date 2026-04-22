@@ -395,7 +395,7 @@ class Asset(models.Model):
         null=True, blank=True, related_name="assets"
     )
     status = models.CharField(
-        max_length=30, choices=AssetStatus.choices, default=AssetStatus.DRAFT
+        max_length=30, choices=AssetStatus.choices, default=AssetStatus.ACTIVE
     )
 
     # ── General identification ───────────────────────────────────────────

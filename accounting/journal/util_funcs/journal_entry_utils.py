@@ -615,7 +615,8 @@ class JournalEntryUtils:
     def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit,subsidiary_entity_id=None):
         from ..serializers import JournalLineCreateSerializer,JournalLineSerializer
         try:
-            SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
+            journal_entry = JournalEntry.objects.get(pk=entry)
+            SystemManager._check_user_company_permission(self.user_companies,journal_entry.company.id)
             payload={
                 'entry':entry,
                 'account':account_id,
@@ -625,7 +626,6 @@ class JournalEntryUtils:
                 'debit':debit,
                 'credit':credit
             }
-            print(payload)
             serializer=JournalLineCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             line:JournalLine=serializer.save()
