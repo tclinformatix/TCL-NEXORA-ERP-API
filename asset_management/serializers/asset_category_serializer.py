@@ -5,7 +5,7 @@ from ..models import (
 )
 
 class AssetCategoryDetailsSerializer(serializers.ModelSerializer):
-    asset_field_requirements = AssetFieldRequirementCategoryDetailsSerializer(source='field_requirements',many=True,read_only=True)
+    asset_field_requirements = serializers.SerializerMethodField()
     class Meta:
         model=AssetCategory
         fields=[
@@ -15,6 +15,10 @@ class AssetCategoryDetailsSerializer(serializers.ModelSerializer):
             'asset_field_requirements'
         ]
         read_only_fields = ["id"]
+    
+    def get_asset_field_requirements(self, obj):
+        qs =  obj.field_requirements.filter(sub_category__isnull=True)
+        return AssetFieldRequirementCategoryDetailsSerializer(qs, many=True).data
 
 class AssetCategoryListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for dropdown / list views."""
