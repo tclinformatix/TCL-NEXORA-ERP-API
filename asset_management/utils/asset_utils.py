@@ -440,10 +440,13 @@ class AssetUtils:
                 raise ValidationError(f"Invalid status '{new_status}'.")
 
             allowed = self._VALID_TRANSITIONS.get(instance.status, [])
+            readable = ", ".join(
+                AssetStatus(choice).label for choice in allowed
+            )
             if new_status not in allowed:
                 raise ValidationError(
-                    f"Cannot transition from '{instance.status}' to '{new_status}'. "
-                    f"Allowed: {allowed or 'none'}."
+                    f"Cannot transition from '{instance.get_status_display()}' to '{new_status.capitalize()}'. "
+                    f"Allowed: {readable or 'none'}."
                 )
 
             old_status      = instance.status
