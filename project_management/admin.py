@@ -526,7 +526,7 @@ class BOQHeaderLineItemAdmin(admin.ModelAdmin):
     """Admin for BOQ Line Items"""
     
     list_display = [
-        'id',
+        'code',
         'boq_header_link',
         'work_breakdown_link',
         'description_short',

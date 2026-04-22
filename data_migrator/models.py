@@ -72,3 +72,16 @@ class BOQMigrationProxy(models.Model):
         verbose_name = 'KGeCom BOQ & Budget Migration'
         verbose_name_plural = 'KGeCom BOQ & Budget Migrations'
         app_label = 'data_migrator'
+
+
+class RequisitionMigrationProxy(models.Model):
+    """
+    Proxy model (no DB table) used to surface the
+    Requisition Migration tool inside the Django admin panel.
+    """
+
+    class Meta:
+        managed = False
+        verbose_name = 'KGeCom Requisition Migration'
+        verbose_name_plural = 'KGeCom Requisition Migrations'
+        app_label = 'data_migrator'

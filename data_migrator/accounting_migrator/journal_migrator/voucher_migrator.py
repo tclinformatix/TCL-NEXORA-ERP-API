@@ -169,11 +169,15 @@ class VoucherMigrator:
             return period
 
         year = voucher_date.year
+        month = voucher_date.month
 
-        # Get or create the fiscal year
+        # Find fiscal year by date range — NOT by start_date year, because a fiscal
+        # year may start mid-year (e.g. 2026-07-20 to 2027-07-20) and a voucher
+        # dated 2026-01-01 would fall in a DIFFERENT fiscal year.
         fy = FiscalYear.objects.filter(
             company=company,
-            start_date__year=year,
+            start_date__lte=voucher_date,
+            end_date__gte=voucher_date,
         ).first()
         if not fy:
             fy = FiscalYear.objects.create(
@@ -183,19 +187,31 @@ class VoucherMigrator:
                 is_active=False,
                 is_closed=False,
             )
-            print(f"    ℹ  Created FiscalYear {year}")
+            print(f"    ℹ  Created FiscalYear {year}-01-01 to {year}-12-31")
 
-        # Create the monthly period
-        month = voucher_date.month
+        # Clamp the period start/end to the fiscal year bounds so the model
+        # validator never rejects it (e.g. FY starts July 20; first period
+        # start should be July 20, not July 1).
         last_day = monthrange(year, month)[1]
+        period_start = max(date(year, month, 1), fy.start_date)
+        period_end = min(date(year, month, last_day), fy.end_date)
+
+        period_name = f"{period_start.year}-{period_start.month:02d}"
+        # Idempotency: another thread/run may have created it already
+        existing = FiscalPeriod.objects.filter(
+            fiscal_year=fy, start_date=period_start
+        ).first()
+        if existing:
+            return existing
+
         period = FiscalPeriod.objects.create(
             fiscal_year=fy,
-            name=f"{year}-{month:02d}",
-            start_date=date(year, month, 1),
-            end_date=date(year, month, last_day),
+            name=period_name,
+            start_date=period_start,
+            end_date=period_end,
             status='OPEN',
         )
-        print(f"    ℹ  Created FiscalPeriod {year}-{month:02d}")
+        print(f"    ℹ  Created FiscalPeriod {period_name} ({period_start} – {period_end})")
         return period
 
     # ─── Journal sequence ─────────────────────────────────────────────────────

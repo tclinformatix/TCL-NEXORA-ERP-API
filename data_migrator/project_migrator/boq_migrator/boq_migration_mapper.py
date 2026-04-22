@@ -4,7 +4,7 @@ Tracks old → new ID mappings for:
   project_works  : old_order_master_id (int) → project_work_id (str, char PK)
   boq_headers    : old_order_master_id (int) → boq_header_pk  (int, stored as str)
   boq_line_items : old_order_detail_id (int) → line_item_pk   (int, stored as str)
-  budget_headers : boq_header_pk_str         → budget_header_uuid (str)
+  budget_headers : boq_line_item_pk_str      → budget_header_uuid (str)
   budget_lines   : old_bom_id (int)          → budget_line_uuid   (str)
 """
 import json
@@ -72,16 +72,16 @@ class BOQMigrationMapper:
         self.mappings['boq_line_items'][str(old_detail_id)] = str(line_pk)
 
     # ------------------------------------------------------------------
-    # budget_headers  (keyed by boq_header_pk as str → UUID str)
+    # budget_headers  (keyed by boq_line_item_pk as str → UUID str)
     # ------------------------------------------------------------------
-    def has_budget_header(self, boq_header_pk: int) -> bool:
-        return str(boq_header_pk) in self.mappings['budget_headers']
+    def has_budget_header(self, boq_line_item_pk: int) -> bool:
+        return str(boq_line_item_pk) in self.mappings['budget_headers']
 
-    def get_budget_header_uuid(self, boq_header_pk: int):
-        return self.mappings['budget_headers'].get(str(boq_header_pk))
+    def get_budget_header_uuid(self, boq_line_item_pk: int):
+        return self.mappings['budget_headers'].get(str(boq_line_item_pk))
 
-    def add_budget_header(self, boq_header_pk: int, budget_uuid: str) -> None:
-        self.mappings['budget_headers'][str(boq_header_pk)] = str(budget_uuid)
+    def add_budget_header(self, boq_line_item_pk: int, budget_uuid: str) -> None:
+        self.mappings['budget_headers'][str(boq_line_item_pk)] = str(budget_uuid)
 
     # ------------------------------------------------------------------
     # budget_lines  (old_bom_id → UUID str)
