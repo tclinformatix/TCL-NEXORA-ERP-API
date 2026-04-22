@@ -126,6 +126,13 @@ class AccountingMovementJournalEntryReportUtils:
             wordWrap='CJK'
         )
 
+        cell_style_center = ParagraphStyle(
+            'TableCellCenter',
+            parent=styles['Normal'],
+            fontSize=8,
+            alignment=TA_CENTER,
+        )
+
         total_style = ParagraphStyle(
             'TotalCell',
             parent=styles['Normal'],
@@ -147,6 +154,7 @@ class AccountingMovementJournalEntryReportUtils:
             Paragraph('Control Head', header_style),
             Paragraph('Account Code', header_style),
             Paragraph('Account Name', header_style),
+            Paragraph('Project', header_style),
             Paragraph('Cost Center', header_style),
             Paragraph('Description', header_style),
             Paragraph('Subsidiary', header_style),
@@ -163,6 +171,7 @@ class AccountingMovementJournalEntryReportUtils:
             control_head = value.get('control_head','')
             account_code = value.get('account_code','')
             account_name = value.get('account_name','')
+            project = value.get('project','')
             cost_center = value.get('cost_center','')
             particulars = value.get('particulars','')
             subsidiary_entity_type = value.get('subsidiary_entity_type','')
@@ -175,12 +184,13 @@ class AccountingMovementJournalEntryReportUtils:
             subsidiary = f"{subsidiary_entity_type}\n{subsidiary_name}:{subsidiary_code}" if subsidiary_entity_type else ''
 
             row = [
-                Paragraph(control_head, cell_style),
+                Paragraph(control_head, cell_style) if control_head else Paragraph('-', cell_style_center),
                 Paragraph(account_code, cell_style),
                 Paragraph(account_name, cell_style),
-                Paragraph(cost_center, cell_style) if cost_center else '',
-                Paragraph(particulars, cell_style) if particulars else '',
-                Paragraph(subsidiary, cell_style) if subsidiary else '',
+                Paragraph(project, cell_style) if project else Paragraph('-', cell_style_center),
+                Paragraph(cost_center, cell_style) if cost_center else Paragraph('-', cell_style_center),
+                Paragraph(particulars, cell_style) if particulars else Paragraph('-', cell_style_center),
+                Paragraph(subsidiary, cell_style) if subsidiary else Paragraph('-', cell_style_center),
                 Paragraph(self._format_currency(debit_balance), cell_style_right),
                 Paragraph(self._format_currency(credit_balance), cell_style_right),
             ]
@@ -196,6 +206,7 @@ class AccountingMovementJournalEntryReportUtils:
 
         total_row = [
             Paragraph('TOTAL:', total_label_style),
+            Paragraph('', total_style), 
             Paragraph('', total_style), 
             Paragraph('', total_style),  
             Paragraph('', total_style), 
@@ -214,7 +225,7 @@ class AccountingMovementJournalEntryReportUtils:
 
         # Column widths
         last_row_index = len(table_data) - 1
-        col_widths = [85, 65, 100, 95, 95, 150, 96, 96]
+        col_widths = [80, 60, 95, 85, 85, 130, 95, 76, 76]
         
         table = Table(table_data, colWidths=col_widths, repeatRows=1)
         
@@ -233,13 +244,13 @@ class AccountingMovementJournalEntryReportUtils:
             ('FONTSIZE', (0, 1), (-1, -1), 8),
             ('ALIGN', (0, 1), (1, -1), 'LEFT'),       
             ('ALIGN', (0, 1), (2, -1), 'LEFT'), 
-            ('ALIGN', (3, 1), (-1, -1), 'RIGHT'),    
+            ('ALIGN', (7, 1), (8, -1), 'RIGHT'),  
             
             # last row styling
             ('BACKGROUND', (0, last_row_index), (-1, last_row_index), colors.HexColor('#edf2f7')),
             ('FONTNAME', (0, last_row_index), (-1, last_row_index), 'Helvetica-Bold'),
             ('FONTSIZE', (0, last_row_index), (-1, last_row_index), 9),
-            ('SPAN', (0, last_row_index), (5, last_row_index)),
+            ('SPAN', (0, last_row_index), (6, last_row_index)),
             ('ALIGN', (0, last_row_index), (5, last_row_index), 'LEFT'),
 
             # Borders

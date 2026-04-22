@@ -24,16 +24,16 @@ class JournalUtils:
         self.request=request
         self.audit_logger=AuditLogMixin()
         self.user_access_service_utils = UserAccessServiceUtils(request)
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     def utility_informations(self):
         """Helper functions to fetch utility informations"""
         
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
             journal_category = list(map(lambda x: x[1], Journal.CATEGORY_CHOICES))
 
-            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotSerializer(self.user_companies,many=True).data
             informations['journal_categories'] = journal_category
             informations['company_currency'] = self.get_currency()
             return informations
@@ -47,8 +47,7 @@ class JournalUtils:
         try:
             company_uuid = self.request.query_params.get('company_id',None)
             if company_uuid:
-                user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
-                SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
+                SystemManager._check_user_company_permission(self.user_companies,company_uuid)
                 try:
                     company = CompanyModelSnapShot.objects.get(id=company_uuid)
                 except CompanyModelSnapShot.DoesNotExist:
@@ -119,6 +118,7 @@ class JournalUtils:
                 
                 data=self.request.data.copy()
                 company_id=data.get('company')
+                SystemManager._check_user_company_permission(self.user_companies,company_id)
                 # Check if company exists
                 try:
                     from snapshot.models import CompanyModelSnapShot
@@ -163,13 +163,8 @@ class JournalUtils:
     def update_journal(self,id=None):
         with transaction.atomic():
             try:
-                user_company=self.user_access_service_utils.get_user_company()[0]
-                if not user_company:
-                    raise ValidationError("User company not found.")
-                instance=self.get_queryset().get(id=id,company=user_company)
+                instance = SystemManager.validate_user_access(Journal,id,self.user_companies)
                 old_data=JournalSerializer(instance).data
-                
-                
                 currency_id=self.request.data.get('default_currency')
                 if currency_id:
                     try:
@@ -209,10 +204,7 @@ class JournalUtils:
     def delete_journal(self,pk=None):
         with transaction.atomic():
             try:
-                user_company=self.user_access_service_utils.get_user_company()[0]
-                if not user_company:
-                    raise ValidationError("User company not found.")
-                get_obj=self.get_queryset().get(id=pk,company=user_company)
+                get_obj=SystemManager.validate_user_access(Journal,id,self.user_companies)
                 if get_obj.entries.all().count() > 0:
                     raise ValidationError(f"Journal has {get_obj.entries.all().count()} entries. Delete Journal Entries first inorder to delete Journal.")
                 instance_data=JournalSerializer(get_obj).data
@@ -230,10 +222,9 @@ class JournalUtils:
                 logger.error(f"Error deleting journal: {str(e)}",exc_info=True)
                 raise
 
-    def get_journal_history(self,request,pk):
+    def get_journal_history(self,pk):
         try:
-            journal = Journal.objects.select_related('company').get(pk=pk)
-            
+            journal = SystemManager.validate_user_access(Journal,pk,self.user_companies)
             history_queryset = CRUDLog.objects.for_object(journal).order_by('-timestamp')
 
             if not history_queryset.exists():

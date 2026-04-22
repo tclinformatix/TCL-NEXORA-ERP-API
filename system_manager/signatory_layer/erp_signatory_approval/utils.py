@@ -574,8 +574,9 @@ class ERPSignatoryApprovalUtils:
             signatory_details = {}
             content_type = ContentType.objects.get_for_model(obj)
             employee_id = request.user.employee_id
-            if not employee_id:
-                raise ValidationError("Cannot access signatories using admin as requires permission checking")
+            is_superuser = request.user.is_superuser
+            if not employee_id and not is_superuser:
+                raise ValidationError("Cannot access signatories: requires employee profile or superuser access")
             approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('sequence')
             sequence_approvals_map = {}
             for approval in approvals:
@@ -592,8 +593,8 @@ class ERPSignatoryApprovalUtils:
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
-                    'can_approve': ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk),
-                    'can_override':ERPSignatoryApprovalUtils.can_employee_override(employee_id,approval.task_content_type.id,approval.task_object_id,approval.pk),
+                    'can_approve': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk),
+                    'can_override': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_override(employee_id,approval.task_content_type.id,approval.task_object_id,approval.pk),
                     'sequence_approver_informtion':
                     {
                         'id':approver.employee_id if approver else approval.approver_employee_id,

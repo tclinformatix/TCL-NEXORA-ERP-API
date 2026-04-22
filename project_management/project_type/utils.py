@@ -23,6 +23,7 @@ class ProjectTypeUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     @property
     def user_handler(self):
@@ -33,23 +34,10 @@ class ProjectTypeUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
-    def _get_user_company(self):
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
-
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
 
             return informations
 
@@ -64,12 +52,11 @@ class ProjectTypeUtils:
             if not company_id:
                 raise ValidationError("Company ID is required")
             
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,company_id)
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
             
             queryset = ProjectType.objects.filter(
                 company__id=company_id
-            ).select_related('company').order_by('type_name')
+            ).select_related('company').order_by('-created_at')
 
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
@@ -83,7 +70,7 @@ class ProjectTypeUtils:
     def get_project_type_detail(self, project_type_id):
         """Get detailed information about a project type"""
         try:
-            project_type = ProjectType.objects.select_related('company').get(id=project_type_id)
+            project_type = SystemManager.validate_user_access(ProjectType,project_type_id,self.user_companies)
             serializer = ProjectTypeDetailSerializer(project_type)
             return serializer.data
         except ProjectType.DoesNotExist:
@@ -95,6 +82,7 @@ class ProjectTypeUtils:
     def create_project_type(self, payload):
         """Create a new project type"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,self.request.data['company'])
             serializer = ProjectTypeCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -116,6 +104,7 @@ class ProjectTypeUtils:
     def update_project_type(self, project_type, payload):
         """Update an existing project type"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,project_type.company.id)
             previous_data = ProjectTypeDetailSerializer(project_type).data
             
             serializer = ProjectTypeUpdateSerializer(project_type, data=payload, partial=True)
@@ -142,6 +131,8 @@ class ProjectTypeUtils:
     def delete_project_type(self, project_type):
         """Delete a project type (soft delete or archive)"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,project_type.company.id)
+
             # Check if there are projects using this type
             project_count = project_type.project_set.count()
             if project_count > 0:
@@ -161,7 +152,7 @@ class ProjectTypeUtils:
 
     def get_project_type_history(self,pk):
         try:
-            project_type=ProjectType.objects.get(pk=pk)
+            project_type=SystemManager.validate_user_access(ProjectType,pk,self.user_companies)
             
             history_queryset = CRUDLog.objects.for_object(project_type).order_by('-timestamp')
 

@@ -7,8 +7,10 @@ from django.db.models.functions import Coalesce
 from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 
-from ..models import Journal,JournalEntry,JournalLine,JournalSequence,FiscalPeriod,Account,CompanyAccountingConfig
+from ..models import (JournalEntry,JournalLine,JournalSequence,FiscalPeriod,JournalEntryDraftUpdateInfo,
+                      JournalEntrySubmittedBy)
 from ..subsidiary_ledger_management.utils.sub_ledger_resolvers import ResolversAndValidators
+from system_manager.signatory_layer.models import ERPSignatoryApproval
 
 class PostingEngine:
     
@@ -142,6 +144,63 @@ class PostingEngine:
                     debit=ln.credit, credit=ln.debit
                 ))
             JournalLine.objects.bulk_create(new_lines)
+
+            # Copy created-by record
+            original_draft = JournalEntryDraftUpdateInfo.objects.filter(journal_entry=original).first()
+            if original_draft:
+                JournalEntryDraftUpdateInfo.objects.create(
+                    journal_entry=rev,
+                    drafted_by_user_type=original_draft.drafted_by_user_type,
+                    drafted_by_user_content_type=original_draft.drafted_by_user_content_type,
+                    drafted_by_user_id=original_draft.drafted_by_user_id,
+                    drafted_by_user_display_name=original_draft.drafted_by_user_display_name,
+                )
+
+            # Copy submitted-by record
+            original_submit = JournalEntrySubmittedBy.objects.filter(
+                journal_entry=original
+            ).order_by('-submitted_at').first()
+            if original_submit:
+                JournalEntrySubmittedBy.objects.create(
+                    journal_entry=rev,
+                    submitted_by_user_type=original_submit.submitted_by_user_type,
+                    submitted_by_user_content_type=original_submit.submitted_by_user_content_type,
+                    submitted_by_user_id=original_submit.submitted_by_user_id,
+                    submitted_by_user_display_name=original_submit.submitted_by_user_display_name,
+                )
+
+            # Copy approval records
+            original_content_type = ContentType.objects.get_for_model(original)
+            rev_content_type = ContentType.objects.get_for_model(rev)
+
+            original_approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type=original_content_type,
+                task_object_id=str(original.pk),
+            ).order_by('sequence')
+
+            for approval in original_approvals:
+                new_approval = ERPSignatoryApproval.objects.create(
+                    task_content_type=rev_content_type,
+                    task_object_id=str(rev.pk),
+                    layer=approval.layer,
+                    role_type=approval.role_type,
+                    sequence=approval.sequence,
+                    approver_employee_id=approval.approver_employee_id,
+                    approver_name=approval.approver_name,
+                    approver_company=approval.approver_company,
+                    approver_department=approval.approver_department,
+                    approver_designation=approval.approver_designation,
+                    status=approval.status,
+                    comments=approval.comments,
+                    action_by=approval.action_by,
+                    action_by_employee_id=approval.action_by_employee_id,
+                    action_by_name=approval.action_by_name,
+                    action_by_department=approval.action_by_department,
+                    action_by_designation=approval.action_by_designation,
+                    action_at=approval.action_at,
+                    meta_data=approval.meta_data.copy() if approval.meta_data else {},
+                )
+            new_approval.role_approvers.set(approval.role_approvers.all())
 
             # post the reversal
             self.post_entry(rev,reversing=True)

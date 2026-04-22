@@ -24,6 +24,8 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from audit.models import CRUDLog
 from django.utils.timezone import localtime, now
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 import logging
 logger = logging.getLogger(__name__)
@@ -34,6 +36,8 @@ class JournalEntryLineUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_access_service_utils = UserAccessServiceUtils(request)
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     @property
     def user_handler(self):
@@ -63,10 +67,14 @@ class JournalEntryLineUtils:
                 raise ValidationError("Company ID is required")
             try:
                 company = CompanyModelSnapShot.objects.get(id=company_uuid)
+                company_accounting_configuration = CompanyAccountingConfig.objects.get(company=company)
             except CompanyModelSnapShot.DoesNotExist:
                 logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
                 raise
-            accounts = Account.objects.filter(company=company)
+            if company_accounting_configuration.coa_type == 'SINGLE':
+                accounts = Account.objects.filter(company=company,coa_entity_id='')
+            else:
+                accounts = Account.objects.filter(company=company)
             return AccountListSerializer(accounts,many=True).data
         except Exception:
             raise
@@ -121,7 +129,8 @@ class JournalEntryLineUtils:
     
     def export_bulk_upload_journal_line_template(self, journal_entry_id):
         try:
-            journal = JournalEntry.objects.get(id=journal_entry_id)
+            journal = JournalEntry.objects.select_related('company').get(id=journal_entry_id)
+            SystemManager._check_user_company_permission(self.user_companies,journal.company.id)
             wb = Workbook()
             
             ws = wb.active
@@ -388,7 +397,7 @@ class JournalEntryLineUtils:
 
     def get_journal_line_history(self,pk):
         try:
-            journal_line = JournalLine.objects.select_related('entry','account','cost_center').get(pk=pk)
+            journal_line = SystemManager.validate_user_access(JournalLine,pk,self.user_companies,{"entry__company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(journal_line).order_by('-timestamp')
 
             if not history_queryset.exists():

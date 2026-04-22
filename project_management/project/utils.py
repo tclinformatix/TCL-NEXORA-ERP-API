@@ -24,6 +24,7 @@ class ProjectUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     @property
     def user_handler(self):
@@ -33,18 +34,6 @@ class ProjectUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-
-    def _get_user_company(self):
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
 
     def _get_project_types(self,company_id):
         project_types = ProjectType.objects.filter(company__id=company_id).order_by('type_name')
@@ -70,8 +59,7 @@ class ProjectUtils:
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['project_types'] = []
             informations['location'] = []
             informations['employees'] = []
@@ -99,16 +87,10 @@ class ProjectUtils:
             company_id = self.request.query_params.get('company_id')
             if not company_id:
                 raise ValidationError("Company ID is required")
-            
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,company_id)
-            
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
             queryset = Project.objects.filter(
                 project_type__company__id=company_id
-            ).select_related(
-                'project_type', 'project_type__company',
-                'project_location', 'manager'
-            ).prefetch_related('works')
+            )
             
             # Apply filters if provided
             if filters:
@@ -142,8 +124,9 @@ class ProjectUtils:
             project = Project.objects.select_related(
                 'project_type', 'project_type__company',
                 'project_location', 'manager'
-            ).prefetch_related('works').get(project_code=project_code)
-            
+            ).prefetch_related('works').filter(project_code=project_code,project_type__company__in=self.user_companies).first()
+            if not project:
+                raise ValidationError("You do not have access to view this.")
             serializer = ProjectDetailSerializer(project)
             return serializer.data
         except Project.DoesNotExist:
@@ -155,6 +138,9 @@ class ProjectUtils:
     def create_project(self, payload):
         """Create a new project"""
         try:
+            if not self.user_company:
+                raise ValidationError("Permission Denied: No Company Found")
+            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = ProjectCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -176,8 +162,8 @@ class ProjectUtils:
     def update_project(self, project, payload):
         """Update an existing project"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,project.project_type.company.id)
             previous_data = ProjectDetailSerializer(project).data
-            
             serializer = ProjectUpdateSerializer(project, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -202,6 +188,7 @@ class ProjectUtils:
     def delete_project(self, project):
         """Delete a project"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,project.project_type.company.id)
             # Check if there are works under this project
             works_count = project.works.count()
             if works_count > 0:
@@ -222,7 +209,9 @@ class ProjectUtils:
     def get_project_statistics(self, project_code):
         """Get statistics for a specific project"""
         try:
-            project = Project.objects.get(project_code=project_code)
+            project = Project.objects.filter(project_code=project_code,project_type__company__in=self.user_companies).first()
+            if not project:
+                raise ValidationError("Permission Denied")
             
             works = project.works.all()
             total_works = works.count()
@@ -251,7 +240,7 @@ class ProjectUtils:
 
     def get_project_history(self,pk):
         try:
-            project=Project.objects.get(pk=pk)
+            project=SystemManager.validate_user_access(Project,pk,self.user_companies,{"project_type__company__in":self.user_companies})
             
             history_queryset = CRUDLog.objects.for_object(project).order_by('-timestamp')
 

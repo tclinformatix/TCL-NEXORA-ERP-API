@@ -32,6 +32,7 @@ class BOQBudgetingLineUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.erp_signatory_approval_util = ERPSignatoryApprovalUtils(self.request)
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     @property
     def user_handler(self):
@@ -45,7 +46,6 @@ class BOQBudgetingLineUtils:
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
             company_id = self.request.query_params.get('company_id')
             item_category_pk = self.request.query_params.get('item_category_pk')
             item_subcategory_pk = self.request.query_params.get('item_subcategory_pk')
@@ -76,7 +76,7 @@ class BOQBudgetingLineUtils:
                             if boq_budgeting_header_pk:
                                 informations['boq_budgeting_versions'] = self._get_boq_budgeting_versions(boq_budgeting_header_pk)
 
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
 
             return informations
 
@@ -194,7 +194,7 @@ class BOQBudgetingLineUtils:
     def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None,search=None):
         """Fetch boq budgeting line with optional filters"""
         try:
-            queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','boq_item__sub_category__category','unit').all().order_by('-pk')
+            queryset = BOQBudgetingLine.objects.all().order_by('-pk')
             if boq_budgeting_header:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
             if version_id:
@@ -284,8 +284,7 @@ class BOQBudgetingLineUtils:
         try:
             if not company_id:
                 raise ValidationError("Company ID is required")
-            user_companies=self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_companies,company_id)
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
             queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','boq_item__sub_category__category',
                 'unit').filter(boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__id=company_id).order_by('-pk')
             
@@ -384,10 +383,7 @@ class BOQBudgetingLineUtils:
     def get_boq_budgeting_line_detail(self, pk):
         """Get detailed information about a boq budgeting line"""
         try:
-            boq_budgeting_line = BOQBudgetingLine.objects.select_related(
-                'boq_budgeting_header','version_id','boq_item','unit'
-            ).get(pk=pk)
-            
+            boq_budgeting_line = SystemManager.validate_user_access(BOQBudgetingLine,pk,self.user_companies,{"boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__in":self.user_companies})
             serializer = BOQBudgetingLineDetailSerializer(boq_budgeting_line)
             return serializer.data
         except BOQBudgetingLine.DoesNotExist:
@@ -399,6 +395,9 @@ class BOQBudgetingLineUtils:
     def create_boq_budgeting_line(self, payload):
         """Create a new boq budgeting line"""
         try:
+            if not self.user_company:
+                raise ValidationError("Permission Denied: No Company Found")
+            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = BOQBudgetingLineCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -428,6 +427,7 @@ class BOQBudgetingLineUtils:
     def update_boq_budgeing_line(self, boq_budgeting_line,payload):
         """Update an existing boq budgeting line"""
         try:
+            SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_line.boq_budgeting_header.boq_header_line.boq_header.project.project_type.company.pk)
             previous_data = BOQBudgetingLineDetailSerializer(boq_budgeting_line).data
             
             serializer = BOQBudgetingLineUpdateSerializer(boq_budgeting_line, data=payload, partial=True,context={'request':self.request})
@@ -454,7 +454,7 @@ class BOQBudgetingLineUtils:
     def delete_boq_budgeting_line(self, boq_budgeting_line: BOQBudgetingLine):
         """Delete a boq budgeting line"""
         try:
-            
+            SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_line.boq_budgeting_header.boq_header_line.boq_header.project.project_type.company.pk)
             self.audit_logger.log_action(
                 request=self.request,
                 action='DELETE',
@@ -468,7 +468,7 @@ class BOQBudgetingLineUtils:
 
     def get_boq_budgeting_line_history(self,pk):
         try:
-            boq_budgeting_line=BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','unit').get(pk=pk)
+            boq_budgeting_line=SystemManager.validate_user_access(BOQBudgetingLine,pk,self.user_companies,{"boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(boq_budgeting_line).order_by('-timestamp')
 
             if not history_queryset.exists():

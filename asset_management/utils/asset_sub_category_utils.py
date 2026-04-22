@@ -6,9 +6,18 @@ from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
-from ..models import AssetSubCategory,AssetCategory,AssetField,FieldRequirementLevel
+from ..models import AssetSubCategory,AssetCategory,AssetField,FieldRequirementLevel,AssetFieldRequirement
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-from ..serializer import *
+from ..serializers.asset_sub_category_serializer import (AssetSubCategoryListSerializer,
+                                                         AssetSubCategoryCreateSerializer,
+                                                         AssetSubCategoryUpdateSerializer,
+                                                         AssetSubCategoryDetailSerializer)
+from ..serializers.asset_category_serializer import (AssetCategoryListSerializer)
+from django.db.models import Q
+from audit.models import CRUDLog
+from django.utils.timezone import localtime
+from audit.utils import _format_field_name,_format_change_display
+from django.db import DatabaseError 
 
 logger=logging.getLogger(__name__)
 
@@ -18,130 +27,336 @@ class AssetSubCategoryUtils:
     def __init__(self,request):
         self.request=request
         self.audit_logger=AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
         
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-        
-    def _get_user_company(self) -> CompanyModelSnapShot:
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
-
+    
     def utility_informations(self):
         try:
             informations = {}
-            all_companies = self.user_access_service_utils.get_user_company()[1]
+            company_id = self.request.query_params.get('company_id')
 
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['asset_field_choices'] = dict(AssetField.choices)
             informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
+            if company_id:
+                informations['categories'] = self._get_categories(company_id)
             return informations
 
         except Exception as e:
-            logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
+            logger.error(f"Error getting Utility Informations from Asset Sub Category Utils: {str(e)}",exc_info=True)
             raise
     
-    def _get_category(self,category_id,company):
+    def _get_categories(self,company_id):
         try:
-            return AssetCategory.objects.get(pk=category_id,company=company)
+            categories = AssetCategory.objects.filter(company__id=company_id).order_by('-created_at')
+            return AssetCategoryListSerializer(categories,many=True).data
+        except Exception:
+            raise
+    
+    def _get_category(self,category_id,company_id):
+        try:
+            return AssetCategory.objects.get(pk=category_id,company__id=company_id)
         except AssetCategory.DoesNotExist:
             raise ValidationError(f"Asset category with id {category_id} not found for this company.")
     
     def _get_queryset(self,company):
         return AssetSubCategory.objects.filter(category__company=company).select_related("category")
-
-    def list_sub_categories(self,category_id):
+    
+    def list_sub_categories(self):
         company_id = self.request.query_params.get('company_id')
         search = self.request.query_params.get('search')
+        category_id = self.request.query_params.get('category_id')
+
         if not company_id:
             raise ValidationError("Company ID is required")
-        qs = AssetSubCategory.objects.get(category__id=category_id)
+        SystemManager._check_user_company_permission(self.user_companies,company_id)
         
-        return AssetSubCategoryListSerializer(qs, many=True).data
+        qs = AssetSubCategory.objects.filter(category__company__id=company_id).order_by('-created_at')
+        if category_id:
+            qs = qs.filter(category__id=category_id)
+        if search:
+            qs = qs.filter(
+                Q(category__name__icontains=search) |
+                Q(name__icontains=search) |
+                Q(code_prefix__icontains=search) |
+                Q(description__icontains=search))
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = AssetSubCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     def get_sub_category(self, pk):
-        company = self._get_user_company()
         try:
-            instance = self._get_queryset(company).get(pk=pk)
+            instance = SystemManager.validate_user_access(AssetSubCategory,pk,self.user_companies,filter_kwargs={"category__company__in": self.user_companies})
         except AssetSubCategory.DoesNotExist:
             raise ValidationError(f"Asset sub-category with id {pk} not found.")
-        return AssetSubCategorySerializer(instance).data
+
+        return AssetSubCategoryDetailSerializer(instance).data
     
     def create_sub_category(self):
         with transaction.atomic():
-            company     = self._get_user_company()
-            data        = self.request.data.copy()
-            # Priority: URL param (category_pk injected by view) > body
-            category_id = getattr(self.request, "_category_pk", None) or data.get("category")
-            if not category_id:
-                raise ValidationError("category is required.")
-            data["category"] = category_id  # ensure serializer gets it
+            company_id = self.request.data.get('company_id')
+            if not company_id:
+                raise ValidationError("Company Id is required")
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
 
-            # Verify category belongs to user's company
-            self._get_category(category_id, company)
-
-            # code_prefix auto-generated — strip it
-            data.pop("code_prefix", None)
-
-            serializer = AssetSubCategorySerializer(data=data)
+            serializer = AssetSubCategoryCreateSerializer(data=self.request.data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
-            logger.info(f"AssetSubCategory '{instance.name}' created under category {category_id}")
-            return AssetSubCategorySerializer(instance).data
+            logger.info(f"AssetSubCategory '{instance.name}' created under category {self.request.data['category']}")
+            return AssetSubCategoryDetailSerializer(instance).data
     
     def update_sub_category(self, pk):
         with transaction.atomic():
-            company = self._get_user_company()
             try:
-                instance = self._get_queryset(company).get(pk=pk)
+                instance = AssetSubCategory.objects.select_related('category','category__company').get(pk=pk)
             except AssetSubCategory.DoesNotExist:
                 raise ValidationError(f"Asset sub-category with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies,instance.category.company.pk)
 
-            data = self.request.data.copy()
-            # Prevent moving sub-category to a different category
-            if "category" in data and str(data["category"]) != str(instance.category_id):
-                raise ValidationError("Sub-category's parent category cannot be changed.")
-            
-            # code_prefix auto-generated
-            data.pop("code_prefix", None)
-            data.pop("category",    None)
-
-            old_data   = AssetSubCategorySerializer(instance).data
-            serializer = AssetSubCategorySerializer(instance, data=data, partial=True)
+            old_data   = AssetSubCategoryDetailSerializer(instance).data
+            serializer = AssetSubCategoryUpdateSerializer(instance, data=self.request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             updated = serializer.save()
 
             changes = self.audit_logger._get_changes(
-                old_data=old_data, new_data=AssetSubCategorySerializer(updated).data
+                old_data=old_data, new_data=AssetSubCategoryDetailSerializer(updated).data
             )
             self.audit_logger.log_action(request=self.request, action="UPDATE", instance=updated, changes=changes)
             logger.info(f"AssetSubCategory {pk} updated.")
-            return AssetSubCategorySerializer(updated).data
+            return AssetSubCategoryDetailSerializer(updated).data
     
     def delete_sub_category(self, pk):
         with transaction.atomic():
-            company = self._get_user_company()
             try:
-                instance = self._get_queryset(company).get(pk=pk)
+                instance = AssetSubCategory.objects.select_related('category','category__company').get(pk=pk)
             except AssetSubCategory.DoesNotExist:
                 raise ValidationError(f"Asset sub-category with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies,instance.category.company.pk)
 
             if instance.assets.exists():
                 raise ValidationError("Cannot delete — assets are using this sub-category.")
 
             self.audit_logger.log_action(
                 request=self.request, action="DELETE",
-                instance=instance, changes=AssetSubCategorySerializer(instance).data
+                instance=instance, changes=AssetSubCategoryDetailSerializer(instance).data
             )
             instance.delete()
             logger.info(f"AssetSubCategory {pk} deleted.")
+
+    def get_asset_sub_category_history(self,pk):
+        try:
+            asset_sub_category = SystemManager.validate_user_access(AssetSubCategory,pk,self.user_companies,filter_kwargs={"category__company__in": self.user_companies})            
+            history_queryset = CRUDLog.objects.for_object(asset_sub_category).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "asset_sub_category_id":str(asset_sub_category.pk),
+                    "total_changes":0,
+                    "message":"No history available for this asset sub-category",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Asset Sub-Category created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Asset Sub-Category deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "asset_subcategory_id":asset_sub_category.id,
+                "asset_subcategory_name":asset_sub_category.name,
+                "asset_subcategory_code_prefix":asset_sub_category.code_prefix,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Asset Sub-Category")
+            
+            return response_data
+        
+        except AssetCategory.DoesNotExist:
+            logger.warning(f"Asset Sub-Category with ID {pk} does not exist.")
+            raise ValidationError(f"Asset Sub-Category with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Asset Sub-Category history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Asset Sub-Category history: {str(e)}", exc_info=True)
+            raise
+    
+    def get_asset_field_requirement_history(self,pk):
+        try:
+            asset_field_requirement = SystemManager.validate_user_access(AssetFieldRequirement,pk,self.user_companies,filter_kwargs={"category__company__in": self.user_companies})
+            
+            history_queryset = CRUDLog.objects.for_object(asset_field_requirement).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "asset_field_requirement_id":str(asset_field_requirement.pk),
+                    "total_changes":0,
+                    "message":"No history available for this asset field requirement",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Asset Field Requirement created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Asset Field Requirement deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "asset_field_requirement_id": asset_field_requirement.pk,
+                "category":asset_field_requirement.category.name if asset_field_requirement.category else None,
+                "sub_category":asset_field_requirement.sub_category.name if asset_field_requirement.sub_category else None,
+                "field_name":asset_field_requirement.field_name,
+                "requirement":asset_field_requirement.requirement,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Asset Field Requirement")
+            
+            return response_data
+        
+        except AssetFieldRequirement.DoesNotExist:
+            logger.warning(f"Asset Field Requirement with ID {pk} does not exist.")
+            raise ValidationError(f"Asset Field Requirement with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Asset Field Requirement history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Asset Field Requirement history: {str(e)}", exc_info=True)
+            raise

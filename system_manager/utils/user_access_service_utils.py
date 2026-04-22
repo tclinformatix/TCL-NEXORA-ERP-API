@@ -39,13 +39,15 @@ class UserAccessServiceUtils:
 
             all_companies = list(CompanyModelSnapShot.objects.all())
 
+            # ERP super user
             if getattr(user, 'is_superuser', False):
                 result = (None, all_companies)
 
+            # HRM User
             elif UserHandler.is_HRM_USER(user):
                 user_company, companies = UserHandler.get_HRM_user_company(user)
                 result = (user_company, list(companies))
-
+            # User already authenticated, so must be HRM super user
             else:
                 result = (None, all_companies)
 

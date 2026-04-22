@@ -99,10 +99,12 @@ app_name='asset_management'
 
 root_router=DefaultRouter()
 root_router.register(r"category",AssetCategoryViewset,basename='asset-category')
+root_router.register(r"sub-category", AssetSubCategoryViewset,basename='sub-category')
 # ─────────────────────────────────────────────────────────────────────────────
 # NESTED UNDER /category/{category_pk}/
 # ─────────────────────────────────────────────────────────────────────────────
 category_router = nested_routers.NestedDefaultRouter(root_router, r"category", lookup="category")
+subcategory_router = nested_routers.NestedDefaultRouter(root_router, r"sub-category", lookup="sub_category")
 
 # Sub-categories
 category_router.register(
@@ -118,7 +120,14 @@ category_router.register(
     basename="asset-field-requirement",
 )
 
-root_router.register(r"asset",    AssetViewSet,         basename="asset")
+subcategory_router.register(
+    r"field-requirement",
+    AssetFieldRequirementViewSet,
+    basename="asset-field-requirement"
+)
+
+root_router.register(r"asset",AssetViewSet,basename="asset")
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # NESTED UNDER /asset/{asset_pk}/
@@ -164,6 +173,7 @@ urlpatterns = [
     path("",include(root_router.urls)),
     path("", include(category_router.urls)),
     path("", include(asset_router.urls)),
+    path("", include(subcategory_router.urls)),
 ]
 
 

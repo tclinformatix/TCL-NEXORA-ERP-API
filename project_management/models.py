@@ -7,6 +7,9 @@ class ProjectType(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
     company = models.ForeignKey(CompanyModelSnapShot, null=False, blank=False, on_delete=models.DO_NOTHING)
     type_name = models.CharField(max_length=100, null=False, blank=False)
+
+    created_at = models.DateTimeField(auto_now_add=True,null=True,blank=True)
+    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
     
     class Meta:
         verbose_name = "Project Type"
