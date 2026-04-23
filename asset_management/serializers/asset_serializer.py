@@ -96,10 +96,10 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
         return AssetFieldRequirement.get_schema_for(obj.category, obj.sub_category)
     
     def get_asset_custodian_history(self,obj):
-        return AssetCustodianHistoryDetailsSerializer(obj.asset_custodian_history.all(),many=True).data
+        return AssetCustodianHistoryDetailsSerializer(obj.asset_custodian_history.all().order_by('-created_at'),many=True).data
     
     def get_asset_status_history(self,obj):
-        return AssetStatusHistoryDetailsSerializer(obj.asset_status_history.all(),many=True).data
+        return AssetStatusHistoryDetailsSerializer(obj.asset_status_history.all().order_by('-created_at'),many=True).data
     
 class AssetCreateSerializer(serializers.ModelSerializer):
     class Meta:

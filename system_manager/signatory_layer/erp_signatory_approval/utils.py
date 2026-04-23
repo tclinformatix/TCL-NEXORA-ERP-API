@@ -21,7 +21,7 @@ MODEL_NAME = 'ERP Signatory Approval'
 
 BOQ_BUDGET_VERSION = "boqbudgetversion"
 JOURNAL_ENTRY = 'journalentry'
-
+ASSET_REQUEST = 'assetrequest'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -641,7 +641,10 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             JournalEntryUtils.post_approval_logic(task_object_id)
-    
+        elif task_content_type.model == ASSET_REQUEST:
+            from asset_management.utils.asset_request import AssetRequestUtils
+            AssetRequestUtils.post_approval_logic(task_object_id)
+
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
@@ -657,6 +660,11 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             JournalEntryUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == ASSET_REQUEST:
+            from asset_management.utils.asset_request import AssetRequestUtils
+            AssetRequestUtils.post_rejection_logic(task_object_id)
+
+
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -667,7 +675,10 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             return JournalEntryUtils.get_status_of_journal_entry(task_object_id)
-
+        elif task_content_type.model == ASSET_REQUEST:
+            from asset_management.utils.asset_request import AssetRequestUtils
+            return AssetRequestUtils.get_status(task_object_id)
+    
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):
         

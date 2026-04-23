@@ -955,6 +955,8 @@ class JournalEntryUtils:
     @transaction.atomic
     def post_rejection_logic(journal_entry_id):
         try:
+            if journal_entry.status == 'POSTED':
+                raise ValidationError("Cannot Reject Now. Voucher is Posted!")
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'DRAFT'
             journal_entry.can_resubmit = True
