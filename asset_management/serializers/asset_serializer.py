@@ -1,8 +1,11 @@
 from rest_framework import serializers
 from ..models import (
     Asset,
-    AssetFieldRequirement
+    AssetFieldRequirement,
+    AssetCustodianHistory,
 )
+from ..serializers.asset_custodian_history_serializer import AssetCustodianHistoryDetailsSerializer
+from django.utils import timezone
 
 class AssetListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for list / table views."""
@@ -30,6 +33,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     land_area_unit_display = serializers.CharField(source="get_land_area_unit_display", read_only=True)
 
     field_requirements = serializers.SerializerMethodField()
+    asset_custodian_history = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -78,11 +82,17 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             # ── Meta ─────────────────────────────────────────────────────
             "field_requirements",
             "created_at", "updated_at",
+
+            #__History_____________________________________________________
+            "asset_custodian_history"
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
 
     def get_field_requirements(self, obj):
         return AssetFieldRequirement.get_schema_for(obj.category, obj.sub_category)
+    
+    def get_asset_custodian_history(self,obj):
+        return AssetCustodianHistoryDetailsSerializer(obj.asset_custodian_history.all(),many=True).data
     
 class AssetCreateSerializer(serializers.ModelSerializer):
     class Meta:
@@ -149,7 +159,13 @@ class AssetCreateSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        return super().create(validated_data)
+        asset = super().create(validated_data)
+        if asset.custodian:
+            AssetCustodianHistory.objects.create(
+                asset = asset,
+                custodian = asset.custodian
+            )
+        return asset
 
 class AssetUpdateSerializer(serializers.ModelSerializer):
 
@@ -188,3 +204,23 @@ class AssetUpdateSerializer(serializers.ModelSerializer):
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "project", "custodian",
         ]
+
+    def update(self, instance, validated_data):
+
+        old_custodian_id = Asset.objects.filter(pk=instance.pk).values_list('custodian_id', flat=True).first()
+        asset = super().update(instance, validated_data)
+        new_custodian = asset.custodian
+
+        if old_custodian_id != asset.custodian_id:
+            AssetCustodianHistory.objects.filter(
+                asset=asset,
+                assigned_to__isnull=True,
+            ).update(assigned_to=timezone.now().date())
+
+            if new_custodian:
+                AssetCustodianHistory.objects.create(
+                    asset=asset,
+                    custodian=new_custodian,
+                )
+
+        return asset

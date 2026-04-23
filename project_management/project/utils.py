@@ -5,7 +5,7 @@ from django.db.models import Q
 from ..models import Project,ProjectType
 from ..serializers.project_type_serializers import ProjectTypeListSerializer
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot, EmployeeModelSnapshot
-from snapshot.serializers import CompanyModelSnapshotListSerializer, LocationModelSnapshotListSerializer, EmployeeModelSnapshotListSerialier
+from snapshot.serializers import CompanyModelSnapshotListSerializer, LocationModelSnapshotListSerializer, EmployeeModelSnapshotListSerializer
 from ..serializers.project_serializers import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -52,7 +52,7 @@ class ProjectUtils:
             location = LocationModelSnapshot.objects.get(id=location_id)
             company = CompanyModelSnapShot.objects.get(id=company_id)
             employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,working_location_id=location.reference_id)
-            return EmployeeModelSnapshotListSerialier(employees,many=True).data
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
         except Exception:
             raise
 

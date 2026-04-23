@@ -1,57 +1,10 @@
 from rest_framework import serializers
 from .models import (
-    Asset,
     AssetAssignment,
     AssetAccountingProfile,
     AssetMeterReading,AssetWorkLog,AssetFuelLog,
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart
 )
-
-    
-class AssetSerializer(serializers.ModelSerializer):
-    category_name=serializers.CharField(source="category.name",read_only=True)
-    company_name=serializers.CharField(source="company.company_name",read_only=True)
-    
-    effective_useful_life=serializers.IntegerField(source="effective_useful_life_months",read_only=True)
-    effective_residual_value  = serializers.DecimalField(
-        source="effective_residual_value", max_digits=14, decimal_places=2, read_only=True
-    )
-    effective_depreciation_method = serializers.CharField(
-        source="effective_depreciation_method", read_only=True
-    )
-    class Meta:
-        model = Asset
-        fields = [
-            "id", "company", "company_name",
-            "asset_code", "name", "category", "category_name",
-            "status",
-            "brand", "model", "serial_no", "chassis_no",
-            "purchase_date", "purchase_cost", "warranty_end_date",
-            "useful_life_months", "residual_value",
-            "depreciation_method", "depreciation_rate_annual",
-            "effective_useful_life", "effective_residual_value", "effective_depreciation_method",
-            "current_location", "project", "custodian",
-            "created_at",
-        ]
-        read_only_fields = ["id", "asset_code", "company", "created_at"]
-
-class AssetListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for list / table views."""
-    category_name = serializers.CharField(source="category.name", read_only=True)
-    sub_category_name = serializers.CharField(source="sub_category.name", read_only=True)
-    location_name = serializers.CharField(source="current_location.location_name", read_only=True)
-    project_code = serializers.CharField(source="project.project_code", read_only=True)
-    custodian_employee_name = serializers.CharField(source="custodian.employee_full_name", read_only=True)
-
-    class Meta:
-        model = Asset
-        fields = [
-            "id", "asset_code", "name", "category", "category_name",
-            "sub_category_name",
-            "status", "purchase_cost", "purchase_date",
-            "current_location","location_name", "custodian","custodian_employee_name",
-            "project_code"
-        ]
 
 class AssetAssignmentSerializer(serializers.ModelSerializer):
     class Meta:
