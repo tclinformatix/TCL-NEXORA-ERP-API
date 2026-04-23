@@ -134,7 +134,32 @@ class AssetField(models.TextChoices):
     CUSTODIAN        = "custodian",        "Custodian / Responsible Person"
     PROJECT          = "project",          "Project"
     CURRENT_LOCATION = "current_location", "Current Location"
-    
+
+class AssetRequestStatus(models.TextChoices):
+    DRAFT                 = 'DRAFT',                 'Draft'
+    SUBMITTED             = 'SUBMITTED',             'Submitted'
+    PENDING_APPROVAL      = 'PENDING_APPROVAL',      'Pending Approval'
+    APPROVED              = 'APPROVED',              'Approved'
+    REJECTED              = 'REJECTED',              'Rejected'
+    MODIFICATION_REQUIRED = 'MODIFICATION_REQUIRED', 'Modification Required'
+    ALLOCATED             = 'ALLOCATED',             'Allocated'
+    ISSUED                = 'ISSUED',                'Issued'
+    RETURN_REQUESTED      = 'RETURN_REQUESTED',      'Return Requested'
+    RETURNED              = 'RETURNED',              'Returned'
+    DAMAGED               = 'DAMAGED',               'Damaged'
+    LOST                  = 'LOST',                  'Lost'
+
+class AllocationStatus(models.TextChoices):
+    WAITING_FOR_STOCK = 'WAITING_FOR_STOCK', 'Waiting for Stock'
+    ALLOCATED         = 'ALLOCATED',         'Allocated'
+    ISSUED            = 'ISSUED',            'Issued'
+
+class ReturnStatus(models.TextChoices):
+    RETURN_REQUESTED = 'RETURN_REQUESTED', 'Return Requested'
+    INSPECTION       = 'INSPECTION',       'Inspection'
+    RETURNED         = 'RETURNED',         'Returned'
+    DAMAGED          = 'DAMAGED',          'Damaged'
+    LOST             = 'LOST',             'Lost'
 
 class AssetCategory(models.Model):
     """
@@ -731,6 +756,30 @@ class AssetCustodianHistory(models.Model):
         assigned_till = self.assigned_to if self.assigned_to else "-"
         return f"Asset: {self.asset.name}, Current Custodian: {self.custodian.employee_full_name} ({self.custodian.employee_id}). Assigned From: {self.assigned_from}. Assigned Till: {assigned_till}"
 
+class AssetRequest(models.Model):
+
+    REQUEST_TYPE = [('PERSONAL', 'Personal'), ('PROJECT', 'Project')]
+    DURATION_TYPE = [('TEMPORARY', 'Temporary'), ('PERMANENT', 'Permanent')]
+
+    company      = models.ForeignKey(CompanyModelSnapShot,on_delete=models.PROTECT,related_name="asset_request")
+    request_type = models.CharField(choices=REQUEST_TYPE,max_length=100)
+    requester    = models.ForeignKey(EmployeeModelSnapshot,on_delete=models.PROTECT)
+    project      = models.ForeignKey(Project, on_delete=models.PROTECT,null=True, blank=True) 
+    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT)
+    quantity     = models.PositiveIntegerField(default=1)
+    description  = models.TextField(blank=True)
+    justification = models.TextField()
+    required_date = models.DateField()
+    duration_type = models.CharField(max_length=100,choices=DURATION_TYPE, default='PERMANENT')
+    duration_months = models.PositiveIntegerField(null=True, blank=True)
+    status       = models.CharField(max_length=100,choices=AssetRequestStatus.choices, default=AssetRequestStatus.DRAFT)
+    created_at   = models.DateTimeField(auto_now_add=True)
+    updated_at   = models.DateTimeField(auto_now=True)
+
+    def get_notification_id(self):
+        return self.pk
+
+
 class AssetAssignment(models.Model):
     asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="assignments")
     assigned_from = models.DateField(auto_now_add=True)
@@ -983,3 +1032,42 @@ class AssetGLLink(models.Model):
 
     def __str__(self):
         return f"GLLink: {self.asset.asset_code} | {self.event_type} | JE#{self.journal_entry_id}"
+
+class AssetSubCategoryApproval(models.Model):
+
+    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.CASCADE, related_name='asset_approval')
+    level_number = models.PositiveIntegerField()
+    name         = models.CharField(max_length=255, blank=True)
+    signatories  = models.ManyToManyField(EmployeeModelSnapshot, related_name='asset_subcategory_approval')
+
+    class Meta:
+        unique_together = ['sub_category', 'level_number']
+        ordering        = ['sub_category', 'level_number']
+
+class AssetAllocationResponsible(models.Model):
+    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.CASCADE, related_name='allocation_responsibles')
+    employee     = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT)
+    class Meta:
+        unique_together = ['sub_category', 'employee']
+
+
+class AssetAllocation(models.Model):
+    request              = models.OneToOneField(AssetRequest, on_delete=models.PROTECT, related_name='allocation')
+    asset                = models.ForeignKey(Asset, on_delete=models.PROTECT, null=True, blank=True)
+    custodian            = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, null=True, blank=True)
+    issue_date           = models.DateField(null=True, blank=True)
+    expected_return_date = models.DateField(null=True, blank=True)
+    condition            = models.TextField(blank=True)
+    status               = models.CharField(max_length=100,choices=AllocationStatus.choices, default=AllocationStatus.WAITING_FOR_STOCK)
+    allocated_at         = models.DateTimeField(auto_now_add=True)
+
+
+class AssetReturnRequest(models.Model):
+    allocation = models.FK(AssetAllocation, on_delete=models.PROTECT, related_name='return_requests')
+    reason     = models.TextField()
+    condition  = models.TextField(blank=True)
+    status     = models.CharField(max_length =100,choices=ReturnStatus.choices, default=ReturnStatus.RETURN_REQUESTED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
