@@ -625,12 +625,6 @@ class ERPSignatoryApprovalUtils:
                     signatory_details[approval.sequence].append(result)
                 else:
                     signatory_details[approval.sequence] = [result]
-            last_acted = max(
-                (a for a in approvals if a.action_at is not None),
-                key=lambda a: a.action_at,
-                default=None
-            )
-            signatory_details['last_action'] =  last_acted.status
             return signatory_details
 
         except Exception as e:
