@@ -487,7 +487,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('voucher-management', 'resubmit')
+    @require_hrm_permission('voucher-management', 'view')
     @action(detail=True,methods=['GET'],url_path='can-resubmit-journal-entry',permission_classes=[IsAuthenticated])
     def can_resubmit_journal(self,request,pk):
         try:
