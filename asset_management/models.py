@@ -697,6 +697,39 @@ class Asset(models.Model):
                 )
 
         return errors
+    
+class AssetStatusHistory(models.Model):
+
+    asset = models.ForeignKey(Asset,on_delete=models.PROTECT,related_name='asset_status_history')
+    current_status = models.CharField(max_length=30, choices=AssetStatus.choices)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        verbose_name        = "Asset Status History"
+        verbose_name_plural = "Asset Status Histories"
+        indexes             = [models.Index(fields=["asset"])]
+
+    def __str__(self):
+        return f"Asset: {self.asset.name}. Asset current status changed {self.current_status.capitalize()}"
+
+
+class AssetCustodianHistory(models.Model):
+
+    asset = models.ForeignKey(Asset,on_delete=models.PROTECT,related_name='asset_custodian_history')
+    custodian = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, null=True, blank=True)
+    assigned_from = models.DateField(auto_now_add=True)
+    assigned_to   = models.DateField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name        = "Asset Custodian History"
+        verbose_name_plural = "Asset Custodian Histories"
+        indexes             = [models.Index(fields=["asset", "assigned_from"])]
+
+    def __str__(self):
+        assigned_till = self.assigned_to if self.assigned_to else "-"
+        return f"Asset: {self.asset.name}, Current Custodian: {self.custodian.employee_full_name} ({self.custodian.employee_id}). Assigned From: {self.assigned_from}. Assigned Till: {assigned_till}"
 
 class AssetAssignment(models.Model):
     asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="assignments")

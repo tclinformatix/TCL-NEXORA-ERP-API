@@ -625,7 +625,6 @@ class ERPSignatoryApprovalUtils:
                     signatory_details[approval.sequence].append(result)
                 else:
                     signatory_details[approval.sequence] = [result]
-                    
             return signatory_details
 
         except Exception as e:

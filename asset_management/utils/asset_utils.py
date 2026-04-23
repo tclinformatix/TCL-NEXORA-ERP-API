@@ -6,19 +6,16 @@ from audit.mixins import AuditLogMixin
 from ..models import (
     Asset, AssetCategory, AssetSubCategory,
     AssetAssignment, AssetStatus,DepreciationMethod,
-    LandAreaUnit
+    LandAreaUnit, AssetStatusHistory
 )
-from ..serializer import (
-    AssetSerializer, AssetListSerializer,
-    AssetAssignmentSerializer,
-)
+from ..serializer import AssetAssignmentSerializer
 from ..serializers.asset_category_serializer import AssetCategoryListSerializer
 from ..serializers.asset_sub_category_serializer import AssetSubCategoryDetailSerializer
 from ..serializers.asset_serializer import (AssetDetailsSerializer,AssetCreateSerializer,
-                                            AssetUpdateSerializer)
+                                            AssetUpdateSerializer,AssetListSerializer)
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot,EmployeeModelSnapshot
 from snapshot.serializers import (CompanyModelSnapshotListSerializer,LocationModelSnapshotListSerializer,
-                                  EmployeeModelSnapshotListSerialier)
+                                  EmployeeModelSnapshotListSerializer)
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from project_management.models import Project
@@ -77,6 +74,24 @@ class AssetUtils:
                 f"Asset sub-category with id {sub_category_id} not found under category with id'{category_id}'."
             )
         
+    def _get_location(self,location_id):
+        try:
+            return LocationModelSnapshot.objects.get(pk=location_id)
+        except LocationModelSnapshot.DoesNotExist:
+            raise ValidationError(f"Location not found with id: {location_id}")
+        
+    def _get_custodian(self,employee_id):
+        try:
+            return EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+        except EmployeeModelSnapshot.DoesNotExist:
+            raise ValidationError(f"Custodian not found with id: {employee_id}")
+        
+    def _get_project(self,project_code):
+        try:
+            return Project.objects.get(pk=project_code)
+        except Project.DoesNotExist:
+            raise ValidationError(f"Project not found with project code: {project_code}")
+        
     def utility_informations(self):
         try:
             informations = {}
@@ -90,7 +105,7 @@ class AssetUtils:
             if company_id:
                 informations['asset_categories'] = self._get_asset_categories(company_id)
                 informations['locations'] = self._get_locations(company_id)
-                informations['projects'] = self._get_project(company_id)
+                informations['projects'] = self._get_projects(company_id)
                 informations['employees'] = self._get_employee(company_id)
                 if category_id:
                     informations['asset_sub_categories'] = self._get_asset_sub_categories(company_id,category_id)
@@ -104,11 +119,11 @@ class AssetUtils:
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
             employee_list = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-            return EmployeeModelSnapshotListSerialier(employee_list,many=True).data
+            return EmployeeModelSnapshotListSerializer(employee_list,many=True).data
         except Exception:
             raise
     
-    def _get_project(self,company_id):
+    def _get_projects(self,company_id):
         try:
             data = []
             projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
@@ -220,9 +235,19 @@ class AssetUtils:
             sub_category = self._get_sub_category(sub_category_id=data['sub_category'], category_id=data['category'])
             asset_code = Asset.generate_code(category, sub_category)
 
+            current_location = None
+            project = None
+            custodian = None
+            if 'current_location' in data:
+                current_location = self._get_location(data['current_location'])
+            if 'project' in data:
+                project = self._get_project(data['project'])
+            if 'custodian' in data:
+                custodian = self._get_custodian(data['custodian'])
+
             # ── Field-requirement validation (transient instance) ─────────
             model_field_names = {f.name for f in Asset._meta.get_fields()}
-            explicit_fields = {"company", "category", "sub_category", "asset_code","current_location","project","custodian"}
+            explicit_fields = {"company", "category", "sub_category", "asset_code", "current_location", "project", "custodian"}
             asset_kwargs = {
                 k: v for k, v in data.items()
                 if k in model_field_names and k not in explicit_fields
@@ -233,6 +258,9 @@ class AssetUtils:
                 category=category,
                 sub_category=sub_category,
                 asset_code=asset_code,
+                current_location = current_location if current_location else None,
+                project = project if project else None,
+                custodian = custodian if custodian else None
             )
             errors = instance.validate_field_requirements()
             if errors:
@@ -244,6 +272,9 @@ class AssetUtils:
             saved = serializer.save(
                 company=company,
                 asset_code=asset_code,
+                current_location=current_location,
+                project=project,
+                custodian=custodian,
             )
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=saved)
@@ -452,6 +483,11 @@ class AssetUtils:
             old_status      = instance.status
             instance.status = new_status
             instance.save(update_fields=["status"])
+
+            AssetStatusHistory.objects.create(
+                asset=instance,
+                current_status = new_status
+            )
 
             self.audit_logger.log_action(
                 request=self.request, action="UPDATE", instance=instance,
