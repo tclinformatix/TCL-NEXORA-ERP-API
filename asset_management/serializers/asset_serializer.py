@@ -3,8 +3,10 @@ from ..models import (
     Asset,
     AssetFieldRequirement,
     AssetCustodianHistory,
+    AssetStatusHistory
 )
 from ..serializers.asset_custodian_history_serializer import AssetCustodianHistoryDetailsSerializer
+from ..serializers.asset_status_history_serializer import AssetStatusHistoryDetailsSerializer
 from django.utils import timezone
 
 class AssetListSerializer(serializers.ModelSerializer):
@@ -34,6 +36,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
 
     field_requirements = serializers.SerializerMethodField()
     asset_custodian_history = serializers.SerializerMethodField()
+    asset_status_history = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -84,7 +87,8 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             "created_at", "updated_at",
 
             #__History_____________________________________________________
-            "asset_custodian_history"
+            "asset_custodian_history",
+            "asset_status_history"
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
 
@@ -93,6 +97,9 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     
     def get_asset_custodian_history(self,obj):
         return AssetCustodianHistoryDetailsSerializer(obj.asset_custodian_history.all(),many=True).data
+    
+    def get_asset_status_history(self,obj):
+        return AssetStatusHistoryDetailsSerializer(obj.asset_status_history.all(),many=True).data
     
 class AssetCreateSerializer(serializers.ModelSerializer):
     class Meta:
@@ -160,6 +167,10 @@ class AssetCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         asset = super().create(validated_data)
+        AssetStatusHistory.objects.create(
+            asset = asset,
+            current_status = asset.status
+        )
         if asset.custodian:
             AssetCustodianHistory.objects.create(
                 asset = asset,

@@ -6,7 +6,7 @@ from audit.mixins import AuditLogMixin
 from ..models import (
     Asset, AssetCategory, AssetSubCategory,
     AssetAssignment, AssetStatus,DepreciationMethod,
-    LandAreaUnit
+    LandAreaUnit, AssetStatusHistory
 )
 from ..serializer import AssetAssignmentSerializer
 from ..serializers.asset_category_serializer import AssetCategoryListSerializer
@@ -483,6 +483,11 @@ class AssetUtils:
             old_status      = instance.status
             instance.status = new_status
             instance.save(update_fields=["status"])
+
+            AssetStatusHistory.objects.create(
+                asset=instance,
+                current_status = new_status
+            )
 
             self.audit_logger.log_action(
                 request=self.request, action="UPDATE", instance=instance,

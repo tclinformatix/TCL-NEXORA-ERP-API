@@ -701,8 +701,7 @@ class Asset(models.Model):
 class AssetStatusHistory(models.Model):
 
     asset = models.ForeignKey(Asset,on_delete=models.PROTECT,related_name='asset_status_history')
-    old_status = models.CharField(max_length=30, choices=AssetStatus.choices)
-    new_status = models.CharField(max_length=30, choices=AssetStatus.choices)
+    current_status = models.CharField(max_length=30, choices=AssetStatus.choices)
 
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
@@ -711,7 +710,7 @@ class AssetStatusHistory(models.Model):
         indexes             = [models.Index(fields=["asset"])]
 
     def __str__(self):
-        return f"Asset: {self.asset.name}. Asset status changed from {self.old_status.capitalize()} To {self.new_status.capitalize()}"
+        return f"Asset: {self.asset.name}. Asset current status changed {self.current_status.capitalize()}"
 
 
 class AssetCustodianHistory(models.Model):
