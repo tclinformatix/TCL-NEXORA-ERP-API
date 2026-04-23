@@ -1063,7 +1063,7 @@ class AssetAllocation(models.Model):
 
 
 class AssetReturnRequest(models.Model):
-    allocation = models.FK(AssetAllocation, on_delete=models.PROTECT, related_name='return_requests')
+    allocation = models.ForeignKey(AssetAllocation, on_delete=models.PROTECT, related_name='return_requests')
     reason     = models.TextField()
     condition  = models.TextField(blank=True)
     status     = models.CharField(max_length =100,choices=ReturnStatus.choices, default=ReturnStatus.RETURN_REQUESTED)
