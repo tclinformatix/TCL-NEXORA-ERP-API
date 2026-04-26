@@ -84,9 +84,7 @@ class AssetCategoryUtils:
             raise ValidationError("Company ID is required")
         SystemManager._check_user_company_permission(self.user_companies,company_id)
         
-        qs = AssetSubCategory.objects.filter(category__company__id=company_id).order_by('-created_at')
-        if category_pk:
-            qs = qs.filter(category__id=category_pk)
+        qs = AssetSubCategory.objects.filter(category__company__id=company_id,category__id=category_pk).order_by('-created_at')
         if search:
             qs = qs.filter(
                 Q(category__name__icontains=search) |
@@ -116,12 +114,10 @@ class AssetCategoryUtils:
 
         SystemManager._check_user_company_permission(self.user_companies,company_pk)
 
-        qs = Asset.objects.filter(company__id=company_pk).order_by('-created_at')
+        qs = Asset.objects.filter(company__id=company_pk,category__id=category_pk).order_by('-created_at')
 
         if status:
             qs = qs.filter(status=status)
-        if category_pk:
-            qs = qs.filter(category__id=category_pk)
         if sub_category_id:
             qs = qs.filter(sub_category__id=sub_category_id)
         if current_location_id:
