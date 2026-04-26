@@ -243,45 +243,187 @@ class ERPSignatoryApproval(models.Model):
                                             ).exclude(pk=self.pk).exists():
             return False, "A signatory in this layer has already rejected."
         
-        if allow_time:
-            if self.status in ['Approved', 'Rejected']:
-                is_own_row    = self.role_approvers.filter(employee_id=employee.employee_id).exists()
-                is_action_taker = self.action_by and self.action_by.employee_id == employee.employee_id
-                if not (is_own_row and is_action_taker):
-                    return False, f"Approval is already {self.status}."
-                if engine.allow_time_limit and engine.time_limit:
-                    time_elapsed = timezone.now() - self.action_at
-                    if time_elapsed > engine.time_limit:
-                        return False, "Time limit to change decision has expired."
-                    if not self._is_next_layer_acted():
-                        return True, "Authorized to change decision within time limit."
-                    return False, "Cannot change decision. Next layer has already acted."
-                return False, f"Approval is already {self.status}."
-        
-        # Check override capability for lower approvals (must approve in ascending order)
-        if engine.allow_roles_to_override and self.status == 'Pending':
+        if engine.allow_time_limit and engine.allow_roles_to_override:
             employee_layer = ERPSignatoryLayer.get_employee_layer(employee, engine)
-            if employee_layer and employee_layer.can_override:
-                # Get employee's own approval sequence
-                employee_approval = ERPSignatoryApproval.objects.filter(
-                    task_content_type=self.task_content_type,
-                    task_object_id=self.task_object_id,
-                    role_approvers__employee_id=employee.employee_id
-                ).order_by('sequence').first()
-                
-                if employee_approval and self.sequence < employee_approval.sequence:
-                    # Must approve in ascending order - only allow if this is the first pending below employee
+            employee_approval = ERPSignatoryApproval.objects.filter(
+                task_content_type=self.task_content_type,
+                task_object_id=self.task_object_id,
+                role_approvers__employee_id=employee.employee_id
+            ).order_by('sequence').first()
+
+            # ── Already acted (Approved/Rejected) ──
+            if allow_time and self.status in ['Approved', 'Rejected']:
+                is_own_row = self.role_approvers.filter(employee_id=employee.employee_id).exists()
+                is_action_taker = self.action_by and self.action_by.employee_id == employee.employee_id
+
+                # A) Employee changing their OWN previous decision
+                if is_own_row and is_action_taker:
+                    if engine.time_limit:
+                        time_elapsed = timezone.now() - self.action_at
+                        if time_elapsed > engine.time_limit:
+                            return False, "Time limit to change decision has expired."
+                        if not self._is_next_layer_acted():
+                            return True, "Authorized to change decision within time limit."
+                        return False, "Cannot change decision. Next layer has already acted."
+                    return False, f"Approval is already {self.status}."
+
+                # B) Higher-layer overrider changing a LOWER layer's decision
+                if employee_layer and employee_layer.can_override and employee_approval:
+                    if self.sequence < employee_approval.sequence:
+                        if self.action_at and engine.time_limit:
+                            time_elapsed = timezone.now() - self.action_at
+                            if time_elapsed > engine.time_limit:
+                                return False, "Time limit to override this layer has expired."
+                        if not self._is_next_layer_acted():
+                            return True, "Authorized to override-change within time limit."
+                        return False, "Cannot override. Next layer has already acted."
+
+                return False, f"Approval is already {self.status}."
+
+            # ── Pending ──
+            if self.status == 'Pending' and employee_layer and employee_layer.can_override and employee_approval:
+                # Called on a LOWER layer's pending approval
+                if self.sequence < employee_approval.sequence:
                     first_pending_below = ERPSignatoryApproval.objects.filter(
                         task_content_type=self.task_content_type,
                         task_object_id=self.task_object_id,
                         sequence__lt=employee_approval.sequence,
                         status='Pending'
                     ).order_by('sequence').first()
-                    
+
                     if first_pending_below and first_pending_below.pk == self.pk:
                         return True, "Authorized via override permission."
                     elif first_pending_below:
-                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
+                        return False, (
+                            f"Must approve sequence {first_pending_below.sequence} first.\n"
+                            f"You are authorized to approve lower layers."
+                        )
+
+                # Called on employee's OWN row while lower layers still pending
+                elif self.sequence == employee_approval.sequence:
+                    first_pending_below = ERPSignatoryApproval.objects.filter(
+                        task_content_type=self.task_content_type,
+                        task_object_id=self.task_object_id,
+                        sequence__lt=employee_approval.sequence,
+                        status='Pending'
+                    ).order_by('sequence').first()
+
+                    if first_pending_below:
+                        return False, (
+                            f"Previous layer (sequence {first_pending_below.sequence}) "
+                            f"is still pending. You can override-approve it first."
+                        )
+
+        # ═══════════════════════════════════════════════════════════════
+        # BLOCK 2: Only time-limit enabled (no override)
+        # ═══════════════════════════════════════════════════════════════
+        elif engine.allow_time_limit and not engine.allow_roles_to_override:
+            if allow_time and self.status in ['Approved', 'Rejected']:
+                is_own_row = self.role_approvers.filter(employee_id=employee.employee_id).exists()
+                is_action_taker = self.action_by and self.action_by.employee_id == employee.employee_id
+
+                if not (is_own_row and is_action_taker):
+                    return False, f"Approval is already {self.status}."
+
+                if engine.time_limit:
+                    time_elapsed = timezone.now() - self.action_at
+                    if time_elapsed > engine.time_limit:
+                        return False, "Time limit to change decision has expired."
+                    if not self._is_next_layer_acted():
+                        return True, "Authorized to change decision within time limit."
+                    return False, "Cannot change decision. Next layer has already acted."
+
+                return False, f"Approval is already {self.status}."
+
+        # ═══════════════════════════════════════════════════════════════
+        # BLOCK 3: Only override enabled (no time-limit)
+        # ═══════════════════════════════════════════════════════════════
+        elif engine.allow_roles_to_override and not engine.allow_time_limit:
+            # Already acted — no time window to change, so block immediately
+            if self.status in ['Approved', 'Rejected']:
+                return False, f"Approval is already {self.status}."
+
+            if self.status == 'Pending':
+                employee_layer = ERPSignatoryLayer.get_employee_layer(employee, engine)
+                if employee_layer and employee_layer.can_override:
+                    employee_approval = ERPSignatoryApproval.objects.filter(
+                        task_content_type=self.task_content_type,
+                        task_object_id=self.task_object_id,
+                        role_approvers__employee_id=employee.employee_id
+                    ).order_by('sequence').first()
+
+                    if employee_approval:
+                        # Called on a LOWER layer's pending approval
+                        if self.sequence < employee_approval.sequence:
+                            first_pending_below = ERPSignatoryApproval.objects.filter(
+                                task_content_type=self.task_content_type,
+                                task_object_id=self.task_object_id,
+                                sequence__lt=employee_approval.sequence,
+                                status='Pending'
+                            ).order_by('sequence').first()
+
+                            if first_pending_below and first_pending_below.pk == self.pk:
+                                return True, "Authorized via override permission."
+                            elif first_pending_below:
+                                return False, (
+                                    f"Must approve sequence {first_pending_below.sequence} first.\n"
+                                    f"You are authorized to approve lower layers."
+                                )
+
+                        # Called on employee's OWN row while lower layers still pending
+                        elif self.sequence == employee_approval.sequence:
+                            first_pending_below = ERPSignatoryApproval.objects.filter(
+                                task_content_type=self.task_content_type,
+                                task_object_id=self.task_object_id,
+                                sequence__lt=employee_approval.sequence,
+                                status='Pending'
+                            ).order_by('sequence').first()
+
+                            if first_pending_below:
+                                return False, (
+                                    f"Previous layer (sequence {first_pending_below.sequence}) "
+                                    f"is still pending. You can override-approve it first."
+                                )
+        
+        # if allow_time:
+        #     if self.status in ['Approved', 'Rejected']:
+        #         is_own_row    = self.role_approvers.filter(employee_id=employee.employee_id).exists()
+        #         is_action_taker = self.action_by and self.action_by.employee_id == employee.employee_id
+        #         if not (is_own_row and is_action_taker):
+        #             return False, f"Approval is already {self.status}."
+        #         if engine.allow_time_limit and engine.time_limit:
+        #             time_elapsed = timezone.now() - self.action_at
+        #             if time_elapsed > engine.time_limit:
+        #                 return False, "Time limit to change decision has expired."
+        #             if not self._is_next_layer_acted():
+        #                 return True, "Authorized to change decision within time limit."
+        #             return False, "Cannot change decision. Next layer has already acted."
+        #         return False, f"Approval is already {self.status}."
+        
+        # # Check override capability for lower approvals (must approve in ascending order)
+        # if engine.allow_roles_to_override and self.status == 'Pending':
+        #     employee_layer = ERPSignatoryLayer.get_employee_layer(employee, engine)
+        #     if employee_layer and employee_layer.can_override:
+        #         # Get employee's own approval sequence
+        #         employee_approval = ERPSignatoryApproval.objects.filter(
+        #             task_content_type=self.task_content_type,
+        #             task_object_id=self.task_object_id,
+        #             role_approvers__employee_id=employee.employee_id
+        #         ).order_by('sequence').first()
+                
+        #         if employee_approval and self.sequence < employee_approval.sequence:
+        #             # Must approve in ascending order - only allow if this is the first pending below employee
+        #             first_pending_below = ERPSignatoryApproval.objects.filter(
+        #                 task_content_type=self.task_content_type,
+        #                 task_object_id=self.task_object_id,
+        #                 sequence__lt=employee_approval.sequence,
+        #                 status='Pending'
+        #             ).order_by('sequence').first()
+                    
+        #             if first_pending_below and first_pending_below.pk == self.pk:
+        #                 return True, "Authorized via override permission."
+        #             elif first_pending_below:
+        #                 return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
         
         
         # Normal approval flow
