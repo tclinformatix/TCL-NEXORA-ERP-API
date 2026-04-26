@@ -36,6 +36,30 @@ class AssetCategoryViewset(viewsets.ViewSet):
             logger.error(f"Error listing categories: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    # GET /asset-management/category/{category_pk}/list-sub-categories  
+    @action(detail=True, methods=["GET"], url_path="list-sub-categories", permission_classes=[IsAuthenticated])
+    def list_sub_categories(self, request,pk=None):
+        try:
+            data = self._utils(request).list_sub_categories(pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error listing sub categories of category: {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    # GET /asset-management/category/{category_pk}/list-asset 
+    @action(detail=True, methods=["GET"], url_path="list-asset", permission_classes=[IsAuthenticated])
+    def list_asset(self, request,pk=None):
+        try:
+            data = self._utils(request).list_assets(pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error listing sub categories of category: {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # GET /asset-management/category/{pk}/detail/
     @action(detail=True, methods=["GET"], url_path="detail", permission_classes=[IsAuthenticated])
     def get_category(self, request, pk=None):

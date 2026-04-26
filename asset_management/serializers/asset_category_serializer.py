@@ -10,8 +10,6 @@ from ..models import (
 
 class AssetCategoryDetailsSerializer(serializers.ModelSerializer):
     asset_field_requirements = serializers.SerializerMethodField()
-    sub_category_list = serializers.SerializerMethodField()
-    asset_list = serializers.SerializerMethodField()
     
     class Meta:
         model=AssetCategory
@@ -27,14 +25,6 @@ class AssetCategoryDetailsSerializer(serializers.ModelSerializer):
     def get_asset_field_requirements(self, obj):
         qs =  obj.field_requirements.filter(sub_category__isnull=True)
         return AssetFieldRequirementCategoryDetailsSerializer(qs, many=True).data
-    
-    def get_sub_category_list(self,obj):
-        sub_categories = AssetSubCategory.objects.filter(category=obj).order_by('-created_at')
-        return AssetSubCategoryListSerializer(sub_categories,many=True).data
-    
-    def get_asset_list(self,obj):
-        asset = Asset.objects.filter(category=obj).order_by('-created_at')
-        return AssetListSerializer(asset,many=True).data
 
 class AssetCategoryListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for dropdown / list views."""

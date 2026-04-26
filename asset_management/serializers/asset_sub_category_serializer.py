@@ -13,7 +13,6 @@ class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
     category_id = serializers.CharField(source="category.id",read_only=True, allow_null=True)
     inherited_field_requirements = serializers.SerializerMethodField()
     asset_sub_category_field_requirements = serializers.SerializerMethodField()
-    asset_list = serializers.SerializerMethodField()
     
     class Meta:
         model=AssetSubCategory
@@ -43,10 +42,6 @@ class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
             return AssetFieldRequirementCategoryDetailsSerializer(field_requirements_for_category,many=True).data
         except Exception:
             raise
-
-    def get_asset_list(self,obj):
-        asset = Asset.objects.filter(sub_category=obj,category=obj.category).order_by('-created_at')
-        return AssetListSerializer(asset,many=True).data
 
 class AssetSubCategoryListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for dropdown / list views."""

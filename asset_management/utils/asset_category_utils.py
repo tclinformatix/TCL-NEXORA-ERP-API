@@ -3,10 +3,11 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetCategory,DepreciationMethod,AssetField,FieldRequirementLevel,AssetFieldRequirement
+from ..models import AssetCategory,DepreciationMethod,AssetField,FieldRequirementLevel,AssetFieldRequirement,AssetSubCategory,Asset
 from ..serializers.asset_category_serializer import (AssetCategoryDetailsSerializer,
                                                      AssetCategoryListSerializer,AssetCategoryCreateUpdateSerializer)
-from snapshot.models import CompanyModelSnapShot
+from ..serializers.asset_sub_category_serializer import (AssetSubCategoryListSerializer)
+from ..serializers.asset_serializer import AssetListSerializer
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from system_manager.utils.system_manager_utils import SystemManager
@@ -17,6 +18,7 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError 
 from django.db.models import Q, CharField
 from django.db.models.functions import Cast
+from django.utils.dateparse import parse_date
 
 logger=logging.getLogger(__name__)
 
@@ -71,6 +73,82 @@ class AssetCategoryUtils:
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         serializer = AssetCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
+    
+    def list_sub_categories(self,category_pk):
+        company_id = self.request.query_params.get('company_id')
+        search = self.request.query_params.get('search')
+
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        SystemManager._check_user_company_permission(self.user_companies,company_id)
+        
+        qs = AssetSubCategory.objects.filter(category__company__id=company_id,category__id=category_pk).order_by('-created_at')
+        if search:
+            qs = qs.filter(
+                Q(category__name__icontains=search) |
+                Q(name__icontains=search) |
+                Q(code_prefix__icontains=search) |
+                Q(description__icontains=search))
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = AssetSubCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
+    
+    def list_assets(self,category_pk):
+
+        company_pk = self.request.query_params.get('company_id')
+        if not company_pk:
+            raise ValidationError("Company ID is required")
+        
+        status = self.request.query_params.get("status")
+        sub_category_id = self.request.query_params.get("sub_category_id")
+        search = self.request.query_params.get('search')
+        current_location_id = self.request.query_params.get('current_location_id')
+        project_code = self.request.query_params.get('project_code')
+        custodian_employee_id = self.request.query_params.get('custodian_employee_id')
+        purchase_start_date = self.request.query_params.get('purchase_start_date')
+        purchase_end_date = self.request.query_params.get('purchase_end_date')
+
+        SystemManager._check_user_company_permission(self.user_companies,company_pk)
+
+        qs = Asset.objects.filter(company__id=company_pk,category__id=category_pk).order_by('-created_at')
+
+        if status:
+            qs = qs.filter(status=status)
+        if sub_category_id:
+            qs = qs.filter(sub_category__id=sub_category_id)
+        if current_location_id:
+            qs = qs.filter(current_location__id=current_location_id)
+        if project_code:
+            qs = qs.filter(project__project_code=project_code)
+        if custodian_employee_id:
+            qs = qs.filter(custodian__employee_id=custodian_employee_id)
+        if purchase_start_date:
+            start_date = parse_date(purchase_start_date)
+            if not start_date:
+                raise ValidationError("Invalid purchase_start_date")
+            qs = qs.filter(purchase_date__gte=purchase_start_date)
+        if purchase_end_date:
+            end_date = parse_date(purchase_end_date)
+            if not end_date:
+                raise ValidationError("Invalid purchase_end_date")
+            qs = qs.filter(purchase_date__lte=purchase_end_date)
+        if search:
+            qs = qs.filter(Q(status__icontains=search)|
+                           Q(category__name__icontains=search)|
+                           Q(sub_category__name__icontains=search)|
+                           Q(asset_code__icontains=search)|
+                           Q(name__icontains=search)|
+                           Q(current_location__location_name__icontains=search)|
+                           Q(project__project_code__icontains=search)|
+                           Q(custodian__employee_full_name__icontains=search))
+            
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = AssetListSerializer(page, many=True)
         data = paginator.get_paginated_response(serializer.data)
         return data
 
