@@ -18,8 +18,7 @@ class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
         model=AssetSubCategory
         fields=[
             "id","name","category_name","category_id","name","code_prefix","description",
-            "inherited_field_requirements","asset_sub_category_field_requirements",
-            "asset_list"
+            "inherited_field_requirements","asset_sub_category_field_requirements"
         ]
 
     def get_asset_sub_category_field_requirements(self, obj):
