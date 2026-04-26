@@ -7,12 +7,14 @@ from django.contrib.contenttypes.models import ContentType
 from .asset_request_approval_service_utils import AssetRequestApprovalService
 from ...serializers.asset_request.asset_request_serializer import (AssetRequestListSerializer,
                                                                    AssetRequestCreateSerializer,
-                                                                   AssetRequestDetailSerializer)
+                                                                   AssetRequestDetailSerializer,
+                                                                   AssetRequestUpdateSerializer)
 from sync_consumer.utils import HRMServiceClient
 from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
+from snapshot.models import EmployeeModelSnapshot
 import logging
 
 logger=logging.getLogger(__name__)
@@ -54,7 +56,7 @@ class AssetRequestUtils:
             raise
 
 
-    def get_employee_asset_request(self):
+    def get_asset_request_list(self):
         try:
 
             company_id = self.request.query_params.get('company_id')
@@ -63,8 +65,11 @@ class AssetRequestUtils:
 
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
-            employee_id = self.request.user.employee_id
-            employee_asset_requests = AssetRequest.objects.filter(company__id=company_id,requester__employee_id=employee_id).order_by('-created_at')
+            if self.request.user.is_superuser:
+                employee_asset_requests = AssetRequest.objects.filter(company__id=company_id).order_by('-created_at')
+            else:
+                employee_id = self.request.user.employee_id
+                employee_asset_requests = AssetRequest.objects.filter(company__id=company_id,requester__employee_id=employee_id).order_by('-created_at')
 
             paginator = Pagination()
             page = paginator.paginate_queryset(employee_asset_requests, self.request)
@@ -75,10 +80,22 @@ class AssetRequestUtils:
         except Exception:
             raise
 
+    def get_asset_request(self,pk):
+        try:
+            try:
+                instance = SystemManager.validate_user_access(AssetRequest,pk,self.user_companies)
+            except AssetRequest.DoesNotExist:
+                raise ValidationError(f"Asset Request with id {pk} not found.")
+            
+            return AssetRequestDetailSerializer(instance,context= {'request':self.request}).data
+        except Exception:
+            raise
+
     @transaction.atomic
     def create_asset_request(self):
         try:
-            data = self.request.data
+            data = self.request.data.copy()
+            data['requester'] = self.request.user
             SystemManager._check_user_company_permission(self.user_companies,data['company'])
 
             serializer = AssetRequestCreateSerializer(data=data)
@@ -86,13 +103,53 @@ class AssetRequestUtils:
             instance = serializer.save()
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
-            logger.info(f"AssetRequest '{instance.name}' created for company {data['company']}")
-            return AssetRequestDetailSerializer(instance).data
+            logger.info(f"AssetRequest wiht pk:'{instance.pk}' created for company {data['company']}")
+            return AssetRequestDetailSerializer(instance,context= {'request':self.request}).data
         except Exception:
             raise
 
     @transaction.atomic
-    def submit(self,asset_request: AssetRequest, line_manager=None):
+    def update_asset_request(self,pk):
+        try:
+            try:
+                instance = AssetRequest.objects.select_related('company').get(id=pk)
+            except AssetRequest.DoesNotExist:
+                raise ValidationError(f"Asset request with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
+            
+            data = self.request.data.copy()
+            old_data   = AssetRequestDetailSerializer(instance,context= {'request':self.request}).data
+            serializer = AssetRequestUpdateSerializer(instance, data=data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            updated = serializer.save()
+
+            changes = self.audit_logger._get_changes(
+                old_data=old_data, new_data=AssetRequestDetailSerializer(updated,context= {'request':self.request}).data
+            )
+            self.audit_logger.log_action(request=self.request, action="UPDATE", instance=updated, changes=changes)
+            logger.info(f"Asset Request with pk: {pk} updated.")
+            return AssetRequestDetailSerializer(updated,context= {'request':self.request}).data
+        except Exception:
+            raise  
+
+    @transaction.atomic
+    def delete_asset_request(self,pk):
+        try:
+            try:
+                instance = AssetRequest.objects.select_related('company').get(id=pk)
+            except AssetRequest.DoesNotExist:
+                raise ValidationError(f"Asset request with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
+
+            ERPSignatoryApproval.objects.filter(task_object_id=instance.pk).delete()
+            instance.delete()
+            logger.info(f"Asset Request with {pk} deleted.")
+
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def submit(self,asset_request_pk):
         """
         Validates and submits a DRAFT request.
         Transitions DRAFT → SUBMITTED and builds the full approval chain.
@@ -100,9 +157,12 @@ class AssetRequestUtils:
         line_manager: EmployeeModelSnapshot — required for PERSONAL requests.
                       The view layer must resolve this from HRM before calling.
         """
+        asset_request = AssetRequest.objects.get(pk=asset_request_pk)
+        line_manager = EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
+
         if asset_request.status != AssetRequestStatus.DRAFT:
             raise ValidationError(
-                f"Only DRAFT requests can be submitted. Current status: {asset_request.status}"
+                f"Only draft requests can be submitted. Current status: {asset_request.status.lower()}"
             )
 
         if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
@@ -124,13 +184,78 @@ class AssetRequestUtils:
         # build signtory
         AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_manager)
 
-        asset_request.status = AssetRequestStatus.SUBMITTED
+        asset_request.status = AssetRequestStatus.PENDING_APPROVAL
         asset_request.save(update_fields=['status', 'updated_at'])
 
         AssetRequestUtils._notify_requester(
             asset_request,
             "Asset Request Submitted",
-            f"Your asset request for {asset_request.sub_category.name} has been submitted and is pending approval.",
+            f"Your Asset Request for {asset_request.sub_category.name} has been submitted and is Pending Approvals.",
+        )
+
+        return True, AssetRequestDetailSerializer(asset_request,context={'request':self.request}).data
+
+    @transaction.atomic
+    def request_modification(self,asset_request_pk, comments):
+        """
+        Approver action: sends request back to requester for correction.
+        Transitions to MODIFICATION_REQUIRED and notifies the requester.
+
+        Signatories can request for resubmit if in submitted or pending approval status
+        """
+        asset_request = AssetRequest.objects.get(pk=asset_request_pk)
+        if not comments:
+            raise ValidationError("Comment is required")
+        
+        actionable = [AssetRequestStatus.SUBMITTED, AssetRequestStatus.PENDING_APPROVAL]
+        if asset_request.status not in actionable:
+            raise ValidationError(
+                "Request is not in a state that allows modification requests."
+            )
+
+        asset_request.status = AssetRequestStatus.MODIFICATION_REQUIRED
+        asset_request.save(update_fields=['status', 'updated_at'])
+
+        description = (
+            f"Your Asset Request for {asset_request.sub_category.name} requires modification."
+            f" Reviewer comments: {comments}" if comments
+            else f"Your asset request for {asset_request.sub_category.name} requires modification. Please review and resubmit."
+        )
+        AssetRequestUtils._notify_requester(
+            asset_request,
+            "Modification Required for Asset Request",
+            description,
+        )
+
+    @transaction.atomic
+    def resubmit(asset_request: AssetRequest, line_manager=None):
+        """
+        Called when a requester resubmits after MODIFICATION_REQUIRED.
+        Deletes existing approvals and rebuilds the full chain from scratch.
+
+        line_manager: required for PERSONAL requests (same rule as submit).
+        """
+        if asset_request.status != AssetRequestStatus.MODIFICATION_REQUIRED:
+            raise ValidationError(
+                "Can not resubmit. Request for modification first, in order to resubmit."
+            )
+
+        if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
+            raise ValidationError("Line manager is required for personal asset requests.")
+
+        deleted, message = ERPSignatoryApproval.delete_all_approvals(asset_request)
+        if not deleted:
+            raise ValidationError(f"Cannot reset approvals: {message}")
+
+        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_manager)
+
+        asset_request.status = AssetRequestStatus.SUBMITTED
+        asset_request.save(update_fields=['status', 'updated_at'])
+
+        AssetRequestUtils._notify_requester(
+            asset_request,
+            "Asset Request Resubmitted",
+            f"Your asset request for {asset_request.sub_category.name} has been resubmitted.",
         )
 
     @staticmethod
@@ -143,18 +268,41 @@ class AssetRequestUtils:
 
     @staticmethod
     def post_approval_logic(task_object_id):
-        request = AssetRequest.objects.get(pk=task_object_id)
+        request = AssetRequest.objects.select_related('sub_category', 'requester').get(pk=task_object_id)
         request.status = AssetRequestStatus.APPROVED
         request.save(update_fields=['status', 'updated_at'])
-        # TODO: notify allocation team (AssetAllocationResponsible for this subcategory)
-        # TODO: notify requester — "Your request has been approved"
+
+        AssetRequestUtils._notify_requester(
+            request,
+            "Asset Request Approved",
+            f"Your Asset Request for {request.sub_category.name} has been approved and is Pending Allocation.",
+        )
+
+        hrm_server = HRMServiceClient()
+        responsibles = AssetAllocationResponsible.objects.filter(
+            sub_category=request.sub_category
+        ).select_related('employee')
+
+        for responsible in responsibles:
+            hrm_server.post('sync_provider/send-notification/', {
+                'employee_id': responsible.employee.employee_id,
+                'company_id':  responsible.employee.company_reference_id,
+                'link':        f"asset-management/asset-requests/{request.pk}/",
+                'title':       "Asset Request Ready for Allocation",
+                'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation.",
+            })
 
     @staticmethod
     def post_rejection_logic(task_object_id):
-        request = AssetRequest.objects.get(pk=task_object_id)
+        request = AssetRequest.objects.select_related('sub_category', 'requester').get(pk=task_object_id)
         request.status = AssetRequestStatus.REJECTED
         request.save(update_fields=['status', 'updated_at'])
-        # TODO: notify requester — "Your request has been rejected"
+
+        AssetRequestUtils._notify_requester(
+            request,
+            "Asset Request Rejected",
+            f"Your Asset Request for {request.sub_category.name} has been Rejected.",
+        )
 
     @staticmethod
     def _notify_requester(asset_request: AssetRequest, title: str, description: str):

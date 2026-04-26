@@ -64,6 +64,7 @@ class AssetRequestApprovalService:
             for signatory in layer.signatories.all():
                 cls._make_row(content_type, asset_request, layer, 'signatory', sequence, signatory)
 
+
         # ── Notify first layer ────────────────────────────────────────────
         model_name = capfirst(AssetRequest._meta.verbose_name)
         ERPSignatoryApproval.notify_current_layer(

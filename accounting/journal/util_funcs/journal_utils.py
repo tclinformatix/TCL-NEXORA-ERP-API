@@ -108,7 +108,7 @@ class JournalUtils:
             serializer=JournalSerializer(queryset,many=True)
             return serializer.data
         except Exception as e:
-            logger.error("Exception occured while fetching journals.",exc_info=True)
+            logger.error("Exception occured while fetching vouchers.",exc_info=True)
             raise
     
     def create_journal(self):
@@ -139,7 +139,7 @@ class JournalUtils:
                     )
                 if currency.company.id!=company.id:
                     raise ValidationError(
-                        f"The currency should belong to the same company as that of journal. Currency belongs to {currency.company.company_name}"
+                        f"The currency should belong to the same company as that of voucher. Currency belongs to {currency.company.company_name}"
                     )
                 
                 serializer=JournalSerializer(data=data)
@@ -147,17 +147,17 @@ class JournalUtils:
                 
                 instance=serializer.save()
                 
-                logger.info(f"Journal created for company {instance.company.id}")
+                logger.info(f"Voucher created for company {instance.company.id}")
                 self.audit_logger.log_action(
                     request=self.request,action='CREATE',instance=instance
                 )
                 
                 return JournalSerializer(instance).data
             except ValidationError as e:
-                logger.warning(f"Validation error creating Journal: {str(e)}",exc_info=True)
+                logger.warning(f"Validation error creating Voucher: {str(e)}",exc_info=True)
                 raise            
             except Exception as e:
-                logger.error(f"Error creating journal.",exc_info=True)
+                logger.error(f"Error creating voucher.",exc_info=True)
                 raise
     
     def update_journal(self,id=None):
@@ -176,7 +176,7 @@ class JournalUtils:
                         )
                     if currency.company.id!=instance.company.id:
                         raise ValidationError(
-                            f"The currency should belong to the same company as that of journal. Currency belongs to {currency.company.company_name}"
+                            f"The currency should belong to the same company as that of voucher. Currency belongs to {currency.company.company_name}"
                         )
                         
                 serializer=JournalSerializer(instance,data=self.request.data,partial=True)
@@ -185,7 +185,7 @@ class JournalUtils:
                 
                 new_data=JournalSerializer(updated_instance).data
                 
-                logger.info(f"Journal with ID: {id} was updated.")
+                logger.info(f"Voucher with ID: {id} was updated.")
                 
                 changes=self.audit_logger._get_changes(
                     old_data=old_data,new_data=new_data
@@ -198,7 +198,7 @@ class JournalUtils:
                 )
                 return new_data
             except Exception as e:
-                logger.error("Error updtaing journal",exc_info=True)
+                logger.error("Error updtaing voucher",exc_info=True)
                 raise
         
     def delete_journal(self,pk=None):
@@ -206,7 +206,7 @@ class JournalUtils:
             try:
                 get_obj=SystemManager.validate_user_access(Journal,id,self.user_companies)
                 if get_obj.entries.all().count() > 0:
-                    raise ValidationError(f"Journal has {get_obj.entries.all().count()} entries. Delete Journal Entries first inorder to delete Journal.")
+                    raise ValidationError(f"Voucher has {get_obj.entries.all().count()} entries. Delete Voucher Entries first inorder to delete Voucher.")
                 instance_data=JournalSerializer(get_obj).data
                 self.audit_logger.log_action(
                     request=self.request,
@@ -214,12 +214,12 @@ class JournalUtils:
                     changes=instance_data
                 )
                 get_obj.delete()
-                logger.info(f"Journal deleted with ID: {pk}")
+                logger.info(f"Voucher deleted with ID: {pk}")
                 return True
             except ProtectedError as e:
                 raise
             except Exception as e:
-                logger.error(f"Error deleting journal: {str(e)}",exc_info=True)
+                logger.error(f"Error deleting voucher: {str(e)}",exc_info=True)
                 raise
 
     def get_journal_history(self,pk):
@@ -235,7 +235,7 @@ class JournalUtils:
                     "journal_sequence_prefix":journal.sequence_prefix,
                     "company_name":journal.company.company_name,
                     "total_changes":0,
-                    "message":"No history available for this journal",
+                    "message":"No history available for this voucher",
                     "history":[]
                 }
             
@@ -251,7 +251,7 @@ class JournalUtils:
                     "action_type":log_entry.get_action_display(),
                     "performed_by":log_entry.user_display_name,
                     "user_type": log_entry.get_user_type_display_verbose(),
-                    "description": log_entry.operation or f"{log_entry.get_action_display()} journal: {journal.code}",
+                    "description": log_entry.operation or f"{log_entry.get_action_display()} voucher: {journal.code}",
                     "ip_address": log_entry.ip_address or "Unknown",
                 }
                 # Process changes if any
@@ -276,9 +276,9 @@ class JournalUtils:
                 
                 # Create summary
                 if log_entry.action == 'CREATE':
-                    entry["summary"] = "Journal created"
+                    entry["summary"] = "Voucher created"
                 elif log_entry.action == 'DELETE':
-                    entry["summary"] = "Journal deleted"
+                    entry["summary"] = "Voucher deleted"
                 elif log_entry.action == 'UPDATE':
                     if changes_made:
                         changed_fields = [c['field'] for c in changes_made]
@@ -319,13 +319,13 @@ class JournalUtils:
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             
-            logger.info(f"Retrieved {len(formatted_history)} history records for Journal {journal.code}")
+            logger.info(f"Retrieved {len(formatted_history)} history records for Voucher {journal.code}")
             
             return response_data
         
         except Journal.DoesNotExist:
-            logger.warning(f"Journal with ID {pk} does not exist.")
-            raise ValidationError(f"Journal with ID {pk} does not exist.")
+            logger.warning(f"Voucher with ID {pk} does not exist.")
+            raise ValidationError(f"Voucher with ID {pk} does not exist.")
         except DatabaseError as e:
             logger.error(f"Database error fetching account history: {str(e)}", exc_info=True)
             raise

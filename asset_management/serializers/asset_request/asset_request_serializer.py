@@ -1,5 +1,6 @@
 from rest_framework import serializers
-from ...models import AssetRequest
+from ...models import AssetRequest,AssetRequestStatus
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 
 class AssetRequestListSerializer(serializers.ModelSerializer):
@@ -33,6 +34,8 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     requester = serializers.SerializerMethodField()
     project = serializers.SerializerMethodField()
     sub_category = serializers.SerializerMethodField()
+    can_resubmit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -42,8 +45,14 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_type_display',
             'duration_months', 'status', 'status_display',
+            'signatory_details','can_resubmit',
             'created_at', 'updated_at',
         ]
+
+    def get_can_resubmit(self,obj):
+        if obj.status == AssetRequestStatus.MODIFICATION_REQUIRED:
+            return True
+        return False
 
     def get_requester(self, obj):
         return {
@@ -69,14 +78,17 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
                 'name': obj.sub_category.category.name,
             },
         }
+    
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
 
 
 class AssetRequestCreateSerializer(serializers.ModelSerializer):
-
     class Meta:
         model = AssetRequest
         fields = [
-            'request_type', 'requester', 'project', 'sub_category',
+            'company','request_type', 'requester', 'project', 'sub_category',
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_months',
         ]
@@ -124,7 +136,7 @@ class AssetRequestUpdateSerializer(serializers.ModelSerializer):
         return attrs
 
     def validate_request_type(self, value):
-        if self.instance and self.instance.status != 'DRAFT':
+        if self.instance and self.instance.status not in [AssetRequestStatus.DRAFT,AssetRequestStatus.MODIFICATION_REQUIRED] :
             raise serializers.ValidationError(
                 'Request type can only be changed while the request is in Draft status.'
             )
