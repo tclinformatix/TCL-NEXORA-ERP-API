@@ -15,6 +15,10 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from snapshot.models import EmployeeModelSnapshot
+from audit.models import CRUDLog
+from django.utils.timezone import localtime
+from audit.utils import _format_field_name,_format_change_display
+from django.db import DatabaseError 
 import logging
 
 logger=logging.getLogger(__name__)
@@ -158,6 +162,8 @@ class AssetRequestUtils:
                       The view layer must resolve this from HRM before calling.
         """
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
+
+        #TODO: Add method tog et employee line managers
         line_manager = EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
 
         if asset_request.status != AssetRequestStatus.DRAFT:
@@ -227,14 +233,22 @@ class AssetRequestUtils:
             description,
         )
 
+        return True, "Requested for Modification"
+
     @transaction.atomic
-    def resubmit(asset_request: AssetRequest, line_manager=None):
+    def resubmit(self,asset_request_pk):
         """
         Called when a requester resubmits after MODIFICATION_REQUIRED.
         Deletes existing approvals and rebuilds the full chain from scratch.
 
         line_manager: required for PERSONAL requests (same rule as submit).
         """
+
+        asset_request = AssetRequest.objects.get(pk=asset_request_pk)
+
+        #TODO: Add method tog et employee line managers
+        line_manager = EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
+
         if asset_request.status != AssetRequestStatus.MODIFICATION_REQUIRED:
             raise ValidationError(
                 "Can not resubmit. Request for modification first, in order to resubmit."
@@ -257,6 +271,8 @@ class AssetRequestUtils:
             "Asset Request Resubmitted",
             f"Your asset request for {asset_request.sub_category.name} has been resubmitted.",
         )
+
+        return True, AssetRequestDetailSerializer(asset_request,context={'request':self.request}).data
 
     @staticmethod
     def get_main_status(task_object_id):
@@ -313,3 +329,119 @@ class AssetRequestUtils:
             'title':       title,
             'description': description,
         })
+
+    def get_asset_request_history(self,pk):
+        try:
+            asset_request = SystemManager.validate_user_access(AssetRequest,pk,self.user_companies)
+            history_queryset = CRUDLog.objects.for_object(asset_request).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "asset_request_id":str(asset_request),
+                    "total_changes":0,
+                    "message":"No history available for this Asset Request",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Asset Request created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Asset Request deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "asset_request_id":asset_request.pk,
+                "company":asset_request.company.pk,
+                "request_type":asset_request.request_type,
+                "requester":f"{asset_request.requester.employee_full_name}({asset_request.requester.employee_id})",
+                "project":asset_request.project.project_name if asset_request.project else "",
+                "sub_category":asset_request.sub_category.name,
+                "quantity":str(asset_request.quantity),
+                "description":asset_request.description,
+                "justification":asset_request.justification,
+                "required_date":asset_request.required_date,
+                "duration_type":asset_request.get_duration_type_display(),
+                "duration_months":asset_request.duration_months,
+                "status":asset_request.get_status_display(),
+                "created_at":localtime(asset_request.created_at),
+                "updated_at":localtime(asset_request.updated_at),
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Asset Request")
+            
+            return response_data
+        
+        except AssetRequest.DoesNotExist:
+            logger.warning(f"Asset Request with ID {pk} does not exist.")
+            raise ValidationError(f"Asset Request with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Asset Request history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Asset Request history: {str(e)}", exc_info=True)
+            raise
