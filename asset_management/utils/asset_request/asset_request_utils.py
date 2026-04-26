@@ -7,7 +7,8 @@ from django.contrib.contenttypes.models import ContentType
 from .asset_request_approval_service_utils import AssetRequestApprovalService
 from ...serializers.asset_request.asset_request_serializer import (AssetRequestListSerializer,
                                                                    AssetRequestCreateSerializer,
-                                                                   AssetRequestDetailSerializer)
+                                                                   AssetRequestDetailSerializer,
+                                                                   AssetRequestUpdateSerializer)
 from sync_consumer.utils import HRMServiceClient
 from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
@@ -63,8 +64,11 @@ class AssetRequestUtils:
 
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
-            employee_id = self.request.user.employee_id
-            employee_asset_requests = AssetRequest.objects.filter(company__id=company_id,requester__employee_id=employee_id).order_by('-created_at')
+            if self.request.user.is_superuser:
+                employee_asset_requests = AssetRequest.objects.filter(company__id=company_id).order_by('-created_at')
+            else:
+                employee_id = self.request.user.employee_id
+                employee_asset_requests = AssetRequest.objects.filter(company__id=company_id,requester__employee_id=employee_id).order_by('-created_at')
 
             paginator = Pagination()
             page = paginator.paginate_queryset(employee_asset_requests, self.request)
@@ -78,7 +82,8 @@ class AssetRequestUtils:
     @transaction.atomic
     def create_asset_request(self):
         try:
-            data = self.request.data
+            data = self.request.data.copy()
+            data['requester'] = self.request.user
             SystemManager._check_user_company_permission(self.user_companies,data['company'])
 
             serializer = AssetRequestCreateSerializer(data=data)
@@ -86,8 +91,47 @@ class AssetRequestUtils:
             instance = serializer.save()
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
-            logger.info(f"AssetRequest '{instance.name}' created for company {data['company']}")
+            logger.info(f"AssetRequest wiht pk:'{instance.pk}' created for company {data['company']}")
             return AssetRequestDetailSerializer(instance).data
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def update_asset_request(self,pk):
+        try:
+            try:
+                instance = AssetRequest.objects.select_related('company').get(id=pk)
+            except AssetRequest.DoesNotExist:
+                raise ValidationError(f"Asset request with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
+            
+            data = self.request.data.copy()
+            old_data   = AssetRequestDetailSerializer(instance).data
+            serializer = AssetRequestUpdateSerializer(instance, data=data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            updated = serializer.save()
+
+            changes = self.audit_logger._get_changes(
+                old_data=old_data, new_data=AssetRequestDetailSerializer(updated).data
+            )
+            self.audit_logger.log_action(request=self.request, action="UPDATE", instance=updated, changes=changes)
+            logger.info(f"Asset Request with pk: {pk} updated.")
+            return AssetRequestDetailSerializer(updated).data
+        except Exception:
+            raise  
+
+    @transaction.atomic
+    def delete_asset_request(self,pk):
+        try:
+            try:
+                instance = AssetRequest.objects.select_related('company').get(id=pk)
+            except AssetRequest.DoesNotExist:
+                raise ValidationError(f"Asset request with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
+
+            instance.delete()
+            logger.info(f"Asset Request with {pk} deleted.")
+
         except Exception:
             raise
 

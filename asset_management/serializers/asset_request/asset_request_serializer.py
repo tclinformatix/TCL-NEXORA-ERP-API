@@ -72,11 +72,10 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
 
 
 class AssetRequestCreateSerializer(serializers.ModelSerializer):
-
     class Meta:
         model = AssetRequest
         fields = [
-            'request_type', 'requester', 'project', 'sub_category',
+            'company','request_type', 'requester', 'project', 'sub_category',
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_months',
         ]
