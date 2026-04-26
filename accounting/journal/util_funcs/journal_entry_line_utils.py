@@ -134,7 +134,7 @@ class JournalEntryLineUtils:
             wb = Workbook()
             
             ws = wb.active
-            ws.title = "Template - Journal Entry Line Item"
+            ws.title = "Template - Voucher Entry Line Item"
             
             # Styles
             bold_font = Font(bold=True)
@@ -262,7 +262,7 @@ class JournalEntryLineUtils:
             buffer.seek(0)
 
             time = localtime(now()).strftime("ExportDate_%d-%m-%y")
-            filename = f"Journal_Entry_{journal_entry_id}_Lines_{time}.xlsx"
+            filename = f"Voucher_Entry_{journal_entry_id}_Lines_{time}.xlsx"
             
             response = HttpResponse(
                 buffer.getvalue(),
@@ -377,7 +377,7 @@ class JournalEntryLineUtils:
             if not file:
                 raise ValidationError(f"No file found")
             if not journal_entry_id:
-                raise ValidationError("Journal Entry ID is required")
+                raise ValidationError("Voucher Entry ID is required")
             
             data_dictionary = self.extract_bulk_upload_data(file_obj=file)
             for row,items in data_dictionary.items():
@@ -390,9 +390,9 @@ class JournalEntryLineUtils:
                     credit=items.get('credit'),
                     subsidiary_entity_id=items.get('subsidiary_entity_code',None)
                 )
-            return True, "Journal Lines added to Journal entry"
+            return True, "Voucher Lines added to Voucher entry"
         except Exception as e:
-            logger.error(f"Error creating journal lines from bulk upload: {str(e)}")
+            logger.error(f"Error creating voucher lines from bulk upload: {str(e)}")
             raise 
 
     def get_journal_line_history(self,pk):
@@ -406,7 +406,7 @@ class JournalEntryLineUtils:
                     "line_no":journal_line.line_no,
                     "cost_center":journal_line.cost_center.cost_center_name,
                     "total_changes":0,
-                    "message":"No history available for this journal line",
+                    "message":"No history available for this voucher line",
                     "history":[]
                 }
             
@@ -447,9 +447,9 @@ class JournalEntryLineUtils:
                 
                 # Create summary
                 if log_entry.action == 'CREATE':
-                    entry["summary"] = "Journal Line created"
+                    entry["summary"] = "Voucher Line created"
                 elif log_entry.action == 'DELETE':
-                    entry["summary"] = "Journal Line deleted"
+                    entry["summary"] = "Voucher Line deleted"
                 elif log_entry.action == 'UPDATE':
                     if changes_made:
                         changed_fields = [c['field'] for c in changes_made]
@@ -488,16 +488,16 @@ class JournalEntryLineUtils:
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             
-            logger.info(f"Retrieved {len(formatted_history)} history records for Journal Line for the journal entry doc: {journal_line.entry.doc_no}")
+            logger.info(f"Retrieved {len(formatted_history)} history records for Voucher Line for the voucher entry doc: {journal_line.entry.doc_no}")
             
             return response_data
         
         except JournalLine.DoesNotExist:
-            logger.warning(f"Journal Line with ID {pk} does not exist.")
-            raise ValidationError(f"Journal Line with ID {pk} does not exist.")
+            logger.warning(f"Voucher Line with ID {pk} does not exist.")
+            raise ValidationError(f"Voucher Line with ID {pk} does not exist.")
         except DatabaseError as e:
-            logger.error(f"Database error fetching journal line history: {str(e)}", exc_info=True)
+            logger.error(f"Database error fetching voucher line history: {str(e)}", exc_info=True)
             raise
         except Exception as e:
-            logger.error(f"Unexpected error fetching journal line history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error fetching voucher line history: {str(e)}", exc_info=True)
             raise

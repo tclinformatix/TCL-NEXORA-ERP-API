@@ -486,7 +486,7 @@ class ERPSignatoryApproval(models.Model):
         self.save()
         if previous_status == 'Pending':
             self._auto_approve_same_layer(employee)
-        if self.all_layers_approved():
+        if self.all_layers_approved() or self._is_last_layer_signatory(employee,self.task_content_type,self.task_object_id):
             ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id)
 
         content_type = self.task_content_type

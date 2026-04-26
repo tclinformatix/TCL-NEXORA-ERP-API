@@ -20,7 +20,18 @@ class AssetRequestViewset(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_asset_requests(self, request):
         try:
-            data = self._utils(request).get_employee_asset_request()
+            data = self._utils(request).get_asset_request_list()
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error listing asset requests: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
+    def get_asset_requests(self, request,pk=None):
+        try:
+            data = self._utils(request).get_asset_request(pk)
             return Response(data, status=status.HTTP_200_OK)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -48,6 +59,28 @@ class AssetRequestViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error updating asset requests: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True,methods=['POST'],url_path='submit',permission_classes=[IsAuthenticated])
+    def submit_asset_request(self,request,pk=None):
+        try:
+            submitted,data = self._utils(request).submit(pk)
+            return Response({'success':submitted,**data}, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error submitting asset requests: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True,methods=['POST'],url_path='request-modification',permission_classes=[IsAuthenticated])
+    def request_modification_for_asset_request(self,request,pk=None):
+        try:
+            submitted,data = self._utils(request).submit(pk)
+            return Response({'success':submitted,**data}, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error submitting asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True,methods=['DELETE'],url_path="delete", permission_classes=[IsAuthenticated])

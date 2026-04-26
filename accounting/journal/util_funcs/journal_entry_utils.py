@@ -184,7 +184,7 @@ class JournalEntryUtils:
             raise ValidationError("User company not found.")
 
         if journal.company.id != getattr(user_company, "id", None):
-            raise ValidationError("Journal does not belong to the current user's company.")
+            raise ValidationError("voucher does not belong to the current user's company.")
 
         # Use sequence_prefix if set, otherwise fall back to first word of journal name
         first_word_prefix = journal.name.split()[0].upper() if journal.name and journal.name.split() else "JRNL"
@@ -194,12 +194,12 @@ class JournalEntryUtils:
             seq = JournalSequence.objects.select_related('journal').get(journal=journal)
         except JournalSequence.DoesNotExist:
             logger.warning(
-                "Sequence missing for journal %s (%s). Suggesting first number without persisting.",
+                "Sequence missing for voucher %s (%s). Suggesting first number without persisting.",
                 journal.id, journal.code or journal.name,
             )
             next_no = 1
         except Exception as e:
-            logger.error("Unable to get next document no for Journal. %s", str(e), exc_info=True)
+            logger.error("Unable to get next document no for Voucher. %s", str(e), exc_info=True)
             raise
         else:
             if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
@@ -439,9 +439,9 @@ class JournalEntryUtils:
                     instance=entry,
                     changes=changes
                 )
-                return True, f"Journal entry {entry.doc_no} was archived."
+                return True, f"Voucher entry {entry.doc_no} was archived."
             else:
-                return False,f"Journal entry {entry.doc_no} with status {entry.get_status_display()} cannot be archived. Entries only with Draft, Submitted OR Resubmitted status can be Archived"
+                return False,f"Voucher entry {entry.doc_no} with status {entry.get_status_display()} cannot be archived. Entries only with Draft, Submitted OR Resubmitted status can be Archived"
         except Exception:
             raise
 
@@ -451,7 +451,7 @@ class JournalEntryUtils:
             from ..serializers import JournalEntrySerializer
             SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             if entry.status.lower() != 'posted':
-                return False, f"Only posted journal entries can be reversed"
+                return False, f"Only posted voucher entries can be reversed"
             previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             data = self.request.data
             reversal_date = data.get('reversal_date')
@@ -466,7 +466,7 @@ class JournalEntryUtils:
                 instance=entry,
                 changes=changes
             )
-            return True, f"Journal entry {entry.doc_no} was reversed."
+            return True, f"Voucher entry {entry.doc_no} was reversed."
         except Exception:
             raise
 
@@ -482,7 +482,7 @@ class JournalEntryUtils:
                     "journal":journal_entry.journal.name,
                     "doc_no":journal_entry.doc_no,
                     "total_changes":0,
-                    "message":"No history available for this journal entry",
+                    "message":"No history available for this voucher entry",
                     "history":[]
                 }
             
@@ -523,9 +523,9 @@ class JournalEntryUtils:
                 
                 # Create summary
                 if log_entry.action == 'CREATE':
-                    entry["summary"] = "Journal Entry created"
+                    entry["summary"] = "Voucher Entry created"
                 elif log_entry.action == 'DELETE':
-                    entry["summary"] = "Journal Entry deleted"
+                    entry["summary"] = "Voucher Entry deleted"
                 elif log_entry.action == 'UPDATE':
                     if changes_made:
                         changed_fields = [c['field'] for c in changes_made]
@@ -566,18 +566,18 @@ class JournalEntryUtils:
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             
-            logger.info(f"Retrieved {len(formatted_history)} history records for Journal Entry for the journal {journal_entry.journal.name}")
+            logger.info(f"Retrieved {len(formatted_history)} history records for Voucher Entry for the voucher {journal_entry.journal.name}")
             
             return response_data
         
         except JournalEntry.DoesNotExist:
-            logger.warning(f"Journal Entry with ID {pk} does not exist.")
-            raise ValidationError(f"Journal Entry with ID {pk} does not exist.")
+            logger.warning(f"Voucher Entry with ID {pk} does not exist.")
+            raise ValidationError(f"Voucher Entry with ID {pk} does not exist.")
         except DatabaseError as e:
-            logger.error(f"Database error fetching journal entry history: {str(e)}", exc_info=True)
+            logger.error(f"Database error fetching voucher entry history: {str(e)}", exc_info=True)
             raise
         except Exception as e:
-            logger.error(f"Unexpected error fetching journal entry history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error fetching voucher entry history: {str(e)}", exc_info=True)
             raise
     
     def export_journal_entry(self,journal_entry_pk):
@@ -720,8 +720,8 @@ class JournalEntryUtils:
         if journal_line.entry.status != 'DRAFT':
             return False, (
                 f"Line no {journal_line.line_no} cannot be deleted. "
-                f"Journal status is {journal_line.entry.get_status_display()}. "
-                "Journal lines can only be deleted in DRAFT status."
+                f"Voucher status is {journal_line.entry.get_status_display()}. "
+                "Voucher lines can only be deleted in DRAFT status."
             )
         
         entry = journal_line.entry
@@ -744,7 +744,7 @@ class JournalEntryUtils:
             line_no__gt=deleted_line_no
         ).update(line_no=F('line_no') - 1)
         
-        return True, f"Journal Line no {deleted_line_no} was deleted successfully." 
+        return True, f"Voucher Line no {deleted_line_no} was deleted successfully." 
     
     @transaction.atomic
     def submit_journal(self,entry:JournalEntry):
@@ -767,7 +767,7 @@ class JournalEntryUtils:
             
             if not submitted_by:
                 transaction.set_rollback(True)
-                return False,f"Cannot submit journal entry - {entry.doc_no} as system can not create submission information."
+                return False,f"Cannot submit voucher entry - {entry.doc_no} as system can not create submission information."
 
             #request to signtories
             model = SystemManager._get_content_type("JournalEntry")
@@ -783,9 +783,9 @@ class JournalEntryUtils:
                 request=self.request,
                 action='UPDATE',
                 instance=entry,
-                operation="Journal Entry Submission"
+                operation="Voucher Entry Submission"
             )
-            return True, "Journal Entry submitted for approval."
+            return True, "Voucher Entry submitted for approval."
         except ERPSignatoryEngine.DoesNotExist:
             raise
         except Exception:
@@ -824,7 +824,7 @@ class JournalEntryUtils:
                 if not submitted_by:
                     # Rollback
                     transaction.set_rollback(True)
-                    return False,f"Cannot resubmit journal entry - {entry.doc_no} as system can not create resubmission information."
+                    return False,f"Cannot resubmit voucher entry - {entry.doc_no} as system can not create resubmission information."
 
                 journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).order_by('sequence')
                 for signatory_approval in journal_entry_signatories:
@@ -848,7 +848,7 @@ class JournalEntryUtils:
                 )
                 return True, "Journal Entry Resubmitted for approval."
             else:
-                return False,f"Cannot resubmit journal entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
+                return False,f"Cannot resubmit voucher entry - {entry.doc_no} as Debit and Credit amounts are not balanced."
         except ERPSignatoryEngine.DoesNotExist:
             raise
         except Exception:
