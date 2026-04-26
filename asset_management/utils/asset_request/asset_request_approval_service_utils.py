@@ -1,0 +1,98 @@
+from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+from system_manager.signatory_layer.models import ERPSignatoryApproval, ERPSignatoryEngine
+from ...models import AssetRequest, AssetSubCategoryApprovalLevel
+from django.utils.text import capfirst
+
+class AssetRequestApprovalService:
+
+    @classmethod
+    @transaction.atomic
+    def build_approvals(cls, asset_request: AssetRequest, line_manager=None):
+        """
+        Layer A — line_manager (personal) or project managers (project)
+        Layer B — AssetSubCategoryApprovalLevel rows for the subcategory
+        Layer C — ERPSignatoryEngine configured for AssetRequest ContentType
+
+        Call this once when the request transitions DRAFT → SUBMITTED.
+        On resubmission after modification, call delete_all_approvals() first.
+        """
+        content_type = ContentType.objects.get_for_model(AssetRequest)
+        if ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(asset_request.pk)
+        ).exists():
+            raise ValidationError("Approvals already exist for this request.")
+
+        sequence = 0
+
+        # ── Layer A ──────────────────────────────────────────────────────
+        if asset_request.request_type == AssetRequest.REQUEST_PERSONAL:
+            if line_manager:
+                sequence += 1
+                cls._make_row(content_type, asset_request, None, 'line_manager', sequence, line_manager)
+
+        elif asset_request.request_type == AssetRequest.REQUEST_PROJECT:
+            project_managers = cls._get_project_managers(asset_request)
+            for pm in project_managers:
+                sequence += 1
+                cls._make_row(content_type, asset_request, None, 'project_manager', sequence, pm)
+
+        # ── Layer B ──────────────────────────────────────────────────────
+        for level in AssetSubCategoryApprovalLevel.objects.filter(
+            sub_category=asset_request.sub_category
+        ).order_by('level_number').prefetch_related('signatories'):
+            sequence += 1
+            for signatory in level.signatories.all():
+                cls._make_row(content_type, asset_request, None, 'subcategory_signatory', sequence, signatory)
+
+        # ── Layer C ──────────────────────────────────────────────────────
+        try:
+            engine = ERPSignatoryEngine.objects.get(
+                company=asset_request.company,
+                task_content_type=content_type
+            )
+        except ERPSignatoryEngine.DoesNotExist:
+            raise ValidationError("No default asset signatory engine configured for this company.")
+
+        if not engine.layers.exists():
+            raise ValidationError("Default asset signatory engine has no layers configured.")
+
+        for layer in engine.get_layers_ordered():
+            sequence += 1
+            for signatory in layer.signatories.all():
+                cls._make_row(content_type, asset_request, layer, 'signatory', sequence, signatory)
+
+        # ── Notify first layer ────────────────────────────────────────────
+        model_name = capfirst(AssetRequest._meta.verbose_name)
+        ERPSignatoryApproval.notify_current_layer(
+            asset_request,
+            f"Approval Required for {model_name}.",
+            f"{model_name} requires approval.",
+            model_name,
+        )
+
+    @staticmethod
+    def _make_row(content_type, task, layer, role_type, sequence, approver):
+        approval = ERPSignatoryApproval.objects.create(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            layer=layer,
+            role_type=role_type,
+            sequence=sequence,
+            status='Pending',
+            approver_employee_id=approver.employee_id,
+            approver_name=approver.employee_full_name,
+            approver_company=approver.company_name,
+            approver_department=approver.employee_department_name,
+            approver_designation=approver.employee_designation_title,
+        )
+        approval.role_approvers.add(approver)
+        return approval
+
+    @staticmethod
+    def _get_project_managers(asset_request: AssetRequest):
+        # Fetch from HRMServiceClient or project model — return list[EmployeeModelSnapshot]
+        # Implement based on how project managers are stored/fetched in this project
+        raise NotImplementedError

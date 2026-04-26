@@ -1,0 +1,131 @@
+from rest_framework import serializers
+from ...models import AssetRequest
+
+
+class AssetRequestListSerializer(serializers.ModelSerializer):
+    request_type = serializers.CharField(source='get_request_type_display')
+    requester = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
+    sub_category = serializers.CharField(source='sub_category.name')
+    status = serializers.CharField(source='get_status_display')
+
+    class Meta:
+        model = AssetRequest
+        fields = ['id', 'request_type', 'requester', 'project', 'sub_category',
+                  'quantity', 'required_date', 'status', 'created_at']
+
+    def get_requester(self, obj):
+        return {
+            'employee_name': obj.requester.employee_full_name,
+            'employee_id': obj.requester.employee_id,
+        }
+
+    def get_project(self, obj):
+        if obj.project:
+            return obj.project.project_name
+        return None
+
+
+class AssetRequestDetailSerializer(serializers.ModelSerializer):
+    request_type_display = serializers.CharField(source='get_request_type_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    duration_type_display = serializers.CharField(source='get_duration_type_display', read_only=True)
+    requester = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
+    sub_category = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AssetRequest
+        fields = [
+            'id', 'request_type', 'request_type_display',
+            'requester', 'project', 'sub_category',
+            'quantity', 'description', 'justification',
+            'required_date', 'duration_type', 'duration_type_display',
+            'duration_months', 'status', 'status_display',
+            'created_at', 'updated_at',
+        ]
+
+    def get_requester(self, obj):
+        return {
+            'id': obj.requester_id,
+            'employee_name': obj.requester.employee_full_name,
+            'employee_id': obj.requester.employee_id,
+        }
+
+    def get_project(self, obj):
+        if obj.project:
+            return {
+                'id': obj.project_id,
+                'project_name': obj.project.project_name,
+            }
+        return None
+
+    def get_sub_category(self, obj):
+        return {
+            'id': obj.sub_category_id,
+            'name': obj.sub_category.name,
+            'category': {
+                'id': obj.sub_category.category_id,
+                'name': obj.sub_category.category.name,
+            },
+        }
+
+
+class AssetRequestCreateSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = AssetRequest
+        fields = [
+            'request_type', 'requester', 'project', 'sub_category',
+            'quantity', 'description', 'justification',
+            'required_date', 'duration_type', 'duration_months',
+        ]
+
+    def validate(self, attrs):
+        if attrs.get('request_type') == AssetRequest.REQUEST_PROJECT and not attrs.get('project'):
+            raise serializers.ValidationError(
+                {'project': 'Project is required for project-type requests.'}
+            )
+        if attrs.get('duration_type') == AssetRequest.DURATION_TEMPORARY and not attrs.get('duration_months'):
+            raise serializers.ValidationError(
+                {'duration_months': 'Duration months is required for temporary requests.'}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        return super().create(validated_data)
+
+
+class AssetRequestUpdateSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = AssetRequest
+        fields = [
+            'request_type', 'project', 'sub_category',
+            'quantity', 'description', 'justification',
+            'required_date', 'duration_type', 'duration_months',
+        ]
+
+    def validate(self, attrs):
+        instance = self.instance
+        request_type = attrs.get('request_type', instance.request_type)
+        project = attrs.get('project', instance.project)
+        duration_type = attrs.get('duration_type', instance.duration_type)
+        duration_months = attrs.get('duration_months', instance.duration_months)
+
+        if request_type == AssetRequest.REQUEST_PROJECT and not project:
+            raise serializers.ValidationError(
+                {'project': 'Project is required for project-type requests.'}
+            )
+        if duration_type == AssetRequest.DURATION_TEMPORARY and not duration_months:
+            raise serializers.ValidationError(
+                {'duration_months': 'Duration months is required for temporary requests.'}
+            )
+        return attrs
+
+    def validate_request_type(self, value):
+        if self.instance and self.instance.status != 'DRAFT':
+            raise serializers.ValidationError(
+                'Request type can only be changed while the request is in Draft status.'
+            )
+        return value

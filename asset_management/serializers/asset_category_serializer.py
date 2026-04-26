@@ -4,7 +4,6 @@ from .asset_sub_category_serializer import AssetSubCategoryListSerializer
 from .asset_serializer import AssetListSerializer
 from ..models import (
     AssetCategory,
-    AssetSubCategory,
     Asset
 )
 
