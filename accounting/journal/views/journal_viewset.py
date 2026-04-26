@@ -124,7 +124,7 @@ class JournalViewset(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='get-journal-history', permission_classes=[IsAuthenticated])
     def get_journal_history(self, request, pk=None):
         try:
-            history = self.journal_utils.get_journal_history(request=request,pk=pk)
+            history = self.journal_utils.get_journal_history(pk=pk)
             return Response(history, status=status.HTTP_200_OK)
         except Journal.DoesNotExist:
             logger.warning(f"Journal with ID {pk} does not exist.")
