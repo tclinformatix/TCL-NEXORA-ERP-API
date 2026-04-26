@@ -758,26 +758,40 @@ class AssetCustodianHistory(models.Model):
 
 class AssetRequest(models.Model):
 
-    REQUEST_TYPE = [('PERSONAL', 'Personal'), ('PROJECT', 'Project')]
-    DURATION_TYPE = [('TEMPORARY', 'Temporary'), ('PERMANENT', 'Permanent')]
+    REQUEST_PERSONAL = 'PERSONAL'
+    REQUEST_PROJECT  = 'PROJECT'
+    REQUEST_TYPE_CHOICES = [('PERSONAL', 'Personal'), ('PROJECT', 'Project')]
 
-    company      = models.ForeignKey(CompanyModelSnapShot,on_delete=models.PROTECT,related_name="asset_request")
-    request_type = models.CharField(choices=REQUEST_TYPE,max_length=100)
-    requester    = models.ForeignKey(EmployeeModelSnapshot,on_delete=models.PROTECT)
-    project      = models.ForeignKey(Project, on_delete=models.PROTECT,null=True, blank=True) 
-    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT)
-    quantity     = models.PositiveIntegerField(default=1)
-    description  = models.TextField(blank=True)
+    DURATION_TEMPORARY = 'TEMPORARY'
+    DURATION_PERMANENT = 'PERMANENT'
+    DURATION_CHOICES = [('TEMPORARY', 'Temporary'), ('PERMANENT', 'Permanent')]
+
+    company       = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT)
+    request_type  = models.CharField(max_length=20, choices=REQUEST_TYPE_CHOICES)
+    requester     = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, related_name='asset_requests')
+    project       = models.ForeignKey(Project, on_delete=models.PROTECT, null=True, blank=True)
+    sub_category  = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT)
+    quantity      = models.PositiveIntegerField(default=1)
+    description   = models.TextField(blank=True)
     justification = models.TextField()
     required_date = models.DateField()
-    duration_type = models.CharField(max_length=100,choices=DURATION_TYPE, default='PERMANENT')
-    duration_months = models.PositiveIntegerField(null=True, blank=True)
-    status       = models.CharField(max_length=100,choices=AssetRequestStatus.choices, default=AssetRequestStatus.DRAFT)
-    created_at   = models.DateTimeField(auto_now_add=True)
-    updated_at   = models.DateTimeField(auto_now=True)
+    duration_type    = models.CharField(max_length=20, choices=DURATION_CHOICES, default=DURATION_PERMANENT)
+    duration_months  = models.PositiveIntegerField(null=True, blank=True)  
+    status        = models.CharField(max_length=30, choices=AssetRequestStatus.choices, default=AssetRequestStatus.DRAFT)
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Asset Request'
 
     def get_notification_id(self):
         return self.pk
+
+    def clean(self):
+        if self.request_type == self.REQUEST_PROJECT and not self.project_id:
+            raise ValidationError("Project is required for project-type requests.")
+        if self.duration_type == self.DURATION_TEMPORARY and not self.duration_months:
+            raise ValidationError("Duration months is required for temporary requests.")
 
 
 class AssetAssignment(models.Model):
@@ -789,6 +803,10 @@ class AssetAssignment(models.Model):
     project   = models.ForeignKey(Project,               on_delete=models.PROTECT, null=True, blank=True)
     operator  = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, null=True, blank=True)
     notes     = models.TextField(blank=True)
+
+    request   = models.OneToOneField(AssetRequest, on_delete=models.PROTECT,null=True, blank=True, related_name='assignment')
+    status    = models.CharField(max_length=30, choices=AllocationStatus.choices,null=True, blank=True)
+    condition = models.TextField(blank=True)
 
     class Meta:
         verbose_name        = "Asset Assignment"
@@ -1033,41 +1051,31 @@ class AssetGLLink(models.Model):
     def __str__(self):
         return f"GLLink: {self.asset.asset_code} | {self.event_type} | JE#{self.journal_entry_id}"
 
-class AssetSubCategoryApproval(models.Model):
-
-    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.CASCADE, related_name='asset_approval')
+class AssetSubCategoryApprovalLevel(models.Model):
+    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT, related_name='approval_levels')
     level_number = models.PositiveIntegerField()
     name         = models.CharField(max_length=255, blank=True)
-    signatories  = models.ManyToManyField(EmployeeModelSnapshot, related_name='asset_subcategory_approval')
+    signatories  = models.ManyToManyField(EmployeeModelSnapshot, related_name='subcategory_approval_levels')
 
     class Meta:
         unique_together = ['sub_category', 'level_number']
         ordering        = ['sub_category', 'level_number']
 
 class AssetAllocationResponsible(models.Model):
-    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.CASCADE, related_name='allocation_responsibles')
+    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT, related_name='allocation_responsibles')
     employee     = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT)
+
     class Meta:
         unique_together = ['sub_category', 'employee']
 
-
-class AssetAllocation(models.Model):
-    request              = models.OneToOneField(AssetRequest, on_delete=models.PROTECT, related_name='allocation')
-    asset                = models.ForeignKey(Asset, on_delete=models.PROTECT, null=True, blank=True)
-    custodian            = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, null=True, blank=True)
-    issue_date           = models.DateField(null=True, blank=True)
-    expected_return_date = models.DateField(null=True, blank=True)
-    condition            = models.TextField(blank=True)
-    status               = models.CharField(max_length=100,choices=AllocationStatus.choices, default=AllocationStatus.WAITING_FOR_STOCK)
-    allocated_at         = models.DateTimeField(auto_now_add=True)
-
-
 class AssetReturnRequest(models.Model):
-    allocation = models.ForeignKey(AssetAllocation, on_delete=models.PROTECT, related_name='return_requests')
+
+    assignment = models.ForeignKey(AssetAssignment, on_delete=models.PROTECT, related_name='return_requests')
     reason     = models.TextField()
     condition  = models.TextField(blank=True)
-    status     = models.CharField(max_length =100,choices=ReturnStatus.choices, default=ReturnStatus.RETURN_REQUESTED)
+    status     = models.CharField(max_length=30, choices=ReturnStatus.choices, default=ReturnStatus.RETURN_REQUESTED)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
 
 

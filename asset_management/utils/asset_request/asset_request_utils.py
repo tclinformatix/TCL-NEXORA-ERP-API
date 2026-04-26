@@ -1,0 +1,167 @@
+from ...models import (AssetRequest,AssetRequestStatus,AssetAllocationResponsible, AssetAssignment, 
+                       AllocationStatus)
+from django.db import transaction
+from system_manager.signatory_layer.models import ERPSignatoryApproval
+from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+from .asset_request_approval_service_utils import AssetRequestApprovalService
+from ...serializers.asset_request.asset_request_serializer import (AssetRequestListSerializer,
+                                                                   AssetRequestCreateSerializer,
+                                                                   AssetRequestDetailSerializer)
+from sync_consumer.utils import HRMServiceClient
+from audit.mixins import AuditLogMixin
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
+import logging
+
+logger=logging.getLogger(__name__)
+
+class AssetRequestUtils:
+
+    # approve()/reject() block if get_main_status() not in ['draft','pending','submitted','resubmitted']
+    _SIGNATORY_STATUS_MAP = {
+        AssetRequestStatus.DRAFT:                 'draft',
+        AssetRequestStatus.SUBMITTED:             'submitted',
+        AssetRequestStatus.PENDING_APPROVAL:      'submitted',
+        AssetRequestStatus.MODIFICATION_REQUIRED: 'resubmitted',
+    }
+
+    # Statuses that count as "active" for duplicate-request blocking.
+    _ACTIVE_STATUSES = [
+        AssetRequestStatus.SUBMITTED,
+        AssetRequestStatus.PENDING_APPROVAL,
+        AssetRequestStatus.APPROVED,
+        AssetRequestStatus.ALLOCATED,
+        AssetRequestStatus.ISSUED,
+    ]
+
+    def __init__(self,request):
+        self.request=request
+        self.audit_logger=AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    def utility_informations(self):
+        try:
+            pass
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from Asset Category Utils: {str(e)}",exc_info=True)
+            raise
+
+
+    def get_employee_asset_request(self):
+        try:
+
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
+
+            employee_id = self.request.user.employee_id
+            employee_asset_requests = AssetRequest.objects.filter(company__id=company_id,requester__employee_id=employee_id).order_by('-created_at')
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(employee_asset_requests, self.request)
+            serializer = AssetRequestListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def create_asset_request(self):
+        try:
+            data = self.request.data
+            SystemManager._check_user_company_permission(self.user_companies,data['company'])
+
+            serializer = AssetRequestCreateSerializer(data=data)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+
+            self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
+            logger.info(f"AssetRequest '{instance.name}' created for company {data['company']}")
+            return AssetRequestDetailSerializer(instance).data
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def submit(self,asset_request: AssetRequest, line_manager=None):
+        """
+        Validates and submits a DRAFT request.
+        Transitions DRAFT → SUBMITTED and builds the full approval chain.
+
+        line_manager: EmployeeModelSnapshot — required for PERSONAL requests.
+                      The view layer must resolve this from HRM before calling.
+        """
+        if asset_request.status != AssetRequestStatus.DRAFT:
+            raise ValidationError(
+                f"Only DRAFT requests can be submitted. Current status: {asset_request.status}"
+            )
+
+        if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
+            raise ValidationError("Line manager is required for personal asset requests.")
+
+        if asset_request.request_type == AssetRequest.REQUEST_PROJECT and not asset_request.project_id:
+            raise ValidationError("Project is required for project-type requests.")
+
+        duplicate = AssetRequest.objects.filter(
+            requester=asset_request.requester,
+            sub_category=asset_request.sub_category,
+            status__in=AssetRequestUtils._ACTIVE_STATUSES,
+        ).exclude(pk=asset_request.pk).exists()
+        if duplicate:
+            raise ValidationError(
+                "An active request for this asset subcategory already exists."
+            )
+
+        # build signtory
+        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_manager)
+
+        asset_request.status = AssetRequestStatus.SUBMITTED
+        asset_request.save(update_fields=['status', 'updated_at'])
+
+        AssetRequestUtils._notify_requester(
+            asset_request,
+            "Asset Request Submitted",
+            f"Your asset request for {asset_request.sub_category.name} has been submitted and is pending approval.",
+        )
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        request = AssetRequest.objects.get(pk=task_object_id)
+        return AssetRequestUtils._SIGNATORY_STATUS_MAP.get(
+            request.status,
+            request.status.lower()  
+        )
+
+    @staticmethod
+    def post_approval_logic(task_object_id):
+        request = AssetRequest.objects.get(pk=task_object_id)
+        request.status = AssetRequestStatus.APPROVED
+        request.save(update_fields=['status', 'updated_at'])
+        # TODO: notify allocation team (AssetAllocationResponsible for this subcategory)
+        # TODO: notify requester — "Your request has been approved"
+
+    @staticmethod
+    def post_rejection_logic(task_object_id):
+        request = AssetRequest.objects.get(pk=task_object_id)
+        request.status = AssetRequestStatus.REJECTED
+        request.save(update_fields=['status', 'updated_at'])
+        # TODO: notify requester — "Your request has been rejected"
+
+    @staticmethod
+    def _notify_requester(asset_request: AssetRequest, title: str, description: str):
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': asset_request.requester.employee_id,
+            'company_id':  asset_request.requester.company_reference_id,
+            'link':        f"asset-management/asset-requests/{asset_request.pk}/",
+            'title':       title,
+            'description': description,
+        })

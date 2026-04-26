@@ -380,8 +380,8 @@ class CompanyAccountingConfig(models.Model):
         """Get intelligent spacing based on hierarchy level"""
         if self.spacing_strategy == 'INTELLIGENT':
             spacing_map = {
-                0: 1000,
-                1: 100,
+                0: 10000, # Added extra 0
+                1: 1000,  # Added extra 0
             }
             return spacing_map.get(level, 10)
         elif self.spacing_strategy == 'SMALL':

@@ -94,6 +94,7 @@ from .views.asset_fuel_log_viewset import AssetFuelLogViewSet
 from .views.asset_maintenance_plan_viewset import AssetMaintenancePlanViewSet
 from .views.asset_posting_viewset import AssetPostingViewSet
 from .utility_views.utility_views import AssetManagementUtilityViewset
+from .views.asset_request_viewset import AssetRequestViewset
 
 app_name='asset_management'
 
@@ -127,6 +128,7 @@ subcategory_router.register(
 )
 
 root_router.register(r"asset",AssetViewSet,basename="asset")
+root_router.register(r"asset-request",AssetRequestViewset,basename="asset-request")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
