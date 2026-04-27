@@ -792,6 +792,21 @@ class AssetRequest(models.Model):
             raise ValidationError("Project is required for project-type requests.")
         if self.duration_type == self.DURATION_TEMPORARY and not self.duration_months:
             raise ValidationError("Duration months is required for temporary requests.")
+        
+class AssetRequestCommentsHistory(models.Model):
+
+    asset_request = models.ForeignKey(AssetRequest,on_delete=models.PROTECT,related_name='asset_request_comment')
+    comment = models.TextField()
+
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(EmployeeModelSnapshot,on_delete=models.PROTECT)
+
+    class Meta:
+        verbose_name = 'Asset Request Comment History'
+
+    def __str__(self):
+        return f"Latest Comment: {self.comment}"
 
 
 class AssetAssignment(models.Model):
