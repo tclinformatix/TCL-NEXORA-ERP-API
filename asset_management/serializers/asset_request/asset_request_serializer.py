@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from ...models import AssetRequest,AssetRequestStatus,AssetRequestCommentsHistory
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from .asset_request_comment_history_serializer import AssetRequestCommentsHistoryDetailsSerializer
 
 
 class AssetRequestListSerializer(serializers.ModelSerializer):
@@ -82,7 +83,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     
     def get_modification_request_comments(self,obj):
         comments = AssetRequestCommentsHistory.objects.filter(asset_request=obj).order_by('-created_at')
-
+        return AssetRequestCommentsHistoryDetailsSerializer(comments,many=True).data
     
     def get_signatory_details(self,obj):
         request = self.context.get('request')
