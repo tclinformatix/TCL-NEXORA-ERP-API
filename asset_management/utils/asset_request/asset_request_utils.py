@@ -1,5 +1,6 @@
 from ...models import (AssetRequest,AssetRequestStatus,AssetAllocationResponsible, AssetAssignment, 
-                       AllocationStatus,AssetRequestCommentsHistory)
+                       AllocationStatus,AssetRequestCommentsHistory,
+                       AssetSubCategory)
 from django.db import transaction
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 from django.core.exceptions import ValidationError
@@ -15,10 +16,13 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from snapshot.models import EmployeeModelSnapshot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
+from project_management.models import Project
 from django.db import DatabaseError 
+from django.db.models import Q
 import logging
 
 logger=logging.getLogger(__name__)
@@ -53,10 +57,48 @@ class AssetRequestUtils:
     
     def utility_informations(self):
         try:
-            pass
+            informations = {}
+
+            company_id = self.request.query_params.get('company_id')
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            informations['request_type'] = dict(AssetRequest.REQUEST_TYPE_CHOICES)
+            informations['status'] = dict(AssetRequestStatus.choices)
+
+            if company_id:
+                informations['projects'] = self._get_projects(company_id)
+                informations['sub_categories'] = self._get_sub_categories(company_id)
+
+            return informations
 
         except Exception as e:
-            logger.error(f"Error getting Utility Informations from Asset Category Utils: {str(e)}",exc_info=True)
+            logger.error(f"Error getting Utility Informations from Asset Request Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            data = []
+            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            for item in projects:
+                data.append({
+                    'project_code':item.project_code,
+                    'project_name':item.project_name
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_sub_categories(self,company_id):
+        try:
+            data = []
+            sub_categories = AssetSubCategory.objects.select_related('category').filter(category__company__id=company_id).order_by('-created_at')
+            for item in sub_categories:
+                data.append({
+                    'id':item.pk,
+                    'sub_category_name':item.name,
+                    'category_name':item.category.name
+                })
+            return data
+        except Exception:
             raise
 
 
@@ -66,6 +108,12 @@ class AssetRequestUtils:
             company_id = self.request.query_params.get('company_id')
             if not company_id:
                 raise ValidationError("Company ID is required")
+            
+            request_type = self.request.query_params.get('request_type')
+            project_code = self.request.query_params.get('project_code')
+            sub_category_id = self.request.query_params.get('sub_category_id')
+            status_ = self.request.query_params.get('status')
+            search = self.request.query_params.get('search')
 
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
@@ -74,6 +122,21 @@ class AssetRequestUtils:
             else:
                 employee_id = self.request.user.employee_id
                 employee_asset_requests = AssetRequest.objects.filter(company__id=company_id,requester__employee_id=employee_id).order_by('-created_at')
+
+            if request_type:
+                employee_asset_requests = employee_asset_requests.filter(request_type=request_type)
+            if project_code:
+                employee_asset_requests = employee_asset_requests.filter(project__project_code=project_code)
+            if sub_category_id:
+                employee_asset_requests = employee_asset_requests.filter(sub_category__id=sub_category_id)
+            if status_:
+                employee_asset_requests = employee_asset_requests.filter(status=status_)
+            if search:
+                employee_asset_requests = employee_asset_requests.filter(
+                    Q(request_type__icontains=search)|
+                    Q(project__project_code__icontains=search)|
+                    Q(sub_category__name__icontains=search)|
+                    Q(status__icontain=search))
 
             paginator = Pagination()
             page = paginator.paginate_queryset(employee_asset_requests, self.request)
