@@ -1,6 +1,6 @@
 from ...models import (AssetRequest,AssetRequestStatus,AssetAllocationResponsible, AssetAssignment, 
                        AllocationStatus,AssetRequestCommentsHistory,
-                       AssetSubCategory)
+                       AssetSubCategory,AssetCategory)
 from django.db import transaction
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 from django.core.exceptions import ValidationError
@@ -60,13 +60,17 @@ class AssetRequestUtils:
             informations = {}
 
             company_id = self.request.query_params.get('company_id')
+            category_id = self.request.query_params.get('category_id')
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['request_type'] = dict(AssetRequest.REQUEST_TYPE_CHOICES)
+            informations['duration_type'] = dict(AssetRequest.DURATION_CHOICES)
             informations['status'] = dict(AssetRequestStatus.choices)
 
             if company_id:
                 informations['projects'] = self._get_projects(company_id)
-                informations['sub_categories'] = self._get_sub_categories(company_id)
+                informations['categories'] = self._get_categories(company_id)
+                if category_id:
+                    informations['sub_categories'] = self._get_sub_categories(company_id,category_id)
 
             return informations
 
@@ -87,10 +91,23 @@ class AssetRequestUtils:
         except Exception:
             raise
 
-    def _get_sub_categories(self,company_id):
+    def _get_categories(self,company_id):
         try:
             data = []
-            sub_categories = AssetSubCategory.objects.select_related('category').filter(category__company__id=company_id).order_by('-created_at')
+            categories = AssetCategory.objects.filter(company__id=company_id).order_by('-created_at')
+            for item in categories:
+                data.append({
+                    'id':item.pk,
+                    'name':item.name
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_sub_categories(self,company_id,category_id):
+        try:
+            data = []
+            sub_categories = AssetSubCategory.objects.select_related('category').filter(category__id=category_id,category__company__id=company_id).order_by('-created_at')
             for item in sub_categories:
                 data.append({
                     'id':item.pk,
@@ -110,6 +127,7 @@ class AssetRequestUtils:
                 raise ValidationError("Company ID is required")
             
             request_type = self.request.query_params.get('request_type')
+            duration_type = self.request.query_params.get('duration_type')
             project_code = self.request.query_params.get('project_code')
             sub_category_id = self.request.query_params.get('sub_category_id')
             status_ = self.request.query_params.get('status')
@@ -125,6 +143,8 @@ class AssetRequestUtils:
 
             if request_type:
                 employee_asset_requests = employee_asset_requests.filter(request_type=request_type)
+            if duration_type:
+                employee_asset_requests = employee_asset_requests.filter(duration_type=duration_type)
             if project_code:
                 employee_asset_requests = employee_asset_requests.filter(project__project_code=project_code)
             if sub_category_id:
@@ -136,7 +156,8 @@ class AssetRequestUtils:
                     Q(request_type__icontains=search)|
                     Q(project__project_code__icontains=search)|
                     Q(sub_category__name__icontains=search)|
-                    Q(status__icontain=search))
+                    Q(status__icontain=search)|
+                    Q(duration_type__icontains=search))
 
             paginator = Pagination()
             page = paginator.paginate_queryset(employee_asset_requests, self.request)
