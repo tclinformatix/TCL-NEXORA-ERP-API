@@ -204,7 +204,7 @@ class JournalUtils:
     def delete_journal(self,pk=None):
         with transaction.atomic():
             try:
-                get_obj=SystemManager.validate_user_access(Journal,id,self.user_companies)
+                get_obj=SystemManager.validate_user_access(Journal,pk,self.user_companies)
                 if get_obj.entries.all().count() > 0:
                     raise ValidationError(f"Voucher has {get_obj.entries.all().count()} entries. Delete Voucher Entries first inorder to delete Voucher.")
                 instance_data=JournalSerializer(get_obj).data

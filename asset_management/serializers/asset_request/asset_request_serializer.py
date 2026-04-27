@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from ...models import AssetRequest,AssetRequestStatus,AssetRequestCommentsHistory
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from .asset_request_comment_history_serializer import AssetRequestCommentsHistoryDetailsSerializer
 
 
 class AssetRequestListSerializer(serializers.ModelSerializer):
@@ -82,7 +83,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     
     def get_modification_request_comments(self,obj):
         comments = AssetRequestCommentsHistory.objects.filter(asset_request=obj).order_by('-created_at')
-        
+        return AssetRequestCommentsHistoryDetailsSerializer(comments,many=True).data
     
     def get_signatory_details(self,obj):
         request = self.context.get('request')
@@ -97,6 +98,21 @@ class AssetRequestCreateSerializer(serializers.ModelSerializer):
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_months',
         ]
+
+    def validate_description(self, value):
+        if not value:
+            raise serializers.ValidationError("Description is required")
+        return value
+    
+    def validate_justification(self,value):
+        if not value:
+            raise serializers.ValidationError("Justification is required")
+        return value
+    
+    def validate_required_date(self,value):
+        if not value:
+            raise serializers.ValidationError("Date is required")
+        return value
 
     def validate(self, attrs):
         if attrs.get('request_type') == AssetRequest.REQUEST_PROJECT and not attrs.get('project'):
@@ -122,6 +138,21 @@ class AssetRequestUpdateSerializer(serializers.ModelSerializer):
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_months',
         ]
+
+    def validate_description(self, value):
+        if not value:
+            raise serializers.ValidationError("Description is required")
+        return value
+    
+    def validate_justification(self,value):
+        if not value:
+            raise serializers.ValidationError("Justification is required")
+        return value
+    
+    def validate_required_date(self,value):
+        if not value:
+            raise serializers.ValidationError("Date is required")
+        return value
 
     def validate(self, attrs):
         instance = self.instance
