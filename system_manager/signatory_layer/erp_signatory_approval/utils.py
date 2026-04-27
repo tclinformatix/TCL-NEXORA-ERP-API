@@ -676,7 +676,7 @@ class ERPSignatoryApprovalUtils:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             return JournalEntryUtils.get_status_of_journal_entry(task_object_id)
         elif task_content_type.model == ASSET_REQUEST:
-            from asset_management.utils.asset_request import AssetRequestUtils
+            from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
             return AssetRequestUtils.get_status(task_object_id)
     
     @staticmethod

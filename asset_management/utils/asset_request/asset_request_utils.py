@@ -342,7 +342,7 @@ class AssetRequestUtils:
 
         if asset_request.status != AssetRequestStatus.MODIFICATION_REQUIRED:
             raise ValidationError(
-                "Can not resubmit. Request for modification first, in order to resubmit."
+                "Can not resubmit. You can resubmit once a modification request is made by the approvers."
             )
 
         if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
