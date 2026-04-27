@@ -160,7 +160,7 @@ class AssetRequestUtils:
                     Q(project__project_code__icontains=search)|
                     Q(sub_category__name__icontains=search)|
                     Q(sub_category__category__name__icontains=search)|
-                    Q(status__icontain=search)|
+                    Q(status__icontains=search)|
                     Q(duration_type__icontains=search))
 
             paginator = Pagination()
@@ -377,6 +377,7 @@ class AssetRequestUtils:
             request.status.lower()  
         )
 
+    @transaction.atomic
     @staticmethod
     def post_approval_logic(task_object_id):
         request = AssetRequest.objects.select_related('sub_category', 'requester').get(pk=task_object_id)
@@ -387,6 +388,11 @@ class AssetRequestUtils:
             request,
             "Asset Request Approved",
             f"Your Asset Request for {request.sub_category.name} has been approved and is Pending Allocation.",
+        )
+
+        AssetAssignment.objects.get_or_create(
+            request=request,
+            defaults={'status': AllocationStatus.WAITING_FOR_STOCK}
         )
 
         hrm_server = HRMServiceClient()
@@ -403,6 +409,7 @@ class AssetRequestUtils:
                 'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation.",
             })
 
+    @transaction.atomic
     @staticmethod
     def post_rejection_logic(task_object_id):
         request = AssetRequest.objects.select_related('sub_category', 'requester').get(pk=task_object_id)
@@ -415,6 +422,7 @@ class AssetRequestUtils:
             f"Your Asset Request for {request.sub_category.name} has been Rejected.",
         )
 
+    @transaction.atomic
     @staticmethod
     def _notify_requester(asset_request: AssetRequest, title: str, description: str):
         HRMServiceClient().post('sync_provider/send-notification/', {
