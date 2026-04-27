@@ -13,7 +13,7 @@ class AssetRequestListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AssetRequest
-        fields = ['id', 'request_type', 'requester', 'project', 'sub_category',
+        fields = ['id', 'description','justification','request_type', 'requester', 'project', 'sub_category',
                   'quantity', 'required_date', 'status', 'created_at']
 
     def get_requester(self, obj):

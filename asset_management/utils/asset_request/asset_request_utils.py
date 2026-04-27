@@ -252,7 +252,7 @@ class AssetRequestUtils:
 
         if asset_request.status != AssetRequestStatus.DRAFT:
             raise ValidationError(
-                f"Only draft requests can be submitted. Current status: {asset_request.status.lower()}"
+                f"Only draft requests can be submitted. Current status: {asset_request.status.lower()}."
             )
 
         if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
@@ -309,7 +309,7 @@ class AssetRequestUtils:
 
         AssetRequestCommentsHistory.objects.create(
             asset_request = asset_request,
-            comment = f" Reviewer comments: {comments}.",
+            comment = f"{comments}.",
             created_by = EmployeeModelSnapshot.objects.get(employee_id=self.request.user)
         )
 
