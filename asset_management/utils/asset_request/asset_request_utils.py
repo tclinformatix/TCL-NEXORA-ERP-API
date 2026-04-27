@@ -286,7 +286,7 @@ class AssetRequestUtils:
         return True, AssetRequestDetailSerializer(asset_request,context={'request':self.request}).data
 
     @transaction.atomic
-    def request_modification(self,asset_request_pk, comments):
+    def request_modification(self,asset_request_pk):
         """
         Approver action: sends request back to requester for correction.
         Transitions to MODIFICATION_REQUIRED and notifies the requester.
@@ -294,6 +294,7 @@ class AssetRequestUtils:
         Signatories can request for resubmit if in submitted or pending approval status
         """
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
+        comments = self.request.data.get('comments')
         if not comments:
             raise ValidationError("Comment is required")
         
@@ -308,8 +309,8 @@ class AssetRequestUtils:
 
         AssetRequestCommentsHistory.objects.create(
             asset_request = asset_request,
-            comments = f" Reviewer comments: {comments}.",
-            created_by = self.request.user
+            comment = f" Reviewer comments: {comments}.",
+            created_by = EmployeeModelSnapshot.objects.get(employee_id=self.request.user)
         )
 
         description = (
