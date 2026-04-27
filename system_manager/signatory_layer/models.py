@@ -245,8 +245,9 @@ class ERPSignatoryApproval(models.Model):
         
         if allow_time:
             if self.status in ['Approved', 'Rejected']:
+                is_own_row    = self.role_approvers.filter(employee_id=employee.employee_id).exists()
                 is_action_taker = self.action_by and self.action_by.employee_id == employee.employee_id
-                if not is_action_taker:
+                if not (is_own_row and is_action_taker):
                     return False, f"Approval is already {self.status}."
                 if engine.allow_time_limit and engine.time_limit:
                     time_elapsed = timezone.now() - self.action_at
