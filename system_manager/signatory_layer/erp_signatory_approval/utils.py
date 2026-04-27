@@ -677,7 +677,7 @@ class ERPSignatoryApprovalUtils:
             return JournalEntryUtils.get_status_of_journal_entry(task_object_id)
         elif task_content_type.model == ASSET_REQUEST:
             from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
-            return AssetRequestUtils.get_status(task_object_id)
+            return AssetRequestUtils.get_main_status(task_object_id)
     
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):

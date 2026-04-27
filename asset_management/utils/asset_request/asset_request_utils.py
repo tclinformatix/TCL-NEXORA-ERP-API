@@ -129,6 +129,7 @@ class AssetRequestUtils:
             request_type = self.request.query_params.get('request_type')
             duration_type = self.request.query_params.get('duration_type')
             project_code = self.request.query_params.get('project_code')
+            category_id = self.request.query_params.get('category_id')
             sub_category_id = self.request.query_params.get('sub_category_id')
             status_ = self.request.query_params.get('status')
             search = self.request.query_params.get('search')
@@ -147,6 +148,8 @@ class AssetRequestUtils:
                 employee_asset_requests = employee_asset_requests.filter(duration_type=duration_type)
             if project_code:
                 employee_asset_requests = employee_asset_requests.filter(project__project_code=project_code)
+            if category_id:
+                employee_asset_requests = employee_asset_requests.filter(sub_category__category__id=category_id)
             if sub_category_id:
                 employee_asset_requests = employee_asset_requests.filter(sub_category__id=sub_category_id)
             if status_:
@@ -156,6 +159,7 @@ class AssetRequestUtils:
                     Q(request_type__icontains=search)|
                     Q(project__project_code__icontains=search)|
                     Q(sub_category__name__icontains=search)|
+                    Q(sub_category__category__name__icontains=search)|
                     Q(status__icontain=search)|
                     Q(duration_type__icontains=search))
 
