@@ -1,5 +1,5 @@
 from ...models import (AssetRequest,AssetRequestStatus,AssetAllocationResponsible, AssetAssignment, 
-                       AllocationStatus)
+                       AllocationStatus,AssetRequestCommentsHistory)
 from django.db import transaction
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 from django.core.exceptions import ValidationError
@@ -222,6 +222,12 @@ class AssetRequestUtils:
         asset_request.status = AssetRequestStatus.MODIFICATION_REQUIRED
         asset_request.save(update_fields=['status', 'updated_at'])
 
+        AssetRequestCommentsHistory.objects.create(
+            asset_request = asset_request,
+            comments = f" Reviewer comments: {comments}.",
+            created_by = self.request.user
+        )
+
         description = (
             f"Your Asset Request for {asset_request.sub_category.name} requires modification."
             f" Reviewer comments: {comments}" if comments
@@ -246,7 +252,7 @@ class AssetRequestUtils:
 
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
 
-        #TODO: Add method tog et employee line managers
+        #TODO: Add method to get employee line managers
         line_manager = EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
 
         if asset_request.status != AssetRequestStatus.MODIFICATION_REQUIRED:
