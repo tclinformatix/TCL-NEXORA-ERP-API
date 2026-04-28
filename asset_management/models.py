@@ -1077,7 +1077,11 @@ class AssetSubCategoryApprovalLevel(models.Model):
         unique_together = ['sub_category', 'level_number']
         ordering        = ['sub_category', 'level_number']
 
-class AssetAllocationResponsible(models.Model):
+class AssetAssignmentResponsible(models.Model):
+    """
+    Table to keep track of who is responsible for an asset and who will assign this
+    asset to others when asset request gets approved.
+    """
     sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT, related_name='allocation_responsibles')
     employee     = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT)
 

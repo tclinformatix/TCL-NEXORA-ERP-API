@@ -7,7 +7,7 @@ from .models import (
     AssetMeterReading, AssetWorkLog, AssetFuelLog,
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart,
     AssetAccountingProfile, AssetGLLink,
-    AssetSubCategoryApprovalLevel, AssetAllocationResponsible,
+    AssetSubCategoryApprovalLevel, AssetAssignmentResponsible,
 )
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 
@@ -266,7 +266,7 @@ class AssetSubCategoryApprovalLevelAdmin(admin.ModelAdmin):
     filter_horizontal = ("signatories",)
 
 
-@admin.register(AssetAllocationResponsible)
+@admin.register(AssetAssignmentResponsible)
 class AssetAllocationResponsibleAdmin(admin.ModelAdmin):
     list_display = ("sub_category", "employee")
     list_filter = ("sub_category",)

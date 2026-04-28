@@ -1,4 +1,4 @@
-from ...models import (AssetRequest,AssetRequestStatus,AssetAllocationResponsible, AssetAssignment, 
+from ...models import (AssetRequest,AssetRequestStatus,AssetAssignmentResponsible, AssetAssignment, 
                        AssetAssignmentStatus,AssetRequestCommentsHistory,
                        AssetSubCategory,AssetCategory)
 from django.db import transaction
@@ -278,7 +278,7 @@ class AssetRequestUtils:
         # build signtory
         AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_manager)
 
-        asset_request.status = AssetRequestStatus.PENDING_APPROVAL
+        asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])
 
         AssetRequestUtils._notify_requester(
@@ -396,7 +396,7 @@ class AssetRequestUtils:
         )
 
         hrm_server = HRMServiceClient()
-        responsibles = AssetAllocationResponsible.objects.filter(
+        responsibles = AssetAssignmentResponsible.objects.filter(
             sub_category=request.sub_category
         ).select_related('employee')
 
