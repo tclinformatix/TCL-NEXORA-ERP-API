@@ -141,7 +141,7 @@ class AssetRequestStatus(models.TextChoices):
     SUBMITTED             = 'SUBMITTED',             'Submitted'
     APPROVED              = 'APPROVED',              'Approved'
     REJECTED              = 'REJECTED',              'Rejected'
-    ALLOCATED             = 'ALLOCATED',             'Allocated'
+    ASSIGNED              = 'ASSIGNED',              'Assigned'
     ISSUED                = 'ISSUED',                'Issued'
     RETURN_REQUESTED      = 'RETURN_REQUESTED',      'Return Requested'
     RETURNED              = 'RETURNED',              'Returned'
@@ -150,7 +150,7 @@ class AssetRequestStatus(models.TextChoices):
 
 class AssetAssignmentStatus(models.TextChoices):
     WAITING_FOR_STOCK = 'WAITING_FOR_STOCK', 'Waiting for Stock'
-    ALLOCATED         = 'ALLOCATED',         'Allocated'
+    ASSIGNED          = 'ASSIGNED',          'Assigned'
     ISSUED            = 'ISSUED',            'Issued'
 
 class ReturnStatus(models.TextChoices):

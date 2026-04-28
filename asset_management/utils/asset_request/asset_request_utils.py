@@ -376,7 +376,7 @@ class AssetRequestUtils:
         AssetRequestUtils._notify_requester(
             request,
             "Asset Request Rejected",
-            f"Your Asset Request for {request.sub_category.name} has been Rejected. Modify and resubmit if required",
+            f"Your Asset Request for {request.sub_category.name} has been Rejected. Modify and resubmit if required.",
         )
 
     @transaction.atomic
