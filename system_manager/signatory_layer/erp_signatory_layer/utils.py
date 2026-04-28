@@ -187,7 +187,15 @@ class ERPSignatoryLayerUtils:
     @transaction.atomic
     def delete_erp_signatory_layer(self, layer):
         """Delete a layer"""
-        try:     
+        try:   
+            higher_exists = ERPSignatoryLayer.objects.filter(
+                engine = layer.engine,
+                level_number__gt = layer.layer_number
+            ).exists()
+            if higher_exists:
+                raise ValidationError(
+                    "Cannot delete this level — higher levels exist. Delete them first to maintain sequence."
+                )
                    
             self.audit_logger.log_action(
                 request=self.request,

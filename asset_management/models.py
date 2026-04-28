@@ -15,6 +15,7 @@ class AssetStatus(models.TextChoices):
     DRAFT            = "DRAFT",            "Draft"
     ACTIVE           = "ACTIVE",           "Active"
     IDLE             = "IDLE",             "Idle"
+    ASSIGNED         = "ASSIGNED"          "Assigned"
     BREAKDOWN        = "BREAKDOWN",        "Breakdown"
     UNDER_MAINTENANCE= "UNDER_MAINTENANCE","Under Maintenance"
     DISPOSED         = "DISPOSED",         "Disposed"
@@ -149,7 +150,7 @@ class AssetRequestStatus(models.TextChoices):
     DAMAGED               = 'DAMAGED',               'Damaged'
     LOST                  = 'LOST',                  'Lost'
 
-class AllocationStatus(models.TextChoices):
+class AssetAssignmentStatus(models.TextChoices):
     WAITING_FOR_STOCK = 'WAITING_FOR_STOCK', 'Waiting for Stock'
     ALLOCATED         = 'ALLOCATED',         'Allocated'
     ISSUED            = 'ISSUED',            'Issued'
@@ -820,7 +821,7 @@ class AssetAssignment(models.Model):
     notes     = models.TextField(blank=True)
 
     request   = models.OneToOneField(AssetRequest, on_delete=models.PROTECT,null=True, blank=True, related_name='assignment')
-    status    = models.CharField(max_length=30, choices=AllocationStatus.choices,null=True, blank=True)
+    status    = models.CharField(max_length=30, choices=AssetAssignmentStatus.choices,null=True, blank=True)
     condition = models.TextField(blank=True)
 
     class Meta:

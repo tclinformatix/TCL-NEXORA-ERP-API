@@ -76,7 +76,7 @@ class BOQHeaderUtils:
             queryset = BOQHeader.objects.select_related(
                 'project', 'project__project_type',
                 'project_work'
-            )
+            ).order_by('-created_at')
             queryset = queryset.filter(project__project_type__company__id=company_id)
             
             # Filter by project code if specified

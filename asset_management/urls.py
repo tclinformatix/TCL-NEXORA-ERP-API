@@ -95,6 +95,7 @@ from .views.asset_maintenance_plan_viewset import AssetMaintenancePlanViewSet
 from .views.asset_posting_viewset import AssetPostingViewSet
 from .utility_views.utility_views import AssetManagementUtilityViewset
 from .views.asset_request_viewset import AssetRequestViewset
+from .views.asset_sub_category_approval_level_viewset import AssetSubCategoryApprovalLevelViewset
 
 app_name='asset_management'
 
@@ -129,6 +130,7 @@ subcategory_router.register(
 
 root_router.register(r"asset",AssetViewSet,basename="asset")
 root_router.register(r"asset-request",AssetRequestViewset,basename="asset-request")
+root_router.register(r"asset-sub-category-approval-level",AssetSubCategoryApprovalLevelViewset,basename="asset-sub-category-approval-level")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

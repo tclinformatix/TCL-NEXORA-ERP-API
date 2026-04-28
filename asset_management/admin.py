@@ -9,7 +9,7 @@ from .models import (
     AssetAccountingProfile, AssetGLLink,
     AssetSubCategoryApprovalLevel, AssetAllocationResponsible,
 )
-
+from system_manager.signatory_layer.models import ERPSignatoryApproval
 
 class AssetSubCategoryInline(admin.TabularInline):
     model = AssetSubCategory
@@ -147,6 +147,22 @@ class AssetRequestAdmin(admin.ModelAdmin):
     search_fields = ("requester__employee_full_name", "sub_category__name")
     readonly_fields = ("created_at", "updated_at")
     inlines = [AssetRequestCommentsInline]
+
+    def delete_model(self, request, obj):
+        ERPSignatoryApproval.objects.filter(
+            task_object_id=obj.id
+        ).delete()
+        super().delete_model(request, obj)
+
+
+    def delete_queryset(self, request, queryset):
+
+        for obj in queryset:
+            ERPSignatoryApproval.objects.filter(
+                task_object_id=obj.id
+            ).delete()
+
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(AssetRequestCommentsHistory)
