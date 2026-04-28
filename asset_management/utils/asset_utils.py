@@ -475,7 +475,6 @@ class AssetUtils:
             readable = ", ".join(
                 AssetStatus(choice).label for choice in allowed
             )
-            print(new_status)
             if new_status == 'ASSIGNED':
                 raise ValidationError("Cannot change asset status to Assigned here.")
             if new_status not in allowed:

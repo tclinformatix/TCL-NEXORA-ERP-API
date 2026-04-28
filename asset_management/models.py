@@ -15,7 +15,7 @@ class AssetStatus(models.TextChoices):
     DRAFT            = "DRAFT",            "Draft"
     ACTIVE           = "ACTIVE",           "Active"
     IDLE             = "IDLE",             "Idle"
-    ASSIGNED         = "ASSIGNED"          "Assigned"
+    ASSIGNED         = "ASSIGNED",          "Assigned"
     BREAKDOWN        = "BREAKDOWN",        "Breakdown"
     UNDER_MAINTENANCE= "UNDER_MAINTENANCE","Under Maintenance"
     DISPOSED         = "DISPOSED",         "Disposed"
