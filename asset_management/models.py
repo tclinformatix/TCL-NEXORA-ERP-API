@@ -1073,6 +1073,9 @@ class AssetSubCategoryApprovalLevel(models.Model):
     name         = models.CharField(max_length=255, blank=True)
     signatories  = models.ManyToManyField(EmployeeModelSnapshot, related_name='subcategory_approval_levels')
 
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+    
     class Meta:
         unique_together = ['sub_category', 'level_number']
         ordering        = ['sub_category', 'level_number']
@@ -1084,6 +1087,9 @@ class AssetAssignmentResponsible(models.Model):
     """
     sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT, related_name='allocation_responsibles')
     employee     = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT)
+
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
 
     class Meta:
         unique_together = ['sub_category', 'employee']
