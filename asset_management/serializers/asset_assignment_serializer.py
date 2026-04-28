@@ -4,6 +4,7 @@ from ..models import (AssetAssignment)
 
 class AssetAssignmentListSerializer(serializers.ModelSerializer):
     asset_name = serializers.CharField(source='asset.name',read_only=True)
+    asset_code = serializers.CharField(source='asset.asset_code',read_only=True)
     asset_assignment_status = serializers.SerializerMethodField()
     requester_information = serializers.SerializerMethodField()
 

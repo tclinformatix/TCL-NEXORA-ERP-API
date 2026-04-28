@@ -174,14 +174,14 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
             return Response(audit_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in get Asset Sub-Category model history: {message}", exc_info=True)
+            logger.error(f"Database error in get Asset Sub-Category history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Asset Sub-Category model history.{message}"},
+                {"error": f"Database error occurred while fetching Asset Sub-Category history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in get Asset Sub-Category model history: {message}", exc_info=True)
+            logger.error(f"Unexpected error in get Asset Sub-Category history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -214,14 +214,14 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
             return Response(audit_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in get Asset Field Requirement model history: {message}", exc_info=True)
+            logger.error(f"Database error in get Asset Field Requirement history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Asset Field Requirement model history.{message}"},
+                {"error": f"Database error occurred while fetching Asset Field Requirement history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in get Asset Field Requirement model history: {message}", exc_info=True)
+            logger.error(f"Unexpected error in get Asset Field Requirement history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

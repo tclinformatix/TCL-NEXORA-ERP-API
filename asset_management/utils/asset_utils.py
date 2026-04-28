@@ -453,6 +453,7 @@ class AssetUtils:
     _VALID_TRANSITIONS = {
         AssetStatus.DRAFT:            [AssetStatus.ACTIVE],
         AssetStatus.ACTIVE:           [AssetStatus.IDLE, AssetStatus.BREAKDOWN, AssetStatus.UNDER_MAINTENANCE, AssetStatus.DISPOSED, AssetStatus.SOLD, AssetStatus.LOST],
+        AssetStatus.ASSIGNED:         [AssetStatus.ACTIVE,AssetStatus.IDLE,AssetStatus.BREAKDOWN,AssetStatus.UNDER_MAINTENANCE,AssetStatus.DISPOSED,AssetStatus.SOLD,AssetStatus.LOST],
         AssetStatus.IDLE:             [AssetStatus.ACTIVE, AssetStatus.UNDER_MAINTENANCE, AssetStatus.DISPOSED, AssetStatus.SOLD],
         AssetStatus.BREAKDOWN:        [AssetStatus.UNDER_MAINTENANCE, AssetStatus.ACTIVE],
         AssetStatus.UNDER_MAINTENANCE:[AssetStatus.ACTIVE, AssetStatus.IDLE],

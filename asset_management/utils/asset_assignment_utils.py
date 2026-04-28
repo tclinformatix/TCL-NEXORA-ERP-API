@@ -4,18 +4,21 @@ from django.utils import timezone
 
 from ..models import (
     AssetRequest, AssetRequestStatus,
-    AssetAssignment, AllocationStatus,
+    AssetAssignment, AssetAssignmentStatus,
     AssetReturnRequest, ReturnStatus,
     Asset, AssetStatus,
 )
 from ..serializers.asset_request.asset_request_serializer import AssetRequestListSerializer
-from snapshot.models import EmployeeModelSnapshot, LocationModelSnapshot
-from sync_consumer.utils import HRMServiceClient
+from snapshot.models import EmployeeModelSnapshot, LocationModelSnapshot, CompanyModelSnapShot
+from snapshot.serializers import (LocationModelSnapshotListSerializer,EmployeeModelSnapshotListSerializer)
+from project_management.models import Project
 from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from ..serializers.asset_assignment_serializer import (AssetAssignmentListSerializer)
 from system_manager.utils.pagination_utils import Pagination
+from django.utils.dateparse import parse_date
+from django.db.models import Q
 import logging
 
 logger = logging.getLogger(__name__)
@@ -30,8 +33,9 @@ class AssetAssignmentUtils:
     def utility_informations(self):
         try:
             informations = {}
-
             company_id = self.request.query_params.get('company_id')
+
+            informations['status'] = dict(AssetAssignmentStatus.choices)
 
             return informations
 
@@ -60,6 +64,35 @@ class AssetAssignmentUtils:
         except Exception:
             raise
 
+    def _get_locations(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return LocationModelSnapshotListSerializer(locations,many=True).data
+        except Exception:
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            data = []
+            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            for item in projects:
+                data.append({
+                    'project_code':item.project_code,
+                    'project_name':item.project_name
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_employee_list(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
+        except Exception:
+            raise
+
 
     def get_asset_assignment_list(self):
         try:
@@ -67,9 +100,46 @@ class AssetAssignmentUtils:
             if not company_id:
                 raise ValidationError("Company ID is required")
             
+            asset_request_id = self.request.query_params.get("asset_request_id")
             asset_id = self.request.query_params.get('asset_id')
-            
+            assigned_from = parse_date(self.request.query_params.get('assigned_from'))
+            assigned_to = parse_date(self.request.query_params.get('assigned_to'))
+            location_id = self.request.query_params.get("location_id")
+            project_code = self.request.query_params.get("project_code")
+            operator_employee_id = self.request.query_params.get("operator_employee_id")
+            status = self.request.query_params.get("status")
+            search = self.request.query_params.get("search")
+
             asset_assignments = AssetAssignment.objects.filter(asset__company__id=company_id).order_by('-created_at')
+
+            if asset_request_id:
+                asset_assignments = asset_assignments.filter(request__id=asset_request_id)
+            if asset_id:
+                asset_assignments = asset_assignments.filter(asset__id=asset_id)
+            if assigned_from:
+                asset_assignments = asset_assignments.filter(assigned_from__gte=assigned_from)
+            if assigned_to:
+                asset_assignments = asset_assignments.filter(assigned_to__lte=assigned_to)
+            if location_id:
+                asset_assignments = asset_assignments.filter(location__id=location_id)
+            if project_code:
+                asset_assignments = asset_assignments.filter(project__project_code = project_code)
+            if operator_employee_id:
+                asset_assignments = asset_assignments.filter(operator__employee_id=operator_employee_id)
+            if status:
+                asset_assignments = asset_assignments.filter(status=status)
+            if search:
+                asset_assignments = asset_assignments.filter(
+                    Q(request__requester__employee_id__icontains=search)|
+                    Q(request__requester__employee_full_name__icontains=search)|
+                    Q(asset__asset_code__icontains=search)|
+                    Q(asset__name__icontains=search)|
+                    Q(location__location_name__icontains=search)|
+                    Q(project__project_code__icontains=search)|
+                    Q(project__project_name__icontains=search)|
+                    Q(operator__employee_id__icontains=search)|
+                    Q(operator__employee_full_name__icontains=search)
+                    )       
 
             paginator = Pagination()
             page = paginator.paginate_queryset(asset_assignments, self.request)
@@ -81,7 +151,7 @@ class AssetAssignmentUtils:
             raise
 
     @transaction.atomic
-    def allocate(self, request_pk):
+    def allocate_asset_request(self, request_pk):
         try:
             data = self.request.data
 
@@ -115,7 +185,7 @@ class AssetAssignmentUtils:
             assignment.condition = data.get('condition', '')
             assignment.notes = data.get('notes', '')
             assignment.assigned_to = data.get('expected_return_date') or None
-            assignment.status = AllocationStatus.ALLOCATED
+            assignment.status = AssetAssignmentStatus.ALLOCATED
             assignment.save()
 
             asset.status = AssetStatus.ALLOCATED
