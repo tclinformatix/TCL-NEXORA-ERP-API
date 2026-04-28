@@ -139,11 +139,9 @@ class AssetField(models.TextChoices):
 class AssetRequestStatus(models.TextChoices):
     DRAFT                 = 'DRAFT',                 'Draft'
     SUBMITTED             = 'SUBMITTED',             'Submitted'
-    PENDING_APPROVAL      = 'PENDING_APPROVAL',      'Pending Approval'
     APPROVED              = 'APPROVED',              'Approved'
     REJECTED              = 'REJECTED',              'Rejected'
-    MODIFICATION_REQUIRED = 'MODIFICATION_REQUIRED', 'Modification Required'
-    ALLOCATED             = 'ALLOCATED',             'Allocated'
+    ASSIGNED              = 'ASSIGNED',              'Assigned'
     ISSUED                = 'ISSUED',                'Issued'
     RETURN_REQUESTED      = 'RETURN_REQUESTED',      'Return Requested'
     RETURNED              = 'RETURNED',              'Returned'
@@ -152,7 +150,7 @@ class AssetRequestStatus(models.TextChoices):
 
 class AssetAssignmentStatus(models.TextChoices):
     WAITING_FOR_STOCK = 'WAITING_FOR_STOCK', 'Waiting for Stock'
-    ALLOCATED         = 'ALLOCATED',         'Allocated'
+    ASSIGNED          = 'ASSIGNED',          'Assigned'
     ISSUED            = 'ISSUED',            'Issued'
 
 class ReturnStatus(models.TextChoices):
@@ -794,20 +792,6 @@ class AssetRequest(models.Model):
         if self.duration_type == self.DURATION_TEMPORARY and not self.duration_months:
             raise ValidationError("Duration months is required for temporary requests.")
         
-class AssetRequestCommentsHistory(models.Model):
-
-    asset_request = models.ForeignKey(AssetRequest,on_delete=models.PROTECT,related_name='asset_request_comment')
-    comment = models.TextField()
-
-    created_at    = models.DateTimeField(auto_now_add=True)
-    updated_at    = models.DateTimeField(auto_now=True)
-    created_by = models.ForeignKey(EmployeeModelSnapshot,on_delete=models.PROTECT)
-
-    class Meta:
-        verbose_name = 'Asset Request Comment History'
-
-    def __str__(self):
-        return f"Latest Comment: {self.comment}"
 
 
 class AssetAssignment(models.Model):
@@ -1073,13 +1057,23 @@ class AssetSubCategoryApprovalLevel(models.Model):
     name         = models.CharField(max_length=255, blank=True)
     signatories  = models.ManyToManyField(EmployeeModelSnapshot, related_name='subcategory_approval_levels')
 
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+    
     class Meta:
         unique_together = ['sub_category', 'level_number']
         ordering        = ['sub_category', 'level_number']
 
-class AssetAllocationResponsible(models.Model):
+class AssetAssignmentResponsible(models.Model):
+    """
+    Table to keep track of who is responsible for an asset and who will assign this
+    asset to others when asset request gets approved.
+    """
     sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT, related_name='allocation_responsibles')
     employee     = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT)
+
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
 
     class Meta:
         unique_together = ['sub_category', 'employee']

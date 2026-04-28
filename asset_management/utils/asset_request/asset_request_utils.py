@@ -1,5 +1,5 @@
-from ...models import (AssetRequest,AssetRequestStatus,AssetAllocationResponsible, AssetAssignment, 
-                       AssetAssignmentStatus,AssetRequestCommentsHistory,
+from ...models import (AssetRequest,AssetRequestStatus,AssetAssignmentResponsible, AssetAssignment, 
+                       AssetAssignmentStatus,
                        AssetSubCategory,AssetCategory)
 from django.db import transaction
 from system_manager.signatory_layer.models import ERPSignatoryApproval
@@ -33,16 +33,14 @@ class AssetRequestUtils:
     _SIGNATORY_STATUS_MAP = {
         AssetRequestStatus.DRAFT:                 'draft',
         AssetRequestStatus.SUBMITTED:             'submitted',
-        AssetRequestStatus.PENDING_APPROVAL:      'submitted',
-        AssetRequestStatus.MODIFICATION_REQUIRED: 'resubmitted',
+        AssetRequestStatus.REJECTED:              'rejected',
     }
 
     # Statuses that count as "active" for duplicate-request blocking.
     _ACTIVE_STATUSES = [
         AssetRequestStatus.SUBMITTED,
-        AssetRequestStatus.PENDING_APPROVAL,
         AssetRequestStatus.APPROVED,
-        AssetRequestStatus.ALLOCATED,
+        AssetRequestStatus.ASSIGNED,
         AssetRequestStatus.ISSUED,
     ]
 
@@ -278,7 +276,7 @@ class AssetRequestUtils:
         # build signtory
         AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_manager)
 
-        asset_request.status = AssetRequestStatus.PENDING_APPROVAL
+        asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])
 
         AssetRequestUtils._notify_requester(
@@ -288,47 +286,6 @@ class AssetRequestUtils:
         )
 
         return True, AssetRequestDetailSerializer(asset_request,context={'request':self.request}).data
-
-    @transaction.atomic
-    def request_modification(self,asset_request_pk):
-        """
-        Approver action: sends request back to requester for correction.
-        Transitions to MODIFICATION_REQUIRED and notifies the requester.
-
-        Signatories can request for resubmit if in submitted or pending approval status
-        """
-        asset_request = AssetRequest.objects.get(pk=asset_request_pk)
-        comments = self.request.data.get('comments')
-        if not comments:
-            raise ValidationError("Comment is required")
-        
-        actionable = [AssetRequestStatus.SUBMITTED, AssetRequestStatus.PENDING_APPROVAL]
-        if asset_request.status not in actionable:
-            raise ValidationError(
-                "Request is not in a state that allows modification requests."
-            )
-
-        asset_request.status = AssetRequestStatus.MODIFICATION_REQUIRED
-        asset_request.save(update_fields=['status', 'updated_at'])
-
-        AssetRequestCommentsHistory.objects.create(
-            asset_request = asset_request,
-            comment = f"{comments}.",
-            created_by = EmployeeModelSnapshot.objects.get(employee_id=self.request.user)
-        )
-
-        description = (
-            f"Your Asset Request for {asset_request.sub_category.name} requires modification."
-            f" Reviewer comments: {comments}" if comments
-            else f"Your asset request for {asset_request.sub_category.name} requires modification. Please review and resubmit."
-        )
-        AssetRequestUtils._notify_requester(
-            asset_request,
-            "Modification Required for Asset Request",
-            description,
-        )
-
-        return True, "Requested for Modification"
 
     @transaction.atomic
     def resubmit(self,asset_request_pk):
@@ -344,9 +301,9 @@ class AssetRequestUtils:
         #TODO: Add method to get employee line managers
         line_manager = EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
 
-        if asset_request.status != AssetRequestStatus.MODIFICATION_REQUIRED:
+        if asset_request.status != AssetRequestStatus.REJECTED:
             raise ValidationError(
-                "Can not resubmit. You can resubmit once a modification request is made by the approvers."
+               f"Can not resubmit. You can resubmit once it has been rejected by the approvers. Current status: {asset_request.get_status_display()}"
             )
 
         if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
@@ -396,7 +353,7 @@ class AssetRequestUtils:
         )
 
         hrm_server = HRMServiceClient()
-        responsibles = AssetAllocationResponsible.objects.filter(
+        responsibles = AssetAssignmentResponsible.objects.filter(
             sub_category=request.sub_category
         ).select_related('employee')
 
@@ -419,7 +376,7 @@ class AssetRequestUtils:
         AssetRequestUtils._notify_requester(
             request,
             "Asset Request Rejected",
-            f"Your Asset Request for {request.sub_category.name} has been Rejected.",
+            f"Your Asset Request for {request.sub_category.name} has been Rejected. Modify and resubmit if required.",
         )
 
     @transaction.atomic

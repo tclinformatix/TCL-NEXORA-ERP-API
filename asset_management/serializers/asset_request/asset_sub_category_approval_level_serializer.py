@@ -1,11 +1,8 @@
 from rest_framework import serializers
 from ...models import AssetSubCategoryApprovalLevel
+from snapshot.serializers import EmployeeModelSnapshotListSerializer
 from snapshot.models import EmployeeModelSnapshot
 
-class AssetSubCategoryApprovalLevelSignatorySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = EmployeeModelSnapshot
-        fields = ['employee_id', 'employee_full_name', 'employee_department_name', 'employee_designation_title']
 
 class AssetSubCategoryApprovalLevelListSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="sub_category.category.name",read_only=True)
@@ -23,7 +20,7 @@ class AssetSubCategoryApprovalLevelListSerializer(serializers.ModelSerializer):
 class AssetSubCategoryApprovalLevelDetailSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="sub_category.category.name",read_only=True)
     sub_category_name = serializers.CharField(source='sub_category.name', read_only=True)
-    signatories       = AssetSubCategoryApprovalLevelSignatorySerializer(many=True, read_only=True)
+    signatories       = EmployeeModelSnapshotListSerializer(many=True, read_only=True)
 
     class Meta:
         model  = AssetSubCategoryApprovalLevel

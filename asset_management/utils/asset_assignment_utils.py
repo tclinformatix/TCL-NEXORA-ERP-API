@@ -18,7 +18,9 @@ from system_manager.utils.system_manager_utils import SystemManager
 from ..serializers.asset_assignment_serializer import (AssetAssignmentListSerializer)
 from system_manager.utils.pagination_utils import Pagination
 from django.utils.dateparse import parse_date
+from django.utils.timezone import localtime
 from django.db.models import Q
+from sync_consumer.utils import HRMServiceClient
 import logging
 
 logger = logging.getLogger(__name__)
@@ -150,8 +152,14 @@ class AssetAssignmentUtils:
         except Exception:
             raise
 
+    # @transaction.atomic
+    # def assign_asset_without_request(self, request_pk):
+
+    # @transaction.atomic
+    # def update_asset_assigntion(self, request_pk):
+
     @transaction.atomic
-    def allocate_asset_request(self, request_pk):
+    def assign_asset_for_request(self, request_pk):
         try:
             data = self.request.data
 
@@ -159,46 +167,44 @@ class AssetAssignmentUtils:
             SystemManager._check_user_company_permission(self.user_companies, asset_request.company.id)
 
             if asset_request.status != AssetRequestStatus.APPROVED:
-                raise ValidationError("Only APPROVED requests can be allocated.")
+                raise ValidationError("Only Approved requests can be assigned.")
 
             asset_id = data.get('asset_id')
-            operator_employee_id = data.get('operator_employee_id')
             if not asset_id:
-                raise ValidationError("asset_id is required.")
-            if not operator_employee_id:
-                raise ValidationError("operator_employee_id is required.")
-
-            asset = Asset.objects.get(pk=asset_id)
-            if asset.status not in [AssetStatus.ACTIVE, AssetStatus.IDLE]:
-                raise ValidationError(f"Asset {asset.asset_code} is not available. Current status: {asset.status}.")
-
-            operator = EmployeeModelSnapshot.objects.get(employee_id=operator_employee_id)
-
+                raise ValidationError("Asset ID is required.")
             location = None
             if data.get('location_id'):
                 location = LocationModelSnapshot.objects.get(pk=data['location_id'])
+            condition = data.get('condition', '')
+            notes = data.get('notes', '')
+            assigned_to = data.get('expected_return_date') or None
 
+            asset = Asset.objects.get(pk=asset_id)
+            if asset.status not in [AssetStatus.ACTIVE, AssetStatus.IDLE]:
+                raise ValidationError(f"Asset {asset.asset_code} is not available. Current status: {asset.get_status_display()}.")
+
+            operator = asset_request.requester
             assignment = AssetAssignment.objects.get(request=asset_request)
             assignment.asset = asset
             assignment.operator = operator
             assignment.location = location
-            assignment.condition = data.get('condition', '')
-            assignment.notes = data.get('notes', '')
-            assignment.assigned_to = data.get('expected_return_date') or None
-            assignment.status = AssetAssignmentStatus.ALLOCATED
+            assignment.condition = condition
+            assignment.notes = notes
+            assignment.assigned_from = localtime(timezone.now().date())
+            assignment.assigned_to = assigned_to
+            assignment.status = AssetAssignmentStatus.ASSIGNED
             assignment.save()
 
-            asset.status = AssetStatus.ALLOCATED
-            asset.custodian = operator
-            asset.save(update_fields=['status', 'custodian', 'updated_at'])
+            asset.status = AssetStatus.ASSIGNED
+            asset.save(update_fields=['status','updated_at'])
 
-            asset_request.status = AssetRequestStatus.ALLOCATED
+            asset_request.status = AssetRequestStatus.ASSIGNED
             asset_request.save(update_fields=['status', 'updated_at'])
 
             self._notify_requester(
                 asset_request,
                 "Asset Allocated",
-                f"Asset {asset.asset_code} ({asset.name}) has been allocated to your request.",
+                f"Asset {asset.asset_code} ({asset.name}) has been assigned to your request.",
             )
 
             self.audit_logger.log_action(request=self.request, action='UPDATE', instance=assignment)
@@ -206,3 +212,12 @@ class AssetAssignmentUtils:
         
         except Exception:
             raise
+
+    def _notify_requester(self,asset_request: AssetRequest, title: str, description: str):
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': asset_request.requester.employee_id,
+            'company_id':  asset_request.requester.company_reference_id,
+            'link':        f"asset-management/asset-requests/{asset_request.pk}/",
+            'title':       title,
+            'description': description,
+        })
