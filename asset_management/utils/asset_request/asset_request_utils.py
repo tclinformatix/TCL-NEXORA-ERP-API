@@ -33,14 +33,12 @@ class AssetRequestUtils:
     _SIGNATORY_STATUS_MAP = {
         AssetRequestStatus.DRAFT:                 'draft',
         AssetRequestStatus.SUBMITTED:             'submitted',
-        AssetRequestStatus.PENDING_APPROVAL:      'submitted',
         AssetRequestStatus.REJECTED:              'rejected',
     }
 
     # Statuses that count as "active" for duplicate-request blocking.
     _ACTIVE_STATUSES = [
         AssetRequestStatus.SUBMITTED,
-        AssetRequestStatus.PENDING_APPROVAL,
         AssetRequestStatus.APPROVED,
         AssetRequestStatus.ALLOCATED,
         AssetRequestStatus.ISSUED,

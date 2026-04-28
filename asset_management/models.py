@@ -139,7 +139,6 @@ class AssetField(models.TextChoices):
 class AssetRequestStatus(models.TextChoices):
     DRAFT                 = 'DRAFT',                 'Draft'
     SUBMITTED             = 'SUBMITTED',             'Submitted'
-    PENDING_APPROVAL      = 'PENDING_APPROVAL',      'Pending Approval'
     APPROVED              = 'APPROVED',              'Approved'
     REJECTED              = 'REJECTED',              'Rejected'
     ALLOCATED             = 'ALLOCATED',             'Allocated'
