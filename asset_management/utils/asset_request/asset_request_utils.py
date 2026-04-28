@@ -138,7 +138,20 @@ class AssetRequestUtils:
                 employee_asset_requests = AssetRequest.objects.filter(company__id=company_id).order_by('-created_at')
             else:
                 employee_id = self.request.user.employee_id
-                employee_asset_requests = AssetRequest.objects.filter(company__id=company_id,requester__employee_id=employee_id).order_by('-created_at')
+                content_type = ContentType.objects.get_for_model(AssetRequest)
+                signatory_request_ids = list(
+                    ERPSignatoryApproval.objects.filter(
+                        task_content_type=content_type,
+                        approver_employee_id=employee_id
+                    ).values_list('task_object_id', flat=True).distinct()
+                )
+
+                employee_asset_requests = AssetRequest.objects.filter(
+                    company__id=company_id
+                ).filter(
+                    Q(requester__employee_id=employee_id) |
+                    Q(pk__in=signatory_request_ids)
+                ).distinct().order_by('-created_at')
 
             if request_type:
                 employee_asset_requests = employee_asset_requests.filter(request_type=request_type)
