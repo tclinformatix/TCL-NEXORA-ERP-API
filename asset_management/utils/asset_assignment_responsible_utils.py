@@ -176,16 +176,10 @@ class AssetAssignmentResponsibleUtils:
             except AssetAssignmentResponsible.DoesNotExist:
                 raise ValidationError(f"Asset Assignment Responsible with id {pk} not found.")
 
-            name = instance.employee.employee_full_name
-            sub_cat_name = instance.sub_category.name
             instance.delete()
-
-            self.audit_logger.log(
-                self.request,
-                action='DELETE',
-                model_name='AssetAssignmentResponsible',
-                object_id=pk,
-                details=f"Removed responsible '{name}' from sub-category '{sub_cat_name}'.",
+            self.audit_logger.log_action(
+                request=self.request, action="DELETE",
+                instance=instance, changes=AssetAssignmentResponsibleDetailSerializer(instance).data
             )
             logger.info(f"{MODEL_NAME} {pk} deleted.")
 
