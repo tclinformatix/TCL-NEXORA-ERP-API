@@ -194,7 +194,7 @@ class BOQBudgetingLineUtils:
     def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None,search=None):
         """Fetch boq budgeting line with optional filters"""
         try:
-            queryset = BOQBudgetingLine.objects.all().order_by('-pk')
+            queryset = BOQBudgetingLine.objects.all().order_by('-created_at')
             if boq_budgeting_header:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
             if version_id:
@@ -286,7 +286,7 @@ class BOQBudgetingLineUtils:
                 raise ValidationError("Company ID is required")
             SystemManager._check_user_company_permission(self.user_companies,company_id)
             queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','boq_item__sub_category__category',
-                'unit').filter(boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__id=company_id).order_by('-pk')
+                'unit').filter(boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__id=company_id).order_by('-created_at')
             
             if filters.get('project_code'):
                 queryset = queryset.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=filters.get('project_code'))

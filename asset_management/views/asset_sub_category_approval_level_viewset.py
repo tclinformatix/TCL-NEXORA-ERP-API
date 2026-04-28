@@ -75,7 +75,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             logger.error(f"Error deleting Asset Sub Categories Approval Level with {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-    @action(detail=True, methods=["GET"], url_path="get-aapproval_level-history", permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=["GET"], url_path="get-approval-level-history", permission_classes=[IsAuthenticated])
     def get_approval_level_history(self, request, pk=None):
         try:
             audit_history = self._utils(request).get_asset_sub_category_approval_history(pk)
@@ -95,7 +95,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @action(detail=False,methods=['GET'],url_path='get-approval_level-model-history', permission_classes=[IsAuthenticated])
+    @action(detail=False,methods=['GET'],url_path='get-approval-level-model-history', permission_classes=[IsAuthenticated])
     def get_approval_level_model_history(self,request):
         try:
             approval_level_model_history = get_model_class_history(AssetSubCategoryApprovalLevel)
