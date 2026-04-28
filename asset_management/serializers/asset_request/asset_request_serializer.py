@@ -177,11 +177,8 @@ class AssetRequestUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {'duration_months': 'Duration months is required for temporary requests.'}
             )
+        
+        if instance.status not in [AssetRequestStatus.DRAFT,AssetRequestStatus.MODIFICATION_REQUIRED]:
+            raise serializers.ValidationError({'error':'Cannot edit now as not in draft or modification status'})
+        
         return attrs
-
-    def validate_request_type(self, value):
-        if self.instance and self.instance.status not in [AssetRequestStatus.DRAFT,AssetRequestStatus.MODIFICATION_REQUIRED] :
-            raise serializers.ValidationError(
-                'Request type can only be changed while the request is in Draft status.'
-            )
-        return value
