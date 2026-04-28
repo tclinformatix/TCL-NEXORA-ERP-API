@@ -8,12 +8,13 @@ class AssetRequestListSerializer(serializers.ModelSerializer):
     request_type = serializers.CharField(source='get_request_type_display')
     requester = serializers.SerializerMethodField()
     project = serializers.SerializerMethodField()
+    category = serializers.SerializerMethodField()
     sub_category = serializers.CharField(source='sub_category.name')
     status = serializers.CharField(source='get_status_display')
 
     class Meta:
         model = AssetRequest
-        fields = ['id', 'request_type', 'requester', 'project', 'sub_category',
+        fields = ['id', 'description','justification','request_type', 'requester', 'project', 'category','sub_category',
                   'quantity', 'required_date', 'status', 'created_at']
 
     def get_requester(self, obj):
@@ -26,6 +27,13 @@ class AssetRequestListSerializer(serializers.ModelSerializer):
         if obj.project:
             return obj.project.project_name
         return None
+    
+    def get_category(self,obj):
+        if obj.sub_category:
+            return {
+                'category_id':obj.sub_category.category.id,
+                'category_name':obj.sub_category.category.name
+            }
 
 
 class AssetRequestDetailSerializer(serializers.ModelSerializer):

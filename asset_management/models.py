@@ -810,7 +810,7 @@ class AssetRequestCommentsHistory(models.Model):
 
 
 class AssetAssignment(models.Model):
-    asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="assignments")
+    asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="assignments",null=True, blank=True)
     assigned_from = models.DateField(auto_now_add=True)
     assigned_to   = models.DateField(null=True, blank=True)   # null = currently open
 

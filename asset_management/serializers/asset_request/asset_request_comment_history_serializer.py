@@ -10,6 +10,6 @@ class AssetRequestCommentsHistoryDetailsSerializer(serializers.ModelSerializer):
     def get_created_by(self,obj):
         if obj.created_by:
             return {
-                'employee_id':obj.employee_id,
-                'employee_full_name':obj.employee_full_name
+                'employee_id':obj.created_by.employee_id,
+                'employee_full_name':obj.created_by.employee_full_name
             }

@@ -129,6 +129,7 @@ class AssetRequestUtils:
             request_type = self.request.query_params.get('request_type')
             duration_type = self.request.query_params.get('duration_type')
             project_code = self.request.query_params.get('project_code')
+            category_id = self.request.query_params.get('category_id')
             sub_category_id = self.request.query_params.get('sub_category_id')
             status_ = self.request.query_params.get('status')
             search = self.request.query_params.get('search')
@@ -147,6 +148,8 @@ class AssetRequestUtils:
                 employee_asset_requests = employee_asset_requests.filter(duration_type=duration_type)
             if project_code:
                 employee_asset_requests = employee_asset_requests.filter(project__project_code=project_code)
+            if category_id:
+                employee_asset_requests = employee_asset_requests.filter(sub_category__category__id=category_id)
             if sub_category_id:
                 employee_asset_requests = employee_asset_requests.filter(sub_category__id=sub_category_id)
             if status_:
@@ -156,7 +159,8 @@ class AssetRequestUtils:
                     Q(request_type__icontains=search)|
                     Q(project__project_code__icontains=search)|
                     Q(sub_category__name__icontains=search)|
-                    Q(status__icontain=search)|
+                    Q(sub_category__category__name__icontains=search)|
+                    Q(status__icontains=search)|
                     Q(duration_type__icontains=search))
 
             paginator = Pagination()
@@ -252,7 +256,7 @@ class AssetRequestUtils:
 
         if asset_request.status != AssetRequestStatus.DRAFT:
             raise ValidationError(
-                f"Only draft requests can be submitted. Current status: {asset_request.status.lower()}"
+                f"Only draft requests can be submitted. Current status: {asset_request.status.lower()}."
             )
 
         if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
@@ -309,7 +313,7 @@ class AssetRequestUtils:
 
         AssetRequestCommentsHistory.objects.create(
             asset_request = asset_request,
-            comment = f" Reviewer comments: {comments}.",
+            comment = f"{comments}.",
             created_by = EmployeeModelSnapshot.objects.get(employee_id=self.request.user)
         )
 
@@ -342,7 +346,7 @@ class AssetRequestUtils:
 
         if asset_request.status != AssetRequestStatus.MODIFICATION_REQUIRED:
             raise ValidationError(
-                "Can not resubmit. Request for modification first, in order to resubmit."
+                "Can not resubmit. You can resubmit once a modification request is made by the approvers."
             )
 
         if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
@@ -373,6 +377,7 @@ class AssetRequestUtils:
             request.status.lower()  
         )
 
+    @transaction.atomic
     @staticmethod
     def post_approval_logic(task_object_id):
         request = AssetRequest.objects.select_related('sub_category', 'requester').get(pk=task_object_id)
@@ -383,6 +388,11 @@ class AssetRequestUtils:
             request,
             "Asset Request Approved",
             f"Your Asset Request for {request.sub_category.name} has been approved and is Pending Allocation.",
+        )
+
+        AssetAssignment.objects.get_or_create(
+            request=request,
+            defaults={'status': AllocationStatus.WAITING_FOR_STOCK}
         )
 
         hrm_server = HRMServiceClient()
@@ -399,6 +409,7 @@ class AssetRequestUtils:
                 'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation.",
             })
 
+    @transaction.atomic
     @staticmethod
     def post_rejection_logic(task_object_id):
         request = AssetRequest.objects.select_related('sub_category', 'requester').get(pk=task_object_id)
@@ -411,6 +422,7 @@ class AssetRequestUtils:
             f"Your Asset Request for {request.sub_category.name} has been Rejected.",
         )
 
+    @transaction.atomic
     @staticmethod
     def _notify_requester(asset_request: AssetRequest, title: str, description: str):
         HRMServiceClient().post('sync_provider/send-notification/', {
