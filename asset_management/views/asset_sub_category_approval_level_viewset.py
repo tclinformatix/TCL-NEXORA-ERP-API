@@ -18,7 +18,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
     def _utils(self,request):
         return AssetSubCategoryApprovalLevelUtils(request=request)
     
-    @action(detail=False, methods=["GET"], url_path="list-sub-category-approval-levels", permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_approval_levels(self, request):
         try:
             data = self._utils(request).list_approval_levels()

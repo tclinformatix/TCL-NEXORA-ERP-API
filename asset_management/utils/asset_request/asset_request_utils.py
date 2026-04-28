@@ -1,5 +1,5 @@
 from ...models import (AssetRequest,AssetRequestStatus,AssetAllocationResponsible, AssetAssignment, 
-                       AllocationStatus,AssetRequestCommentsHistory,
+                       AssetAssignmentStatus,AssetRequestCommentsHistory,
                        AssetSubCategory,AssetCategory)
 from django.db import transaction
 from system_manager.signatory_layer.models import ERPSignatoryApproval
@@ -392,7 +392,7 @@ class AssetRequestUtils:
 
         AssetAssignment.objects.get_or_create(
             request=request,
-            defaults={'status': AllocationStatus.WAITING_FOR_STOCK}
+            defaults={'status': AssetAssignmentStatus.WAITING_FOR_STOCK}
         )
 
         hrm_server = HRMServiceClient()

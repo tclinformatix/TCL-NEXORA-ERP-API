@@ -65,6 +65,19 @@ class AssetSubCategoryApprovalLevelCreateSerializer(serializers.ModelSerializer)
             raise serializers.ValidationError(
                 f"Level Number must be Sequential. Expected {expected_next}, got {level_number}."
             )
+
+        employee_ids = attrs.get('signatory_employee_ids', [])
+        already_assigned = (
+            AssetSubCategoryApprovalLevel.objects
+            .filter(sub_category=sub_category, signatories__employee_id__in=employee_ids)
+            .values_list('signatories__employee_id', flat=True)
+            .distinct()
+        )
+        if already_assigned:
+            raise serializers.ValidationError(
+                {'signatory_employee_ids': f"Employees already assigned to another level: {', '.join(already_assigned)}"}
+            )
+
         return attrs
 
     def create(self, validated_data):
@@ -93,6 +106,22 @@ class AssetSubCategoryApprovalLevelUpdateSerializer(serializers.ModelSerializer)
             if missing:
                 raise serializers.ValidationError(f"Employees not found: {', '.join(missing)}")
         return value
+
+    def validate(self, attrs):
+        employee_ids = attrs.get('signatory_employee_ids')
+        if employee_ids:
+            already_assigned = (
+                AssetSubCategoryApprovalLevel.objects
+                .filter(sub_category=self.instance.sub_category, signatories__employee_id__in=employee_ids)
+                .exclude(pk=self.instance.pk)
+                .values_list('signatories__employee_id', flat=True)
+                .distinct()
+            )
+            if already_assigned:
+                raise serializers.ValidationError(
+                    {'signatory_employee_ids': f"Employees already assigned to another level: {', '.join(already_assigned)}"}
+                )
+        return attrs
 
     def update(self, instance, validated_data):
         employee_ids = validated_data.pop('signatory_employee_ids', None)
