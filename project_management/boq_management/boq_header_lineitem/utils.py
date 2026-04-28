@@ -126,7 +126,7 @@ class BOQHeaderLineItemsUtils:
             SystemManager._check_user_company_permission(self.user_companies,boq_header_instance.project.project_type.company.pk)
             queryset = BOQHeaderLineItem.objects.select_related(
                 'boq_header','work_breakdown'
-            ).filter(boq_header = boq_header_instance)
+            ).filter(boq_header = boq_header_instance).order_by('-created_at')
 
             if search:
                 q = Q(work_breakdown__code__icontains=search) | \

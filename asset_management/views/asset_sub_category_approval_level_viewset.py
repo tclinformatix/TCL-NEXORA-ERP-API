@@ -30,7 +30,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-    @action(detail=True, methods=["GET"], url_path="detail", permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_approval_level(self, request, pk=None):
         try:
             data = self._utils(request).get_approval_level(pk)
@@ -52,7 +52,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             logger.error(f"Error creating Asset Sub Categories Approval Level: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    @action(detail=True, methods=["PUT"], url_path="update", permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_approval_level(self, request, pk=None):
         try:
             data = self._utils(request).update_approval_level(pk)
@@ -76,7 +76,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True, methods=["GET"], url_path="get-aapproval_level-history", permission_classes=[IsAuthenticated])
-    def get_approval_level(self, request, pk=None):
+    def get_approval_level_history(self, request, pk=None):
         try:
             audit_history = self._utils(request).get_asset_sub_category_approval_history(pk)
             return Response(audit_history,status=status.HTTP_200_OK)
