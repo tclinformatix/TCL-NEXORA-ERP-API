@@ -103,7 +103,7 @@ class BOQBudgetingHeaderUtils:
                 raise ValidationError("Company ID is required")
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
-            queryset = BOQBudgetingHeader.objects.select_related('boq_header_line__boq_header','boq_header_line__boq_header__project','created_by').all().order_by('-created_at')
+            queryset = BOQBudgetingHeader.objects.select_related('boq_header_line__boq_header','boq_header_line__boq_header__project','created_by').all()
             queryset = queryset.filter(boq_header_line__boq_header__project__project_type__company__id=company_id)
             if boq_header_code:
                 queryset = queryset.filter(boq_header_line__boq_header__code=boq_header_code)
@@ -120,7 +120,7 @@ class BOQBudgetingHeaderUtils:
                         Q(title__icontains=search_term)
                     )
             
-            queryset = queryset.order_by('created_at')
+            queryset = queryset.order_by('-created_at')
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer = BOQBudgetingHeaderListSerializer(page, many=True)
