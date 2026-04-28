@@ -40,7 +40,7 @@ class AssetRequestUtils:
     _ACTIVE_STATUSES = [
         AssetRequestStatus.SUBMITTED,
         AssetRequestStatus.APPROVED,
-        AssetRequestStatus.ALLOCATED,
+        AssetRequestStatus.ASSIGNED,
         AssetRequestStatus.ISSUED,
     ]
 

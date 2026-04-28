@@ -453,7 +453,7 @@ class AssetUtils:
     _VALID_TRANSITIONS = {
         AssetStatus.DRAFT:            [AssetStatus.ACTIVE],
         AssetStatus.ACTIVE:           [AssetStatus.IDLE, AssetStatus.BREAKDOWN, AssetStatus.UNDER_MAINTENANCE, AssetStatus.DISPOSED, AssetStatus.SOLD, AssetStatus.LOST],
-        AssetStatus.ASSIGNED:         [AssetStatus.ACTIVE,AssetStatus.IDLE,AssetStatus.BREAKDOWN,AssetStatus.UNDER_MAINTENANCE,AssetStatus.DISPOSED,AssetStatus.SOLD,AssetStatus.LOST],
+        AssetStatus.ASSIGNED:         [],
         AssetStatus.IDLE:             [AssetStatus.ACTIVE, AssetStatus.UNDER_MAINTENANCE, AssetStatus.DISPOSED, AssetStatus.SOLD],
         AssetStatus.BREAKDOWN:        [AssetStatus.UNDER_MAINTENANCE, AssetStatus.ACTIVE],
         AssetStatus.UNDER_MAINTENANCE:[AssetStatus.ACTIVE, AssetStatus.IDLE],
@@ -475,6 +475,9 @@ class AssetUtils:
             readable = ", ".join(
                 AssetStatus(choice).label for choice in allowed
             )
+            print(new_status)
+            if new_status == 'ASSIGNED':
+                raise ValidationError("Cannot change asset status to Assigned here.")
             if new_status not in allowed:
                 raise ValidationError(
                     f"Cannot transition from '{instance.get_status_display()}' to '{new_status.capitalize()}'. "
