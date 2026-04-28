@@ -1,7 +1,6 @@
 from rest_framework import serializers
-from ...models import AssetRequest,AssetRequestStatus,AssetRequestCommentsHistory
+from ...models import AssetRequest,AssetRequestStatus
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-from .asset_request_comment_history_serializer import AssetRequestCommentsHistoryDetailsSerializer
 
 
 class AssetRequestListSerializer(serializers.ModelSerializer):
@@ -45,7 +44,6 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     sub_category = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
-    modification_request_comments = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -55,12 +53,12 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_type_display',
             'duration_months', 'status', 'status_display',
-            'signatory_details','can_resubmit','modification_request_comments',
+            'signatory_details','can_resubmit',
             'created_at', 'updated_at',
         ]
 
     def get_can_resubmit(self,obj):
-        if obj.status == AssetRequestStatus.MODIFICATION_REQUIRED:
+        if obj.status == AssetRequestStatus.REJECTED:
             return True
         return False
 
@@ -88,10 +86,6 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
                 'name': obj.sub_category.category.name,
             },
         }
-    
-    def get_modification_request_comments(self,obj):
-        comments = AssetRequestCommentsHistory.objects.filter(asset_request=obj).order_by('-created_at')
-        return AssetRequestCommentsHistoryDetailsSerializer(comments,many=True).data
     
     def get_signatory_details(self,obj):
         request = self.context.get('request')
@@ -178,7 +172,7 @@ class AssetRequestUpdateSerializer(serializers.ModelSerializer):
                 {'duration_months': 'Duration months is required for temporary requests.'}
             )
         
-        if instance.status not in [AssetRequestStatus.DRAFT,AssetRequestStatus.MODIFICATION_REQUIRED]:
-            raise serializers.ValidationError({'error':'Cannot edit now as not in draft or modification status'})
+        if instance.status not in [AssetRequestStatus.DRAFT,AssetRequestStatus.REJECTED]:
+            raise serializers.ValidationError({'error':'Cannot edit now as not in draft or rejected status'})
         
         return attrs

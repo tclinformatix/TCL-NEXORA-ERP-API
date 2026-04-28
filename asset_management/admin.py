@@ -2,7 +2,7 @@ from django.contrib import admin
 from .models import (
     AssetCategory, AssetSubCategory, AssetFieldRequirement,
     Asset, AssetStatusHistory, AssetCustodianHistory,
-    AssetRequest, AssetRequestCommentsHistory,
+    AssetRequest,
     AssetAssignment, AssetReturnRequest,
     AssetMeterReading, AssetWorkLog, AssetFuelLog,
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart,
@@ -134,19 +134,12 @@ class AssetCustodianHistoryAdmin(admin.ModelAdmin):
     readonly_fields = ("assigned_from", "created_at")
 
 
-class AssetRequestCommentsInline(admin.TabularInline):
-    model = AssetRequestCommentsHistory
-    extra = 0
-    readonly_fields = ("created_at", "updated_at")
-
-
 @admin.register(AssetRequest)
 class AssetRequestAdmin(admin.ModelAdmin):
     list_display = ("pk", "company", "requester", "sub_category", "request_type", "quantity", "status", "required_date", "created_at")
     list_filter = ("company", "request_type", "duration_type", "status")
     search_fields = ("requester__employee_full_name", "sub_category__name")
     readonly_fields = ("created_at", "updated_at")
-    inlines = [AssetRequestCommentsInline]
 
     def delete_model(self, request, obj):
         ERPSignatoryApproval.objects.filter(
@@ -163,13 +156,6 @@ class AssetRequestAdmin(admin.ModelAdmin):
             ).delete()
 
         super().delete_queryset(request, queryset)
-
-
-@admin.register(AssetRequestCommentsHistory)
-class AssetRequestCommentsHistoryAdmin(admin.ModelAdmin):
-    list_display = ("asset_request", "created_by", "comment", "created_at")
-    search_fields = ("asset_request__pk", "created_by__employee_full_name")
-    readonly_fields = ("created_at", "updated_at")
 
 
 class AssetReturnRequestInline(admin.TabularInline):

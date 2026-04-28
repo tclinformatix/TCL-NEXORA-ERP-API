@@ -142,7 +142,6 @@ class AssetRequestStatus(models.TextChoices):
     PENDING_APPROVAL      = 'PENDING_APPROVAL',      'Pending Approval'
     APPROVED              = 'APPROVED',              'Approved'
     REJECTED              = 'REJECTED',              'Rejected'
-    MODIFICATION_REQUIRED = 'MODIFICATION_REQUIRED', 'Modification Required'
     ALLOCATED             = 'ALLOCATED',             'Allocated'
     ISSUED                = 'ISSUED',                'Issued'
     RETURN_REQUESTED      = 'RETURN_REQUESTED',      'Return Requested'
@@ -794,20 +793,6 @@ class AssetRequest(models.Model):
         if self.duration_type == self.DURATION_TEMPORARY and not self.duration_months:
             raise ValidationError("Duration months is required for temporary requests.")
         
-class AssetRequestCommentsHistory(models.Model):
-
-    asset_request = models.ForeignKey(AssetRequest,on_delete=models.PROTECT,related_name='asset_request_comment')
-    comment = models.TextField()
-
-    created_at    = models.DateTimeField(auto_now_add=True)
-    updated_at    = models.DateTimeField(auto_now=True)
-    created_by = models.ForeignKey(EmployeeModelSnapshot,on_delete=models.PROTECT)
-
-    class Meta:
-        verbose_name = 'Asset Request Comment History'
-
-    def __str__(self):
-        return f"Latest Comment: {self.comment}"
 
 
 class AssetAssignment(models.Model):
