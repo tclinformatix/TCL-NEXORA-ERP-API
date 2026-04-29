@@ -18,6 +18,8 @@ from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError 
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
+from snapshot.serializers import EmployeeModelSnapshotListSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -32,16 +34,25 @@ class AssetSubCategoryApprovalLevelUtils:
 
     def utils(self):
         try:
-            informations = []
+            informations = {}
             company_id = self.request.query_params.get("company_id")
             category_id = self.request.query_params.get("category_id")
 
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
+                informations['employees'] = self._get_employees(company_id)
                 informations['categories'] = self._get_categories(company_id)
                 if category_id:
                     informations['sub_categories'] = self._get_sub_categories(company_id,category_id)
             return informations
+        except Exception:
+            raise
+
+    def _get_employees(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
         except Exception:
             raise
 

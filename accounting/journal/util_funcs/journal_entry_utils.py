@@ -826,13 +826,10 @@ class JournalEntryUtils:
                     transaction.set_rollback(True)
                     return False,f"Cannot resubmit voucher entry - {entry.doc_no} as system can not create resubmission information."
 
-                journal_entry_signatories = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=entry.id).order_by('sequence')
-                for signatory_approval in journal_entry_signatories:
-                    signatory_approval.status = 'Pending'
-                    signatory_approval.action_at = None
-                    signatory_approval.action_by = None
-                    signatory_approval.comments = ''
-                    signatory_approval.save()
+                reset, message = ERPSignatoryApproval.reset_all_approvals(entry)
+                if not reset:
+                    transaction.set_rollback(True)
+                    return False, message
 
                 content_type = ContentType.objects.get_for_model(entry)
                 model_name = capfirst(content_type.model_class()._meta.verbose_name)
