@@ -320,11 +320,10 @@ class AssetRequestUtils:
         if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_managers:
             raise ValidationError("Line manager is required for personal asset requests.")
 
-        deleted, message = ERPSignatoryApproval.delete_all_approvals(asset_request)
-        if not deleted:
+        reset, message = ERPSignatoryApproval.reset_all_approvals(asset_request)
+        if not reset:
             raise ValidationError(f"Cannot reset approvals: {message}")
 
-        AssetRequestApprovalService.build_approvals(asset_request, line_managers=line_managers)
 
         asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])

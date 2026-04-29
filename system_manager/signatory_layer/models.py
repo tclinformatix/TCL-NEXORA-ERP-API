@@ -854,7 +854,23 @@ class ERPSignatoryApproval(models.Model):
             return False, "No Content Type Found"
         except Exception:
             return False, "Error while deleting all approval"
-    
+        
+    @staticmethod
+    def reset_all_approvals(task):
+        try:
+            content_type = ContentType.objects.get_for_model(task)
+            updated = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(task.pk)
+            ).update(status='Pending', comments='')
+            if not updated:
+                return False, "No approvals found to reset."
+            return True, "All approvals reset."
+        except ContentType.DoesNotExist:
+            return False, "No Content Type Found"
+        except Exception:
+            return False, "Error while resetting approvals."
+        
     @staticmethod
     def get_task_status(task):
         content_type = ContentType.objects.get_for_model(task)

@@ -328,3 +328,6 @@ class AssetAssignmentUtils:
             'title':       title,
             'description': description,
         })
+
+    def get_asset_assignment_history(self,pk):
+        pass
