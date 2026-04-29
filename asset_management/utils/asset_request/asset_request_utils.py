@@ -285,7 +285,7 @@ class AssetRequestUtils:
             )
 
         # build signtory
-        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_managers)
+        AssetRequestApprovalService.build_approvals(asset_request, line_managers=line_managers)
 
         asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])
@@ -324,7 +324,7 @@ class AssetRequestUtils:
         if not deleted:
             raise ValidationError(f"Cannot reset approvals: {message}")
 
-        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_managers)
+        AssetRequestApprovalService.build_approvals(asset_request, line_managers=line_managers)
 
         asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])

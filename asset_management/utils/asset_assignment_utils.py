@@ -153,11 +153,7 @@ class AssetAssignmentUtils:
             raise
 
     def get_asset_assignment(self,asset_assignment_pk):
-        try:
-            pass
-        except Exception:
-            raise
-
+        pass
     @transaction.atomic
     def assign_asset(self):
         try:
