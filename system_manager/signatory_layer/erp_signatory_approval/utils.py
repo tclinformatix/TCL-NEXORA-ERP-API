@@ -443,6 +443,17 @@ class ERPSignatoryApprovalUtils:
             except ValidationError:
                 return {'can_override':False,'reason':'Time limit to override exceeded'}
             
+            if can_override and last_sequence_number and last_sequence_number > 1:
+                prev_statuses = set(
+                    ERPSignatoryApproval.objects.filter(
+                        task_content_type_id=task_content_type_id,
+                        task_object_id=task_object_id,
+                        sequence=last_sequence_number - 1
+                    ).values_list('status', flat=True)
+                )
+                if prev_statuses & {'Approved', 'Rejected'}:
+                    return {'can_override': False, 'reason': 'Previous layer has already been actioned.'}
+            
             return {
                 'can_override': can_override,
                 'reason': "Is a last layer signatory" if can_override else 'Not a last layer signatory.'

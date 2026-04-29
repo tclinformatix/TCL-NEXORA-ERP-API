@@ -279,7 +279,16 @@ class ERPSignatoryApproval(models.Model):
                     ).order_by('sequence').first()
                     
                     if first_pending_below and first_pending_below.pk == self.pk:
-                        return True, "Authorized via override permission."
+                        prev_last_statuses = set(
+                            ERPSignatoryApproval.objects.filter(
+                                task_content_type=self.task_content_type,
+                                task_object_id=self.task_object_id,
+                                sequence=last_sequence - 1
+                            ).values_list('status', flat=True)
+                        )
+                        if prev_last_statuses and prev_last_statuses <= {'Pending'}:
+                            return True, "Authorized via override permission."
+                        return False, "Previous layer of last layer has already been actioned."
                     elif first_pending_below:
                         return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
         
