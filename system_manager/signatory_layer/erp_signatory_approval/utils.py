@@ -417,7 +417,7 @@ class ERPSignatoryApprovalUtils:
         """Check if current employee can override (is last layer signatory)"""
         try:
             
-            last_sequence_number = ERPSignatoryApproval.objects.filter(
+            erp_signtory_approval = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
                 task_object_id=task_object_id
             ).order_by('-sequence').first()
@@ -443,7 +443,7 @@ class ERPSignatoryApprovalUtils:
             except ValidationError:
                 return {'can_override':False,'reason':'Time limit to override exceeded'}
             
-            if can_override and last_sequence_number and last_sequence_number > 1:
+            if can_override and erp_signtory_approval._get_engine().allow_time_limit and last_sequence_number and last_sequence_number > 1:
                 prev_statuses = set(
                     ERPSignatoryApproval.objects.filter(
                         task_content_type_id=task_content_type_id,
