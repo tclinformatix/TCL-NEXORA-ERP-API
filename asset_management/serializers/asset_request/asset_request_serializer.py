@@ -136,7 +136,7 @@ class AssetRequestUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = AssetRequest
         fields = [
-            'request_type', 'project', 'sub_category',
+            'request_type', 'project',
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_months',
         ]
@@ -162,6 +162,9 @@ class AssetRequestUpdateSerializer(serializers.ModelSerializer):
         project = attrs.get('project', instance.project)
         duration_type = attrs.get('duration_type', instance.duration_type)
         duration_months = attrs.get('duration_months', instance.duration_months)
+
+        if attrs.get("sub_category"):
+            raise serializers.ValidationError("Cannot Change Sub Category.")
 
         if request_type == AssetRequest.REQUEST_PROJECT and not project:
             raise serializers.ValidationError(
