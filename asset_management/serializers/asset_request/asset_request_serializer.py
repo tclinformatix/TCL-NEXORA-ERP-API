@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from ...models import AssetRequest,AssetRequestStatus
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-
+from django.utils import timezone
 
 class AssetRequestListSerializer(serializers.ModelSerializer):
     request_type = serializers.CharField(source='get_request_type_display')
@@ -114,6 +114,11 @@ class AssetRequestCreateSerializer(serializers.ModelSerializer):
     def validate_required_date(self,value):
         if not value:
             raise serializers.ValidationError("Date is required")
+        
+        today = timezone.localdate()
+
+        if value < today:
+            raise serializers.ValidationError("Required date cannot be in the past")
         return value
 
     def validate(self, attrs):
