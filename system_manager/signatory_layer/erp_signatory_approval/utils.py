@@ -443,16 +443,13 @@ class ERPSignatoryApprovalUtils:
             except ValidationError:
                 return {'can_override':False,'reason':'Time limit to override exceeded'}
             
-            if can_override and erp_signtory_approval._get_engine().allow_time_limit and last_sequence_number and last_sequence_number > 1:
-                prev_statuses = set(
-                    ERPSignatoryApproval.objects.filter(
-                        task_content_type_id=task_content_type_id,
-                        task_object_id=task_object_id,
-                        sequence=last_sequence_number - 1
-                    ).values_list('status', flat=True)
-                )
-                if prev_statuses & {'Approved', 'Rejected'}:
-                    return {'can_override': False, 'reason': 'Previous layer has already been actioned.'}
+            can_employee_action = ERPSignatoryApprovalUtils.can_employee_action(employee,pk)['can_action']
+            if can_employee_action and can_override:
+                return {
+                    'can_override':False,
+                    'reason':"Can approve normally"
+                }
+
             
             return {
                 'can_override': can_override,
