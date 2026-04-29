@@ -9,7 +9,7 @@ class AssetRequestApprovalService:
 
     @classmethod
     @transaction.atomic
-    def build_approvals(cls, asset_request: AssetRequest, line_manager=None):
+    def build_approvals(cls, asset_request: AssetRequest, line_managers=None):
         """
         Layer A — line_manager (personal) or project managers (project)
         Layer B — AssetSubCategoryApprovalLevel rows for the subcategory
@@ -29,9 +29,10 @@ class AssetRequestApprovalService:
 
         # ── Layer A ──────────────────────────────────────────────────────
         if asset_request.request_type == AssetRequest.REQUEST_PERSONAL:
-            if line_manager:
-                sequence += 1
-                cls._make_row(content_type, asset_request, None, 'line_manager', sequence, line_manager)
+            if line_managers:
+                for lm in line_managers:
+                    sequence += 1
+                    cls._make_row(content_type, asset_request, None, 'line_manager', sequence, lm)
 
         elif asset_request.request_type == AssetRequest.REQUEST_PROJECT:
             project_managers = cls._get_project_managers(asset_request)

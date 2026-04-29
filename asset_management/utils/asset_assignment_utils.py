@@ -153,22 +153,14 @@ class AssetAssignmentUtils:
             raise
 
     # @transaction.atomic
-    # def assign_asset_without_request(self, request_pk):
-
-    # @transaction.atomic
     # def update_asset_assigntion(self, request_pk):
 
     @transaction.atomic
-    def assign_asset_for_request(self, request_pk):
+    def assign_asset(self):
         try:
             data = self.request.data
 
-            asset_request = AssetRequest.objects.select_related('company', 'sub_category', 'requester').get(pk=request_pk)
-            SystemManager._check_user_company_permission(self.user_companies, asset_request.company.id)
-
-            if asset_request.status != AssetRequestStatus.APPROVED:
-                raise ValidationError("Only Approved requests can be assigned.")
-
+            asset_request_pk = data.get('asset_request_pk',None)
             asset_id = data.get('asset_id')
             if not asset_id:
                 raise ValidationError("Asset ID is required.")
@@ -179,12 +171,28 @@ class AssetAssignmentUtils:
             notes = data.get('notes', '')
             assigned_to = data.get('expected_return_date') or None
 
-            asset = Asset.objects.get(pk=asset_id)
+            if asset_request_pk:
+                asset_request = AssetRequest.objects.select_related('company', 'sub_category', 'requester').get(pk=asset_request_pk)
+                if asset_request.status != AssetRequestStatus.APPROVED:
+                    raise ValidationError("Only Approved requests can be assigned.")
+            else:
+                asset_request = None
+
+            try:
+                asset = Asset.objects.select_related('company').get(pk=asset_id)
+            except Asset.DoesNotExist:
+                raise 
             if asset.status not in [AssetStatus.ACTIVE, AssetStatus.IDLE]:
                 raise ValidationError(f"Asset {asset.asset_code} is not available. Current status: {asset.get_status_display()}.")
+            
+            if not asset_request:
+                assignment = AssetAssignment.objects.create(asset=asset)
+            else:
+                assignment = AssetAssignment.objects.get(request=asset_request)
+            
+            SystemManager._check_user_company_permission(self.user_companies, asset.company.id)
 
             operator = asset_request.requester
-            assignment = AssetAssignment.objects.get(request=asset_request)
             assignment.asset = asset
             assignment.operator = operator
             assignment.location = location
@@ -193,31 +201,109 @@ class AssetAssignmentUtils:
             assignment.assigned_from = localtime(timezone.now().date())
             assignment.assigned_to = assigned_to
             assignment.status = AssetAssignmentStatus.ASSIGNED
+
             assignment.save()
 
             asset.status = AssetStatus.ASSIGNED
             asset.save(update_fields=['status','updated_at'])
 
-            asset_request.status = AssetRequestStatus.ASSIGNED
-            asset_request.save(update_fields=['status', 'updated_at'])
-
             self._notify_requester(
-                asset_request,
-                "Asset Allocated",
-                f"Asset {asset.asset_code} ({asset.name}) has been assigned to your request.",
+                assignment,
+                "Asset Assigned",
+                f"Asset {asset.asset_code} ({asset.name}) has been assigned to you.",
             )
 
             self.audit_logger.log_action(request=self.request, action='UPDATE', instance=assignment)
-            return True, "Asset allocated successfully."
+            return True, "Asset assigned successfully."
         
         except Exception:
             raise
 
-    def _notify_requester(self,asset_request: AssetRequest, title: str, description: str):
+    @transaction.atomic
+    def update_asset_assignment(self, assignment_pk):
+        try:
+            data = self.request.data
+
+            assignment = AssetAssignment.objects.select_related(
+                'asset', 'asset__company', 'request'
+            ).get(pk=assignment_pk)
+
+            SystemManager._check_user_company_permission(self.user_companies, assignment.asset.company.id)
+
+            if assignment.status != AssetAssignmentStatus.ASSIGNED:
+                raise ValidationError("Only Assigned Asset Assignments can be updated.")
+
+            old_asset = assignment.asset
+
+            new_asset_id = data.get('asset_id')
+            if new_asset_id and str(new_asset_id) != str(old_asset.pk):
+                try:
+                    new_asset = Asset.objects.select_related('company').get(pk=new_asset_id)
+                except Asset.DoesNotExist:
+                    raise ValidationError("Asset not found.")
+                if new_asset.status not in [AssetStatus.ACTIVE, AssetStatus.IDLE]:
+                    raise ValidationError(
+                        f"Asset {new_asset.asset_code} is not available. "
+                        f"Current status: {new_asset.get_status_display()}."
+                    )
+                old_asset.status = AssetStatus.IDLE
+                old_asset.save(update_fields=['status', 'updated_at'])
+                new_asset.status = AssetStatus.ASSIGNED
+                new_asset.save(update_fields=['status', 'updated_at'])
+                assignment.asset = new_asset
+
+
+            if 'location_id' in data:
+                assignment.location = (LocationModelSnapshot.objects.get(pk=data['location_id']) if data['location_id'] else None)
+
+            if 'project_id' in data:
+                assignment.project = (Project.objects.get(pk=data['project_id'])if data['project_id'] else None)
+
+            if 'operator_id' in data:
+                operator = (EmployeeModelSnapshot.objects.get(pk=data['operator_id'])if data['operator_id'] else None)
+                assignment.operator = operator
+                
+            if data.get('assigned_from'):
+                parsed_from = parse_date(data['assigned_from'])
+                if not parsed_from:
+                    raise ValidationError("Invalid assigned_from date format.")
+                assignment.assigned_from = parsed_from
+
+            if 'assigned_to' in data:
+                assignment.assigned_to = parse_date(data['assigned_to']) if data['assigned_to'] else None
+
+            if 'notes' in data:
+                assignment.notes = data['notes']
+
+            if 'condition' in data:
+                assignment.condition = data['condition']
+
+            if 'operator_id' in data:
+                self._notify_requester(
+                    assignment,
+                    "Asset Assigned",
+                    f"Asset {assignment.asset.asset_code} ({assignment.asset.name}) has been assigned to you.",
+                )
+
+            if assignment.request and 'request_id' in data:
+                assignment.request = AssetRequest.objects.get(pk=data.get('request_id'))
+                if assignment.request.requester != assignment.operator:
+                    raise ValidationError("Operator and Requester must be same")
+                assignment.request.save(update_fields=['updated_at'])
+
+            assignment.save()
+
+            self.audit_logger.log_action(request=self.request, action='UPDATE', instance=assignment)
+            return True, "Asset assignment updated successfully."
+
+        except Exception:
+            raise
+
+    def _notify_requester(self,asset_assignment: AssetAssignment, title: str, description: str):
         HRMServiceClient().post('sync_provider/send-notification/', {
-            'employee_id': asset_request.requester.employee_id,
-            'company_id':  asset_request.requester.company_reference_id,
-            'link':        f"asset-management/asset-request/{asset_request.pk}/",
+            'employee_id': asset_assignment.operator.employee_id,
+            'company_id':  asset_assignment.operator.company_reference_id,
+            'link':        f"asset-management/asset-request/{asset_assignment.request.pk}/" if asset_assignment.request else "",
             'title':       title,
             'description': description,
         })

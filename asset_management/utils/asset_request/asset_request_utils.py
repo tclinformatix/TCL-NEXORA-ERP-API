@@ -40,8 +40,6 @@ class AssetRequestUtils:
     _ACTIVE_STATUSES = [
         AssetRequestStatus.SUBMITTED,
         AssetRequestStatus.APPROVED,
-        AssetRequestStatus.ASSIGNED,
-        AssetRequestStatus.ISSUED,
     ]
 
     def __init__(self,request):
@@ -263,14 +261,14 @@ class AssetRequestUtils:
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
 
         #TODO: Add method tog et employee line managers
-        line_manager = EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
+        line_managers = None #EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
 
         if asset_request.status != AssetRequestStatus.DRAFT:
             raise ValidationError(
                 f"Only draft requests can be submitted. Current status: {asset_request.status.lower()}."
             )
 
-        if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
+        if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_managers:
             raise ValidationError("Line manager is required for personal asset requests.")
 
         if asset_request.request_type == AssetRequest.REQUEST_PROJECT and not asset_request.project_id:
@@ -287,7 +285,7 @@ class AssetRequestUtils:
             )
 
         # build signtory
-        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_manager)
+        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_managers)
 
         asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])
@@ -312,21 +310,21 @@ class AssetRequestUtils:
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
 
         #TODO: Add method to get employee line managers
-        line_manager = EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
+        line_managers = None #EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
 
         if asset_request.status != AssetRequestStatus.REJECTED:
             raise ValidationError(
                f"Can not resubmit. You can resubmit once it has been rejected by the approvers. Current status: {asset_request.get_status_display()}"
             )
 
-        if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_manager:
+        if asset_request.request_type == AssetRequest.REQUEST_PERSONAL and not line_managers:
             raise ValidationError("Line manager is required for personal asset requests.")
 
         deleted, message = ERPSignatoryApproval.delete_all_approvals(asset_request)
         if not deleted:
             raise ValidationError(f"Cannot reset approvals: {message}")
 
-        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_manager)
+        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_managers)
 
         asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])
