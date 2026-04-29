@@ -859,12 +859,23 @@ class ERPSignatoryApproval(models.Model):
     def reset_all_approvals(task):
         try:
             content_type = ContentType.objects.get_for_model(task)
-            updated = ERPSignatoryApproval.objects.filter(
+            approvals = ERPSignatoryApproval.objects.filter(
                 task_content_type=content_type,
                 task_object_id=str(task.pk)
-            ).update(status='Pending', comments='')
-            if not updated:
+            )
+            if not approvals.exists():
                 return False, "No approvals found to reset."
+            approvals.update(
+                status='Pending',
+                comments='',
+                meta_data={},
+                action_by=None,
+                action_by_employee_id=None,
+                action_by_name=None,
+                action_by_department=None,
+                action_by_designation=None,
+                action_at=None,
+            )
             return True, "All approvals reset."
         except ContentType.DoesNotExist:
             return False, "No Content Type Found"
