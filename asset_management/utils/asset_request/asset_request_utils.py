@@ -261,7 +261,7 @@ class AssetRequestUtils:
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
 
         #TODO: Add method tog et employee line managers
-        line_managers = None #EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
+        line_managers = [EmployeeModelSnapshot.objects.get(employee_id="TCL10095")] # self.get_line_manager()
 
         if asset_request.status != AssetRequestStatus.DRAFT:
             raise ValidationError(
@@ -285,7 +285,7 @@ class AssetRequestUtils:
             )
 
         # build signtory
-        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_managers)
+        AssetRequestApprovalService.build_approvals(asset_request, line_managers=line_managers)
 
         asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])
@@ -310,7 +310,7 @@ class AssetRequestUtils:
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
 
         #TODO: Add method to get employee line managers
-        line_managers = None #EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
+        line_managers = [EmployeeModelSnapshot.objects.get(employee_id="TCL10095")] # self.get_line_manager()
 
         if asset_request.status != AssetRequestStatus.REJECTED:
             raise ValidationError(
@@ -324,7 +324,7 @@ class AssetRequestUtils:
         if not deleted:
             raise ValidationError(f"Cannot reset approvals: {message}")
 
-        AssetRequestApprovalService.build_approvals(asset_request, line_manager=line_managers)
+        AssetRequestApprovalService.build_approvals(asset_request, line_managers=line_managers)
 
         asset_request.status = AssetRequestStatus.SUBMITTED
         asset_request.save(update_fields=['status', 'updated_at'])

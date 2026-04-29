@@ -11,7 +11,7 @@ class AssetRequestApprovalService:
     @transaction.atomic
     def build_approvals(cls, asset_request: AssetRequest, line_managers=None):
         """
-        Layer A — line_manager (personal) or project managers (project)
+        Layer A — line_managers (personal) or project managers (project)
         Layer B — AssetSubCategoryApprovalLevel rows for the subcategory
         Layer C — ERPSignatoryEngine configured for AssetRequest ContentType
 

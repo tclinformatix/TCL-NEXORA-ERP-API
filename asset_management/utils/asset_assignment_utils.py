@@ -15,7 +15,7 @@ from project_management.models import Project
 from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
-from ..serializers.asset_assignment_serializer import (AssetAssignmentListSerializer)
+from ..serializers.asset_assignment_serializer import (AssetAssignmentListSerializer,AssetAssignmentDetailsSerializer)
 from system_manager.utils.pagination_utils import Pagination
 from django.utils.dateparse import parse_date
 from django.utils.timezone import localtime
@@ -152,8 +152,12 @@ class AssetAssignmentUtils:
         except Exception:
             raise
 
-    # @transaction.atomic
-    # def update_asset_assigntion(self, request_pk):
+    def get_asset_assignment(self,asset_assignment_pk):
+        try:
+            instance = SystemManager.validate_user_access(AssetAssignment,asset_assignment_pk,self.user_companies,{"asset__company__in":self.user_companies})
+        except AssetAssignment.DoesNotExist:
+            raise ValidationError(f"Asset Assignment with id {asset_assignment_pk} not found.")
+        return AssetAssignmentDetailsSerializer(instance).data
 
     @transaction.atomic
     def assign_asset(self):
@@ -298,6 +302,23 @@ class AssetAssignmentUtils:
 
         except Exception:
             raise
+
+    @transaction.atomic
+    def remove_asset_assignment(self,assignment_pk):
+        try:
+            assignment = AssetAssignment.objects.get(pk=assignment_pk)
+            SystemManager._check_user_company_permission(self.user_companies, assignment.asset.company.id)
+
+            assignment.asset.status = AssetStatus.IDLE
+            assignment.assigned_to = localtime(timezone.now().date())
+            assignment.asset.save()
+
+            assignment.status = AssetAssignmentStatus.REMOVED
+            assignment.save()
+            self._notify_requester(assignment,"Asset Removed",f"Asset {assignment.asset.asset_code} ({assignment.asset.name}) has been removed from your assignation.",)
+        except Exception:
+            raise
+
 
     def _notify_requester(self,asset_assignment: AssetAssignment, title: str, description: str):
         HRMServiceClient().post('sync_provider/send-notification/', {
