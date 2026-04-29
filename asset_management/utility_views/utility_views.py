@@ -59,6 +59,16 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while fetching asset utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @action(detail=False,methods=['GET'],url_path='asset-request/utils',permission_classes=[IsAuthenticated])
+    def get_asset_request_utility_informations(self,request):
+        try:
+            informations=self.asset_request_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching asset request utility informations: {str(e)}",exc_info=True)
+            return Response({'error':f"Error while fetching asset request utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+    
+    
     @action(detail=False,methods=['GET'],url_path='asset-sub-category-approval-level/utils',permission_classes=[IsAuthenticated])
     def get_asset_sub_category_approval_level_utility_informations(self,request):
         try:
