@@ -145,7 +145,7 @@ class AssetRequestStatus(models.TextChoices):
 class AssetAssignmentStatus(models.TextChoices):
     WAITING_FOR_STOCK = 'WAITING_FOR_STOCK', 'Waiting for Stock'
     ASSIGNED          = 'ASSIGNED',          'Assigned'
-    ISSUED            = 'ISSUED',            'Issued'
+    REMOVED           = 'REMOVED',           'Removed'
 
 class ReturnStatus(models.TextChoices):
     RETURN_REQUESTED = 'RETURN_REQUESTED', 'Return Requested'

@@ -152,8 +152,11 @@ class AssetAssignmentUtils:
         except Exception:
             raise
 
-    # @transaction.atomic
-    # def update_asset_assigntion(self, request_pk):
+    def get_asset_assignment(self,asset_assignment_pk):
+        try:
+            pass
+        except Exception:
+            raise
 
     @transaction.atomic
     def assign_asset(self):
@@ -298,6 +301,23 @@ class AssetAssignmentUtils:
 
         except Exception:
             raise
+
+    @transaction.atomic
+    def remove_asset_assignment(self,assignment_pk):
+        try:
+            assignment = AssetAssignment.objects.get(pk=assignment_pk)
+            SystemManager._check_user_company_permission(self.user_companies, assignment.asset.company.id)
+
+            assignment.asset.status = AssetStatus.IDLE
+            assignment.assigned_to = localtime(timezone.now().date())
+            assignment.asset.save()
+
+            assignment.status = AssetAssignmentStatus.REMOVED
+            assignment.save()
+            self._notify_requester(assignment,"Asset Removed",f"Asset {assignment.asset.asset_code} ({assignment.asset.name}) has been removed from your assignation.",)
+        except Exception:
+            raise
+
 
     def _notify_requester(self,asset_assignment: AssetAssignment, title: str, description: str):
         HRMServiceClient().post('sync_provider/send-notification/', {

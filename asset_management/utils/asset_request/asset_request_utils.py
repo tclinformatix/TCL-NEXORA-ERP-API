@@ -261,7 +261,7 @@ class AssetRequestUtils:
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
 
         #TODO: Add method tog et employee line managers
-        line_managers = None #EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
+        line_managers = [EmployeeModelSnapshot.objects.get(employee_id="TCL10095")] # self.get_line_manager()
 
         if asset_request.status != AssetRequestStatus.DRAFT:
             raise ValidationError(
@@ -310,7 +310,7 @@ class AssetRequestUtils:
         asset_request = AssetRequest.objects.get(pk=asset_request_pk)
 
         #TODO: Add method to get employee line managers
-        line_managers = None #EmployeeModelSnapshot.objects.get(employee_id="TCL10095") # self.get_line_manager()
+        line_managers = [EmployeeModelSnapshot.objects.get(employee_id="TCL10095")] # self.get_line_manager()
 
         if asset_request.status != AssetRequestStatus.REJECTED:
             raise ValidationError(
