@@ -297,14 +297,10 @@ class BOQBudgetingHeaderUtils:
             content_type = ContentType.objects.get_for_model(previous_version)
             ERPSignatoryApproval.objects.filter(
                 task_content_type=content_type,
-                task_object_id=previous_version.pk
-            ).update(
-                task_object_id=latest_version.pk,
-                status='Pending',
-                action_at=None,
-                action_by=None,
-                comments=''
-            )
+                task_object_id=str(previous_version.pk)
+            ).update(task_object_id=str(latest_version.pk))
+
+            ERPSignatoryApproval.reset_all_approvals(latest_version)
 
             if not BOQBudgetVersion.objects.filter(budget_header=latest_version.budget_header).count() > 1:
                 latest_version.budget_header.status = 'submitted'
