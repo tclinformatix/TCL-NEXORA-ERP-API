@@ -422,7 +422,7 @@ class ERPSignatoryApprovalUtils:
                 task_object_id=task_object_id
             ).order_by('-sequence').first()
 
-            last_sequence_number = last_sequence_number.sequence if last_sequence_number else None
+            last_sequence_number = erp_signtory_approval.sequence if erp_signtory_approval else None
 
             last_approvals = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
