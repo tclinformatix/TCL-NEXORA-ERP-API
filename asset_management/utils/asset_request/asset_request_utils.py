@@ -371,7 +371,7 @@ class AssetRequestUtils:
             hrm_server.post('sync_provider/send-notification/', {
                 'employee_id': responsible.employee.employee_id,
                 'company_id':  responsible.employee.company_reference_id,
-                'link':        f"asset-management/asset-requests/{request.pk}/",
+                'link':        f"asset-management/asset-request/{request.pk}/",
                 'title':       "Asset Request Ready for Allocation",
                 'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation.",
             })
