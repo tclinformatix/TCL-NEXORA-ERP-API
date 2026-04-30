@@ -8,13 +8,15 @@ class AssetSubCategoryApprovalLevelListSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="sub_category.category.name",read_only=True)
     sub_category_name = serializers.CharField(source='sub_category.name', read_only=True)
     signatory_count   = serializers.SerializerMethodField()
+    signatories       = EmployeeModelSnapshotListSerializer(many=True, read_only=True)
 
     class Meta:
         model  = AssetSubCategoryApprovalLevel
-        fields = ['id', 'sub_category', 'category_name','sub_category_name', 'level_number', 'name', 'signatory_count']
+        fields = ['id', 'sub_category', 'category_name','sub_category_name', 'level_number', 'name', 'signatory_count','signatories']
 
     def get_signatory_count(self, obj):
         return obj.signatories.count()
+    
     
 
 class AssetSubCategoryApprovalLevelDetailSerializer(serializers.ModelSerializer):
