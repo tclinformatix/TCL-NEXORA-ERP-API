@@ -5,8 +5,13 @@ from django.utils import timezone
 from ..models import (
     AssetRequest, AssetRequestStatus,
     AssetAssignment, AssetAssignmentStatus,
-    AssetReturnRequest, ReturnStatus,
-    Asset, AssetStatus,
+    Asset,AssetStatus
+)
+from ..serializers.asset_assignment_serializer import (
+    AssetAssignmentListSerializer,
+    AssetAssignmentDetailsSerializer,
+    AssetAssignmentCreateSerializer,
+    AssetAssignmentUpdateSerializer,
 )
 from ..serializers.asset_request.asset_request_serializer import AssetRequestListSerializer
 from snapshot.models import EmployeeModelSnapshot, LocationModelSnapshot, CompanyModelSnapShot
@@ -15,7 +20,6 @@ from project_management.models import Project
 from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
-from ..serializers.asset_assignment_serializer import (AssetAssignmentListSerializer,AssetAssignmentDetailsSerializer)
 from system_manager.utils.pagination_utils import Pagination
 from django.utils.dateparse import parse_date
 from django.utils.timezone import localtime
@@ -38,6 +42,12 @@ class AssetAssignmentUtils:
             company_id = self.request.query_params.get('company_id')
 
             informations['status'] = dict(AssetAssignmentStatus.choices)
+
+            if company_id:
+                informations['locations'] = self._get_locations(company_id)
+                informations['projects'] = self._get_projects(company_id)
+                informations['employees'] = self._get_employee_list(company_id)
+                informations['approved_asset_request'] = self._get_approved_asset_requests(company_id)
 
             return informations
 
@@ -112,6 +122,8 @@ class AssetAssignmentUtils:
             status = self.request.query_params.get("status")
             search = self.request.query_params.get("search")
 
+            SystemManager._check_user_company_permission(self.user_companies,company_id)
+
             asset_assignments = AssetAssignment.objects.filter(asset__company__id=company_id).order_by('-created_at')
 
             if asset_request_id:
@@ -162,63 +174,45 @@ class AssetAssignmentUtils:
     @transaction.atomic
     def assign_asset(self):
         try:
-            data = self.request.data
+            serializer = AssetAssignmentCreateSerializer(data=self.request.data)
+            serializer.is_valid(raise_exception=True)
 
-            asset_request_pk = data.get('asset_request_pk',None)
-            asset_id = data.get('asset_id')
-            if not asset_id:
-                raise ValidationError("Asset ID is required.")
-            location = None
-            if data.get('location_id'):
-                location = LocationModelSnapshot.objects.get(pk=data['location_id'])
-            condition = data.get('condition', '')
-            notes = data.get('notes', '')
-            assigned_to = data.get('expected_return_date') or None
-
-            if asset_request_pk:
-                asset_request = AssetRequest.objects.select_related('company', 'sub_category', 'requester').get(pk=asset_request_pk)
-                if asset_request.status != AssetRequestStatus.APPROVED:
-                    raise ValidationError("Only Approved requests can be assigned.")
-            else:
-                asset_request = None
+            vdata    = serializer.validated_data
+            asset    = vdata['asset']
+            req      = vdata['request']
 
             try:
-                asset = Asset.objects.select_related('company').get(pk=asset_id)
-            except Asset.DoesNotExist:
-                raise 
-            if asset.status not in [AssetStatus.ACTIVE, AssetStatus.IDLE]:
-                raise ValidationError(f"Asset {asset.asset_code} is not available. Current status: {asset.get_status_display()}.")
+                assignment = AssetAssignment.objects.select_related('asset','asset__company').select_for_update().get(request=req)
+            except AssetAssignment.DoesNotExist:
+                raise ValidationError("No pending assignment found for this request.")
             
-            if not asset_request:
-                assignment = AssetAssignment.objects.create(asset=asset)
-            else:
-                assignment = AssetAssignment.objects.get(request=asset_request)
+            if assignment.status != AssetAssignmentStatus.WAITING_FOR_STOCK:
+                raise ValidationError(
+                    f"Assignment is not awaiting allocation. Current status: {assignment.get_status_display()}."
+                )
             
-            SystemManager._check_user_company_permission(self.user_companies, asset.company.id)
-
-            operator = asset_request.requester
-            assignment.asset = asset
-            assignment.operator = operator
-            assignment.location = location
-            assignment.condition = condition
-            assignment.notes = notes
-            assignment.assigned_from = localtime(timezone.now().date())
-            assignment.assigned_to = assigned_to
-            assignment.status = AssetAssignmentStatus.ASSIGNED
-
+            SystemManager._check_user_company_permission(self.user_companies,assignment.asset.company.pk)
+            
+            assignment.asset       = asset
+            assignment.operator    = vdata['operator']
+            assignment.assigned_to = vdata.get('assigned_to')
+            assignment.location    = vdata.get('location')
+            assignment.project     = vdata.get('project')
+            assignment.notes       = vdata.get('notes', '')
+            assignment.condition   = vdata.get('condition', '')
+            assignment.status      = AssetAssignmentStatus.ASSIGNED
             assignment.save()
 
             asset.status = AssetStatus.ASSIGNED
-            asset.save(update_fields=['status','updated_at'])
+            asset.save(update_fields=['status'])
 
             self._notify_requester(
                 assignment,
                 "Asset Assigned",
-                f"Asset {asset.asset_code} ({asset.name}) has been assigned to you.",
+                f"Asset {asset.asset_code} — {asset.name} has been assigned to you.",
             )
 
-            self.audit_logger.log_action(request=self.request, action='UPDATE', instance=assignment)
-            return True, "Asset assigned successfully."
+            return AssetAssignmentDetailsSerializer(assignment).data
         
         except Exception:
             raise
@@ -226,96 +220,75 @@ class AssetAssignmentUtils:
     @transaction.atomic
     def update_asset_assignment(self, assignment_pk):
         try:
-            data = self.request.data
-
-            assignment = AssetAssignment.objects.select_related(
-                'asset', 'asset__company', 'request'
-            ).get(pk=assignment_pk)
-
-            SystemManager._check_user_company_permission(self.user_companies, assignment.asset.company.id)
-
-            if assignment.status != AssetAssignmentStatus.ASSIGNED:
-                raise ValidationError("Only Assigned Asset Assignments can be updated.")
-
-            old_asset = assignment.asset
-
-            new_asset_id = data.get('asset_id')
-            if new_asset_id and str(new_asset_id) != str(old_asset.pk):
-                try:
-                    new_asset = Asset.objects.select_related('company').get(pk=new_asset_id)
-                except Asset.DoesNotExist:
-                    raise ValidationError("Asset not found.")
-                if new_asset.status not in [AssetStatus.ACTIVE, AssetStatus.IDLE]:
-                    raise ValidationError(
-                        f"Asset {new_asset.asset_code} is not available. "
-                        f"Current status: {new_asset.get_status_display()}."
-                    )
-                old_asset.status = AssetStatus.IDLE
-                old_asset.save(update_fields=['status', 'updated_at'])
-                new_asset.status = AssetStatus.ASSIGNED
-                new_asset.save(update_fields=['status', 'updated_at'])
-                assignment.asset = new_asset
-
-
-            if 'location_id' in data:
-                assignment.location = (LocationModelSnapshot.objects.get(pk=data['location_id']) if data['location_id'] else None)
-
-            if 'project_id' in data:
-                assignment.project = (Project.objects.get(pk=data['project_id'])if data['project_id'] else None)
-
-            if 'operator_id' in data:
-                operator = (EmployeeModelSnapshot.objects.get(pk=data['operator_id'])if data['operator_id'] else None)
-                assignment.operator = operator
-                
-            if data.get('assigned_from'):
-                parsed_from = parse_date(data['assigned_from'])
-                if not parsed_from:
-                    raise ValidationError("Invalid assigned_from date format.")
-                assignment.assigned_from = parsed_from
-
-            if 'assigned_to' in data:
-                assignment.assigned_to = parse_date(data['assigned_to']) if data['assigned_to'] else None
-
-            if 'notes' in data:
-                assignment.notes = data['notes']
-
-            if 'condition' in data:
-                assignment.condition = data['condition']
-
-            if 'operator_id' in data:
-                self._notify_requester(
-                    assignment,
-                    "Asset Assigned",
-                    f"Asset {assignment.asset.asset_code} ({assignment.asset.name}) has been assigned to you.",
+            try:
+                instance = AssetAssignment.objects.select_for_update().get(pk=assignment_pk, asset__company__in=self.user_companies
                 )
+            except AssetAssignment.DoesNotExist:
+                raise ValidationError(f"Asset Assignment with id {assignment_pk} not found.")
 
-            if assignment.request and 'request_id' in data:
-                assignment.request = AssetRequest.objects.get(pk=data.get('request_id'))
-                if assignment.request.requester != assignment.operator:
-                    raise ValidationError("Operator and Requester must be same")
-                assignment.request.save(update_fields=['updated_at'])
+            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
 
-            assignment.save()
+            serializer = AssetAssignmentUpdateSerializer(instance, data=self.request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
 
-            self.audit_logger.log_action(request=self.request, action='UPDATE', instance=assignment)
-            return True, "Asset assignment updated successfully."
+            vdata     = serializer.validated_data
+            new_asset = vdata.get('asset')
+
+            if new_asset and new_asset.pk != (instance.asset_id or -1):
+                old_asset = instance.asset
+                if old_asset:
+                    old_asset.status = AssetStatus.IDLE
+                    old_asset.save(update_fields=['status'])
+                new_asset.status = AssetStatus.ASSIGNED
+                new_asset.save(update_fields=['status'])
+
+            new_assigned_from = vdata.pop('assigned_from', None)
+            updated = serializer.save()
+
+            if new_assigned_from:
+                AssetAssignment.objects.filter(pk=updated.pk).update(assigned_from=new_assigned_from)
+                updated.refresh_from_db(fields=['assigned_from'])
+
+            self._notify_requester(
+                instance,
+                "Asset Assigned",
+                f"Asset {instance.asset.asset_code} — {instance.asset.name} has been assigned to you.",
+            )
+
+            return AssetAssignmentDetailsSerializer(updated).data
 
         except Exception:
             raise
 
     @transaction.atomic
-    def remove_asset_assignment(self,assignment_pk):
+    def remove_asset_assignment(self, assignment_pk):
         try:
-            assignment = AssetAssignment.objects.get(pk=assignment_pk)
-            SystemManager._check_user_company_permission(self.user_companies, assignment.asset.company.id)
+            try:
+                instance = AssetAssignment.objects.select_for_update().get(
+                    pk=assignment_pk, asset__company__in=self.user_companies
+                )
+            except AssetAssignment.DoesNotExist:
+                raise ValidationError(f"Asset Assignment with id {assignment_pk} not found.")
 
-            assignment.asset.status = AssetStatus.IDLE
-            assignment.assigned_to = localtime(timezone.now().date())
-            assignment.asset.save()
+            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
 
-            assignment.status = AssetAssignmentStatus.REMOVED
-            assignment.save()
-            self._notify_requester(assignment,"Asset Removed",f"Asset {assignment.asset.asset_code} ({assignment.asset.name}) has been removed from your assignation.",)
+            asset = instance.asset
+            instance.status = AssetAssignmentStatus.REMOVED
+            instance.assigned_to = timezone.now().date()
+            instance.save(update_fields=['status'])
+
+            if asset:
+                asset.status = AssetStatus.IDLE
+                asset.save(update_fields=['status'])
+
+            self._notify_requester(
+                instance,
+                "Asset Removed",
+                f"Asset {instance.asset.asset_code} — {instance.asset.name} previously assigned to you has been removed.",
+            )
+
+            return {"detail": "Asset assignment removed successfully."}
+
         except Exception:
             raise
 

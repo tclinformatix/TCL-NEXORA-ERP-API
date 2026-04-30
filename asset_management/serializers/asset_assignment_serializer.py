@@ -1,6 +1,10 @@
 from rest_framework import serializers
-from ..models import (AssetAssignment)
-
+from ..models import (
+    AssetAssignment, Asset, AssetStatus,
+    AssetRequest, AssetRequestStatus,
+)
+from snapshot.models import LocationModelSnapshot, EmployeeModelSnapshot
+from project_management.models import Project
 
 class AssetAssignmentListSerializer(serializers.ModelSerializer):
     asset_name = serializers.CharField(source='asset.name',read_only=True)
@@ -87,3 +91,47 @@ class AssetAssignmentDetailsSerializer(serializers.ModelSerializer):
         return {}
     
 
+class AssetAssignmentCreateSerializer(serializers.ModelSerializer):
+    asset    = serializers.PrimaryKeyRelatedField(queryset=Asset.objects.all())
+    location = serializers.PrimaryKeyRelatedField(queryset=LocationModelSnapshot.objects.all(), required=False, allow_null=True)
+    project  = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all(), required=False, allow_null=True)
+    operator = serializers.PrimaryKeyRelatedField(queryset=EmployeeModelSnapshot.objects.all())
+    request  = serializers.PrimaryKeyRelatedField(queryset=AssetRequest.objects.filter(status=AssetRequestStatus.APPROVED))
+
+    class Meta:
+        model  = AssetAssignment
+        fields = ['asset', 'assigned_to', 'location', 'project', 'operator', 'notes', 'request', 'condition']
+
+    def validate(self, data):
+        req      = data.get('request')
+        operator = data.get('operator')
+        asset    = data.get('asset')
+
+        if req and operator and req.requester.employee_id != operator.employee_id:
+            raise serializers.ValidationError(
+                {"operator": "Operator must match the request requester."}
+            )
+
+        if asset and asset.status not in [AssetStatus.IDLE, AssetStatus.ACTIVE]:
+            raise serializers.ValidationError(
+                {"asset": f"Asset must be idle or active to assign. Current status: {asset.get_status_display()}."}
+            )
+
+        return data
+    
+class AssetAssignmentUpdateSerializer(serializers.ModelSerializer):
+    asset         = serializers.PrimaryKeyRelatedField(queryset=Asset.objects.all(), required=False)
+    location      = serializers.PrimaryKeyRelatedField(queryset=LocationModelSnapshot.objects.all(), required=False, allow_null=True)
+    project       = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all(), required=False, allow_null=True)
+    assigned_from = serializers.DateField(required=False)
+
+    class Meta:
+        model  = AssetAssignment
+        fields = ['asset', 'assigned_from', 'assigned_to', 'location', 'project', 'notes', 'condition']
+
+    def validate_asset(self, value):
+        if value and value.status not in [AssetStatus.IDLE, AssetStatus.ACTIVE]:
+            raise serializers.ValidationError(
+                f"Asset must be idle or active to assign. Current status: {value.get_status_display()}."
+            )
+        return value
