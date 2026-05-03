@@ -377,7 +377,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('budget-management', 'audit-model-view')
+    @require_hrm_permission('budget-management', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-boq-budgeting-header-model-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_header_model_history(self,request):
         try:
