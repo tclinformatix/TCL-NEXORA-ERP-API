@@ -201,7 +201,7 @@ class AssetAssignmentUtils:
                     f"Assignment is not awaiting allocation. Current status: {assignment.get_status_display()}."
                 )
             
-            #SystemManager._check_user_company_permission(self.user_companies,assignment.asset.company.pk)
+            SystemManager._check_user_company_permission(self.user_companies,req.company.pk)
             
             assignment.asset       = asset
             assignment.operator    = vdata['operator']
@@ -236,7 +236,7 @@ class AssetAssignmentUtils:
             except AssetAssignment.DoesNotExist:
                 raise ValidationError(f"Asset Assignment with id {assignment_pk} not found.")
 
-            #SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
+            SystemManager._check_user_company_permission(self.user_companies,instance.request.company.pk)
 
             serializer = AssetAssignmentUpdateSerializer(instance, data=self.request.data, partial=True)
             serializer.is_valid(raise_exception=True)
@@ -282,7 +282,7 @@ class AssetAssignmentUtils:
             if instance.status == AssetAssignmentStatus.REMOVED:
                 return {'detail':'Already removed'}
 
-            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
+            SystemManager._check_user_company_permission(self.user_companies,instance.request.company.pk)
 
             asset = instance.asset
             instance.status = AssetAssignmentStatus.REMOVED
