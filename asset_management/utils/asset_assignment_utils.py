@@ -66,6 +66,7 @@ class AssetAssignmentUtils:
             assets = Asset.objects.filter(company__id=company_id).order_by('-created_at')
             for item in assets:
                 data.append({
+                    'asset_pk':item.pk,
                     'asset_code':item.asset_code,
                     'asset_name':item.name
                 })
