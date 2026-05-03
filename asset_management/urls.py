@@ -97,6 +97,7 @@ from .utility_views.utility_views import AssetManagementUtilityViewset
 from .views.asset_request_viewset import AssetRequestViewset
 from .views.asset_sub_category_approval_level_viewset import AssetSubCategoryApprovalLevelViewset
 from .views.asset_assignment_responsible_viewset import AssetAssignmentResponsibleViewset
+from .views.asset_assignment_viewset import AssetAssignmentViewset
 
 app_name='asset_management'
 
@@ -133,6 +134,7 @@ root_router.register(r"asset",AssetViewSet,basename="asset")
 root_router.register(r"asset-request",AssetRequestViewset,basename="asset-request")
 root_router.register(r"asset-sub-category-approval-level",AssetSubCategoryApprovalLevelViewset,basename="asset-sub-category-approval-level")
 root_router.register(r"asset-assignment-responsible",AssetAssignmentResponsibleViewset,basename="asset-assignment-responsible")
+root_router.register(r"asset-assignment",AssetAssignmentViewset,basename="asset-assignment")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # NESTED UNDER /asset/{asset_pk}/

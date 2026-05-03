@@ -22,9 +22,13 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from django.utils.dateparse import parse_date
-from django.utils.timezone import localtime
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
+from audit.models import CRUDLog
 from sync_consumer.utils import HRMServiceClient
+from django.utils.timezone import localtime
+from django.db import DatabaseError 
+from audit.utils import _format_field_name,_format_change_display
 import logging
 
 logger = logging.getLogger(__name__)
@@ -42,7 +46,7 @@ class AssetAssignmentUtils:
             company_id = self.request.query_params.get('company_id')
 
             informations['status'] = dict(AssetAssignmentStatus.choices)
-
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 informations['locations'] = self._get_locations(company_id)
                 informations['projects'] = self._get_projects(company_id)
@@ -114,13 +118,18 @@ class AssetAssignmentUtils:
             
             asset_request_id = self.request.query_params.get("asset_request_id")
             asset_id = self.request.query_params.get('asset_id')
-            assigned_from = parse_date(self.request.query_params.get('assigned_from'))
-            assigned_to = parse_date(self.request.query_params.get('assigned_to'))
+            assigned_from = self.request.query_params.get('assigned_from',None)
+            assigned_to = self.request.query_params.get('assigned_to',None)
             location_id = self.request.query_params.get("location_id")
             project_code = self.request.query_params.get("project_code")
             operator_employee_id = self.request.query_params.get("operator_employee_id")
             status = self.request.query_params.get("status")
             search = self.request.query_params.get("search")
+
+            if assigned_from:
+                assigned_from = parse_date(assigned_from)
+            if assigned_to:
+                assigned_to = parse_date(assigned_to)
 
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
@@ -182,7 +191,7 @@ class AssetAssignmentUtils:
             req      = vdata['request']
 
             try:
-                assignment = AssetAssignment.objects.select_related('asset','asset__company').select_for_update().get(request=req)
+                assignment = AssetAssignment.objects.select_related('asset','asset__company').get(request=req)
             except AssetAssignment.DoesNotExist:
                 raise ValidationError("No pending assignment found for this request.")
             
@@ -191,7 +200,7 @@ class AssetAssignmentUtils:
                     f"Assignment is not awaiting allocation. Current status: {assignment.get_status_display()}."
                 )
             
-            SystemManager._check_user_company_permission(self.user_companies,assignment.asset.company.pk)
+            #SystemManager._check_user_company_permission(self.user_companies,assignment.asset.company.pk)
             
             assignment.asset       = asset
             assignment.operator    = vdata['operator']
@@ -221,12 +230,12 @@ class AssetAssignmentUtils:
     def update_asset_assignment(self, assignment_pk):
         try:
             try:
-                instance = AssetAssignment.objects.select_for_update().get(pk=assignment_pk, asset__company__in=self.user_companies
+                instance = AssetAssignment.objects.get(pk=assignment_pk, asset__company__in=self.user_companies
                 )
             except AssetAssignment.DoesNotExist:
                 raise ValidationError(f"Asset Assignment with id {assignment_pk} not found.")
 
-            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
+            #SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
 
             serializer = AssetAssignmentUpdateSerializer(instance, data=self.request.data, partial=True)
             serializer.is_valid(raise_exception=True)
@@ -269,6 +278,8 @@ class AssetAssignmentUtils:
                 )
             except AssetAssignment.DoesNotExist:
                 raise ValidationError(f"Asset Assignment with id {assignment_pk} not found.")
+            if instance.status == AssetAssignmentStatus.REMOVED:
+                return {'detail':'Already removed'}
 
             SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
 
@@ -303,4 +314,113 @@ class AssetAssignmentUtils:
         })
 
     def get_asset_assignment_history(self,pk):
-        pass
+        try:
+            asset_assignment = SystemManager.validate_user_access(AssetAssignment,pk,self.user_companies,{"asset__company__in":self.user_companies})
+            history_queryset = CRUDLog.objects.for_object(asset_assignment).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "asset_assignment_id":str(asset_assignment.pk),
+                    "total_changes":0,
+                    "message":"No history available for this asset assignment",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Asset Assignment created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Asset Assignment deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "asset_assignment_pk":asset_assignment.pk,
+                "asset_name":asset_assignment.asset.name,
+                "assigned_from":asset_assignment.assigned_from,
+                "assigned_to":asset_assignment.assigned_to,
+                "location":asset_assignment.location.location_name if asset_assignment.location else "",
+                "project":asset_assignment.project.project_name if asset_assignment.project else "",
+                "operator":asset_assignment.operator.employee_full_name if asset_assignment.operator else "",
+                "notes":asset_assignment.notes,
+                "request":asset_assignment.request.requester.employee_full_name,
+                "condition":asset_assignment.condition,
+                "status":asset_assignment.status,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Asset Assignment")
+            
+            return response_data
+        
+        except AssetAssignment.DoesNotExist:
+            logger.warning(f"Asset Assignment with ID {pk} does not exist.")
+            raise ValidationError(f"Asset Assignment with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Asset Assignment history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Asset Assignment history: {str(e)}", exc_info=True)
+            raise

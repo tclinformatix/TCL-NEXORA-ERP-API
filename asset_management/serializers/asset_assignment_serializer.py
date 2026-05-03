@@ -15,8 +15,8 @@ class AssetAssignmentListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AssetAssignment
-        fields = ['asset_name','assigned_from','assigned_to','asset_assignment_status',
-                  'requester_information','operator_information']
+        fields = ['pk','asset_name','assigned_from','assigned_to','asset_assignment_status',
+                  'requester_information','operator_information','asset_code']
 
     def get_asset_assignment_status(self,obj):
         return obj.get_status_display()
@@ -50,8 +50,9 @@ class AssetAssignmentDetailsSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AssetAssignment
-        fields = ['asset_name','assigned_from','assigned_to','asset_assignment_status',
-                  'requester_information','project_information','operator_information','notes','condition']
+        fields = ['pk','asset_name','assigned_from','assigned_to','asset_assignment_status',
+                  'requester_information','project_information','operator_information','notes','condition',
+                  'location_information','asset_code']
 
     def get_asset_assignment_status(self,obj):
         return obj.get_status_display()
@@ -100,7 +101,7 @@ class AssetAssignmentCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model  = AssetAssignment
-        fields = ['asset', 'assigned_to', 'location', 'project', 'operator', 'notes', 'request', 'condition']
+        fields = ['pk','asset', 'assigned_to', 'location', 'project', 'operator', 'notes', 'request', 'condition']
 
     def validate(self, data):
         req      = data.get('request')
@@ -127,11 +128,11 @@ class AssetAssignmentUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model  = AssetAssignment
-        fields = ['asset', 'assigned_from', 'assigned_to', 'location', 'project', 'notes', 'condition']
+        fields = ['pk','asset', 'assigned_from', 'assigned_to', 'location', 'project', 'notes', 'condition']
 
     def validate_asset(self, value):
-        if value and value.status not in [AssetStatus.IDLE, AssetStatus.ACTIVE]:
+        if value and value.status not in [AssetStatus.ASSIGNED]:
             raise serializers.ValidationError(
-                f"Asset must be idle or active to assign. Current status: {value.get_status_display()}."
+                f"Asset must be in Assigned status. Current status: {value.get_status_display()}."
             )
         return value

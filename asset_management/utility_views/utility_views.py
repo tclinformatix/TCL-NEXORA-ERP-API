@@ -7,6 +7,7 @@ from ..utils.asset_sub_category_utils import AssetSubCategoryUtils
 from ..utils.asset_utils import AssetUtils
 from ..utils.asset_request.asset_request_utils import AssetRequestUtils
 from ..utils.asset_request.asset_sub_category_approval_level_utils import AssetSubCategoryApprovalLevelUtils
+from ..utils.asset_assignment_utils import AssetAssignmentUtils
 import logging
 
 logger=logging.getLogger(__name__)
@@ -31,6 +32,10 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
     @property
     def asset_sub_category_approval_level_utils(self):
         return AssetSubCategoryApprovalLevelUtils(self.request)
+    
+    @property
+    def asset_assignment_utils(self):
+        return AssetAssignmentUtils(self.request)
     
     @action(detail=False,methods=['GET'],url_path='category/utils',permission_classes=[IsAuthenticated])
     def get_asset_category_utility_informations(self,request):
@@ -77,5 +82,14 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching asset sub category approval level utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while fetching asset sub category approval level utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+        
+    @action(detail=False,methods=['GET'],url_path='asset-assignment/utils',permission_classes=[IsAuthenticated])
+    def get_asset_assignment_utility_informations(self,request):
+        try:
+            informations=self.asset_assignment_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching asset assignment utility informations: {str(e)}",exc_info=True)
+            return Response({'error':f"Error while fetching asset assignment utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     
