@@ -48,6 +48,7 @@ class AssetAssignmentUtils:
             informations['status'] = dict(AssetAssignmentStatus.choices)
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
+                informations['assets']= self._get_assets(company_id)
                 informations['locations'] = self._get_locations(company_id)
                 informations['projects'] = self._get_projects(company_id)
                 informations['employees'] = self._get_employee_list(company_id)
