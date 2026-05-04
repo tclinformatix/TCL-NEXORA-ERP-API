@@ -148,7 +148,7 @@ class AssetAssignmentStatus(models.TextChoices):
     REMOVED           = 'REMOVED',           'Removed'
 
 class ReturnStatus(models.TextChoices):
-    RETURN_REQUESTED = 'RETURN_REQUESTED', 'Return Requested'
+    REQUESTED        = 'REQUESTED',        'Requested'
     INSPECTION       = 'INSPECTION',       'Inspection'
     RETURNED         = 'RETURNED',         'Returned'
     DAMAGED          = 'DAMAGED',          'Damaged'
@@ -1080,7 +1080,7 @@ class AssetReturnRequest(models.Model):
     assignment = models.ForeignKey(AssetAssignment, on_delete=models.PROTECT, related_name='return_requests')
     reason     = models.TextField()
     condition  = models.TextField(blank=True)
-    status     = models.CharField(max_length=30, choices=ReturnStatus.choices, default=ReturnStatus.RETURN_REQUESTED)
+    status     = models.CharField(max_length=30, choices=ReturnStatus.choices, default=ReturnStatus.REQUESTED)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
