@@ -443,14 +443,6 @@ class ERPSignatoryApprovalUtils:
             except ValidationError:
                 return {'can_override':False,'reason':'Time limit to override exceeded'}
             
-            can_employee_action = ERPSignatoryApprovalUtils.can_employee_action(employee,pk)['can_action']
-            if can_employee_action and can_override:
-                return {
-                    'can_override':False,
-                    'reason':"Can approve normally"
-                }
-
-            
             return {
                 'can_override': can_override,
                 'reason': "Is a last layer signatory" if can_override else 'Not a last layer signatory.'
