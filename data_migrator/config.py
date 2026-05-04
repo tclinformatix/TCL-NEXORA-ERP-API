@@ -76,7 +76,7 @@ class DataMigratorConfiguration:
     # LOGGING
     # ==========
     LOG_LEVEL = 'INFO'
-    LOG_FILE = 'banking_migration.log'
+    LOG_FILE = 'migration.log'
     
     # Bank configuration configurations
     # ===============
