@@ -802,13 +802,16 @@ class AssetAssignment(models.Model):
     status    = models.CharField(max_length=30, choices=AssetAssignmentStatus.choices,null=True, blank=True)
     condition = models.TextField(blank=True)
 
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+
     class Meta:
         verbose_name        = "Asset Assignment"
         verbose_name_plural = "Asset Assignments"
         indexes             = [models.Index(fields=["asset", "assigned_from"])]
 
     def __str__(self):
-        return f"Assignment: {self.asset.asset_code} from {self.assigned_from}"
+        return f"Assignment: {self.asset.name}  from {self.assigned_from}" if self.asset else f"{self.pk}"
 
 class AssetMeterReading(models.Model):
     asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="meter_readings")
