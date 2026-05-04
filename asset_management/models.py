@@ -148,7 +148,7 @@ class AssetAssignmentStatus(models.TextChoices):
     REMOVED           = 'REMOVED',           'Removed'
 
 class ReturnStatus(models.TextChoices):
-    RETURN_REQUESTED = 'RETURN_REQUESTED', 'Return Requested'
+    REQUESTED        = 'REQUESTED',        'Requested'
     INSPECTION       = 'INSPECTION',       'Inspection'
     RETURNED         = 'RETURNED',         'Returned'
     DAMAGED          = 'DAMAGED',          'Damaged'
