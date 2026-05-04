@@ -33,6 +33,7 @@ class AssetRequestUtils:
     _SIGNATORY_STATUS_MAP = {
         AssetRequestStatus.DRAFT:                 'draft',
         AssetRequestStatus.SUBMITTED:             'submitted',
+        AssetRequestStatus.APPROVED:              'approved',
         AssetRequestStatus.REJECTED:              'rejected',
     }
 
