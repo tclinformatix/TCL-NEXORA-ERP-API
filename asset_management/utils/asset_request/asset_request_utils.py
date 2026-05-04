@@ -33,6 +33,7 @@ class AssetRequestUtils:
     _SIGNATORY_STATUS_MAP = {
         AssetRequestStatus.DRAFT:                 'draft',
         AssetRequestStatus.SUBMITTED:             'submitted',
+        AssetRequestStatus.APPROVED:              'approved',
         AssetRequestStatus.REJECTED:              'rejected',
     }
 
@@ -380,7 +381,7 @@ class AssetRequestUtils:
     @staticmethod
     def post_rejection_logic(task_object_id):
         request = AssetRequest.objects.select_related('sub_category', 'requester').get(pk=task_object_id)
-        request.status = AssetRequestStatus.REJECTED
+        request.status = AssetRequestStatus.DRAFT
         request.save(update_fields=['status', 'updated_at'])
 
         AssetRequestUtils._notify_requester(
