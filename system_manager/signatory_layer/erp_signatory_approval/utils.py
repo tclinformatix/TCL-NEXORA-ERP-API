@@ -373,6 +373,24 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
     
+    # Without Time Limit (allow_time_limit=False)
+    # Status	can_approve	can_reject	has_time_limit	can_override_approve	can_override_reject
+    # Pending	T	T	T (always)	F	F
+    # Pending	F	F	T (always)	T	T
+    # Approved	F	F	n/a	F	T
+    # Rejected	F	F	n/a	T	F
+    #
+    # With Time Limit (allow_time_limit=True)
+    # Status	can_approve	can_reject	has_time_limit	can_override_approve	can_override_reject	Reason
+    # Pending	T	T	T	F	F	Normal flow works
+    # Pending	F	F	T	T	T	Blocked — override both
+    # Approved	F	T	T	F	F	Normal reject available — use it
+    # Approved	F	F	T	F	T	Normal blocked (not original actor / next layer acted) — override window still open
+    # Approved	F	F	F	F	F	Both normal and override windows expired
+    # Rejected	T	F	T	F	F	Normal approve available — use it
+    # Rejected	F	F	T	T	F	Normal blocked — override window still open
+    # Rejected	F	F	F	F	F	Both normal and override windows expired
+
     @staticmethod
     def can_employee_action(employee_id,approval_pk,task_content_type_id,task_object_id):
         """Check if current employee can action an approval"""
