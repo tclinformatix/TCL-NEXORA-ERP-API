@@ -389,6 +389,22 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
+    @staticmethod
+    def has_time_limit(employee_id,approval_pk):
+        """Check if current employee can action an approval"""
+        try:
+            employee = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+            approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
+            approval_allowed = approval.has_time_limit(employee)
+            return {
+                'has_time_limit': approval_allowed[0],
+                'message':approval_allowed[1]
+            }
+        except ERPSignatoryApproval.DoesNotExist:
+            raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
+        except Exception:
+            raise
+
     def can_edit(self,instance):
         try:
             employee = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.employee_id)
@@ -596,6 +612,7 @@ class ERPSignatoryApprovalUtils:
                     'role':approval.role_type,
                     'can_approve': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk),
                     'can_override': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_override(employee_id,approval.task_content_type.id,approval.task_object_id,approval.pk),
+                    'has_time_limit': True if is_superuser else ERPSignatoryApprovalUtils.has_time_limit(employee_id,approval.pk),
                     'sequence_approver_informtion':
                     {
                         'id':approver.employee_id if approver else approval.approver_employee_id,
