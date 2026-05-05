@@ -18,6 +18,8 @@ from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError 
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
+from snapshot.serializers import EmployeeModelSnapshotListSerializer
 
 logger = logging.getLogger(__name__)
 MODEL_NAME = 'Asset Assignment Responsible'
@@ -41,10 +43,19 @@ class AssetAssignmentResponsibleUtils:
 
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
+                informations['employees'] = self._get_employee_list(company_id)
                 informations['categories'] = self._get_categories(company_id)
                 if category_id:
                     informations['sub_categories'] = self._get_sub_categories(company_id,category_id)
             return informations
+        except Exception:
+            raise
+
+    def _get_employee_list(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
         except Exception:
             raise
 
