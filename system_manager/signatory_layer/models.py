@@ -447,7 +447,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
+        if  main_status.lower() not in ['draft','pending','submitted','resubmitted','rejected']:
             raise ValidationError(f"Already {main_status}. Cannot Approve Now")
         
         engine = self._get_engine()
