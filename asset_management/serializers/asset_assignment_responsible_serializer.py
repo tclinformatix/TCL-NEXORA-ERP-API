@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from ..models import AssetAssignmentResponsible
-from snapshot.models import EmployeeModelSnapshot
-from snapshot.serializers import EmployeeModelSnapshotListSerializer
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
+from snapshot.serializers import EmployeeModelSnapshotListSerializer,CompanyModelSnapshotListSerializer
 
 
 class AssetAssignmentResponsibleListSerializer(serializers.ModelSerializer):
@@ -18,10 +18,15 @@ class AssetAssignmentResponsibleDetailSerializer(serializers.ModelSerializer):
     category_name     = serializers.CharField(source='sub_category.category.name', read_only=True)
     sub_category_name = serializers.CharField(source='sub_category.name', read_only=True)
     employee          = EmployeeModelSnapshotListSerializer(read_only=True)
+    company_information = serializers.SerializerMethodField()
 
     class Meta:
         model  = AssetAssignmentResponsible
-        fields = ['id', 'sub_category', 'category_name', 'sub_category_name', 'employee']
+        fields = ['id', 'sub_category', 'category_name', 'sub_category_name', 'employee','company_information']
+
+    def get_company_information(self,obj):
+        company = CompanyModelSnapShot.objects.get(reference_id=obj.employee.company_reference_id)
+        return CompanyModelSnapshotListSerializer(company).data
 
 
 class AssetAssignmentResponsibleCreateSerializer(serializers.ModelSerializer):
