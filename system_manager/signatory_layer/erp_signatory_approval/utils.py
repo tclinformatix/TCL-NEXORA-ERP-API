@@ -374,31 +374,117 @@ class ERPSignatoryApprovalUtils:
             raise
     
     @staticmethod
-    def can_employee_action(employee_id,approval_pk):
+    def can_employee_action(employee_id,approval_pk,task_content_type_id,task_object_id):
         """Check if current employee can action an approval"""
         try:
             employee = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
             approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
             approval_allowed = approval.can_be_actioned_by(employee)
+            
+            can_approve = False
+            can_reject = False
+            if approval_allowed[0]:
+                if approval.status == 'Pending':
+                    can_approve = True
+                    can_reject = True
+                elif approval.status == 'Approved':
+                    can_approve = False
+                    can_reject = True
+                else:
+                    can_approve = True
+                    can_reject = False
+
+            # Override logics
+            can_override = False
+
+            erp_signtory_approval = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id
+            ).order_by('-sequence').first()
+
+            last_sequence_number = erp_signtory_approval.sequence if erp_signtory_approval else None
+
+            last_approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id,
+                sequence = last_sequence_number
+            )
+
+            if not last_approvals:
+                can_override = False
+
+            can_override = last_approvals.filter(
+                pk=approval_pk,
+                role_approvers__employee_id=employee.employee_id
+            ).exists()
+
+            try:
+                ERPSignatoryApproval.check_override_approve_time(last_approvals.first(),last_approvals.first()._get_engine())
+                has_time_limit = True
+            except ValidationError:
+                has_time_limit = False
+
+            engine = last_approvals.first()._get_engine()
+
+            can_override_approve = False
+            can_override_reject = False
+            if can_override: # meets last signatory
+                if not engine.allow_time_limit:
+                    if approval.status == 'Pending':
+                        if can_approve and can_reject:
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = True
+                    elif approval.status == 'Approved':
+                        if not can_approve and can_reject:
+                            can_override_approve = False
+                            can_override_reject = True
+                        elif not can_approve and not can_reject:
+                            can_override_approve = False
+                            can_override_reject = True
+                    else:  # Rejected
+                        if can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = False
+                else:
+                    if approval.status == 'Pending':
+                        if can_approve and can_reject:
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = True
+                    elif approval.status == 'Approved':
+                        if not can_approve and can_reject:
+                            # Normal reject is available — use it; no override needed
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            # Normal flow blocked — override to reject only if override window is still open
+                            can_override_approve = False
+                            can_override_reject = has_time_limit
+                    else:  # Rejected
+                        if can_approve and not can_reject:
+                            # Normal approve is available — use it; no override needed
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            # Normal flow blocked — override to approve only if override window is still open
+                            can_override_approve = has_time_limit
+                            can_override_reject = False
+
             return {
                 'can_action': approval_allowed[0],
-                'message':approval_allowed[1]
-            }
-        except ERPSignatoryApproval.DoesNotExist:
-            raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
-        except Exception:
-            raise
-
-    @staticmethod
-    def has_time_limit(employee_id,approval_pk):
-        """Check if current employee can action an approval"""
-        try:
-            employee = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
-            approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
-            approval_allowed = approval.has_time_limit(employee)
-            return {
-                'has_time_limit': approval_allowed[0],
-                'message':approval_allowed[1]
+                'can_approve': can_approve,
+                'can_reject': can_reject,
+                'can_override_approve': can_override_approve,
+                'can_override_reject': can_override_reject,
+                'message': approval_allowed[1]
             }
         except ERPSignatoryApproval.DoesNotExist:
             raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
@@ -600,6 +686,7 @@ class ERPSignatoryApprovalUtils:
                 sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
             
             for approval in approvals:
+                approval_data = ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk,approval.task_content_type.id,approval.task_object_id)
                 approver = approval.role_approvers.first()
                 layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
                     sequence_approvals_map[approval.sequence]
@@ -610,9 +697,10 @@ class ERPSignatoryApprovalUtils:
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
-                    'can_approve': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk),
-                    'can_override': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_override(employee_id,approval.task_content_type.id,approval.task_object_id,approval.pk),
-                    'has_time_limit': True if is_superuser else ERPSignatoryApprovalUtils.has_time_limit(employee_id,approval.pk),
+                    'can_approve': True if is_superuser else approval_data['can_approve'],
+                    'can_reject':True if is_superuser else approval_data['can_reject'],
+                    'can_override_approve':True if is_superuser else approval_data['can_override_approve'],
+                    'can_override_reject':True if is_superuser else approval_data['can_override_reject'],
                     'sequence_approver_informtion':
                     {
                         'id':approver.employee_id if approver else approval.approver_employee_id,
