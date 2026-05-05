@@ -147,12 +147,11 @@ class AssetAssignmentStatus(models.TextChoices):
     ASSIGNED          = 'ASSIGNED',          'Assigned'
     REMOVED           = 'REMOVED',           'Removed'
 
-class ReturnStatus(models.TextChoices):
-    REQUESTED        = 'REQUESTED',        'Requested'
-    INSPECTION       = 'INSPECTION',       'Inspection'
-    RETURNED         = 'RETURNED',         'Returned'
-    DAMAGED          = 'DAMAGED',          'Damaged'
-    LOST             = 'LOST',             'Lost'
+class ReturnRequestStatus(models.TextChoices):
+    PENDING          = 'PENDING',          'Pending'
+    APPROVED         = 'APPROVED',         'Approved'
+    REJECTED         = 'REJECTED',         'Rejected'
+    
 
 class AssetCategory(models.Model):
     """
@@ -1080,9 +1079,15 @@ class AssetReturnRequest(models.Model):
     assignment = models.ForeignKey(AssetAssignment, on_delete=models.PROTECT, related_name='return_requests')
     reason     = models.TextField()
     condition  = models.TextField(blank=True)
-    status     = models.CharField(max_length=30, choices=ReturnStatus.choices, default=ReturnStatus.REQUESTED)
+    status     = models.CharField(max_length=30, choices=ReturnRequestStatus.choices, default=ReturnRequestStatus.PENDING)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Asset Return Request"
+
+    def get_notification_id(self):
+        return self.pk
 
 
 

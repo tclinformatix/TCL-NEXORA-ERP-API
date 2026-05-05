@@ -19,9 +19,10 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = 'ERP Signatory Approval'
 
-BOQ_BUDGET_VERSION = "boqbudgetversion"
-JOURNAL_ENTRY = 'journalentry'
-ASSET_REQUEST = 'assetrequest'
+BOQ_BUDGET_VERSION   = "boqbudgetversion"
+JOURNAL_ENTRY        = 'journalentry'
+ASSET_REQUEST        = 'assetrequest'
+ASSET_RETURN_REQUEST = 'assetreturnrequest'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -644,6 +645,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_REQUEST:
             from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
             AssetRequestUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            AssetReturnRequestUtils.post_approval_logic(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -663,8 +667,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_REQUEST:
             from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
             AssetRequestUtils.post_rejection_logic(task_object_id)
-
-
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            AssetReturnRequestUtils.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -678,7 +683,10 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_REQUEST:
             from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
             return AssetRequestUtils.get_main_status(task_object_id)
-    
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            return AssetReturnRequestUtils.get_main_status(task_object_id)
+
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):
         
