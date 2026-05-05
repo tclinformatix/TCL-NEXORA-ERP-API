@@ -33,9 +33,9 @@ class AssetAssignmentResponsibleUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
-    def utils(self):
+    def utility_informations(self):
         try:
-            informations = []
+            informations = {}
             company_id = self.request.query_params.get("company_id")
             category_id = self.request.query_params.get("category_id")
 
