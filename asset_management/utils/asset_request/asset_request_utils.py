@@ -39,8 +39,7 @@ class AssetRequestUtils:
 
     # Statuses that count as "active" for duplicate-request blocking.
     _ACTIVE_STATUSES = [
-        AssetRequestStatus.SUBMITTED,
-        AssetRequestStatus.APPROVED,
+        AssetRequestStatus.SUBMITTED
     ]
 
     def __init__(self,request):
