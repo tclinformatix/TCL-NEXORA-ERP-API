@@ -412,6 +412,23 @@ class ERPSignatoryApprovalUtils:
                     can_approve = True
                     can_reject = False
 
+            # If employee is acting via time-limit window (changing own decision),
+            # skip the lower-layer check — they are already authorised by can_be_actioned_by.
+            # Otherwise, if any lower sequence layer is rejected, block both actions.
+            is_time_limit_window_action = (
+                approval_allowed[0] and approval.status in ['Approved', 'Rejected']
+            )
+            if not is_time_limit_window_action:
+                any_lower_rejected = ERPSignatoryApproval.objects.filter(
+                    task_content_type_id=task_content_type_id,
+                    task_object_id=task_object_id,
+                    sequence__lt=approval.sequence,
+                    status='Rejected'
+                ).exists()
+                if any_lower_rejected:
+                    can_approve = False
+                    can_reject = False
+
             # Override logics
             can_override = False
 
