@@ -381,15 +381,18 @@ class ERPSignatoryApprovalUtils:
     # Rejected	F	F	n/a	T	F
     #
     # With Time Limit (allow_time_limit=True)
-    # Status	can_approve	can_reject	has_time_limit	can_override_approve	can_override_reject	Reason
-    # Pending	T	T	T	F	F	Normal flow works
-    # Pending	F	F	T	T	T	Blocked — override both
-    # Approved	F	T	T	F	F	Normal reject available — use it
-    # Approved	F	F	T	F	T	Normal blocked (not original actor / next layer acted) — override window still open
-    # Approved	F	F	F	F	F	Both normal and override windows expired
-    # Rejected	T	F	T	F	F	Normal approve available — use it
-    # Rejected	F	F	T	T	F	Normal blocked — override window still open
-    # Rejected	F	F	F	F	F	Both normal and override windows expired
+    # Updated truth table for with-time-limit:
+
+    # Status	can_approve	can_reject	has_time_limit	can_override_approve	can_override_reject
+    # Pending	T	T	T	F	F
+    # Pending	F	F	T	T	T
+    # Approved	F	T → F	T	F	T
+    # Approved	F	F	T	F	T
+    # Approved	F	F	F	F	F
+    # Rejected	T → F	F	T	T	F
+    # Rejected	F	F	T	T	F
+    # Rejected	F	F	F	F	F
+
 
     @staticmethod
     def can_employee_action(employee_id,approval_pk,task_content_type_id,task_object_id):
@@ -496,17 +499,19 @@ class ERPSignatoryApprovalUtils:
                             can_override_reject = True
                     elif approval.status == 'Approved':
                         if not can_approve and can_reject:
-                            # Normal reject is available — use it; no override needed
+                            # Last signatory within time window — promote to override reject, not normal reject
+                            can_reject = False
                             can_override_approve = False
-                            can_override_reject = False
+                            can_override_reject = True
                         elif not can_approve and not can_reject:
                             # Normal flow blocked — override to reject only if override window is still open
                             can_override_approve = False
                             can_override_reject = has_time_limit
                     else:  # Rejected
                         if can_approve and not can_reject:
-                            # Normal approve is available — use it; no override needed
-                            can_override_approve = False
+                            # Last signatory within time window — promote to override approve, not normal approve
+                            can_approve = False
+                            can_override_approve = True
                             can_override_reject = False
                         elif not can_approve and not can_reject:
                             # Normal flow blocked — override to approve only if override window is still open

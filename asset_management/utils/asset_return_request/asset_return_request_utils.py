@@ -9,11 +9,11 @@ from ...models import (
     AssetAssignment,
     AssetAssignmentStatus,
     AssetStatus,
-    AssetCustodianHistory,
     ReturnRequestStatus,
 )
 from ...serializers.asset_return_request_serializer import (AssetReturnRequestListSerializer,AssetReturnRequestDetailsSerializer,
                                                            AssetReturnRequestCreateSerializer,AssetReturnRequestUpdateSerializer)
+from ...serializers.asset_assignment_serializer import AssetAssignmentListSerializer
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
@@ -41,6 +41,20 @@ class AssetReturnRequestUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+    
+    def utility_information(self):
+        try:
+            pass
+        except Exception:
+            raise
+
+    def _get_assignments(self,company_id):
+        try:
+            employee_id = self.request.user.employee_id
+            assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id)
+            return AssetAssignmentListSerializer(assignment,mny=True).data
+        except Exception:
+            raise
     
     def fetch_list(self):
         try:
