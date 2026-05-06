@@ -10,7 +10,11 @@ from ...models import (
     AssetAssignmentStatus,
     AssetStatus,
     ReturnRequestStatus,
+    AssetCategory,
+    AssetSubCategory
 )
+from ...serializers.asset_sub_category_serializer import AssetSubCategoryListSerializer
+from ...serializers.asset_category_serializer import AssetCategoryListSerializer
 from ...serializers.asset_return_request_serializer import (AssetReturnRequestListSerializer,AssetReturnRequestDetailsSerializer,
                                                            AssetReturnRequestCreateSerializer,AssetReturnRequestUpdateSerializer)
 from ...serializers.asset_assignment_serializer import AssetAssignmentListSerializer
@@ -27,6 +31,7 @@ from system_manager.signatory_layer.models import ERPSignatoryApproval
 from .asset_return_request_approval_service_utils import AssetRequestApprovalService
 from sync_consumer.utils import HRMServiceClient
 from snapshot.models import EmployeeModelSnapshot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +49,17 @@ class AssetReturnRequestUtils:
     
     def utility_information(self):
         try:
-            pass
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
+            category_id = self.request.query_params.get('category_id')
+            
+            if company_id:
+                informations['categories'] = self._get_asset_categories(company_id)
+                if category_id:
+                    informations['sub_categories'] = self._get_asset_sub_categories(company_id,category_id)
+            informations['status'] = dict(ReturnRequestStatus.choices)
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return informations
         except Exception:
             raise
 
@@ -53,6 +68,20 @@ class AssetReturnRequestUtils:
             employee_id = self.request.user.employee_id
             assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id)
             return AssetAssignmentListSerializer(assignment,mny=True).data
+        except Exception:
+            raise
+
+    def _get_asset_categories(self,company_id):
+        try:
+            categories = AssetCategory.objects.filter(company__id=company_id).order_by('-created_at')
+            return AssetCategoryListSerializer(categories,many=True).data
+        except Exception:
+            raise
+    
+    def _get_asset_sub_categories(self,company_id,category_id):
+        try:
+            sub_categories = AssetSubCategory.objects.filter(category__id=category_id,category__company__id=company_id).order_by('-created_at')
+            return AssetSubCategoryListSerializer(sub_categories,many=True).data
         except Exception:
             raise
     
