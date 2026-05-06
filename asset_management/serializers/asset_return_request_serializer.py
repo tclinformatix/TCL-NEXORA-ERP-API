@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from ..models import AssetReturnRequest
-from ..serializers.asset_request.asset_request_serializer import AssetRequestListSerializer,AssetRequestDetailSerializer
+from ..serializers.asset_assignment_serializer import AssetAssignmentDetailsSerializer,AssetAssignmentListSerializer
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 class AssetReturnRequestListSerializer(serializers.ModelSerializer):
     assignment = serializers.SerializerMethodField()
@@ -11,7 +12,7 @@ class AssetReturnRequestListSerializer(serializers.ModelSerializer):
         fields = ['pk','assignment','reason','condition','status']
 
     def get_assignment(self,obj):
-        return AssetRequestListSerializer(obj.assignment).data
+        return AssetAssignmentListSerializer(obj.assignment).data
     
     def get_status(self,obj):
         return obj.get_status_display()
@@ -19,17 +20,22 @@ class AssetReturnRequestListSerializer(serializers.ModelSerializer):
 class AssetReturnRequestDetailsSerializer(serializers.ModelSerializer):
     assignment = serializers.SerializerMethodField()
     status = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetReturnRequest
-        fields = ['pk','assignment','reason','condition','status','created_at',
+        fields = ['pk','assignment','reason','condition','status','signatory_details','created_at',
                   'updated_at']
         
     def get_assignment(self,obj):
-        return AssetRequestDetailSerializer(obj.assignment).data
+        return AssetAssignmentDetailsSerializer(obj.assignment).data
     
     def get_status(self,obj):
         return obj.get_status_display()
+    
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
     
 class AssetReturnRequestCreateSerializer(serializers.ModelSerializer):
 
