@@ -56,7 +56,25 @@ class AssetReturnRequestUtils:
             
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
-            qs = AssetReturnRequest.objects.filter(assignment__asset__company__id=company_id).order_by('-created_at')
+            if self.request.user.is_superuser:
+                qs = AssetReturnRequest.objects.filter(assignment__asset__company__id=company_id).order_by('-created_at')
+            else:
+                employee_id = self.request.user.employee_id
+                content_type = ContentType.objects.get_for_model(AssetReturnRequest)
+                signatory_request_ids = list(
+                    ERPSignatoryApproval.objects.filter(
+                        task_content_type=content_type,
+                        approver_employee_id=employee_id
+                    ).values_list('task_object_id', flat=True).distinct()
+                )
+
+                qs = AssetReturnRequest.objects.filter(
+                    assignment__asset__company__id=company_id
+                ).filter(
+                    Q(assignment__operator__employee_id=employee_id) |
+                    Q(pk__in=signatory_request_ids)
+                ).distinct().order_by('-created_at')
+
 
             if assignment_id:
                 qs = qs.filter(assignment__id=assignment_id)
@@ -84,6 +102,16 @@ class AssetReturnRequestUtils:
         except Exception:
             raise
 
+    def get_asset_return_request(self,pk):
+        try:
+            try:
+                instance = SystemManager.validate_user_access(AssetReturnRequest,pk,self.user_companies,{"assignment__asset__company__in":self.user_companies})
+            except AssetReturnRequest.DoesNotExist:
+                raise ValidationError(f"Asset Return Request with id {pk} not found.")
+            return AssetReturnRequestDetailsSerializer(instance,context= {'request':self.request}).data
+        except Exception:
+            raise
+
     @transaction.atomic
     def create_request(self):
         try:
@@ -95,6 +123,13 @@ class AssetReturnRequestUtils:
             ).get(id=assignment_id)
             SystemManager._check_user_company_permission(self.user_companies, assignment.asset.company.pk)
 
+            if not self.request.user.is_superuser:
+                employee_id = self.request.user.employee_id
+                if assignment.operator.employee_id != employee_id:
+                    raise ValidationError("You did not request for this asset previously.")
+            else:
+                raise ValidationError("Admin cannot create request")
+
             if assignment.status != AssetAssignmentStatus.ASSIGNED:
                 raise ValidationError("Can only create a return request for an active (Assigned) assignment.")
 
@@ -103,16 +138,17 @@ class AssetReturnRequestUtils:
             instance = serializer.save()
 
             # TODO: resolve actual line managers from HRM
-            line_managers = [EmployeeModelSnapshot.objects.get(employee_id="TCL10095")]
+            line_managers = None # [EmployeeModelSnapshot.objects.get(employee_id="TCL10095")]
             AssetRequestApprovalService.build_approvals(instance, line_managers=line_managers)
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
             logger.info(f"AssetReturnRequest with pk '{instance.pk}' created for company {assignment.asset.company.pk}")
-            return AssetReturnRequestDetailsSerializer(instance).data
+            return AssetReturnRequestDetailsSerializer(instance,context= {'request':self.request}).data
 
         except Exception:
             raise
-
+    
+    @transaction.atomic
     def update_request(self, pk):
         try:
             try:
@@ -121,6 +157,13 @@ class AssetReturnRequestUtils:
                 raise ValidationError(f"Asset Return Request with id {pk} not found.")
 
             SystemManager._check_user_company_permission(self.user_companies, instance.assignment.asset.company.pk)
+
+            if not self.request.user.is_superuser:
+                employee_id = self.request.user.employee_id
+                if instance.assignment.operator.employee_id != employee_id:
+                    raise ValidationError("You did not request for this asset previously.")
+            else:
+                raise ValidationError("Admin cannot update request")
 
             content_type = ContentType.objects.get_for_model(AssetReturnRequest)
             has_actioned = ERPSignatoryApproval.objects.filter(
@@ -134,21 +177,22 @@ class AssetReturnRequestUtils:
                 )
 
             data = self.request.data.copy()
-            old_data   = AssetReturnRequestDetailsSerializer(instance).data
+            old_data   = AssetReturnRequestDetailsSerializer(instance,context= {'request':self.request}).data
             serializer = AssetReturnRequestUpdateSerializer(instance, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
             updated = serializer.save()
 
             changes = self.audit_logger._get_changes(
-                old_data=old_data, new_data=AssetReturnRequestDetailsSerializer(updated).data
+                old_data=old_data, new_data=AssetReturnRequestDetailsSerializer(updated,context= {'request':self.request}).data
             )
             self.audit_logger.log_action(request=self.request, action="UPDATE", instance=updated, changes=changes)
             logger.info(f"AssetReturnRequest with pk: {pk} updated.")
-            return AssetReturnRequestDetailsSerializer(updated).data
+            return AssetReturnRequestDetailsSerializer(updated,context= {'request':self.request}).data
 
         except Exception:
             raise
-
+    
+    @transaction.atomic
     def delete_request(self,pk):
         try:
             try:
@@ -187,12 +231,12 @@ class AssetReturnRequestUtils:
 
         asset = assignment.asset
         asset.status    = AssetStatus.IDLE
-        asset.custodian = None
-        asset.save(update_fields=['status', 'custodian', 'updated_at'])
+        # asset.custodian = None
+        asset.save(update_fields=['status','updated_at'])
 
-        AssetCustodianHistory.objects.filter(
-            asset=asset, assigned_to__isnull=True
-        ).update(assigned_to=timezone.now().date())
+        # AssetCustodianHistory.objects.filter(
+        #     asset=asset, assigned_to__isnull=True
+        # ).update(assigned_to=timezone.now().date())
 
         AssetReturnRequestUtils._notify_requester(
             return_request,
