@@ -8,9 +8,10 @@ from sync_consumer.utils import HRMServiceClient
 from django.db import transaction
 
 NOTIFICATION_APPROVAL_LINK_DICT = {
-    'Voucher': 'accounting/voucher-details/{id}/',
-    'BOQ Budget Version': 'project-management/budget-management/budget-items/{id}?company_id={company_id}',
-    'Asset Request': 'asset-management/asset-request/{id}/',
+    'Voucher':              'accounting/voucher-details/{id}/',
+    'BOQ Budget Version':   'project-management/budget-management/budget-items/{id}?company_id={company_id}',
+    'Asset Request':        'asset-management/asset-request/{id}/',
+    'Asset Return Request': 'asset-management/asset-return-request/{id}/',
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -215,7 +216,7 @@ class ERPSignatoryApproval(models.Model):
             ).first()
         except:
             return None
-
+        
     def can_be_actioned_by(self, employee,allow_time=True):
         from django.utils import timezone
         engine = self._get_engine()

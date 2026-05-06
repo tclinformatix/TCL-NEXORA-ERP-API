@@ -19,9 +19,10 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = 'ERP Signatory Approval'
 
-BOQ_BUDGET_VERSION = "boqbudgetversion"
-JOURNAL_ENTRY = 'journalentry'
-ASSET_REQUEST = 'assetrequest'
+BOQ_BUDGET_VERSION   = "boqbudgetversion"
+JOURNAL_ENTRY        = 'journalentry'
+ASSET_REQUEST        = 'assetrequest'
+ASSET_RETURN_REQUEST = 'assetreturnrequest'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -372,16 +373,136 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
     
+    # Without Time Limit (allow_time_limit=False)
+    # Status	can_approve	can_reject	has_time_limit	can_override_approve	can_override_reject
+    # Pending	T	T	T (always)	F	F
+    # Pending	F	F	T (always)	T	T
+    # Approved	F	F	n/a	F	T
+    # Rejected	F	F	n/a	T	F
+    #
+    # With Time Limit (allow_time_limit=True)
+    # Status	can_approve	can_reject	has_time_limit	can_override_approve	can_override_reject	Reason
+    # Pending	T	T	T	F	F	Normal flow works
+    # Pending	F	F	T	T	T	Blocked — override both
+    # Approved	F	T	T	F	F	Normal reject available — use it
+    # Approved	F	F	T	F	T	Normal blocked (not original actor / next layer acted) — override window still open
+    # Approved	F	F	F	F	F	Both normal and override windows expired
+    # Rejected	T	F	T	F	F	Normal approve available — use it
+    # Rejected	F	F	T	T	F	Normal blocked — override window still open
+    # Rejected	F	F	F	F	F	Both normal and override windows expired
+
     @staticmethod
-    def can_employee_action(employee_id,approval_pk):
+    def can_employee_action(employee_id,approval_pk,task_content_type_id,task_object_id):
         """Check if current employee can action an approval"""
         try:
             employee = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
             approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
             approval_allowed = approval.can_be_actioned_by(employee)
+            
+            can_approve = False
+            can_reject = False
+            if approval_allowed[0]:
+                if approval.status == 'Pending':
+                    can_approve = True
+                    can_reject = True
+                elif approval.status == 'Approved':
+                    can_approve = False
+                    can_reject = True
+                else:
+                    can_approve = True
+                    can_reject = False
+
+            # Override logics
+            can_override = False
+
+            erp_signtory_approval = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id
+            ).order_by('-sequence').first()
+
+            last_sequence_number = erp_signtory_approval.sequence if erp_signtory_approval else None
+
+            last_approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id,
+                sequence = last_sequence_number
+            )
+
+            if not last_approvals:
+                can_override = False
+
+            can_override = last_approvals.filter(
+                pk=approval_pk,
+                role_approvers__employee_id=employee.employee_id
+            ).exists()
+
+            try:
+                ERPSignatoryApproval.check_override_approve_time(last_approvals.first(),last_approvals.first()._get_engine())
+                has_time_limit = True
+            except ValidationError:
+                has_time_limit = False
+
+            engine = last_approvals.first()._get_engine()
+
+            can_override_approve = False
+            can_override_reject = False
+            if can_override: # meets last signatory
+                if not engine.allow_time_limit:
+                    if approval.status == 'Pending':
+                        if can_approve and can_reject:
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = True
+                    elif approval.status == 'Approved':
+                        if not can_approve and can_reject:
+                            can_override_approve = False
+                            can_override_reject = True
+                        elif not can_approve and not can_reject:
+                            can_override_approve = False
+                            can_override_reject = True
+                    else:  # Rejected
+                        if can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = False
+                else:
+                    if approval.status == 'Pending':
+                        if can_approve and can_reject:
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = True
+                    elif approval.status == 'Approved':
+                        if not can_approve and can_reject:
+                            # Normal reject is available — use it; no override needed
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            # Normal flow blocked — override to reject only if override window is still open
+                            can_override_approve = False
+                            can_override_reject = has_time_limit
+                    else:  # Rejected
+                        if can_approve and not can_reject:
+                            # Normal approve is available — use it; no override needed
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            # Normal flow blocked — override to approve only if override window is still open
+                            can_override_approve = has_time_limit
+                            can_override_reject = False
+
             return {
                 'can_action': approval_allowed[0],
-                'message':approval_allowed[1]
+                'can_approve': can_approve,
+                'can_reject': can_reject,
+                'can_override_approve': can_override_approve,
+                'can_override_reject': can_override_reject,
+                'message': approval_allowed[1]
             }
         except ERPSignatoryApproval.DoesNotExist:
             raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
@@ -583,6 +704,7 @@ class ERPSignatoryApprovalUtils:
                 sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
             
             for approval in approvals:
+                approval_data = ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk,approval.task_content_type.id,approval.task_object_id)
                 approver = approval.role_approvers.first()
                 layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
                     sequence_approvals_map[approval.sequence]
@@ -593,8 +715,10 @@ class ERPSignatoryApprovalUtils:
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
-                    'can_approve': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk),
-                    'can_override': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_override(employee_id,approval.task_content_type.id,approval.task_object_id,approval.pk),
+                    'can_approve': True if is_superuser else approval_data['can_approve'],
+                    'can_reject':True if is_superuser else approval_data['can_reject'],
+                    'can_override_approve':True if is_superuser else approval_data['can_override_approve'],
+                    'can_override_reject':True if is_superuser else approval_data['can_override_reject'],
                     'sequence_approver_informtion':
                     {
                         'id':approver.employee_id if approver else approval.approver_employee_id,
@@ -644,6 +768,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_REQUEST:
             from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
             AssetRequestUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            AssetReturnRequestUtils.post_approval_logic(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -663,8 +790,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_REQUEST:
             from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
             AssetRequestUtils.post_rejection_logic(task_object_id)
-
-
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            AssetReturnRequestUtils.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -678,7 +806,10 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_REQUEST:
             from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
             return AssetRequestUtils.get_main_status(task_object_id)
-    
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            return AssetReturnRequestUtils.get_main_status(task_object_id)
+
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):
         

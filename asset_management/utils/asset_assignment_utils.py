@@ -63,7 +63,7 @@ class AssetAssignmentUtils:
     def _get_assets(self,company_id):
         try:
             data = []
-            assets = Asset.objects.filter(company__id=company_id).order_by('-created_at')
+            assets = Asset.objects.filter(company__id=company_id,status__in=[AssetStatus.ACTIVE,AssetStatus.IDLE]).order_by('-created_at')
             for item in assets:
                 data.append({
                     'asset_pk':item.pk,

@@ -2,11 +2,15 @@ import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
 from audit.mixins import AuditLogMixin
 from ...models import (
     AssetReturnRequest,
     AssetAssignment,
-    ReturnStatus
+    AssetAssignmentStatus,
+    AssetStatus,
+    AssetCustodianHistory,
+    ReturnRequestStatus,
 )
 from ...serializers.asset_return_request_serializer import (AssetReturnRequestListSerializer,AssetReturnRequestDetailsSerializer,
                                                            AssetReturnRequestCreateSerializer,AssetReturnRequestUpdateSerializer)
@@ -17,7 +21,12 @@ from django.utils.dateparse import parse_date
 from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
-from django.db import DatabaseError 
+from django.db import DatabaseError
+from django.contrib.contenttypes.models import ContentType
+from system_manager.signatory_layer.models import ERPSignatoryApproval
+from .asset_return_request_approval_service_utils import AssetRequestApprovalService
+from sync_consumer.utils import HRMServiceClient
+from snapshot.models import EmployeeModelSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -75,35 +84,56 @@ class AssetReturnRequestUtils:
         except Exception:
             raise
 
+    @transaction.atomic
     def create_request(self):
         try:
             data = self.request.data.copy()
 
             assignment_id = data['assignment']
-            assignment = AssetAssignment.objects.select_related('asset__company').get(id=assignment_id)
-            SystemManager._check_user_company_permission(self.user_companies,assignment.asset.company.pk)
+            assignment = AssetAssignment.objects.select_related(
+                'asset__company', 'request__sub_category'
+            ).get(id=assignment_id)
+            SystemManager._check_user_company_permission(self.user_companies, assignment.asset.company.pk)
+
+            if assignment.status != AssetAssignmentStatus.ASSIGNED:
+                raise ValidationError("Can only create a return request for an active (Assigned) assignment.")
 
             serializer = AssetReturnRequestCreateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
 
+            # TODO: resolve actual line managers from HRM
+            line_managers = [EmployeeModelSnapshot.objects.get(employee_id="TCL10095")]
+            AssetRequestApprovalService.build_approvals(instance, line_managers=line_managers)
+
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
-            logger.info(f"AssetReturnRequest with pk'{instance.pk}' created for company {assignment.asset.company.pk}")
+            logger.info(f"AssetReturnRequest with pk '{instance.pk}' created for company {assignment.asset.company.pk}")
             return AssetReturnRequestDetailsSerializer(instance).data
-        
+
         except Exception:
             raise
 
-    def update_request(self,pk):
+    def update_request(self, pk):
         try:
             try:
                 instance = AssetReturnRequest.objects.select_related('assignment__asset__company').get(id=pk)
             except AssetReturnRequest.DoesNotExist:
                 raise ValidationError(f"Asset Return Request with id {pk} not found.")
-            
+
+            SystemManager._check_user_company_permission(self.user_companies, instance.assignment.asset.company.pk)
+
+            content_type = ContentType.objects.get_for_model(AssetReturnRequest)
+            has_actioned = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(instance.pk),
+                status__in=['Approved', 'Rejected'],
+            ).exists()
+            if has_actioned:
+                raise ValidationError(
+                    "This request cannot be edited — one or more signatories have already approved or rejected it."
+                )
+
             data = self.request.data.copy()
-            SystemManager._check_user_company_permission(self.user_companies,instance.assignment.asset.company.pk)
-            
             old_data   = AssetReturnRequestDetailsSerializer(instance).data
             serializer = AssetReturnRequestUpdateSerializer(instance, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
@@ -115,7 +145,7 @@ class AssetReturnRequestUtils:
             self.audit_logger.log_action(request=self.request, action="UPDATE", instance=updated, changes=changes)
             logger.info(f"AssetReturnRequest with pk: {pk} updated.")
             return AssetReturnRequestDetailsSerializer(updated).data
-            
+
         except Exception:
             raise
 
@@ -128,14 +158,79 @@ class AssetReturnRequestUtils:
             
             SystemManager._check_user_company_permission(self.user_companies,instance.assignment.asset.company.pk)
 
-            if instance.status not in [ReturnStatus.REQUESTED]:
+            if instance.status not in [ReturnRequestStatus.PENDING]:
                 raise ValidationError(f"Request status cannot be delete now. Current status: {instance.get_status_display()}")
             
             instance.delete()
         except Exception:
             raise
 
-    def get_asset_return_request_history(self,pk):
+    @staticmethod
+    def get_main_status(task_object_id):
+        instance = AssetReturnRequest.objects.get(pk=task_object_id)
+        return instance.status.lower()
+
+    @transaction.atomic
+    @staticmethod
+    def post_approval_logic(task_object_id):
+        return_request = AssetReturnRequest.objects.select_related(
+            'assignment__asset', 'assignment__request__sub_category'
+        ).get(pk=task_object_id)
+
+        return_request.status = ReturnRequestStatus.APPROVED
+        return_request.save(update_fields=['status', 'updated_at'])
+
+        assignment = return_request.assignment
+        assignment.status      = AssetAssignmentStatus.REMOVED
+        assignment.assigned_to = timezone.now().date()
+        assignment.save(update_fields=['status', 'assigned_to', 'updated_at'])
+
+        asset = assignment.asset
+        asset.status    = AssetStatus.IDLE
+        asset.custodian = None
+        asset.save(update_fields=['status', 'custodian', 'updated_at'])
+
+        AssetCustodianHistory.objects.filter(
+            asset=asset, assigned_to__isnull=True
+        ).update(assigned_to=timezone.now().date())
+
+        AssetReturnRequestUtils._notify_requester(
+            return_request,
+            "Asset Return Request Approved",
+            f"Your return request for asset {asset.name} ({asset.asset_code}) has been approved.",
+        )
+
+    @transaction.atomic
+    @staticmethod
+    def post_rejection_logic(task_object_id):
+        return_request = AssetReturnRequest.objects.select_related(
+            'assignment__asset'
+        ).get(pk=task_object_id)
+
+        return_request.status = ReturnRequestStatus.REJECTED
+        return_request.save(update_fields=['status', 'updated_at'])
+
+        AssetReturnRequestUtils._notify_requester(
+            return_request,
+            "Asset Return Request Rejected",
+            f"Your return request for asset {return_request.assignment.asset.name} "
+            f"({return_request.assignment.asset.asset_code}) has been rejected.",
+        )
+
+    @staticmethod
+    def _notify_requester(return_request: AssetReturnRequest, title: str, description: str):
+        requester = return_request.assignment.request.requester if return_request.assignment.request else None
+        if not requester:
+            return
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': requester.employee_id,
+            'company_id':  requester.company_reference_id,
+            'link':        f"asset-management/asset-return-request/{return_request.pk}/",
+            'title':       title,
+            'description': description,
+        })
+
+    def get_asset_return_request_history(self, pk):
         try:
             asset_return_request = SystemManager.validate_user_access(AssetReturnRequest,pk,self.user_companies)
             history_queryset = CRUDLog.objects.for_object(asset_return_request).order_by('-timestamp')
