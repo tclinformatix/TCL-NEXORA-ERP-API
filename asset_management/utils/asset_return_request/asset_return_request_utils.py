@@ -130,7 +130,7 @@ class AssetReturnRequestUtils:
             if search:
                 qs = qs.filter(
                     Q(assignment__asset__name__icontains=search)|
-                    Q(assignment__asset__code__icontains=search)|
+                    Q(assignment__asset__asset_code__icontains=search)|
                     Q(assignment__asset__category__name__icontains=search)|
                     Q(assignment__asset__sub_category__icontains=search)|
                     Q(status__icontains=search)
