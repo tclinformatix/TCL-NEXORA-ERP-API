@@ -30,7 +30,6 @@ from django.contrib.contenttypes.models import ContentType
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 from .asset_return_request_approval_service_utils import AssetRequestApprovalService
 from sync_consumer.utils import HRMServiceClient
-from snapshot.models import EmployeeModelSnapshot
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 logger = logging.getLogger(__name__)
@@ -55,6 +54,7 @@ class AssetReturnRequestUtils:
             
             if company_id:
                 informations['categories'] = self._get_asset_categories(company_id)
+                informations['assignments'] = self._get_assignments(company_id)
                 if category_id:
                     informations['sub_categories'] = self._get_asset_sub_categories(company_id,category_id)
             informations['status'] = dict(ReturnRequestStatus.choices)
@@ -67,7 +67,7 @@ class AssetReturnRequestUtils:
         try:
             employee_id = self.request.user.employee_id
             assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id)
-            return AssetAssignmentListSerializer(assignment,mny=True).data
+            return AssetAssignmentListSerializer(assignment,many=True).data
         except Exception:
             raise
 
@@ -130,9 +130,9 @@ class AssetReturnRequestUtils:
             if search:
                 qs = qs.filter(
                     Q(assignment__asset__name__icontains=search)|
-                    Q(assignment__asset__code__icontains=search)|
+                    Q(assignment__asset__asset_code__icontains=search)|
                     Q(assignment__asset__category__name__icontains=search)|
-                    Q(assignment__asset__sub_category__icontains=search)|
+                    Q(assignment__asset__sub_category__name__icontains=search)|
                     Q(status__icontains=search)
                 )
 
