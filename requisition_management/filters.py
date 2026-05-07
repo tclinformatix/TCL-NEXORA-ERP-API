@@ -1,8 +1,9 @@
 from django.db.models import Q, FloatField, Value
 from django.db.models.functions import Greatest, Coalesce
 from django.contrib.postgres.search import TrigramWordSimilarity
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time
 from django.utils import timezone
+from django.utils.timezone import make_aware
 
 import logging
 
@@ -89,17 +90,26 @@ class RequisitionFilter:
                 self._apply_fuzzy_search(search_term)
         
         # Date range filters for created_at
+        # Use explicit timezone-aware datetime ranges instead of __date lookup.
+        # The __date lookup requires PostgreSQL timezone data for TIME_ZONE
+        # conversion (Asia/Dhaka), which can silently return empty results if
+        # that data is unavailable. make_aware() uses Django's TIME_ZONE setting
+        # to produce correct UTC-equivalent boundaries.
         if self.params.get('date_from'):
             try:
-                date_from = datetime.strptime(self.params['date_from'], '%Y-%m-%d')
-                self.queryset = self.queryset.filter(created_at__date__gte=date_from.date())
+                date_from = datetime.strptime(self.params['date_from'], '%Y-%m-%d').date()
+                self.queryset = self.queryset.filter(
+                    created_at__gte=make_aware(datetime.combine(date_from, time.min))
+                )
             except ValueError:
                 logger.warning(f"Invalid date_from format: {self.params['date_from']}")
-        
+
         if self.params.get('date_to'):
             try:
-                date_to = datetime.strptime(self.params['date_to'], '%Y-%m-%d')
-                self.queryset = self.queryset.filter(created_at__date__lte=date_to.date())
+                date_to = datetime.strptime(self.params['date_to'], '%Y-%m-%d').date()
+                self.queryset = self.queryset.filter(
+                    created_at__lte=make_aware(datetime.combine(date_to, time.max))
+                )
             except ValueError:
                 logger.warning(f"Invalid date_to format: {self.params['date_to']}")
         

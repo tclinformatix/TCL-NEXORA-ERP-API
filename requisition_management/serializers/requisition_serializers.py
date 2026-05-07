@@ -6,6 +6,7 @@ class RequisitionListSerializer(serializers.ModelSerializer):
     
     project_code = serializers.CharField(source='project.project_code', read_only=True)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
+    project_short_name=serializers.CharField(source='project.short_name',read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True, allow_null=True)
     from_store_name = serializers.CharField(source='from_store.name', read_only=True)
     to_store_name = serializers.CharField(source='to_store.name', read_only=True)
@@ -19,7 +20,7 @@ class RequisitionListSerializer(serializers.ModelSerializer):
         model = Requisition
         fields = [
             'id', 'requisition_no', 
-            'project', 'project_code', 'project_name',
+            'project', 'project_code', 'project_name','project_short_name',
             'cost_center', 'cost_center_name',
             'from_store', 'from_store_name',
             'to_store', 'to_store_name',

@@ -108,7 +108,6 @@ class RequisitionUtils:
                     queryset = queryset.order_by('-created_at', '-requisition_no')
             else:
                 queryset = queryset.order_by('-created_at', '-requisition_no')
-            
             return queryset
             
         except Exception as e:
