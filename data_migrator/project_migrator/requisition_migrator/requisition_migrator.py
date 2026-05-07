@@ -282,6 +282,7 @@ class RequisitionMigrator:
 
             approval = header.get('ApprovalStatus', 0)
             req_status = _APPROVAL_STATUS_MAP.get(approval, 'SUBMITTED')
+            created_at=header.get('CreatedDate')
             submitted_at = header.get('RequisitionDate') if req_status != 'DRAFT' else None
 
             req = Requisition(
@@ -294,6 +295,7 @@ class RequisitionMigrator:
                 description=(header.get('Description') or '')[:500] or None,
                 remarks=None,
                 requested_by=requested_by,
+                created_at=created_at,
                 created_by=created_by_emp,
                 last_updated_by=last_updated_by,
                 requisition_status=req_status,
@@ -304,6 +306,7 @@ class RequisitionMigrator:
                 total_amount=Decimal('0.0000'),
             )
             req.save()
+            Requisition.objects.filter(pk=req.pk).update(created_at=created_at)
 
             self.mapper.add_requisition(req_id, str(req.pk))
             self.stats['req_migrated'] += 1
