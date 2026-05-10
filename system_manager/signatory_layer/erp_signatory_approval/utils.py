@@ -475,8 +475,8 @@ class ERPSignatoryApprovalUtils:
                             can_override_approve = True
                             can_override_reject = True
                         elif not can_approve and not can_reject:
-                            # Direction is determined by what lower layers did
-                            can_override_approve = any_lower_rejected
+                            # override_approve always available; override_reject only if nothing below rejected
+                            can_override_approve = True
                             can_override_reject = not any_lower_rejected
                     elif approval.status == 'Approved':
                         if not can_approve and can_reject:
@@ -499,8 +499,8 @@ class ERPSignatoryApprovalUtils:
                             can_override_approve = True
                             can_override_reject = True
                         elif not can_approve and not can_reject:
-                            # Direction is determined by what lower layers did
-                            can_override_approve = any_lower_rejected
+                            # override_approve always available; override_reject only if nothing below rejected
+                            can_override_approve = True
                             can_override_reject = not any_lower_rejected
                     elif approval.status == 'Approved':
                         if not can_approve and can_reject:
