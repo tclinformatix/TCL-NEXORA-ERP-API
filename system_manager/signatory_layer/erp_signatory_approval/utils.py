@@ -471,8 +471,9 @@ class ERPSignatoryApprovalUtils:
                 if not engine.allow_time_limit:
                     if approval.status == 'Pending':
                         if can_approve and can_reject:
-                            can_override_approve = False
-                            can_override_reject = False
+                            # Last layer can always override in either direction when lower layers all passed
+                            can_override_approve = True
+                            can_override_reject = True
                         elif not can_approve and not can_reject:
                             # Direction is determined by what lower layers did
                             can_override_approve = any_lower_rejected
@@ -494,8 +495,9 @@ class ERPSignatoryApprovalUtils:
                 else:
                     if approval.status == 'Pending':
                         if can_approve and can_reject:
-                            can_override_approve = False
-                            can_override_reject = False
+                            # Last layer can always override in either direction when lower layers all passed
+                            can_override_approve = True
+                            can_override_reject = True
                         elif not can_approve and not can_reject:
                             # Direction is determined by what lower layers did
                             can_override_approve = any_lower_rejected
