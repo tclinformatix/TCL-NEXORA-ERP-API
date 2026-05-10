@@ -374,24 +374,24 @@ class ERPSignatoryApprovalUtils:
             raise
     
     # Without Time Limit (allow_time_limit=False)
-    # Status	can_approve	can_reject	has_time_limit	can_override_approve	can_override_reject
-    # Pending	T	T	T (always)	F	F
-    # Pending	F	F	T (always)	T	T
+    # Status	can_approve	can_reject	lower_rejected	can_override_approve	can_override_reject
+    # Pending	T	T	-	F	F
+    # Pending	F	F	T	T	F
+    # Pending	F	F	F	F	T
     # Approved	F	F	n/a	F	T
     # Rejected	F	F	n/a	T	F
     #
     # With Time Limit (allow_time_limit=True)
-    # Updated truth table for with-time-limit:
-
-    # Status	can_approve	can_reject	has_time_limit	can_override_approve	can_override_reject
-    # Pending	T	T	T	F	F
-    # Pending	F	F	T	T	T
-    # Approved	F	T → F	T	F	T
-    # Approved	F	F	T	F	T
-    # Approved	F	F	F	F	F
-    # Rejected	T → F	F	T	T	F
-    # Rejected	F	F	T	T	F
-    # Rejected	F	F	F	F	F
+    # Status	can_approve	can_reject	has_time_limit	lower_rejected	can_override_approve	can_override_reject
+    # Pending	T	T	T	-	F	F
+    # Pending	F	F	T	T	T	F
+    # Pending	F	F	T	F	F	T
+    # Approved	F	T → F	T	-	F	T
+    # Approved	F	F	T	-	F	T
+    # Approved	F	F	F	-	F	F
+    # Rejected	T → F	F	T	-	T	F
+    # Rejected	F	F	T	-	T	F
+    # Rejected	F	F	F	-	F	F
 
 
     @staticmethod
@@ -415,6 +415,13 @@ class ERPSignatoryApprovalUtils:
                     can_approve = True
                     can_reject = False
 
+            any_lower_rejected = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id,
+                sequence__lt=approval.sequence,
+                status='Rejected'
+            ).exists()
+
             # If employee is acting via time-limit window (changing own decision),
             # skip the lower-layer check — they are already authorised by can_be_actioned_by.
             # Otherwise, if any lower sequence layer is rejected, block both actions.
@@ -422,12 +429,6 @@ class ERPSignatoryApprovalUtils:
                 approval_allowed[0] and approval.status in ['Approved', 'Rejected']
             )
             if not is_time_limit_window_action:
-                any_lower_rejected = ERPSignatoryApproval.objects.filter(
-                    task_content_type_id=task_content_type_id,
-                    task_object_id=task_object_id,
-                    sequence__lt=approval.sequence,
-                    status='Rejected'
-                ).exists()
                 if any_lower_rejected:
                     can_approve = False
                     can_reject = False
@@ -473,8 +474,9 @@ class ERPSignatoryApprovalUtils:
                             can_override_approve = False
                             can_override_reject = False
                         elif not can_approve and not can_reject:
-                            can_override_approve = True
-                            can_override_reject = True
+                            # Direction is determined by what lower layers did
+                            can_override_approve = any_lower_rejected
+                            can_override_reject = not any_lower_rejected
                     elif approval.status == 'Approved':
                         if not can_approve and can_reject:
                             can_override_approve = False
@@ -495,8 +497,9 @@ class ERPSignatoryApprovalUtils:
                             can_override_approve = False
                             can_override_reject = False
                         elif not can_approve and not can_reject:
-                            can_override_approve = True
-                            can_override_reject = True
+                            # Direction is determined by what lower layers did
+                            can_override_approve = any_lower_rejected
+                            can_override_reject = not any_lower_rejected
                     elif approval.status == 'Approved':
                         if not can_approve and can_reject:
                             # Last signatory within time window — promote to override reject, not normal reject
