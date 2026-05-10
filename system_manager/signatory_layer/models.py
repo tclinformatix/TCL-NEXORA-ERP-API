@@ -882,25 +882,34 @@ class ERPSignatoryApproval(models.Model):
             )['max_round'] or 1
             new_round = current_round + 1
 
-            snapshot = list(current_approvals.prefetch_related('role_approvers'))
+            # Capture M2M data via direct DB queries before any modification
+            approval_snapshots = [
+                (approval, list(approval.role_approvers.all()))
+                for approval in current_approvals
+            ]
+
             current_approvals.update(is_current_round=False)
 
-            for approval in snapshot:
-                role_approvers = list(approval.role_approvers.all())
-                approval.pk = None
-                approval.submission_round = new_round
-                approval.is_current_round = True
-                approval.status = 'Pending'
-                approval.comments = ''
-                approval.meta_data = {}
-                approval.action_by = None
-                approval.action_by_employee_id = None
-                approval.action_by_name = None
-                approval.action_by_department = None
-                approval.action_by_designation = None
-                approval.action_at = None
-                approval.save()
-                approval.role_approvers.set(role_approvers)
+            for old, role_approvers in approval_snapshots:
+                new_approval = ERPSignatoryApproval(
+                    task_content_type=old.task_content_type,
+                    task_object_id=old.task_object_id,
+                    layer=old.layer,
+                    role_type=old.role_type,
+                    sequence=old.sequence,
+                    approver_employee_id=old.approver_employee_id,
+                    approver_name=old.approver_name,
+                    approver_company=old.approver_company,
+                    approver_department=old.approver_department,
+                    approver_designation=old.approver_designation,
+                    status='Pending',
+                    comments='',
+                    meta_data={},
+                    submission_round=new_round,
+                    is_current_round=True,
+                )
+                new_approval.save()
+                new_approval.role_approvers.set(role_approvers)
 
             return True, "New approval round created."
         except ContentType.DoesNotExist:
