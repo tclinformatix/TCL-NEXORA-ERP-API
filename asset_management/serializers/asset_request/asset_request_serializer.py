@@ -44,6 +44,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     sub_category = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -53,7 +54,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_type_display',
             'duration_months', 'status', 'status_display',
-            'signatory_details','can_resubmit',
+            'signatory_details', 'signatory_history', 'can_resubmit',
             'created_at', 'updated_at',
         ]
 
@@ -90,6 +91,10 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     def get_signatory_details(self,obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class AssetRequestCreateSerializer(serializers.ModelSerializer):

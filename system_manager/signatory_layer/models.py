@@ -162,6 +162,11 @@ class ERPSignatoryLayer(models.Model):
         ).first()
 
 
+class CurrentRoundManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(is_current_round=True)
+
+
 class ERPSignatoryApproval(models.Model):
     APPROVAL_STATUS_CHOICES = [
         ('Pending', 'Pending'),
@@ -196,15 +201,20 @@ class ERPSignatoryApproval(models.Model):
     action_at = models.DateTimeField(null=True, blank=True)
     meta_data = models.JSONField(default=dict)
 
+    submission_round = models.PositiveIntegerField(default=1)
+    is_current_round = models.BooleanField(default=True, db_index=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = CurrentRoundManager()
+    all_objects = models.Manager()
 
     class Meta:
         ordering = ['sequence']
         indexes = [
-            models.Index(
-                fields=['task_content_type']
-            ),
+            models.Index(fields=['task_content_type']),
+            models.Index(fields=['task_content_type', 'task_object_id', 'is_current_round']),
         ]
 
     def _get_engine(self):
@@ -860,28 +870,43 @@ class ERPSignatoryApproval(models.Model):
     def reset_all_approvals(task):
         try:
             content_type = ContentType.objects.get_for_model(task)
-            approvals = ERPSignatoryApproval.objects.filter(
+            current_approvals = ERPSignatoryApproval.objects.filter(
                 task_content_type=content_type,
                 task_object_id=str(task.pk)
             )
-            if not approvals.exists():
+            if not current_approvals.exists():
                 return False, "No approvals found to reset."
-            approvals.update(
-                status='Pending',
-                comments='',
-                meta_data={},
-                action_by=None,
-                action_by_employee_id=None,
-                action_by_name=None,
-                action_by_department=None,
-                action_by_designation=None,
-                action_at=None,
-            )
-            return True, "All approvals reset."
+
+            current_round = current_approvals.aggregate(
+                max_round=models.Max('submission_round')
+            )['max_round'] or 1
+            new_round = current_round + 1
+
+            snapshot = list(current_approvals.prefetch_related('role_approvers'))
+            current_approvals.update(is_current_round=False)
+
+            for approval in snapshot:
+                role_approvers = list(approval.role_approvers.all())
+                approval.pk = None
+                approval.submission_round = new_round
+                approval.is_current_round = True
+                approval.status = 'Pending'
+                approval.comments = ''
+                approval.meta_data = {}
+                approval.action_by = None
+                approval.action_by_employee_id = None
+                approval.action_by_name = None
+                approval.action_by_department = None
+                approval.action_by_designation = None
+                approval.action_at = None
+                approval.save()
+                approval.role_approvers.set(role_approvers)
+
+            return True, "New approval round created."
         except ContentType.DoesNotExist:
             return False, "No Content Type Found"
         except Exception:
-            return False, "Error while resetting approvals."
+            return False, "Error while creating new approval round."
         
     @staticmethod
     def get_task_status(task):

@@ -147,6 +147,7 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
 
     external_model_name = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = JournalEntry
@@ -157,7 +158,7 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
             'external_id','external_object_display','external_model_name','reversal_of','coa_entity_type',
             'coa_entity_id','coa_entity_name','reference_id',
             'total_debit','total_credit',
-            'lines','signatory_details',
+            'lines','signatory_details','signatory_history',
         ]
 
     def get_total_debit(self, obj):
@@ -174,6 +175,10 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
     def get_signatory_details(self, obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self, obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 ################################## JournalEntry Create Serializer ############################################
 class JournalEntryCreateSerializer(serializers.ModelSerializer):
@@ -329,7 +334,8 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     period_name   = serializers.CharField(source='period.name', read_only=True)
     lines = JournalLineSerializer(many=True, read_only=True)
     signatory_details = serializers.SerializerMethodField()
-    
+    signatory_history = serializers.SerializerMethodField()
+
     # Add display field for external model  # NEW
     external_model_name = serializers.SerializerMethodField(read_only=True)
 
@@ -343,7 +349,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'reversal_of',
             'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
-            'lines','signatory_details'
+            'lines','signatory_details','signatory_history'
         ]
         read_only_fields = [
             'id', 'doc_no', 'status',
@@ -351,7 +357,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'external_model_name',  
         ]
     
-    def get_external_model_name(self, obj): 
+    def get_external_model_name(self, obj):
         """Get human-readable name of external model"""
         if obj.external_model_content_type:
             return obj.external_model_content_type.model
@@ -360,3 +366,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     def get_signatory_details(self, obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self, obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
