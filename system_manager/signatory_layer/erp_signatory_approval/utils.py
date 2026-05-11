@@ -373,25 +373,43 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
     
-    # Without Time Limit (allow_time_limit=False)
-    # Status	can_approve	can_reject	lower_rejected	can_override_approve	can_override_reject
-    # Pending	T	T	-	F	F
-    # Pending	F	F	T	T	F
-    # Pending	F	F	F	F	T
-    # Approved	F	F	n/a	F	T
-    # Rejected	F	F	n/a	T	F
+    # ── can_employee_action truth table ─────────────────────────────────────────
     #
-    # With Time Limit (allow_time_limit=True)
-    # Status	can_approve	can_reject	has_time_limit	lower_rejected	can_override_approve	can_override_reject
-    # Pending	T	T	T	-	F	F
-    # Pending	F	F	T	T	T	F
-    # Pending	F	F	T	F	F	T
-    # Approved	F	T → F	T	-	F	T
-    # Approved	F	F	T	-	F	T
-    # Approved	F	F	F	-	F	F
-    # Rejected	T → F	F	T	-	T	F
-    # Rejected	F	F	T	-	T	F
-    # Rejected	F	F	F	-	F	F
+    # PART 1 · Normal layers  (can_override = False)
+    # ─────────────────────────────────────────────────────────────────────────
+    # can_approve / can_reject are set by can_be_actioned_by + lower-rejection
+    # block; override columns are always F for non-last-layer employees.
+    #
+    #   Status    can_approve  can_reject  lower_rejected  → can_ovr_approve  can_ovr_reject
+    #   Pending   T            T           -                 F                 F
+    #   Pending   F            F           T  (blocked)      F                 F
+    #   Pending   F            F           F  (blocked)      F                 F
+    #   Approved  -            -           n/a               F                 F
+    #   Rejected  -            -           n/a               F                 F
+    #
+    # ─────────────────────────────────────────────────────────────────────────
+    # PART 2 · Last layer  (can_override = True), WITHOUT time limit
+    # ─────────────────────────────────────────────────────────────────────────
+    #   Status    can_approve  can_reject  lower_rejected  can_ovr_approve   can_ovr_reject
+    #   Pending   T            T           -               T                 T
+    #   Pending   F            F           T               T                 F
+    #   Pending   F            F           F               T                 T
+    #   Approved  F            F           n/a             F                 T
+    #   Rejected  F            F           n/a             T                 F
+    #
+    # ─────────────────────────────────────────────────────────────────────────
+    # PART 3 · Last layer  (can_override = True), WITH time limit
+    # ─────────────────────────────────────────────────────────────────────────
+    #   Status    can_approve  can_reject  has_time_limit  lower_rejected  can_ovr_approve   can_ovr_reject
+    #   Pending   T            T           -               -               T                 T
+    #   Pending   F            F           -               T               T                 F
+    #   Pending   F            F           -               F               T                 T
+    #   Approved  F            T→F(*)      T               -               F                 T    (*) promoted to override_reject
+    #   Approved  F            F           T               -               F                 T
+    #   Approved  F            F           F               -               F                 F
+    #   Rejected  T→F(*)       F           T               -               T                 F    (*) promoted to override_approve
+    #   Rejected  F            F           T               -               T                 F
+    #   Rejected  F            F           F               -               F                 F
 
 
     @staticmethod
