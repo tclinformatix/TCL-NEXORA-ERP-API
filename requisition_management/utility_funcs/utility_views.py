@@ -9,6 +9,28 @@ from ..utils.analytics_utils import RequisitionAnalyticsUtils
 
 logger=logging.getLogger(__name__)
 
+# ── Helpers ────────────────────────────────────────────────────────────────────
+
+def _item_to_dict(item):
+    """Serialize an inventory Item to a plain dict for dropdown responses."""
+    cat = item.sub_category.category if item.sub_category else None
+    return {
+        'id': str(item.id),
+        'sku': item.sku,
+        'name': item.name,
+        'category': cat.name if cat else '',
+        'sub_category': item.sub_category.name if item.sub_category else '',
+        'base_uom': {
+            'id': str(item.base_uom.id),
+            'name': item.base_uom.name,
+            'symbol': item.base_uom.symbol,
+        },
+        'is_stock_item': item.is_stock_item,
+        'is_consumable': item.is_consumable,
+        'is_service': item.is_service,
+        'is_tool': item.is_tool,
+    }
+
 class RequisitionManagementUtilityViewset(viewsets.ViewSet):
     @property
     def requisition_utils(self):
@@ -97,5 +119,153 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f'Error fetching project works: {str(e)}', exc_info=True)
             return Response(
                 {'error': f'Error fetching project works. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])
+    def fetch_projects(self, request):
+        """Fetch projects for the current user's company."""
+        try:
+            company = self.requisition_utils._get_user_company()
+            from project_management.models import Project
+            projects = list(
+                Project.objects.filter(
+                    project_type__company=company
+                ).order_by('project_name').values(
+                    'project_code', 'project_name', 'short_name'
+                )
+            )
+            return Response(projects, status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f'Error fetching projects: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching projects. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @action(detail=False, methods=['GET'], url_path='employees', permission_classes=[IsAuthenticated])
+    def fetch_employees(self, request):
+        """Fetch active employees for the current user's company."""
+        try:
+            company = self.requisition_utils._get_user_company()
+            from snapshot.models import EmployeeModelSnapshot
+            employees = list(
+                EmployeeModelSnapshot.objects.filter(
+                    company_reference_id=company.reference_id,
+                    health='active',
+                ).order_by('employee_full_name').values(
+                    'employee_id',
+                    'employee_full_name',
+                    'employee_designation_title',
+                    'employee_department_name',
+                )
+            )
+            return Response(employees, status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f'Error fetching employees: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching employees. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @action(detail=False, methods=['GET'], url_path='items-by-type', permission_classes=[IsAuthenticated])
+    def fetch_items_by_type(self, request):
+        """
+        Return items filtered by requisition item type.
+
+        Query Parameters:
+            - item_type : RAW_MATERIAL | SERVICE | CONSUMABLE | OVERHEAD | EQUIPMENT  (required)
+            - project_code : project code  (required for RAW_MATERIAL / SERVICE / CONSUMABLE)
+
+        Rules:
+            RAW_MATERIAL  → approved BOQBudgetingLine rows where boq_item_type='raw_material'
+            SERVICE       → approved BOQBudgetingLine rows where boq_item_type='service'
+            CONSUMABLE    → approved BOQBudgetingLine rows where boq_item__is_consumable=True
+            OVERHEAD      → all active inventory Items for the company
+            EQUIPMENT     → active inventory Items with is_tool=True
+        """
+        try:
+            item_type = request.query_params.get('item_type', '').upper().strip()
+            project_code = request.query_params.get('project_code', '').strip()
+
+            if not item_type:
+                return Response(
+                    {'error': "'item_type' query parameter is required."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            company = self.requisition_utils._get_user_company()
+            from inventory_management.models import Item
+
+            # ── BOQ-based types ────────────────────────────────────────────────
+            if item_type in ('RAW_MATERIAL', 'SERVICE', 'CONSUMABLE'):
+                if not project_code:
+                    return Response(
+                        {'error': "'project_code' is required for this item type."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+
+                boq_qs = BOQBudgetingLine.objects.filter(
+                    boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_code,
+                ).select_related(
+                    'boq_item',
+                    'boq_item__sub_category',
+                    'boq_item__sub_category__category',
+                    'boq_item__base_uom',
+                    'unit',
+                )
+
+                if item_type == 'RAW_MATERIAL':
+                    boq_qs = boq_qs.filter(boq_item_type='raw_material')
+                elif item_type == 'SERVICE':
+                    boq_qs = boq_qs.filter(boq_item_type='service')
+                elif item_type == 'CONSUMABLE':
+                    boq_qs = boq_qs.filter(boq_item__is_consumable=True)
+
+                # Deduplicate by item — keep the first BOQ line per item
+                seen, result = set(), []
+                for line in boq_qs:
+                    item = line.boq_item
+                    iid = str(item.id)
+                    if iid in seen:
+                        continue
+                    seen.add(iid)
+                    d = _item_to_dict(item)
+                    d['boq_planned_quantity'] = float(line.planned_quantity)
+                    d['boq_planned_rate'] = float(line.planned_rate)
+                    d['boq_item_type'] = line.boq_item_type
+                    result.append(d)
+
+                return Response(result, status=status.HTTP_200_OK)
+
+            # ── Inventory-based types ──────────────────────────────────────────
+            elif item_type == 'OVERHEAD':
+                items = Item.objects.filter(
+                    company=company, is_active=True
+                ).select_related(
+                    'sub_category', 'sub_category__category', 'base_uom'
+                ).order_by('name')
+                return Response([_item_to_dict(i) for i in items], status=status.HTTP_200_OK)
+
+            elif item_type == 'EQUIPMENT':
+                items = Item.objects.filter(
+                    company=company, is_active=True, is_tool=True
+                ).select_related(
+                    'sub_category', 'sub_category__category', 'base_uom'
+                ).order_by('name')
+                return Response([_item_to_dict(i) for i in items], status=status.HTTP_200_OK)
+
+            else:
+                return Response(
+                    {'error': f"Invalid item_type '{item_type}'. Use RAW_MATERIAL, SERVICE, CONSUMABLE, OVERHEAD, or EQUIPMENT."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        except Exception as e:
+            logger.error(f'Error fetching items by type: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching items. {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )

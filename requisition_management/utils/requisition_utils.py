@@ -166,24 +166,38 @@ class RequisitionUtils:
     def create_requisition(self, payload):
         """
         Create a new requisition in DRAFT status.
-        
+
         Args:
             payload: dict with requisition data
-        
+
         Returns:
             dict: Created requisition data
         """
         try:
-            # Get employee snapshot for created_by and requested_by
+            # Get employee snapshot for created_by
             employee = self._get_employee_snapshot()
-            
-            serializer = RequisitionCreateSerializer(data=payload)
+
+            # Resolve requested_by — strip it from the payload before serializer
+            # validation so the serializer does not try to treat it as a FK field.
+            payload_copy = dict(payload)
+            requested_by_id = payload_copy.pop('requested_by', None)
+
+            requested_by = employee  # default: the creator is also the requester
+            if requested_by_id:
+                try:
+                    requested_by = EmployeeModelSnapshot.objects.get(
+                        employee_id=str(requested_by_id)
+                    )
+                except EmployeeModelSnapshot.DoesNotExist:
+                    pass  # fall back to created_by
+
+            serializer = RequisitionCreateSerializer(data=payload_copy)
             serializer.is_valid(raise_exception=True)
-            
+
             # Create requisition with auto fields
             instance = serializer.save(
                 created_by=employee,
-                requested_by=payload.get('requested_by', employee),
+                requested_by=requested_by,
                 requisition_status='DRAFT'
             )
             

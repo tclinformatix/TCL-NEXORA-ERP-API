@@ -87,6 +87,7 @@ class Item(models.Model):
     sale_uom=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT,related_name='sale_uom')
     
     is_stock_item=models.BooleanField(default=False)
+    is_consumable=models.BooleanField(default=False) #In KGECOM ERP is stock item=is_consumable. Merge accordingly
     is_service=models.BooleanField(default=False)
     is_producible = models.BooleanField(default=False)  # RMC/Asphalt FG items
     is_tool = models.BooleanField(default=False)        # returnable tools/equipment

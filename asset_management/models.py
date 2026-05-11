@@ -10,6 +10,17 @@ from cost_center.models import CostCenter
 from accounting.models import Account, JournalEntry
 from supplier_management.models import Supplier
 
+class AssetCategoryType(models.TextChoices):
+    HEAVY_EQUIPMENT       = "HEAVY_EQUIPMENT",       "Heavy Equipment"
+    VEHICLE               = "VEHICLE",               "Vehicle"
+    IT_EQUIPMENT          = "IT_EQUIPMENT",          "IT Equipment"
+    LAND_AND_BUILDING     = "LAND_AND_BUILDING",     "Land & Building"
+    PLANT_AND_MACHINERY   = "PLANT_AND_MACHINERY",   "Plant & Machinery"
+    FURNITURE_AND_FIXTURE = "FURNITURE_AND_FIXTURE", "Furniture & Fixture"
+    OFFICE_EQUIPMENT      = "OFFICE_EQUIPMENT",      "Office Equipment"
+    INTANGIBLE            = "INTANGIBLE",            "Intangible Asset"
+    OTHER                 = "OTHER",                 "Other"
+
 
 class AssetStatus(models.TextChoices):
     DRAFT            = "DRAFT",            "Draft"
@@ -151,7 +162,11 @@ class AssetCategory(models.Model):
         max_length=10,
         help_text="Short uppercase prefix, e.g. HEA, VEH, LND, PLT, ITC"
     )
-    description = models.TextField(blank=True)
+    description   = models.TextField(blank=True)
+    category_type = models.CharField(
+        max_length=30, choices=AssetCategoryType.choices,
+        blank=True, default=""
+    )
 
     # Default depreciation — sits at the bottom of the 3-tier override chain
     default_useful_life_months = models.PositiveIntegerField(default=60)
