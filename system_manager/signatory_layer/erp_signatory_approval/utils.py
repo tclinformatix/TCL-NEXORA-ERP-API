@@ -391,7 +391,7 @@ class ERPSignatoryApprovalUtils:
     # PART 2 · Last layer  (can_override = True), WITHOUT time limit
     # ─────────────────────────────────────────────────────────────────────────
     #   Status    can_approve  can_reject  lower_rejected  can_ovr_approve   can_ovr_reject
-    #   Pending   T            T           -               T                 T
+    #   Pending   T            T           -               F                 F   ← normal Approve/Reject only
     #   Pending   F            F           T               T                 F
     #   Pending   F            F           F               T                 T
     #   Approved  F            F           n/a             F                 T
@@ -401,7 +401,7 @@ class ERPSignatoryApprovalUtils:
     # PART 3 · Last layer  (can_override = True), WITH time limit
     # ─────────────────────────────────────────────────────────────────────────
     #   Status    can_approve  can_reject  has_time_limit  lower_rejected  can_ovr_approve   can_ovr_reject
-    #   Pending   T            T           -               -               T                 T
+    #   Pending   T            T           -               -               F                 F   ← normal Approve/Reject only
     #   Pending   F            F           -               T               T                 F
     #   Pending   F            F           -               F               T                 T
     #   Approved  F            T→F(*)      T               -               F                 T    (*) promoted to override_reject
@@ -489,9 +489,9 @@ class ERPSignatoryApprovalUtils:
                 if not engine.allow_time_limit:
                     if approval.status == 'Pending':
                         if can_approve and can_reject:
-                            # Last layer can always override in either direction when lower layers all passed
-                            can_override_approve = True
-                            can_override_reject = True
+                            # All lower layers passed and last layer hasn't acted — normal Approve/Reject only
+                            can_override_approve = False
+                            can_override_reject = False
                         elif not can_approve and not can_reject:
                             # override_approve always available; override_reject only if nothing below rejected
                             can_override_approve = True
@@ -513,9 +513,9 @@ class ERPSignatoryApprovalUtils:
                 else:
                     if approval.status == 'Pending':
                         if can_approve and can_reject:
-                            # Last layer can always override in either direction when lower layers all passed
-                            can_override_approve = True
-                            can_override_reject = True
+                            # All lower layers passed and last layer hasn't acted — normal Approve/Reject only
+                            can_override_approve = False
+                            can_override_reject = False
                         elif not can_approve and not can_reject:
                             # override_approve always available; override_reject only if nothing below rejected
                             can_override_approve = True
