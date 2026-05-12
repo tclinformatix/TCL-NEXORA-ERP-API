@@ -3,6 +3,8 @@ from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from authentication.permissions import (IsAuthenticated)
+from project_management.models import ProjectWorks
+from project_management.boq_management.models import BOQHeader,BOQHeaderLineItem
 from ..utils.requisition_utils import RequisitionUtils
 from ..utils.line_item_utils import LineItemUtils
 from ..utils.analytics_utils import RequisitionAnalyticsUtils
@@ -121,6 +123,54 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 {'error': f'Error fetching project works. {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+    
+    @action(detail=False,methods=['GET'],url_path='boq-headers',permission_classes=[IsAuthenticated])
+    def fetch_boq_headers_by_project_works(self,request):
+        """Fetch BOQ Headers by selected Project works."""
+        try:
+            project_work_id=request.query_params.get('project_work_id')
+            try:
+                project_work=ProjectWorks.objects.get(project_work_id=project_work_id)
+            except ProjectWorks.DoesNotExist as e:
+                logger.error(f'Error fetching project works: {str(e)}', exc_info=True)
+                return Response(
+                    {'error': f'Can not find project works with id {project_work_id}. {str(e)}'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            queryset=BOQHeader.objects.filter(project_work).values(
+                'id','code','title','version'
+            )
+            return Response(list(queryset),status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f'Error fetching BOQ Headers: {str(e)}', exc_info=True)
+            return Response(
+                    {'error': f'Error fetching BOQ Headers. {str(e)}'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+    
+    @action(detail=False,methods=['GET'],url_path='boq-header-line-items',permission_classes=[IsAuthenticated])
+    def fetch_boq_header_line_item_by_boq_headers(self,request):
+        """Fetch BOQ Header Line items by selected BOQ headers."""
+        try:
+            boq_header_id=request.query_params.get('boq_header_id')
+            try:
+                boq_header=BOQHeader.objects.get(id=boq_header_id)
+            except BOQHeader.DoesNotExist as e:
+                logger.error(f'Error fetching BOQ Header: {str(e)}', exc_info=True)
+                return Response(
+                    {'error': f'Can not find BOQ Header with id {boq_header_id}. {str(e)}'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            queryset=BOQHeaderLineItem.objects.filter(boq_header=boq_header).values(
+                'id','item_name','reference_to_client_BOQ'
+            )
+            return Response(list(queryset),status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f'Error fetching BOQ Line Items: {str(e)}', exc_info=True)
+            return Response(
+                    {'error': f'Error fetching BOQ Line Items. {str(e)}'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
 
     @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])
     def fetch_projects(self, request):
@@ -187,6 +237,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
         try:
             item_type = request.query_params.get('item_type', '').upper().strip()
             project_code = request.query_params.get('project_code', '').strip()
+            boq_header_line_item=request.query_params.get('boq_header_line_item', '').strip()
 
             if not item_type:
                 return Response(
@@ -208,13 +259,16 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 
                 boq_qs = BOQBudgetingLine.objects.filter(
-                    boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_code,
+                    boq_budgeting_header__boq_header_line__id=boq_header_line_item
                 ).select_related(
                     'boq_item',
+                    'boq_item__name',
                     'boq_item__sub_category',
                     'boq_item__sub_category__category',
                     'boq_item__base_uom',
                     'unit',
+                    'planned_rate',
+                    'consumption'
                 )
 
                 if item_type == 'RAW_MATERIAL':
