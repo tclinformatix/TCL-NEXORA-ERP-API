@@ -159,8 +159,8 @@ class Requisition(models.Model):
         
         # Validate expected_delivery_date
         if self.expected_delivery_date and self.required_by_date:
-            if self.expected_delivery_date > self.required_by_date:
-                errors['expected_delivery_date'] = 'Expected delivery date should be before or equal to required by date.'
+            if self.expected_delivery_date < self.required_by_date:
+                errors['expected_delivery_date'] = 'Expected delivery date should not be before or equal to required by date.'
         
         if errors:
             raise ValidationError(errors)
