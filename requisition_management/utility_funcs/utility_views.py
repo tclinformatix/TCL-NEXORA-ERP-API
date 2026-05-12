@@ -67,7 +67,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             project_id = request.query_params.get('project')
             queryset = CostCenter.objects.order_by('cost_center_name')
             if project_id:
-                queryset = queryset.filter(cost_center_project__id=project_id)
+                queryset = queryset.filter(cost_center_project__project_code=project_id)
 
             data = [
                 {
