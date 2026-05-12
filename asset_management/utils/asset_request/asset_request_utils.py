@@ -470,7 +470,7 @@ class AssetRequestUtils:
             asset.status = AssetStatus.ASSIGNED
             asset.save(update_fields=['status'])
 
-            self._notify_requester(
+            AssetRequestUtils._notify_requester(
                 asset_request,
                 "Asset Assigned",
                 f"Asset {asset.asset_code} — {asset.name} has been assigned to you.",

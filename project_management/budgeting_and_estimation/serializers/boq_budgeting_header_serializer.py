@@ -93,7 +93,7 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
         if obj.status != 'draft':
             return False
         latest_version = BOQBudgetVersion.objects.filter(budget_header=obj).order_by('-version_no').first()
-        return latest_version is not None and latest_version.version_no > 1
+        return latest_version is not None and latest_version.version_no > 1 and latest_version.version_status == 'rejected'
 
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):
