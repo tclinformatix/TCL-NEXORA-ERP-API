@@ -7,7 +7,7 @@ from .models import (
     AssetMeterReading, AssetWorkLog, AssetFuelLog,
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart,
     AssetAccountingProfile, AssetGLLink,
-    AssetSubCategoryApprovalLevel, AssetAssignmentResponsible,
+    AssetSubCategoryApprovalLevel,
 )
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 
@@ -70,7 +70,7 @@ class AssetMeterReadingInline(admin.TabularInline):
 
 @admin.register(Asset)
 class AssetAdmin(admin.ModelAdmin):
-    list_display = ("asset_code", "name", "company", "category", "sub_category", "status", "purchase_cost", "created_at")
+    list_display = ("pk","asset_code", "name", "company", "category", "sub_category", "status", "purchase_cost", "created_at")
     list_filter = ("company", "category", "sub_category", "status", "depreciation_method")
     search_fields = ("asset_code", "name", "serial_no", "registration_no", "chassis_no")
     readonly_fields = ("asset_code", "created_at", "updated_at")
@@ -250,10 +250,3 @@ class AssetSubCategoryApprovalLevelAdmin(admin.ModelAdmin):
     list_display = ("sub_category", "level_number", "name")
     list_filter = ("sub_category",)
     filter_horizontal = ("signatories",)
-
-
-@admin.register(AssetAssignmentResponsible)
-class AssetAllocationResponsibleAdmin(admin.ModelAdmin):
-    list_display = ("sub_category", "employee")
-    list_filter = ("sub_category",)
-    search_fields = ("employee__employee_full_name",)

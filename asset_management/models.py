@@ -131,11 +131,6 @@ class AssetField(models.TextChoices):
     INSURANCE_EXPIRY    = "insurance_expiry",    "Insurance Expiry Date"
     INSURED_VALUE       = "insured_value",       "Insured / Sum Assured Value"
 
-    # ── Assignment ───────────────────────────────────────────────────────
-    CUSTODIAN        = "custodian",        "Custodian / Responsible Person"
-    PROJECT          = "project",          "Project"
-    CURRENT_LOCATION = "current_location", "Current Location"
-
 class AssetRequestStatus(models.TextChoices):
     DRAFT                 = 'DRAFT',                 'Draft'
     SUBMITTED             = 'SUBMITTED',             'Submitted'
@@ -1059,20 +1054,6 @@ class AssetSubCategoryApprovalLevel(models.Model):
     class Meta:
         unique_together = ['sub_category', 'level_number']
         ordering        = ['sub_category', 'level_number']
-
-class AssetAssignmentResponsible(models.Model):
-    """
-    Table to keep track of who is responsible for an asset and who will assign this
-    asset to others when asset request gets approved.
-    """
-    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT, related_name='allocation_responsibles')
-    employee     = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT)
-
-    created_at    = models.DateTimeField(auto_now_add=True)
-    updated_at    = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        unique_together = ['sub_category', 'employee']
 
 class AssetReturnRequest(models.Model):
 

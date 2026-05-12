@@ -1,6 +1,7 @@
-from ...models import (AssetRequest,AssetRequestStatus,AssetAssignmentResponsible, AssetAssignment, 
+from ...models import (AssetRequest,AssetRequestStatus, AssetAssignment,
                        AssetAssignmentStatus,
-                       AssetSubCategory,AssetCategory)
+                       AssetSubCategory,AssetCategory,
+                       Asset, AssetStatus)
 from django.db import transaction
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 from django.core.exceptions import ValidationError
@@ -10,18 +11,24 @@ from ...serializers.asset_request.asset_request_serializer import (AssetRequestL
                                                                    AssetRequestCreateSerializer,
                                                                    AssetRequestDetailSerializer,
                                                                    AssetRequestUpdateSerializer)
+from ...serializers.asset_assignment_serializer import (
+    AssetAssignmentCreateSerializer,
+    AssetAssignmentDetailsSerializer,
+)
 from sync_consumer.utils import HRMServiceClient
 from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
-from snapshot.models import EmployeeModelSnapshot
-from snapshot.serializers import CompanyModelSnapshotListSerializer
+from snapshot.models import EmployeeModelSnapshot, LocationModelSnapshot, CompanyModelSnapShot
+from snapshot.serializers import (CompanyModelSnapshotListSerializer,
+                                  LocationModelSnapshotListSerializer,
+                                  EmployeeModelSnapshotListSerializer)
 from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
 from project_management.models import Project
-from django.db import DatabaseError 
+from django.db import DatabaseError
 from django.db.models import Q
 import logging
 
@@ -65,6 +72,9 @@ class AssetRequestUtils:
             if company_id:
                 informations['projects'] = self._get_projects(company_id)
                 informations['categories'] = self._get_categories(company_id)
+                informations['assets'] = self._get_available_assets_for_assign(company_id)
+                informations['locations'] = self._get_locations_for_assign(company_id)
+                informations['employees'] = self._get_employees_for_assign(company_id)
                 if category_id:
                     informations['sub_categories'] = self._get_sub_categories(company_id,category_id)
 
@@ -72,6 +82,32 @@ class AssetRequestUtils:
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Asset Request Utils: {str(e)}",exc_info=True)
+            raise
+
+    def _get_available_assets_for_assign(self, company_id):
+        try:
+            assets = Asset.objects.filter(company__id=company_id,status__in=[AssetStatus.ACTIVE, AssetStatus.IDLE]).order_by('-created_at')
+            return [
+                {'asset_pk': a.pk, 'asset_code': a.asset_code, 'asset_name': a.name}
+                for a in assets
+            ]
+        except Exception:
+            raise
+
+    def _get_locations_for_assign(self, company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return LocationModelSnapshotListSerializer(locations, many=True).data
+        except Exception:
+            raise
+
+    def _get_employees_for_assign(self, company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return EmployeeModelSnapshotListSerializer(employees, many=True).data
+        except Exception:
             raise
 
     def _get_projects(self,company_id):
@@ -136,20 +172,10 @@ class AssetRequestUtils:
                 employee_asset_requests = AssetRequest.objects.filter(company__id=company_id).order_by('-created_at')
             else:
                 employee_id = self.request.user.employee_id
-                content_type = ContentType.objects.get_for_model(AssetRequest)
-                signatory_request_ids = list(
-                    ERPSignatoryApproval.objects.filter(
-                        task_content_type=content_type,
-                        approver_employee_id=employee_id
-                    ).values_list('task_object_id', flat=True).distinct()
-                )
-
                 employee_asset_requests = AssetRequest.objects.filter(
-                    company__id=company_id
-                ).filter(
-                    Q(requester__employee_id=employee_id) |
-                    Q(pk__in=signatory_request_ids)
-                ).distinct().order_by('-created_at')
+                    company__id=company_id,
+                    requester__employee_id=employee_id
+                ).order_by('-created_at')
 
             if request_type:
                 employee_asset_requests = employee_asset_requests.filter(request_type=request_type)
@@ -362,19 +388,17 @@ class AssetRequestUtils:
             defaults={'status': AssetAssignmentStatus.WAITING_FOR_STOCK}
         )
 
-        hrm_server = HRMServiceClient()
-        responsibles = AssetAssignmentResponsible.objects.filter(
-            sub_category=request.sub_category
-        ).select_related('employee')
+        # hrm_server = HRMServiceClient()
+        # responsibles = 
 
-        for responsible in responsibles:
-            hrm_server.post('sync_provider/send-notification/', {
-                'employee_id': responsible.employee.employee_id,
-                'company_id':  responsible.employee.company_reference_id,
-                'link':        f"asset-management/asset-request/{request.pk}/",
-                'title':       "Asset Request Ready for Allocation",
-                'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation.",
-            })
+        # for responsible in responsibles:
+        #     hrm_server.post('sync_provider/send-notification/', {
+        #         'employee_id': responsible.employee.employee_id,
+        #         'company_id':  responsible.employee.company_reference_id,
+        #         'link':        f"asset-management/asset-request/{request.pk}/",
+        #         'title':       "Asset Request Ready for Allocation",
+        #         'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation.",
+        #     })
 
     @transaction.atomic
     @staticmethod
@@ -399,6 +423,64 @@ class AssetRequestUtils:
             'title':       title,
             'description': description,
         })
+
+    @transaction.atomic
+    def assign_asset_from_request(self, asset_request_pk):
+        try:
+            try:
+                asset_request = AssetRequest.objects.select_related('company', 'sub_category', 'requester').get(pk=asset_request_pk)
+            except AssetRequest.DoesNotExist:
+                raise ValidationError(f"Asset Request with id {asset_request_pk} not found.")
+
+            SystemManager._check_user_company_permission(self.user_companies, asset_request.company.id)
+
+            if asset_request.status != AssetRequestStatus.APPROVED:
+                raise ValidationError(
+                    f"Only approved asset requests can have an asset assigned. Current status: {asset_request.get_status_display()}."
+                )
+
+            try:
+                assignment = AssetAssignment.objects.select_related('asset', 'asset__company').get(request=asset_request)
+            except AssetAssignment.DoesNotExist:
+                raise ValidationError("No pending assignment record found for this request.")
+
+            if assignment.status != AssetAssignmentStatus.WAITING_FOR_STOCK:
+                raise ValidationError(
+                    f"Cannot assign — assignment is not waiting for stock. Current status: {assignment.get_status_display()}."
+                )
+
+            data = self.request.data.copy()
+            data['request'] = asset_request_pk
+            serializer = AssetAssignmentCreateSerializer(data=data)
+            serializer.is_valid(raise_exception=True)
+
+            vdata = serializer.validated_data
+            asset = vdata['asset']
+
+            assignment.asset       = asset
+            assignment.operator    = vdata['operator']
+            assignment.assigned_to = vdata.get('assigned_to')
+            assignment.location    = vdata.get('location')
+            assignment.project     = vdata.get('project')
+            assignment.notes       = vdata.get('notes', '')
+            assignment.condition   = vdata.get('condition', '')
+            assignment.status      = AssetAssignmentStatus.ASSIGNED
+            assignment.save()
+
+            asset.status = AssetStatus.ASSIGNED
+            asset.save(update_fields=['status'])
+
+            self._notify_requester(
+                asset_request,
+                "Asset Assigned",
+                f"Asset {asset.asset_code} — {asset.name} has been assigned to you.",
+            )
+
+            logger.info(f"Asset {asset.asset_code} assigned to AssetRequest pk:{asset_request_pk}")
+            return AssetAssignmentDetailsSerializer(assignment).data
+
+        except Exception:
+            raise
 
     def get_asset_request_history(self,pk):
         try:

@@ -103,21 +103,10 @@ class AssetReturnRequestUtils:
                 qs = AssetReturnRequest.objects.filter(assignment__asset__company__id=company_id).order_by('-created_at')
             else:
                 employee_id = self.request.user.employee_id
-                content_type = ContentType.objects.get_for_model(AssetReturnRequest)
-                signatory_request_ids = list(
-                    ERPSignatoryApproval.objects.filter(
-                        task_content_type=content_type,
-                        approver_employee_id=employee_id
-                    ).values_list('task_object_id', flat=True).distinct()
-                )
-
                 qs = AssetReturnRequest.objects.filter(
-                    assignment__asset__company__id=company_id
-                ).filter(
-                    Q(assignment__operator__employee_id=employee_id) |
-                    Q(pk__in=signatory_request_ids)
-                ).distinct().order_by('-created_at')
-
+                    assignment__asset__company__id=company_id,
+                    assignment__operator__employee_id=employee_id
+                ).order_by('-created_at')
 
             if assignment_id:
                 qs = qs.filter(assignment__id=assignment_id)
@@ -274,12 +263,7 @@ class AssetReturnRequestUtils:
 
         asset = assignment.asset
         asset.status    = AssetStatus.IDLE
-        # asset.custodian = None
         asset.save(update_fields=['status','updated_at'])
-
-        # AssetCustodianHistory.objects.filter(
-        #     asset=asset, assigned_to__isnull=True
-        # ).update(assigned_to=timezone.now().date())
 
         AssetReturnRequestUtils._notify_requester(
             return_request,

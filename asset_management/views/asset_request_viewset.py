@@ -105,7 +105,18 @@ class AssetRequestViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error deleting asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
+    @action(detail=True, methods=["POST"], url_path="assign", permission_classes=[IsAuthenticated])
+    def assign_asset(self, request, pk=None):
+        try:
+            data = self._utils(request).assign_asset_from_request(pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error assigning asset for asset request {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @action(detail=True, methods=["GET"], url_path="get-asset-request-history", permission_classes=[IsAuthenticated])
     def get_asset_request_history(self, request, pk=None):
         try:

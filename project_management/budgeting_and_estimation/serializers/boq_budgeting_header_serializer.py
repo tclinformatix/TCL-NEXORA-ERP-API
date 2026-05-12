@@ -37,12 +37,14 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     boq_budget_latest_version_pk = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    can_submit = serializers.SerializerMethodField()
+    can_resubmit = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingHeader
         fields = [
             'id','title','boq_header_pk','boq_header_code','boq_header_project_code','boq_header_project_name',
-            'status_display','boq_budget_latest_version_pk','boq_budget_versions','signatory_details','signatory_history','created_at','created_by'
+            'status_display','can_submit','can_resubmit','boq_budget_latest_version_pk','boq_budget_versions','signatory_details','signatory_history','created_at','created_by'
         ]
 
     def get_created_by(self,obj):
@@ -80,7 +82,19 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
             return {}
         version_to_use = latest_version.get_approval_version()
         return ERPSignatoryApprovalUtils.get_signatory_history(request, version_to_use)
-        
+
+    def get_can_submit(self, obj):
+        if obj.status != 'draft':
+            return False
+        latest_version = BOQBudgetVersion.objects.filter(budget_header=obj).order_by('-version_no').first()
+        return latest_version is not None and latest_version.version_no == 1
+
+    def get_can_resubmit(self, obj):
+        if obj.status != 'draft':
+            return False
+        latest_version = BOQBudgetVersion.objects.filter(budget_header=obj).order_by('-version_no').first()
+        return latest_version is not None and latest_version.version_no > 1
+
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):
     class Meta:

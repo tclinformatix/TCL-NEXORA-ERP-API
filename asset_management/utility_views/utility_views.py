@@ -8,7 +8,6 @@ from ..utils.asset_utils import AssetUtils
 from ..utils.asset_request.asset_request_utils import AssetRequestUtils
 from ..utils.asset_request.asset_sub_category_approval_level_utils import AssetSubCategoryApprovalLevelUtils
 from ..utils.asset_assignment_utils import AssetAssignmentUtils
-from ..utils.asset_assignment_responsible_utils import AssetAssignmentResponsibleUtils
 from ..utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
 import logging
 
@@ -30,10 +29,6 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
     @property
     def asset_request_utils(self):
         return AssetRequestUtils(self.request)
-    
-    @property
-    def asset_assignment_responsible(self):
-        return AssetAssignmentResponsibleUtils(self.request)
     
     @property
     def asset_sub_category_approval_level_utils(self):
