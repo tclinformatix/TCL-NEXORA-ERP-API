@@ -45,7 +45,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
     @property
     def requisition_analytics_utils(self):
         return RequisitionAnalyticsUtils(self.request)
-    
+        
     @action(detail=False,methods=['GET'],url_path='informations/utils',permission_classes=[IsAuthenticated])
     def get_requisition_informations(self,request):
         try:
@@ -54,6 +54,19 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching requisition management utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while requisition management utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=False,methods=['GET'],url_path='requisition-item-types',permission_classes=[IsAuthenticated])
+    def fetch_requisition_item_type(self,request):
+        try:
+            from ..models import RequisitionLineItem
+            data = [{'value': value, 'label': label} for value, label in RequisitionLineItem.ITEM_TYPE]
+            return Response(data, status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f'Error fetching requisition item types: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching requisition item types. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @action(detail=False, methods=['GET'], url_path='cost-centers', permission_classes=[IsAuthenticated])
     def fetch_cost_centers(self, request):
