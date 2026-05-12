@@ -97,7 +97,7 @@ class AssetAssignmentCreateSerializer(serializers.ModelSerializer):
     location = serializers.PrimaryKeyRelatedField(queryset=LocationModelSnapshot.objects.all(), required=False, allow_null=True)
     project  = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all(), required=False, allow_null=True)
     operator = serializers.PrimaryKeyRelatedField(queryset=EmployeeModelSnapshot.objects.all())
-    request  = serializers.PrimaryKeyRelatedField(queryset=AssetRequest.objects.filter(status=AssetRequestStatus.APPROVED))
+    request  = serializers.PrimaryKeyRelatedField(queryset=AssetRequest.objects.filter(status=AssetRequestStatus.APPROVED), required=False, allow_null=True)
 
     class Meta:
         model  = AssetAssignment

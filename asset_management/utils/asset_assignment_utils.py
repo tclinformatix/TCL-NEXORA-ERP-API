@@ -188,31 +188,45 @@ class AssetAssignmentUtils:
             serializer = AssetAssignmentCreateSerializer(data=self.request.data)
             serializer.is_valid(raise_exception=True)
 
-            vdata    = serializer.validated_data
-            asset    = vdata['asset']
-            req      = vdata['request']
+            vdata = serializer.validated_data
+            asset = vdata['asset']
+            req   = vdata.get('request')
 
-            try:
-                assignment = AssetAssignment.objects.select_related('asset','asset__company').get(request=req)
-            except AssetAssignment.DoesNotExist:
-                raise ValidationError("No pending assignment found for this request.")
-            
-            if assignment.status != AssetAssignmentStatus.WAITING_FOR_STOCK:
-                raise ValidationError(
-                    f"Assignment is not awaiting allocation. Current status: {assignment.get_status_display()}."
+            if req:
+                try:
+                    assignment = AssetAssignment.objects.select_related('asset', 'asset__company').get(request=req)
+                except AssetAssignment.DoesNotExist:
+                    raise ValidationError("No pending assignment found for this request.")
+
+                if assignment.status != AssetAssignmentStatus.WAITING_FOR_STOCK:
+                    raise ValidationError(
+                        f"Assignment is not awaiting allocation. Current status: {assignment.get_status_display()}."
+                    )
+
+                SystemManager._check_user_company_permission(self.user_companies, req.company.pk)
+
+                assignment.asset       = asset
+                assignment.operator    = vdata['operator']
+                assignment.assigned_to = vdata.get('assigned_to')
+                assignment.location    = vdata.get('location')
+                assignment.project     = vdata.get('project')
+                assignment.notes       = vdata.get('notes', '')
+                assignment.condition   = vdata.get('condition', '')
+                assignment.status      = AssetAssignmentStatus.ASSIGNED
+                assignment.save()
+            else:
+                SystemManager._check_user_company_permission(self.user_companies, asset.company.pk)
+
+                assignment = AssetAssignment.objects.create(
+                    asset       = asset,
+                    operator    = vdata['operator'],
+                    assigned_to = vdata.get('assigned_to'),
+                    location    = vdata.get('location'),
+                    project     = vdata.get('project'),
+                    notes       = vdata.get('notes', ''),
+                    condition   = vdata.get('condition', ''),
+                    status      = AssetAssignmentStatus.ASSIGNED,
                 )
-            
-            SystemManager._check_user_company_permission(self.user_companies,req.company.pk)
-            
-            assignment.asset       = asset
-            assignment.operator    = vdata['operator']
-            assignment.assigned_to = vdata.get('assigned_to')
-            assignment.location    = vdata.get('location')
-            assignment.project     = vdata.get('project')
-            assignment.notes       = vdata.get('notes', '')
-            assignment.condition   = vdata.get('condition', '')
-            assignment.status      = AssetAssignmentStatus.ASSIGNED
-            assignment.save()
 
             asset.status = AssetStatus.ASSIGNED
             asset.save(update_fields=['status'])
@@ -224,7 +238,7 @@ class AssetAssignmentUtils:
             )
 
             return AssetAssignmentDetailsSerializer(assignment).data
-        
+
         except Exception:
             raise
 
