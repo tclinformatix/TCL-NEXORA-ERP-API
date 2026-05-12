@@ -19,6 +19,7 @@ from requisition_management.filters import RequisitionFilter
 from requisition_management.pagination import CustomPageNumberPagination
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from authentication.user_handler import UserHandler
 
 import logging
 
@@ -31,6 +32,7 @@ class RequisitionUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_companies=self.user_access_service_utils.get_user_company()[1]
+        self.user_handler=UserHandler(request=self.request)
 
     @property
     def user_access_service_utils(self):
