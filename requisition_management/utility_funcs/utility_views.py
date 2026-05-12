@@ -150,7 +150,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     {'error': f'Can not find project works with id {project_work_id}. {str(e)}'},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
-            queryset=BOQHeader.objects.filter(project_work).values(
+            queryset=BOQHeader.objects.filter(project_work=project_work).values(
                 'id','code','title','version'
             )
             return Response(list(queryset),status=status.HTTP_200_OK)
