@@ -143,25 +143,22 @@ class Requisition(models.Model):
     def clean(self):
         """Validate requisition data"""
         errors = {}
-        
-        project_of_requisition_cost_center=self.cost_center.cost_center_project
-        # check if the cost center belongs to the same project
+
         if self.project and self.cost_center:
-            if self.project!=project_of_requisition_cost_center:
-                errors['cost_center']='Cost center can not belong to another project. Please select cost center of the requsition project'
-            
-        
-        # Validate required_by_date
-        if self.required_by_date and self.created_at:
+            project_of_requisition_cost_center = self.cost_center.cost_center_project
+            if self.project != project_of_requisition_cost_center:
+                errors['cost_center'] = 'Cost center can not belong to another project. Please select cost center of the requsition project'
+
+        # Only validate required_by_date on creation to avoid blocking updates of existing records
+        if self._state.adding and self.required_by_date:
             from django.utils import timezone
             if self.required_by_date < timezone.now().date():
                 errors['required_by_date'] = 'Required by date cannot be in the past.'
-        
-        # Validate expected_delivery_date
+
         if self.expected_delivery_date and self.required_by_date:
             if self.expected_delivery_date < self.required_by_date:
-                errors['expected_delivery_date'] = 'Expected delivery date should not be before or equal to required by date.'
-        
+                errors['expected_delivery_date'] = 'Expected delivery date cannot be before required by date.'
+
         if errors:
             raise ValidationError(errors)
     
@@ -220,10 +217,9 @@ class Requisition(models.Model):
         raw = self.line_items.aggregate(
             total=Sum(F('requisition_quantity') * F('unit_price'))
         )['total'] or Decimal('0')
-        # DB multiplication of NUMERIC(16,4)*NUMERIC(16,4) yields up to 8 decimal
-        # places; round to 4 so full_clean() does not reject the value.
         self.total_amount = Decimal(str(raw)).quantize(_FOUR, rounding=ROUND_HALF_UP)
-        self.save(update_fields=['total_amount'])
+        # Use queryset update to avoid triggering full_clean() on the header
+        Requisition.objects.filter(pk=self.pk).update(total_amount=self.total_amount)
         return self.total_amount
     
     def update_line_numbers(self):
@@ -417,7 +413,7 @@ class RequisitionLineItem(models.Model):
         """Auto-calculate line total and update statuses"""
         # Calculate line total — quantize to 4 d.p. so full_clean() accepts it
         self.line_total = (
-            self.requisition_quantity * self.unit_price
+            self.requisition_quantity * Decimal(self.unit_price)
         ).quantize(_FOUR, rounding=ROUND_HALF_UP)
         
         
