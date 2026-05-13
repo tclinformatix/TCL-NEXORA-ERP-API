@@ -31,7 +31,6 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True, default=None)
     custodian_name = serializers.CharField(source="custodian.employee_full_name", read_only=True, default=None)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
-    depreciation_method_display = serializers.CharField(source="get_depreciation_method_display", read_only=True)
     land_area_unit_display = serializers.CharField(source="get_land_area_unit_display", read_only=True)
 
     field_requirements = serializers.SerializerMethodField()
@@ -71,11 +70,6 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
 
             # ── Insurance ────────────────────────────────────────────────
             "insurance_policy_no", "insurance_expiry", "insured_value",
-
-            # ── Depreciation (asset-level overrides) ─────────────────────
-            "useful_life_months", "residual_value",
-            "depreciation_method", "depreciation_method_display",
-            "depreciation_rate_annual",
 
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "current_location_name",
@@ -130,14 +124,10 @@ class AssetCreateSerializer(serializers.ModelSerializer):
             # ── Insurance ────────────────────────────────────────────────
             "insurance_policy_no", "insurance_expiry", "insured_value",
 
-            # ── Depreciation overrides ───────────────────────────────────
-            "useful_life_months", "residual_value",
-            "depreciation_method", "depreciation_rate_annual",
-
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "project", "custodian",
         ]
-        
+
 
     def validate_sub_category(self, sub_category):
         """Ensure the sub_category belongs to the chosen category."""
@@ -207,10 +197,6 @@ class AssetUpdateSerializer(serializers.ModelSerializer):
 
             # ── Insurance ────────────────────────────────────────────────
             "insurance_policy_no", "insurance_expiry", "insured_value",
-
-            # ── Depreciation overrides ───────────────────────────────────
-            "useful_life_months", "residual_value",
-            "depreciation_method", "depreciation_rate_annual",
 
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "project", "custodian",

@@ -34,6 +34,7 @@ class DataMigratorConfiguration:
     JOURNAL_MAPPING_FILE = 'migration_journal_mappings.json'
     INVENTORY_MAPPING_FILE = 'inventory_mappings.json'
     BOQ_MAPPING_FILE = 'boq_mappings.json'
+    REQUISITION_MAPPING_FILE = 'requisition_mappings.json'
 
 
     # OLD DB Table names
@@ -52,6 +53,8 @@ class DataMigratorConfiguration:
         'order_master': 'Erp.OrderMaster',
         'order_detail': 'Erp.OrderDetail',
         'finish_product_bom': 'Erp.FinishProductBOM',
+        'requisition': 'Erp.Requisition',
+        'requisition_item_detail': 'Erp.RequisitionItemDetail',
     }
 
     # =============================
@@ -73,7 +76,7 @@ class DataMigratorConfiguration:
     # LOGGING
     # ==========
     LOG_LEVEL = 'INFO'
-    LOG_FILE = 'banking_migration.log'
+    LOG_FILE = 'migration.log'
     
     # Bank configuration configurations
     # ===============

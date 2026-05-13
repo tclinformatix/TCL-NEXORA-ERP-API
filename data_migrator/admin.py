@@ -12,7 +12,7 @@ from django.urls import path, reverse
 from .models import (
     BankMigrationProxy, COAMigrationProxy, JournalMigrationProxy,
     InventoryMigrationProxy, ProjectCostCenterMigrationProxy,
-    BOQMigrationProxy,
+    BOQMigrationProxy, RequisitionMigrationProxy,
 )
 
 
@@ -1241,5 +1241,267 @@ class BOQMigrationAdmin(admin.ModelAdmin):
             'deleted': deleted,
             'error_msg': error_msg,
             'back_url': reverse('admin:data_migrator_boqmigrationproxy_changelist'),
+        }
+        return render(request, 'admin/data_migrator/migration_delete_results.html', context)
+
+
+# =============================================================================
+# Requisition Migration
+# =============================================================================
+
+@admin.register(RequisitionMigrationProxy)
+class RequisitionMigrationAdmin(admin.ModelAdmin):
+    """Admin tool for migrating KGeCom Requisitions into NEXORA ERP."""
+
+    def has_add_permission(self, request):        return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+    def has_view_permission(self, request, obj=None):   return request.user.is_staff
+
+    # ------------------------------------------------------------------
+    # Custom URLs
+    # ------------------------------------------------------------------
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                'run/',
+                self.admin_site.admin_view(self._run_migration_view),
+                name='data_migrator_run_requisition_migration',
+            ),
+            path(
+                'delete/',
+                self.admin_site.admin_view(self._delete_view),
+                name='data_migrator_requisition_delete',
+            ),
+            path(
+                'delete/run/',
+                self.admin_site.admin_view(self._run_delete_view),
+                name='data_migrator_run_requisition_delete',
+            ),
+        ]
+        return custom_urls + urls
+
+    # ------------------------------------------------------------------
+    # Changelist — renders the migration form instead of a record list
+    # ------------------------------------------------------------------
+
+    def changelist_view(self, request, extra_context=None):
+        from .config import DataMigratorConfiguration
+        config = DataMigratorConfiguration()
+        map_path = Path(config.MAPPING_FOLDER_PATH) / config.REQUISITION_MAPPING_FILE
+
+        mapping = {}
+        if map_path.exists():
+            try:
+                mapping = json.loads(map_path.read_text())
+            except Exception:
+                pass
+
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'KGeCom Requisition Migration',
+            'app_label': self.model._meta.app_label,
+            'opts': self.model._meta,
+            'run_url': reverse('admin:data_migrator_run_requisition_migration'),
+            'delete_url': reverse('admin:data_migrator_requisition_delete'),
+            'mapping_stats': {
+                'requisitions': len(mapping.get('requisitions', {})),
+                'line_items': len(mapping.get('requisition_line_items', {})),
+                'consumption_updates': len(mapping.get('consumption_updates', {})),
+            },
+        }
+        return render(request, 'admin/data_migrator/requisition_migration_form.html', context)
+
+    # ------------------------------------------------------------------
+    # Migration execution view (POST only)
+    # ------------------------------------------------------------------
+
+    def _run_migration_view(self, request):
+        if request.method != 'POST':
+            return redirect(
+                reverse('admin:data_migrator_requisitionmigrationproxy_changelist')
+            )
+
+        migrate_boq = 'migrate_boq' in request.POST
+        migrate_general = 'migrate_general' in request.POST
+
+        if not migrate_boq and not migrate_general:
+            messages.error(request, 'Please tick at least one migration target.')
+            return redirect(
+                reverse('admin:data_migrator_requisitionmigrationproxy_changelist')
+            )
+
+        batch_size = int(request.POST.get('batch_size') or 100)
+        continue_on_error = 'continue_on_error' in request.POST
+
+        output_buffer = io.StringIO()
+        old_stdout = sys.stdout
+        sys.stdout = output_buffer
+
+        stats = {}
+        error_msg = None
+        orchestrator = None
+
+        try:
+            from .config import DataMigratorConfiguration
+            from .connection import MSSM
+            from .project_migrator.requisition_migrator import RequisitionMigrationOrchestrator
+
+            config = DataMigratorConfiguration()
+            config.CONTINUE_ON_ERROR = continue_on_error
+
+            old_conn = MSSM().get_old_db_connection()
+            orchestrator = RequisitionMigrationOrchestrator(old_conn)
+            orchestrator.migrator.config.CONTINUE_ON_ERROR = continue_on_error
+
+            orchestrator.migrator.migrate_all(
+                migrate_boq=migrate_boq,
+                migrate_general=migrate_general,
+                batch_size=batch_size,
+            )
+            orchestrator.mapper.save()
+            stats = orchestrator.get_stats()
+
+        except Exception as exc:
+            error_msg = str(exc)
+            traceback.print_exc()
+        finally:
+            sys.stdout = old_stdout
+            if orchestrator:
+                try:
+                    orchestrator.cleanup()
+                except Exception:
+                    pass
+
+        log_output = output_buffer.getvalue()
+
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Requisition Migration Results',
+            'app_label': self.model._meta.app_label,
+            'stats': stats,
+            'error_msg': error_msg,
+            'log_output': log_output,
+            'batch_size': batch_size,
+            'continue_on_error': continue_on_error,
+            'migrated_boq': migrate_boq,
+            'migrated_general': migrate_general,
+        }
+        return render(request, 'admin/data_migrator/requisition_migration_results.html', context)
+
+    # ------------------------------------------------------------------
+    # Delete confirmation view
+    # ------------------------------------------------------------------
+
+    def _delete_view(self, request):
+        from .config import DataMigratorConfiguration
+        config = DataMigratorConfiguration()
+        map_path = Path(config.MAPPING_FOLDER_PATH) / config.REQUISITION_MAPPING_FILE
+
+        mapping = {}
+        if map_path.exists():
+            try:
+                mapping = json.loads(map_path.read_text())
+            except Exception:
+                pass
+
+        steps = [
+            {
+                'key': 'consumption_revert',
+                'label': 'Revert BOQBudgetingLine consumption',
+                'description': 'Subtract requisition quantities from BOQBudgetingLine.consumption',
+                'count': len(mapping.get('consumption_updates', {})),
+            },
+            {
+                'key': 'requisitions',
+                'label': 'Requisitions (cascades line items)',
+                'description': 'Delete Requisition records; RequisitionLineItem cascades automatically',
+                'count': len(mapping.get('requisitions', {})),
+            },
+        ]
+
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Delete Requisition Migration Data',
+            'app_label': self.model._meta.app_label,
+            'steps': steps,
+            'mapping_exists': map_path.exists(),
+            'confirm_url': reverse('admin:data_migrator_run_requisition_delete'),
+            'back_url': reverse('admin:data_migrator_requisitionmigrationproxy_changelist'),
+        }
+        return render(request, 'admin/data_migrator/migration_delete_confirm.html', context)
+
+    # ------------------------------------------------------------------
+    # Delete execution view (POST only)
+    # ------------------------------------------------------------------
+
+    def _run_delete_view(self, request):
+        if request.method != 'POST':
+            return redirect(
+                reverse('admin:data_migrator_requisitionmigrationproxy_changelist')
+            )
+
+        selected = set(request.POST.getlist('steps'))
+        from .config import DataMigratorConfiguration
+        config = DataMigratorConfiguration()
+        map_path = Path(config.MAPPING_FOLDER_PATH) / config.REQUISITION_MAPPING_FILE
+
+        mapping = {}
+        if map_path.exists():
+            try:
+                mapping = json.loads(map_path.read_text())
+            except Exception:
+                pass
+
+        deleted = {}
+        error_msg = None
+
+        try:
+            # Step 1: Revert consumption on BOQBudgetingLine
+            if 'consumption_revert' in selected:
+                from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+                from django.db.models import F
+                from decimal import Decimal as _Dec
+                consumption_map = mapping.get('consumption_updates', {})
+                reverted = 0
+                for bl_uuid_str, entry in consumption_map.items():
+                    try:
+                        qty = _Dec(entry.get('total_added', '0'))
+                        BOQBudgetingLine.objects.filter(
+                            pk=uuid.UUID(bl_uuid_str)
+                        ).update(consumption=F('consumption') - qty)
+                        reverted += 1
+                    except Exception:
+                        pass
+                deleted['consumption_revert'] = reverted
+                mapping['consumption_updates'] = {}
+
+            # Step 2: Delete Requisitions (RequisitionLineItem cascades)
+            if 'requisitions' in selected:
+                from requisition_management.models import Requisition
+                req_uuids = [
+                    uuid.UUID(v) for v in mapping.get('requisitions', {}).values()
+                ]
+                count, _ = Requisition.objects.filter(pk__in=req_uuids).delete()
+                deleted['requisitions'] = count
+                mapping['requisitions'] = {}
+                mapping['requisition_line_items'] = {}
+
+        except Exception as exc:
+            error_msg = str(exc)
+            traceback.print_exc()
+        finally:
+            if map_path.exists() or deleted:
+                map_path.write_text(json.dumps(mapping, indent=2))
+
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Requisition Migration Delete Results',
+            'app_label': self.model._meta.app_label,
+            'deleted': deleted,
+            'error_msg': error_msg,
+            'back_url': reverse('admin:data_migrator_requisitionmigrationproxy_changelist'),
         }
         return render(request, 'admin/data_migrator/migration_delete_results.html', context)

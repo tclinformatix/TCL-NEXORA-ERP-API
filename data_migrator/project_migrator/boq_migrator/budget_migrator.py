@@ -3,11 +3,10 @@ Budget Migrator
 Migrates Erp.FinishProductBOM → BOQBudgetingHeader + BOQBudgetVersion + BOQBudgetingLine
 (Step 3 of BOQ pipeline)
 
-Per BOQHeader (grouped from FinishProductBOM via OrderDetail → BOQHeaderLineItem):
-  BOQBudgetingHeader  : one per BOQHeader
-    boq_header_line   = None (field is nullable; FK points to BOQHeaderLineItem but we
-                               group at BOQHeader level as the old system did)
-    title             = 'Budget for {boq_header.title}'
+Per BOQHeaderLineItem (grouped from FinishProductBOM via OrderDetailId):
+  BOQBudgetingHeader  : one per BOQHeaderLineItem
+    boq_header_line   = the corresponding BOQHeaderLineItem (NOT NULL in DB)
+    title             = 'Budget for {line_item.description}'[:100]
     status            = 'draft'
     created_by        = DEFAULT_BUDGET_EMPLOYEE_ID from config (fallback: first employee)
 
@@ -112,34 +111,27 @@ class BudgetMigrator:
     # Budget header
     # ------------------------------------------------------------------
 
-    def _get_or_create_budget_header(self, boq_header_pk: int):
+    def _get_or_create_budget_header(self, boq_line_item_pk: int, line_item):
         from project_management.budgeting_and_estimation.models import BOQBudgetingHeader
-        from project_management.boq_management.models import BOQHeader
 
-        # Check mapper cache
-        if self.mapper.has_budget_header(boq_header_pk):
-            uuid_str = self.mapper.get_budget_header_uuid(boq_header_pk)
+        # Check mapper cache (keyed by boq_line_item_pk)
+        if self.mapper.has_budget_header(boq_line_item_pk):
+            uuid_str = self.mapper.get_budget_header_uuid(boq_line_item_pk)
             try:
                 bh = BOQBudgetingHeader.objects.get(pk=_uuid_mod.UUID(uuid_str))
-                print(f"    Skip BOQHeader {boq_header_pk}: BudgetHeader already mapped → {uuid_str}")
+                print(f"    Skip LineItem {boq_line_item_pk}: BudgetHeader already mapped → {uuid_str}")
                 return bh
             except BOQBudgetingHeader.DoesNotExist:
                 pass
 
-        boq_header = BOQHeader.objects.filter(pk=boq_header_pk).first()
-        if not boq_header:
-            return None
+        title = f"Budget for {line_item.description}"[:100]
 
-        title = f"Budget for {boq_header.title}"[:100]
-
-        # Idempotency: check DB by title + null boq_header_line
-        existing = BOQBudgetingHeader.objects.filter(
-            title=title, boq_header_line__isnull=True
-        ).first()
+        # Idempotency: check DB by boq_header_line FK
+        existing = BOQBudgetingHeader.objects.filter(boq_header_line=line_item).first()
         if existing:
-            self.mapper.add_budget_header(boq_header_pk, str(existing.pk))
+            self.mapper.add_budget_header(boq_line_item_pk, str(existing.pk))
             self.stats['budget_headers_skipped'] += 1
-            print(f"    Skip BOQHeader {boq_header_pk}: BudgetHeader exists in DB → {existing.pk}")
+            print(f"    Skip LineItem {boq_line_item_pk}: BudgetHeader exists in DB → {existing.pk}")
             return existing
 
         employee = self._get_employee()
@@ -148,14 +140,14 @@ class BudgetMigrator:
             return None
 
         bh = BOQBudgetingHeader.objects.create(
-            boq_header_line=None,
+            boq_header_line=line_item,
             title=title,
             status='draft',
             created_by=employee,
         )
-        self.mapper.add_budget_header(boq_header_pk, str(bh.pk))
+        self.mapper.add_budget_header(boq_line_item_pk, str(bh.pk))
         self.stats['budget_headers_created'] += 1
-        print(f"    BOQHeader {boq_header_pk} → BudgetHeader {bh.pk}")
+        print(f"    LineItem {boq_line_item_pk} → BudgetHeader {bh.pk}")
         return bh
 
     # ------------------------------------------------------------------
@@ -269,10 +261,13 @@ class BudgetMigrator:
             print("  No FinishProductBOM records found.")
             return
 
-        # Group BOM records by BOQ header pk (via OrderDetailId → line_item_pk → boq_header_pk)
+        # Group BOM records by BOQHeaderLineItem pk (OrderDetailId → line_item_pk)
+        # One BOQBudgetingHeader is created per BOQHeaderLineItem (boq_header_line NOT NULL)
         from project_management.boq_management.models import BOQHeaderLineItem
 
-        by_boq_header: dict = defaultdict(list)
+        by_line_item: dict = defaultdict(list)
+        line_item_objs: dict = {}  # line_pk → BOQHeaderLineItem (cached to avoid repeat lookups)
+
         for bom in bom_records:
             detail_id = bom['OrderDetailId']
             line_pk = self.mapper.get_boq_line_item_pk(detail_id)
@@ -281,30 +276,32 @@ class BudgetMigrator:
                 self.stats['lines_failed'] += 1
                 self.stats['no_boq_line_item'] += 1
                 continue
-            try:
-                li = BOQHeaderLineItem.objects.get(pk=line_pk)
-                by_boq_header[li.boq_header_id].append(bom)
-            except BOQHeaderLineItem.DoesNotExist:
-                print(f"    Skip BOM {bom['ID']}: BOQHeaderLineItem pk={line_pk} not found in DB")
-                self.stats['lines_failed'] += 1
-                continue
+            if line_pk not in line_item_objs:
+                try:
+                    line_item_objs[line_pk] = BOQHeaderLineItem.objects.get(pk=line_pk)
+                except BOQHeaderLineItem.DoesNotExist:
+                    print(f"    Skip BOM {bom['ID']}: BOQHeaderLineItem pk={line_pk} not found in DB")
+                    self.stats['lines_failed'] += 1
+                    continue
+            by_line_item[line_pk].append(bom)
 
-        boq_header_pks = list(by_boq_header.keys())
-        print(f"  Grouped into {len(boq_header_pks)} BOQ headers")
+        line_item_pks = list(by_line_item.keys())
+        print(f"  Grouped into {len(line_item_pks)} BOQ line items")
 
-        for i in range(0, len(boq_header_pks), batch_size):
-            batch = boq_header_pks[i:i + batch_size]
-            print(f"  Batch {i // batch_size + 1}: BOQ headers {i + 1}–{i + len(batch)}")
-            for boq_pk in batch:
-                budget_header = self._get_or_create_budget_header(boq_pk)
+        for i in range(0, len(line_item_pks), batch_size):
+            batch = line_item_pks[i:i + batch_size]
+            print(f"  Batch {i // batch_size + 1}: line items {i + 1}–{i + len(batch)}")
+            for line_pk in batch:
+                line_item = line_item_objs[line_pk]
+                budget_header = self._get_or_create_budget_header(line_pk, line_item)
                 if not budget_header:
-                    self.stats['lines_failed'] += len(by_boq_header[boq_pk])
+                    self.stats['lines_failed'] += len(by_line_item[line_pk])
                     continue
                 version = self._get_or_create_version(budget_header)
                 if not version:
-                    self.stats['lines_failed'] += len(by_boq_header[boq_pk])
+                    self.stats['lines_failed'] += len(by_line_item[line_pk])
                     continue
-                self._migrate_budget_lines(budget_header, version, by_boq_header[boq_pk])
+                self._migrate_budget_lines(budget_header, version, by_line_item[line_pk])
 
         print(
             f"  Done: headers {self.stats['budget_headers_created']} created / "

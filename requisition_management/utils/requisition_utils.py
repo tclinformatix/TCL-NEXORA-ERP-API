@@ -3,6 +3,7 @@ from django.db import transaction, DatabaseError
 from django.db.models import Q
 from django.utils import timezone
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from snapshot.models import EmployeeModelSnapshot
@@ -18,6 +19,7 @@ from requisition_management.filters import RequisitionFilter
 from requisition_management.pagination import CustomPageNumberPagination
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from authentication.user_handler import UserHandler
 
 import logging
 
@@ -29,11 +31,22 @@ class RequisitionUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_companies=self.user_access_service_utils.get_user_company()[1]
+        self.user_handler=UserHandler(request=self.request)
 
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-
+    
+    def utility_informations(self):
+        try:
+            informations={}
+            informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
+            raise
+        
     def _get_user_company(self):
         """Get the user's company from request"""
         try:
@@ -87,10 +100,16 @@ class RequisitionUtils:
             if params:
                 filter_handler = RequisitionFilter(queryset, params)
                 queryset = filter_handler.apply_filters()
-            
-            # Order by most recent
-            queryset = queryset.order_by('-created_at', '-requisition_no')
-            
+
+                # When fuzzy search was applied the queryset carries a
+                # _relevance annotation; order by it so the best-matching
+                # records appear first, with recency as the tiebreaker.
+                if filter_handler.fuzzy_search_applied:
+                    queryset = queryset.order_by('-_relevance', '-created_at')
+                else:
+                    queryset = queryset.order_by('-created_at', '-requisition_no')
+            else:
+                queryset = queryset.order_by('-created_at', '-requisition_no')
             return queryset
             
         except Exception as e:
@@ -149,24 +168,38 @@ class RequisitionUtils:
     def create_requisition(self, payload):
         """
         Create a new requisition in DRAFT status.
-        
+
         Args:
             payload: dict with requisition data
-        
+
         Returns:
             dict: Created requisition data
         """
         try:
-            # Get employee snapshot for created_by and requested_by
+            # Get employee snapshot for created_by
             employee = self._get_employee_snapshot()
-            
-            serializer = RequisitionCreateSerializer(data=payload)
+
+            # Resolve requested_by — strip it from the payload before serializer
+            # validation so the serializer does not try to treat it as a FK field.
+            payload_copy = dict(payload)
+            requested_by_id = payload_copy.pop('requested_by', None)
+
+            requested_by = employee  # default: the creator is also the requester
+            if requested_by_id:
+                try:
+                    requested_by = EmployeeModelSnapshot.objects.get(
+                        employee_id=str(requested_by_id)
+                    )
+                except EmployeeModelSnapshot.DoesNotExist:
+                    pass  # fall back to created_by
+
+            serializer = RequisitionCreateSerializer(data=payload_copy)
             serializer.is_valid(raise_exception=True)
-            
+
             # Create requisition with auto fields
             instance = serializer.save(
                 created_by=employee,
-                requested_by=payload.get('requested_by', employee),
+                requested_by=requested_by,
                 requisition_status='DRAFT'
             )
             

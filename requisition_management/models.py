@@ -1,6 +1,9 @@
 import uuid
+from decimal import Decimal, ROUND_HALF_UP
 from django.db import models
 from django.core.exceptions import ValidationError
+
+_FOUR = Decimal('0.0001')
 
 from inventory_management.warehouse_management.models import Warehouse
 from inventory_management.models import Item,UnitOfMeasure
@@ -140,25 +143,22 @@ class Requisition(models.Model):
     def clean(self):
         """Validate requisition data"""
         errors = {}
-        
-        project_of_requisition_cost_center=self.cost_center.cost_center_project
-        # check if the cost center belongs to the same project
+
         if self.project and self.cost_center:
-            if self.project!=project_of_requisition_cost_center:
-                errors['cost_center']='Cost center can not belong to another project. Please select cost center of the requsition project'
-            
-        
-        # Validate required_by_date
-        if self.required_by_date and self.created_at:
+            project_of_requisition_cost_center = self.cost_center.cost_center_project
+            if self.project != project_of_requisition_cost_center:
+                errors['cost_center'] = 'Cost center can not belong to another project. Please select cost center of the requsition project'
+
+        # Only validate required_by_date on creation to avoid blocking updates of existing records
+        if self._state.adding and self.required_by_date:
             from django.utils import timezone
             if self.required_by_date < timezone.now().date():
                 errors['required_by_date'] = 'Required by date cannot be in the past.'
-        
-        # Validate expected_delivery_date
+
         if self.expected_delivery_date and self.required_by_date:
-            if self.expected_delivery_date > self.required_by_date:
-                errors['expected_delivery_date'] = 'Expected delivery date should be before or equal to required by date.'
-        
+            if self.expected_delivery_date < self.required_by_date:
+                errors['expected_delivery_date'] = 'Expected delivery date cannot be before required by date.'
+
         if errors:
             raise ValidationError(errors)
     
@@ -214,12 +214,13 @@ class Requisition(models.Model):
     def calculate_total_amount(self):
         """Calculate total amount from all line items"""
         from django.db.models import Sum, F
-        total = self.line_items.aggregate(
+        raw = self.line_items.aggregate(
             total=Sum(F('requisition_quantity') * F('unit_price'))
-        )['total'] or 0
-        self.total_amount = total
-        self.save(update_fields=['total_amount'])
-        return total
+        )['total'] or Decimal('0')
+        self.total_amount = Decimal(str(raw)).quantize(_FOUR, rounding=ROUND_HALF_UP)
+        # Use queryset update to avoid triggering full_clean() on the header
+        Requisition.objects.filter(pk=self.pk).update(total_amount=self.total_amount)
+        return self.total_amount
     
     def update_line_numbers(self):
         """Update line numbers for all line items"""
@@ -410,8 +411,11 @@ class RequisitionLineItem(models.Model):
     
     def save(self, *args, **kwargs):
         """Auto-calculate line total and update statuses"""
-        # Calculate line total
-        self.line_total = self.requisition_quantity * self.unit_price
+        # Calculate line total — quantize to 4 d.p. so full_clean() accepts it
+        self.line_total = (
+            self.requisition_quantity * Decimal(self.unit_price)
+        ).quantize(_FOUR, rounding=ROUND_HALF_UP)
+        
         
         # Update order status
         if self.ordered_quantity == 0:

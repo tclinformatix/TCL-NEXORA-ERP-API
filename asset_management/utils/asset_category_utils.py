@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetCategory,DepreciationMethod,AssetField,FieldRequirementLevel,AssetFieldRequirement,AssetSubCategory,Asset
+from ..models import AssetCategory,DepreciationMethod,AssetField,FieldRequirementLevel,AssetFieldRequirement,AssetSubCategory,Asset,DepreciationConvention
 from ..serializers.asset_category_serializer import (AssetCategoryDetailsSerializer,
                                                      AssetCategoryListSerializer,AssetCategoryCreateUpdateSerializer)
 from ..serializers.asset_sub_category_serializer import (AssetSubCategoryListSerializer)
@@ -43,6 +43,7 @@ class AssetCategoryUtils:
             informations['asset_field_choices'] = dict(AssetField.choices)
             informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
             informations['asset_depreciation_method'] = dict(DepreciationMethod.choices)
+            informations['asset_depreciation_convention'] = dict(DepreciationConvention.choices)
             return informations
 
         except Exception as e:
@@ -60,8 +61,8 @@ class AssetCategoryUtils:
         if search:
             qs = qs.annotate(
                 life_str=Cast('default_useful_life_months', CharField()),
-                residual_str=Cast('default_residual_value', CharField()),
-                rate_str=Cast('depreciation_rate_annual', CharField()),
+                residual_str=Cast('default_residual_percent', CharField()),
+                rate_str=Cast('default_depreciation_rate', CharField()),
             ).filter(
                 Q(name__icontains=search) |
                 Q(code_prefix__icontains=search) |
@@ -296,10 +297,12 @@ class AssetCategoryUtils:
                 "asset_category_name":asset_category.name,
                 "asset_category_code_prefix":asset_category.code_prefix,
                 "asset_category_description":asset_category.description,
+                "asset_category_default_is_depreciable":asset_category.default_is_depreciable,
+                "asset_category_default_depreciation_method":asset_category.default_depreciation_method,
                 "asset_category_default_useful_life_months":asset_category.default_useful_life_months,
-                "asset_category_default_residual_value":asset_category.default_residual_value,
-                "asset_category_depreciation_method":asset_category.depreciation_method,
-                "asset_category_depreciation_rate_annual":asset_category.depreciation_rate_annual,
+                "asset_category_default_residual_percent":asset_category.default_residual_percent,
+                "asset_category_default_depreciation_rate":asset_category.default_depreciation_rate,
+                "asset_category_default_convention":asset_category.default_convention,
                 "total_changes": history_queryset.count(),
                 "history": formatted_history
             }

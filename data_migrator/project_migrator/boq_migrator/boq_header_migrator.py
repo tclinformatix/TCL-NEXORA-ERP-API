@@ -84,7 +84,7 @@ class BOQHeaderMigrator:
         table_od = self.config.OLD_DB_TABLES['order_detail']
         sql = f"""
             SELECT od.OrderDetailId, od.OrderMasterId, od.BOQItemName,
-                   od.Qty, od.UnitPrice, od.Amount, od.UnitId,
+                   od.Qty, od.UnitPrice, od.Amount, od.UnitId, od.JobOrderNo,
                    om.OrderNo, om.CustomerPONo, om.CostCenterId, om.Status
             FROM {table_od} od
             JOIN {table_om} om ON od.OrderMasterId = om.OrderMasterId
@@ -191,7 +191,7 @@ class BOQHeaderMigrator:
                 continue
 
             try:
-                code = f"MIG-{row['OrderMasterId']}-{detail_id}"
+                code = f"{row['JobOrderNo']}"
 
                 # Idempotency: check by deterministic code
                 existing = BOQHeaderLineItem.objects.filter(code=code).first()
