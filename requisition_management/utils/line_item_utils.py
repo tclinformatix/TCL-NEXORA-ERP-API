@@ -7,6 +7,7 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from requisition_management.models import Requisition, RequisitionLineItem
+from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 from requisition_management.serializers.line_item_serializers import (
     LineItemListSerializer,
     LineItemDetailSerializer,
@@ -105,20 +106,35 @@ class LineItemUtils:
         try:
             line_item = self._get_base_queryset().get(id=line_item_id)
             
-            # Get budget info
+            # Full budget check (includes planned_quantity in budget_info)
             budget_check = BudgetUtils.check_budget_for_requisition_item(line_item)
-            
+            budget_info = budget_check.get('budget_info')
+
+            # Live remaining = planned_quantity - current total committed (SUBMITTED + APPROVED)
+            remaining_on_budget = None
+            if budget_info and budget_info.get('planned_quantity') is not None:
+                total_committed_now = BudgetUtils.get_total_committed_quantity(
+                    line_item.project_work,
+                    line_item.requisition_item
+                )
+                remaining_on_budget = float(
+                    budget_info['planned_quantity'] - float(total_committed_now)
+                )
+
             serializer = LineItemDetailSerializer(
                 line_item,
-                context={'budget_info': {str(line_item.id): budget_check.get('budget_info')}}
+                context={
+                    'budget_info': {str(line_item.id): budget_info},
+                    'remaining_quantity_on_budget': {str(line_item.id): remaining_on_budget},
+                }
             )
             data = serializer.data
-            
+
             # Add budget warning if any
             if budget_check.get('warning'):
                 data['budget_warning'] = budget_check['warning']
                 data['is_over_budget'] = budget_check.get('is_over_budget', False)
-            
+
             return data
             
         except RequisitionLineItem.DoesNotExist:
@@ -146,12 +162,11 @@ class LineItemUtils:
             
             # Create line item
             instance = serializer.save()
-            
-            # Update budget snapshot
+
+            # Snapshot approved-qty and remaining-qty at creation time
             BudgetUtils.update_line_item_budget_snapshot(instance)
             instance.save(update_fields=[
-                'available_quantity',
-                'total_consumed_quantity_on_requisition_date',
+                'total_committed_quantity_on_requisition_date',
                 'remaining_quantity_on_requisition_date'
             ])
             
@@ -207,14 +222,13 @@ class LineItemUtils:
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
             
-            # Update budget snapshot
+            # Snapshot approved-qty and remaining-qty at update time
             BudgetUtils.update_line_item_budget_snapshot(instance)
             instance.save(update_fields=[
-                'available_quantity',
-                'total_consumed_quantity_on_requisition_date',
+                'total_committed_quantity_on_requisition_date',
                 'remaining_quantity_on_requisition_date'
             ])
-            
+
             # Check budget and add warning
             budget_check = BudgetUtils.check_budget_for_requisition_item(instance)
             if budget_check.get('warning'):
@@ -586,6 +600,122 @@ class LineItemUtils:
             raise ValidationError(f'Line item with ID {line_item_id} not found.')
         except Exception as e:
             logger.error(f'Error fetching line item history: {str(e)}', exc_info=True)
+            raise
+
+    def get_line_item_budget_values(self, budget_line):
+        """
+        Return all key budget variables for a BOQBudgetingLine for use during
+        requisition line item creation (pre-creation statistics).
+
+        Variables returned:
+            budget_quantity               – BOQBudgetingLine.planned_quantity
+            total_committed_quantity      – SUBMITTED + APPROVED req. quantities
+            approved_quantity             – APPROVED req. quantities only
+            submitted_quantity            – SUBMITTED (pending) req. quantities
+            remaining_quantity_on_budget  – budget_quantity - total_committed_quantity
+            planned_rate                  – BOQBudgetingLine.planned_rate
+            unit                          – unit symbol
+            boq_budgeting_line_id         – BOQBudgetingLine pk
+        """
+        try:
+            from decimal import Decimal
+
+            # Trace project_work from the BOQ structure
+            boq_header = budget_line.boq_budgeting_header.boq_header_line.boq_header
+            project_work = boq_header.project_work
+            item = budget_line.boq_item
+
+            budget_quantity = budget_line.planned_quantity or Decimal('0')
+            breakdown = BudgetUtils.get_quantity_commitment_breakdown(project_work, item)
+            total_committed = breakdown['total_committed_quantity']
+            remaining_on_budget = budget_quantity - total_committed
+
+            return {
+                'budget_quantity': float(budget_quantity),
+                'total_committed_quantity': float(total_committed),
+                'approved_quantity': float(breakdown['approved_quantity']),
+                'submitted_quantity': float(breakdown['submitted_quantity']),
+                'remaining_quantity_on_budget': float(remaining_on_budget),
+                'planned_rate': float(budget_line.planned_rate),
+                'unit': budget_line.unit.symbol if budget_line.unit else None,
+                'boq_budgeting_line_id': str(budget_line.id),
+            }
+        except Exception as e:
+            logger.error(f'Error computing budget values for BOQ line: {str(e)}', exc_info=True)
+            raise
+
+    def get_budget_stats_for_item(self, project_work_id, item_id):
+        """
+        Return pre-creation budget statistics for a given project_work + item
+        combination.  Intended for the front-end to display budget context
+        before the user submits a new RequisitionLineItem.
+
+        Returns:
+            dict with all budget variables, or None if no budget line exists.
+        """
+        try:
+            from project_management.models import ProjectWorks
+            from inventory_management.models import Item
+
+            project_work = ProjectWorks.objects.get(project_work_id=project_work_id)
+            item = Item.objects.get(id=item_id)
+
+            budget_line = BudgetUtils.get_budget_line_for_item(project_work, item)
+            if not budget_line:
+                return None
+
+            return self.get_line_item_budget_values(budget_line)
+
+        except (ProjectWorks.DoesNotExist, Item.DoesNotExist):
+            raise ValidationError('Invalid project_work_id or item_id.')
+        except Exception as e:
+            logger.error(f'Error fetching budget stats for item: {str(e)}', exc_info=True)
+            raise
+
+    def get_commitment_breakdown_for_item(self, project_work_id, item_id):
+        """
+        Return the approved vs submitted quantity breakdown for a given
+        (project_work, item) pair.  Used by the commitment-breakdown endpoint.
+        """
+        try:
+            from project_management.models import ProjectWorks
+            from inventory_management.models import Item
+            from decimal import Decimal
+
+            project_work = ProjectWorks.objects.get(project_work_id=project_work_id)
+            item = Item.objects.get(id=item_id)
+
+            budget_line = BudgetUtils.get_budget_line_for_item(project_work, item)
+            breakdown = BudgetUtils.get_quantity_commitment_breakdown(project_work, item)
+
+            result = {
+                'approved_quantity': float(breakdown['approved_quantity']),
+                'submitted_quantity': float(breakdown['submitted_quantity']),
+                'total_committed_quantity': float(breakdown['total_committed_quantity']),
+            }
+
+            if budget_line:
+                budget_quantity = budget_line.planned_quantity or Decimal('0')
+                result['budget_quantity'] = float(budget_quantity)
+                result['remaining_quantity_on_budget'] = float(
+                    budget_quantity - breakdown['total_committed_quantity']
+                )
+                result['planned_rate'] = float(budget_line.planned_rate)
+                result['unit'] = budget_line.unit.symbol if budget_line.unit else None
+                result['boq_budgeting_line_id'] = str(budget_line.id)
+            else:
+                result['budget_quantity'] = None
+                result['remaining_quantity_on_budget'] = None
+                result['planned_rate'] = None
+                result['unit'] = None
+                result['boq_budgeting_line_id'] = None
+
+            return result
+
+        except (ProjectWorks.DoesNotExist, Item.DoesNotExist):
+            raise ValidationError('Invalid project_work_id or item_id.')
+        except Exception as e:
+            logger.error(f'Error fetching commitment breakdown: {str(e)}', exc_info=True)
             raise
 
     def get_line_items_by_requisition(self, requisition_id):

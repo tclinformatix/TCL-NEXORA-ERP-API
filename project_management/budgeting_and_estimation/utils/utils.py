@@ -22,57 +22,51 @@ class BudgetUtils:
     def get_budget_line_for_item(project_work, item):
         """
         Find the BOQBudgetingLine for a given project_work and item.
-        
-        Mapping Flow:
+
+        Mapping flow:
             RequisitionLineItem.project_work → ProjectWorks
-            BOQHeader.project_work → same ProjectWorks
-            BOQBudgetingHeader.boq_header → BOQHeader
+            BOQHeader.project_work           → same ProjectWorks
+            BOQHeaderLineItem.boq_header     → BOQHeader
+            BOQBudgetingHeader.boq_header_line → BOQHeaderLineItem
             BOQBudgetingLine.boq_budgeting_header → BOQBudgetingHeader
-            BOQBudgetingLine.boq_item → Item (same as requisition_item)
-        
-        Args:
-            project_work: ProjectWorks instance
-            item: Item instance
-        
-        Returns:
-            BOQBudgetingLine instance or None
+            BOQBudgetingLine.boq_item        → Item (same as requisition_item)
         """
         try:
             from project_management.boq_management.models import BOQHeader
             from project_management.budgeting_and_estimation.models import BOQBudgetingHeader, BOQBudgetingLine
-            
+
             if not project_work or not item:
                 return None
-            
-            # Find approved BOQHeader for this project_work (latest version)
+
+            # Latest approved BOQHeader for this project_work
             boq_header = BOQHeader.objects.filter(
                 project_work=project_work,
                 project=project_work.project,
                 status='approved'
             ).order_by('-version').first()
-            
+
             if not boq_header:
                 logger.debug(f"No approved BOQHeader found for project_work: {project_work.project_work_id}")
                 return None
-            
-            # Find approved BOQBudgetingHeader for this BOQHeader
+
+            # Approved BOQBudgetingHeader that links through a BOQHeaderLineItem of this BOQHeader
             budget_header = BOQBudgetingHeader.objects.filter(
-                boq_header=boq_header,
+                boq_header_line__boq_header=boq_header,
                 status='approved'
             ).first()
-            
+
             if not budget_header:
                 logger.debug(f"No approved BOQBudgetingHeader found for BOQHeader: {boq_header.code}")
                 return None
-            
-            # Find BOQBudgetingLine for this item (latest version)
+
+            # BOQBudgetingLine for this item (latest version)
             budget_line = BOQBudgetingLine.objects.filter(
                 boq_budgeting_header=budget_header,
                 boq_item=item
             ).select_related('unit', 'version_id').order_by('-version_id__version_no').first()
-            
+
             return budget_line
-            
+
         except Exception as e:
             logger.error(f"Error getting budget line: {str(e)}", exc_info=True)
             return None
@@ -220,26 +214,101 @@ class BudgetUtils:
         }
 
     @staticmethod
+    def get_total_committed_quantity(project_work, item, exclude_pk=None):
+        """
+        Sum of requisition_quantity across all SUBMITTED + APPROVED
+        RequisitionLineItems for the given (project_work, item) pair.
+
+        "Committed" = formally submitted or already approved — i.e. quantities
+        that are in the pipeline and should be deducted from the remaining budget.
+
+        Args:
+            project_work: ProjectWorks instance
+            item:         Item instance
+            exclude_pk:   Optional RequisitionLineItem pk to exclude (avoids
+                          double-counting when updating an existing line item)
+
+        Returns:
+            Decimal
+        """
+        from django.db.models import Sum
+        from requisition_management.models import RequisitionLineItem
+
+        qs = RequisitionLineItem.objects.filter(
+            project_work=project_work,
+            requisition_item=item,
+            requisition__requisition_status__in=['SUBMITTED', 'APPROVED']
+        )
+        if exclude_pk:
+            qs = qs.exclude(pk=exclude_pk)
+        return qs.aggregate(total=Sum('requisition_quantity'))['total'] or Decimal('0')
+
+    @staticmethod
+    def get_quantity_commitment_breakdown(project_work, item, exclude_pk=None):
+        """
+        Return the approved and submitted quantities separately for a given
+        (project_work, item) pair, plus the combined committed total.
+
+        Returns:
+            dict with keys:
+                approved_quantity  – sum of APPROVED requisition line items
+                submitted_quantity – sum of SUBMITTED (pending approval) items
+                total_committed_quantity – approved + submitted
+        """
+        from django.db.models import Sum
+        from requisition_management.models import RequisitionLineItem
+
+        qs = RequisitionLineItem.objects.filter(
+            project_work=project_work,
+            requisition_item=item,
+            requisition__requisition_status__in=['SUBMITTED', 'APPROVED']
+        )
+        if exclude_pk:
+            qs = qs.exclude(pk=exclude_pk)
+
+        rows = (
+            qs.values('requisition__requisition_status')
+            .annotate(total=Sum('requisition_quantity'))
+        )
+
+        breakdown = {status: Decimal('0') for status in ('SUBMITTED', 'APPROVED')}
+        for row in rows:
+            breakdown[row['requisition__requisition_status']] = row['total'] or Decimal('0')
+
+        return {
+            'approved_quantity': breakdown['APPROVED'],
+            'submitted_quantity': breakdown['SUBMITTED'],
+            'total_committed_quantity': breakdown['APPROVED'] + breakdown['SUBMITTED'],
+        }
+
+    @staticmethod
     def update_line_item_budget_snapshot(line_item):
         """
-        Update the budget snapshot fields on a requisition line item.
-        Called when line item is created or updated.
-        
-        Args:
-            line_item: RequisitionLineItem instance
+        Populate the budget snapshot fields on a RequisitionLineItem.
+        Called when a line item is created or updated.
+
+        Fields written:
+            total_committed_quantity_on_requisition_date  – sum of SUBMITTED +
+                APPROVED req. quantities for this (project_work, item) pair at
+                this moment (snapshot — not recalculated on future fetches).
+            remaining_quantity_on_requisition_date        – budget_quantity minus
+                the committed total above.
         """
-        budget_info = BudgetUtils.get_available_budget_quantity(
-            line_item.project_work,
-            line_item.requisition_item
+        budget_line = BudgetUtils.get_budget_line_for_item(
+            line_item.project_work, line_item.requisition_item
         )
-        
-        if budget_info:
-            line_item.available_quantity = Decimal(str(budget_info['available_quantity']))
-            line_item.total_consumed_quantity_on_requisition_date = Decimal(str(budget_info['consumed_quantity']))
-            line_item.remaining_quantity_on_requisition_date = Decimal(str(budget_info['available_quantity']))
+
+        if budget_line:
+            budget_quantity = budget_line.planned_quantity or Decimal('0')
+            total_committed = BudgetUtils.get_total_committed_quantity(
+                line_item.project_work,
+                line_item.requisition_item,
+                exclude_pk=line_item.pk if line_item.pk else None
+            )
+            line_item.total_committed_quantity_on_requisition_date = total_committed
+            line_item.remaining_quantity_on_requisition_date = budget_quantity - total_committed
         else:
-            line_item.available_quantity = None
-            line_item.total_consumed_quantity_on_requisition_date = None
+            line_item.total_committed_quantity_on_requisition_date = None
             line_item.remaining_quantity_on_requisition_date = None
 
     @staticmethod
