@@ -128,6 +128,21 @@ class AssetCreateSerializer(serializers.ModelSerializer):
             "current_location", "project", "custodian",
         ]
 
+    def validate_current_location(self,location):
+        if not location:
+            raise serializers.ValidationError("Current Location is required")
+        return location
+    
+    def validate_project(self,project):
+        if not project:
+            raise serializers.ValidationError("Project is required")
+        return project
+    
+    def validate_custodian(self,custodian):
+        if not custodian:
+            raise serializers.ValidationError("Custodian is required")
+        return custodian
+
 
     def validate_sub_category(self, sub_category):
         """Ensure the sub_category belongs to the chosen category."""
@@ -201,6 +216,21 @@ class AssetUpdateSerializer(serializers.ModelSerializer):
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "project", "custodian",
         ]
+
+    def validate_current_location(self,location):
+        if not location:
+            raise serializers.ValidationError("Current Location is required")
+        return location
+    
+    def validate_project(self,project):
+        if not project:
+            raise serializers.ValidationError("Project is required")
+        return project
+    
+    def validate_custodian(self,custodian):
+        if not custodian:
+            raise serializers.ValidationError("Custodian is required")
+        return custodian
 
     def update(self, instance, validated_data):
 
