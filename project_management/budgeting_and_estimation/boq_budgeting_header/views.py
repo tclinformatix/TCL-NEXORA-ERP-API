@@ -184,10 +184,13 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
         """Resubmit for approval for a BOQ Budgeting Header only if previous one is approved or rejected"""
         try:
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
-            previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no')[1:2].first()
+            previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(
+                budget_header=boq_budgeting_header,
+                version_status__in=['approved','rejected']
+            ).order_by('-version_no').first()
 
-            if previous_version.version_status not in ['approved','rejected']:
-                return Response({'error':f"Cannot Resubmit as budget header of version {previous_version.version_no} is not approved/rejected"},status=STATUS.HTTP_400_BAD_REQUEST)
+            if not previous_version:
+                return Response({'error':"Cannot Resubmit: no approved or rejected version found"},status=STATUS.HTTP_400_BAD_REQUEST)
             
             is_resubmitted, message, data = self.boq_budgeting_header_utils.resubmit_for_approval(previous_version,boq_budgeting_header)
             if is_resubmitted:

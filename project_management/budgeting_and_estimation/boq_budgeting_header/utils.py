@@ -282,7 +282,10 @@ class BOQBudgetingHeaderUtils:
             previous_version.version_status = 'revised'
             previous_version.save()
 
-            latest_version = BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header,version_no=previous_version.version_no+1).first()
+            latest_version = BOQBudgetVersion.objects.filter(
+                budget_header=boq_budgeting_header,
+                version_status='draft'
+            ).order_by('-version_no').first()
             
             returned_data = {}
             boq_budgeting_header_line_items_count = BOQBudgetingLine.objects.filter(
@@ -400,32 +403,39 @@ class BOQBudgetingHeaderUtils:
             boq_budget_header.status = 'draft'
             boq_budget_header.save()
 
-            max_version_no = BOQBudgetVersion.objects.filter(
-                budget_header=boq_budget_header
-            ).order_by('-version_no').values_list('version_no', flat=True).first() or 0
-
-            new_version = BOQBudgetVersion.objects.create(
+            existing_newer_draft = BOQBudgetVersion.objects.filter(
                 budget_header=boq_budget_header,
-                version_no=max_version_no + 1,
                 version_status='draft',
-                created_by=boq_budget_version.created_by,
-            )
-            previous_line_items = BOQBudgetingLine.objects.filter(
-                boq_budgeting_header=boq_budget_header,
-                version_id=boq_budget_version
-            )
-            for line in previous_line_items:
-                BOQBudgetingLine.objects.create(
-                    boq_budgeting_header=boq_budget_header,
-                    version_id=new_version,
-                    boq_item=line.boq_item,
-                    planned_quantity=line.planned_quantity,
-                    unit=line.unit,
-                    planned_rate=line.planned_rate,
-                    planned_cost=line.planned_cost,
-                    consumption=line.consumption,
-                    boq_item_type=line.boq_item_type,
+                version_no__gt=boq_budget_version.version_no
+            ).first()
+
+            if not existing_newer_draft:
+                max_version_no = BOQBudgetVersion.objects.filter(
+                    budget_header=boq_budget_header
+                ).order_by('-version_no').values_list('version_no', flat=True).first() or 0
+
+                new_version = BOQBudgetVersion.objects.create(
+                    budget_header=boq_budget_header,
+                    version_no=max_version_no + 1,
+                    version_status='draft',
+                    created_by=boq_budget_version.created_by,
                 )
+                previous_line_items = BOQBudgetingLine.objects.filter(
+                    boq_budgeting_header=boq_budget_header,
+                    version_id=boq_budget_version
+                )
+                for line in previous_line_items:
+                    BOQBudgetingLine.objects.create(
+                        boq_budgeting_header=boq_budget_header,
+                        version_id=new_version,
+                        boq_item=line.boq_item,
+                        planned_quantity=line.planned_quantity,
+                        unit=line.unit,
+                        planned_rate=line.planned_rate,
+                        planned_cost=line.planned_cost,
+                        consumption=line.consumption,
+                        boq_item_type=line.boq_item_type,
+                    )
 
             #notify created by
             created_by = boq_budget_version.created_by
