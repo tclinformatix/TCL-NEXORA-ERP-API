@@ -99,7 +99,6 @@ class AssetUtils:
             category_id = self.request.query_params.get('category_id')
 
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['depreciation_method'] = dict(DepreciationMethod.choices)
             informations['land_area_units'] = dict(LandAreaUnit.choices)
             informations['asset_status'] = dict(AssetStatus.choices)
             if company_id:
