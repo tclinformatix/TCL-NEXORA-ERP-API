@@ -275,13 +275,10 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     boq_budgeting_header__boq_header_line__id=boq_header_line_item
                 ).select_related(
                     'boq_item',
-                    'boq_item__name',
                     'boq_item__sub_category',
                     'boq_item__sub_category__category',
                     'boq_item__base_uom',
                     'unit',
-                    'planned_rate',
-                    'consumption'
                 )
 
                 if item_type == 'RAW_MATERIAL':
