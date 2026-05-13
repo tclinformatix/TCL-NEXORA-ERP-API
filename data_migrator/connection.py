@@ -18,12 +18,12 @@ class PostGresSQl:
             username: Database username
             password: Database password
         """
-        db_type = os.getenv('new_db_type')
-        host = os.getenv('new_host')
-        port = int(os.getenv('new_port'))
-        database = os.getenv('new_postgres_database')
-        username = os.getenv('new_user')
-        password = os.getenv('password')
+        db_type = os.environ.get('new_db_type')
+        host = os.environ.get('new_host')
+        port = int(os.environ.get('new_port'))
+        database = os.environ.get('new_postgres_database')
+        username = os.environ.get('new_user')
+        password = os.environ.get('password')
         
         if db_type.lower() == 'postgresql':
             return psycopg2.connect(
@@ -47,8 +47,8 @@ class PostGresSQl:
 class MSSM:
     def get_old_db_connection(self):
         """Connect to old SQL Server database"""
-        server = os.environ.get('server')
-        database = os.environ.get('database')
+        server = os.environ.get('old_database_server')
+        database = os.environ.get('old_database_name')
         conn_str = (
             "Driver={ODBC Driver 17 for SQL Server};"
             f"Server={server};"

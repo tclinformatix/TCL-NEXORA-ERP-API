@@ -4,6 +4,8 @@ from django.db.models import Q
 from decimal import Decimal
 from snapshot.models import CompanyModelSnapShot
 from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
 from requisition_management.models import Requisition, RequisitionLineItem
 from requisition_management.serializers.line_item_serializers import (
     LineItemListSerializer,
@@ -490,6 +492,100 @@ class LineItemUtils:
             
         except Exception as e:
             logger.error(f"Error getting items for requisition: {str(e)}", exc_info=True)
+            raise
+
+    def get_line_item_history(self, line_item_id):
+        """
+        Get change history for a single line item.
+
+        Args:
+            line_item_id: UUID of the line item
+
+        Returns:
+            dict: History data matching the requisition history format
+        """
+        try:
+            line_item = RequisitionLineItem.objects.select_related(
+                'requisition', 'requisition_item'
+            ).get(id=line_item_id)
+
+            history_queryset = CRUDLog.objects.for_object(line_item).order_by('-timestamp')
+
+            item_name = line_item.requisition_item.name if line_item.requisition_item else ''
+
+            if not history_queryset.exists():
+                return {
+                    'line_item_id': str(line_item_id),
+                    'item_name': item_name,
+                    'line_no': line_item.line_no,
+                    'requisition_no': line_item.requisition.requisition_no,
+                    'total_changes': 0,
+                    'message': 'No history available for this line item.',
+                    'history': [],
+                }
+
+            formatted_history = []
+
+            for log_entry in history_queryset:
+                entry = {
+                    'id': str(log_entry.id),
+                    'timestamp': log_entry.timestamp.isoformat(),
+                    'action': log_entry.action,
+                    'action_type': log_entry.get_action_display(),
+                    'performed_by': log_entry.user_display_name,
+                    'user_type': log_entry.get_user_type_display_verbose(),
+                    'description': log_entry.operation or log_entry.get_action_display(),
+                    'ip_address': log_entry.ip_address or 'Unknown',
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get('old', 'N/A')
+                        new_value = change_data.get('new', 'N/A')
+                        changes_made.append({
+                            'field': field_name,
+                            'field_name': _format_field_name(field_name),
+                            'old_value': str(old_value),
+                            'new_value': str(new_value),
+                            'display': _format_change_display(field_name, old_value, new_value),
+                        })
+
+                entry['changes_made'] = changes_made
+                entry['changes_count'] = len(changes_made)
+
+                if log_entry.action == 'CREATE':
+                    entry['summary'] = f'Line item created — {item_name}'
+                elif log_entry.action == 'DELETE':
+                    entry['summary'] = f'Line item deleted — {item_name}'
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        entry['summary'] = (
+                            f"Updated {changed_fields[0]}"
+                            if len(changed_fields) == 1
+                            else f"Updated {len(changed_fields)} fields"
+                        )
+                    else:
+                        entry['summary'] = 'Updated (no changes recorded)'
+                else:
+                    entry['summary'] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            return {
+                'line_item_id': str(line_item_id),
+                'item_name': item_name,
+                'line_no': line_item.line_no,
+                'requisition_no': line_item.requisition.requisition_no,
+                'total_changes': history_queryset.count(),
+                'history': formatted_history,
+            }
+
+        except RequisitionLineItem.DoesNotExist:
+            raise ValidationError(f'Line item with ID {line_item_id} not found.')
+        except Exception as e:
+            logger.error(f'Error fetching line item history: {str(e)}', exc_info=True)
             raise
 
     def get_line_items_by_requisition(self, requisition_id):

@@ -1,0 +1,139 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=app_label %}">Data Migrator</a>
+  &rsaquo; <a href="{{ back_url }}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; Delete Migration Data
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+  .danger-card {
+    background: var(--body-bg);
+    border: 2px solid #c0392b;
+    border-radius: 4px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+    max-width: 720px;
+  }
+  .danger-card h2 {
+    margin-top: 0;
+    font-size: 1.1em;
+    color: #c0392b;
+    border-bottom: 1px solid rgba(192,57,43,0.3);
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+  .warning-banner {
+    background: rgba(192, 57, 43, 0.12);
+    border: 1px solid rgba(192, 57, 43, 0.40);
+    border-radius: 4px;
+    padding: 14px 18px;
+    margin-bottom: 20px;
+    max-width: 720px;
+    font-size: 13px;
+    color: var(--body-fg);
+  }
+  .warning-banner strong { color: #c0392b; }
+  .step-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--hairline-color);
+    border-radius: 3px;
+    background: var(--darkened-bg);
+  }
+  .step-row input[type=checkbox] { flex-shrink: 0; }
+  .step-row .step-info { flex: 1; }
+  .step-row .step-label { font-weight: bold; color: var(--body-fg); font-size: 14px; }
+  .step-row .step-count { color: var(--body-quiet-color); font-size: 12px; margin-top: 3px; }
+  .step-row .count-badge {
+    background: rgba(192,57,43,0.15);
+    color: #c0392b;
+    border: 1px solid rgba(192,57,43,0.30);
+    border-radius: 3px;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+  .btn-row {
+    margin-top: 20px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .btn-danger {
+    background: #c0392b;
+    color: #fff;
+    border: none;
+    padding: 10px 22px;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    letter-spacing: 0.3px;
+  }
+  .btn-danger:hover { background: #a93226; }
+  .btn-cancel {
+    color: var(--body-quiet-color);
+    font-size: 13px;
+    text-decoration: none;
+  }
+  .btn-cancel:hover { color: var(--body-fg); }
+  .no-data-msg {
+    color: var(--body-quiet-color);
+    font-size: 13px;
+    font-style: italic;
+    padding: 8px 0;
+  }
+</style>
+
+<div class="warning-banner">
+  <strong>&#9888; Danger Zone:</strong> This action permanently deletes migrated records from the
+  new database and clears the corresponding mapping entries. This cannot be undone.
+  Only records that were created by the migration tool (tracked in the mapping file) will be deleted.
+</div>
+
+<form method="post" action="{{ confirm_url }}">
+  {% csrf_token %}
+
+  <div class="danger-card">
+    <h2>Select Steps to Delete</h2>
+
+    {% if not mapping_exists %}
+      <p class="no-data-msg">No mapping file found — nothing to delete.</p>
+    {% else %}
+      {% for step in steps %}
+      <div class="step-row">
+        <input type="checkbox" name="steps" value="{{ step.key }}" id="step_{{ step.key }}"
+               {% if step.count > 0 %}checked{% else %}disabled{% endif %}>
+        <div class="step-info">
+          <div class="step-label">{{ step.label }}</div>
+          <div class="step-count">Mapped records in this step</div>
+        </div>
+        <span class="count-badge">{{ step.count }} record{{ step.count|pluralize }}</span>
+      </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+
+  <div class="btn-row">
+    {% if mapping_exists %}
+    <button type="submit" class="btn-danger"
+            onclick="return confirm('Are you sure? This will permanently delete the selected records.')">
+      &#128465;&nbsp; Delete Selected
+    </button>
+    {% endif %}
+    <a href="{{ back_url }}" class="btn-cancel">&#8592; Cancel</a>
+  </div>
+</form>
+{% endblock %}

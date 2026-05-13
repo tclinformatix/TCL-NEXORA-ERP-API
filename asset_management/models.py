@@ -10,6 +10,17 @@ from cost_center.models import CostCenter
 from accounting.models import Account, JournalEntry
 from supplier_management.models import Supplier
 
+class AssetCategoryType(models.TextChoices):
+    HEAVY_EQUIPMENT       = "HEAVY_EQUIPMENT",       "Heavy Equipment"
+    VEHICLE               = "VEHICLE",               "Vehicle"
+    IT_EQUIPMENT          = "IT_EQUIPMENT",          "IT Equipment"
+    LAND_AND_BUILDING     = "LAND_AND_BUILDING",     "Land & Building"
+    PLANT_AND_MACHINERY   = "PLANT_AND_MACHINERY",   "Plant & Machinery"
+    FURNITURE_AND_FIXTURE = "FURNITURE_AND_FIXTURE", "Furniture & Fixture"
+    OFFICE_EQUIPMENT      = "OFFICE_EQUIPMENT",      "Office Equipment"
+    INTANGIBLE            = "INTANGIBLE",            "Intangible Asset"
+    OTHER                 = "OTHER",                 "Other"
+
 
 class AssetStatus(models.TextChoices):
     DRAFT            = "DRAFT",            "Draft"
@@ -50,9 +61,15 @@ class WorkOrderStatus(models.TextChoices):
 
 
 class DepreciationMethod(models.TextChoices):
-    STRAIGHT_LINE         = "STRAIGHT_LINE",         "Straight Line"
-    DIMINISHING           = "DIMINISHING",           "Diminishing / Reducing Balance"
-    STRAIGHT_LINE_PERCENT = "STRAIGHT_LINE_PERCENT", "Straight Line (rate of cost)"
+    STRAIGHT_LINE      = "STRAIGHT_LINE", "Straight Line"
+    REDUCING_BALANCE   = "REDUCING_BALANCE", "Reducing Balance"
+    FIXED_PERCENTAGE   = "FIXED_PERCENTAGE", "Fixed Percentage on Original Cost"
+    UNITS_OF_PRODUCTION = "UNITS_OF_PRODUCTION", "Units of Production"
+
+class DepreciationConvention(models.TextChoices):
+    FULL_MONTH   = "FULL_MONTH", "Full Month"
+    HALF_MONTH   = "HALF_MONTH", "Half Month"
+    DAILY_PRORATA = "DAILY_PRORATA", "Daily Pro-Rata"
 
 
 class FuelTypes(models.TextChoices):
@@ -163,17 +180,49 @@ class AssetCategory(models.Model):
         max_length=10,
         help_text="Short uppercase prefix, e.g. HEA, VEH, LND, PLT, ITC"
     )
-    description = models.TextField(blank=True)
-
-    # Default depreciation — sits at the bottom of the 3-tier override chain
-    default_useful_life_months = models.PositiveIntegerField(default=60)
-    default_residual_value     = models.DecimalField(max_digits=14, decimal_places=2, default=0)
-    depreciation_method        = models.CharField(
-        max_length=30, choices=DepreciationMethod.choices,
-        default=DepreciationMethod.STRAIGHT_LINE
+    description   = models.TextField(blank=True)
+    category_type = models.CharField(
+        max_length=30, choices=AssetCategoryType.choices,
+        blank=True, default=""
     )
-    depreciation_rate_annual   = models.DecimalField(
-        max_digits=6, decimal_places=2, null=True, blank=True
+
+    # ---------------------------------------------------------
+    # Default Depreciation Policy
+    # These are ONLY defaults for newly created assets/books.
+    # They are NOT accounting balances.
+    # ---------------------------------------------------------
+    default_is_depreciable = models.BooleanField(default=True,help_text=("Whether assets under this category are depreciable. ""Land categories are typically False."))
+    
+    default_depreciation_method = models.CharField(max_length=40,choices=DepreciationMethod.choices,default=DepreciationMethod.STRAIGHT_LINE,
+                                                   help_text=("Default depreciation method applied to assets ""created under this category."))
+
+    default_useful_life_months = models.PositiveIntegerField(default=60,validators=[MinValueValidator(1)],
+        help_text=(
+            "Default estimated useful life in months."
+        )
+    )
+    default_residual_percent = models.DecimalField(max_digits=5,decimal_places=2,default=0,validators=[MinValueValidator(0),],
+        help_text=(
+            "Estimated residual/salvage value as percentage "
+            "of acquisition cost. Example: 10.00 means 10%."
+        )
+    )
+
+    default_depreciation_rate = models.DecimalField(max_digits=7,decimal_places=4,null=True,blank=True,validators=[MinValueValidator(0),],
+        help_text=(
+            "Annual depreciation rate percentage. "
+            "Required for reducing balance and fixed percentage methods."
+        )
+    )
+
+    default_convention = models.CharField(
+        max_length=30,
+        choices=DepreciationConvention.choices,
+        default=DepreciationConvention.FULL_MONTH,
+        help_text=(
+            "Controls how partial-period depreciation "
+            "is calculated during acquisition/disposal periods."
+        )
     )
 
     created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
@@ -184,28 +233,42 @@ class AssetCategory(models.Model):
         verbose_name        = "Asset Category"
         verbose_name_plural = "Asset Categories"
     
-    def save(self,*args, **kwargs):
-        base_prefix = (self.name[:3] or "").upper()
-        existing = AssetCategory.objects.filter(
-            company=self.company,
-            code_prefix__startswith=base_prefix
-        ).values_list('code_prefix', flat=True)
+    def save(self, *args, **kwargs):
+        # Only on creation code changes
+        if not self.code_prefix:                        
+            base_prefix = (self.name[:3] or "").upper()
+            existing = AssetCategory.objects.filter(
+                company=self.company,
+                code_prefix__startswith=base_prefix
+            ).values_list('code_prefix', flat=True)
 
-        if base_prefix not in existing:
-            self.code_prefix = base_prefix
-        else:
-            numbers = []
-            for code in existing:
-                if "-" in code:
-                    try:
-                        num = int(code.split("-")[-1])
-                        numbers.append(num)
-                    except ValueError:
-                        continue
+            if base_prefix not in existing:
+                self.code_prefix = base_prefix
+            else:
+                numbers = []
+                for code in existing:
+                    if "-" in code:
+                        try:
+                            numbers.append(int(code.split("-")[-1]))
+                        except ValueError:
+                            continue
+                next_number = (max(numbers) + 1) if numbers else 1
+                self.code_prefix = f"{base_prefix}-{next_number:04d}"
 
-            next_number = (max(numbers) + 1) if numbers else 1
-            self.code_prefix = f"{base_prefix}-{next_number:04d}"
-        return super().save(*args, **kwargs)
+        super().save(*args, **kwargs)
+    
+    def clean(self):
+        """Validate depreciation config consistency."""
+        rate_methods = {
+            DepreciationMethod.REDUCING_BALANCE,
+            DepreciationMethod.FIXED_PERCENTAGE,
+        }
+        if self.depreciation_method in rate_methods and not self.depreciation_rate_annual:
+            raise ValidationError({
+                "depreciation_rate_annual": (
+                    f"Annual rate is required for {self.get_depreciation_method_display()}."
+                )
+            })
 
     def __str__(self):
         return f"[{self.code_prefix}] {self.name}"
@@ -244,13 +307,28 @@ class AssetSubCategory(models.Model):
     updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
 
     class Meta:
-        unique_together     = ("category", "name")
+        unique_together     = ("category", "name","code_prefix")
         verbose_name        = "Asset Sub-Category"
         verbose_name_plural = "Asset Sub-Categories"
     
-    def save(self,*args, **kwargs):
-        self.code_prefix=self.name[:3]
-        return super().save(*args, **kwargs)
+    def save(self, *args, **kwargs):
+        if not self.code_prefix:                        # ← only on creation
+            base = self.name[:3].upper()
+            existing = AssetSubCategory.objects.filter(
+                category=self.category,
+                code_prefix__startswith=base
+            ).values_list('code_prefix', flat=True)
+            if base not in existing:
+                self.code_prefix = base
+            else:
+                numbers = [
+                    int(c.split("-")[-1])
+                    for c in existing
+                    if "-" in c and c.split("-")[-1].isdigit()
+                ]
+                n = (max(numbers) + 1) if numbers else 1
+                self.code_prefix = f"{base}-{n:04d}"
+        super().save(*args, **kwargs)
     
     def __str__(self):
         return f"[{self.category.code_prefix}-{self.code_prefix}] {self.name}"
@@ -320,20 +398,21 @@ class AssetFieldRequirement(models.Model):
     # ------------------------------------------------------------------
     @classmethod
     def resolve(cls, category, sub_category, field_name: str) -> str:
-        # 1. Category config (inherited by all sub-categories)
-        if category:
+        
+        # 1. Sub-category config (additional fields on top of category)
+        if sub_category:
             req = cls.objects.filter(
-                category=category,
-                sub_category__isnull=True,
+                sub_category=sub_category,
                 field_name=field_name
             ).first()
             if req:
                 return req.requirement
-
-        # 2. Sub-category config (additional fields on top of category)
-        if sub_category:
+            
+        # 2. Category config (inherited by all sub-categories) fallback
+        if category:
             req = cls.objects.filter(
-                sub_category=sub_category,
+                category=category,
+                sub_category__isnull=True,
                 field_name=field_name
             ).first()
             if req:

@@ -5,7 +5,7 @@ from rest_framework.response import Response
 class CustomPageNumberPagination(PageNumberPagination):
     """
     Custom pagination class with configurable page size.
-    
+
     Query Parameters:
         - page: Page number (default: 1)
         - page_size: Number of items per page (default: 10, max: 100)

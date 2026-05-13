@@ -36,7 +36,7 @@ class RequisitionAdmin(admin.ModelAdmin):
     list_display = (
         'requisition_no', 'project_link', 'status_badge',
         'priority_badge', 'from_store', 'to_store',
-        'line_count', 'formatted_total', 'requested_by', 'created_at'
+        'line_count', 'formatted_total', 'requested_by', 'created_at','remarks'
     )
     
     list_filter = (

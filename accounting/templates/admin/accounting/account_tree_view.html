@@ -1,0 +1,647 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}COA Tree View{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=app_label %}">{{ app_label|capfirst }}</a>
+  &rsaquo; <a href="{% url 'admin:accounting_account_changelist' %}">Accounts</a>
+  &rsaquo; Tree View
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+  /* ── Layout ─────────────────────────────────────────────────────────── */
+  .coa-page { display: flex; flex-direction: column; gap: 0; height: calc(100vh - 160px); }
+
+  /* ── Toolbar ─────────────────────────────────────────────────────────── */
+  .coa-toolbar {
+    background: var(--darkened-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 4px 4px 0 0;
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .coa-toolbar select,
+  .coa-toolbar input[type=text] {
+    background: var(--body-bg);
+    color: var(--body-fg);
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .coa-toolbar select:focus,
+  .coa-toolbar input[type=text]:focus {
+    outline: 2px solid var(--secondary);
+    outline-offset: 1px;
+  }
+  .coa-toolbar label { font-size: 12px; color: var(--body-quiet-color); margin-right: 2px; }
+  .toolbar-group { display: flex; align-items: center; gap: 6px; }
+  .toolbar-sep { width: 1px; height: 28px; background: var(--border-color); margin: 0 4px; }
+  .btn-sm {
+    padding: 6px 12px; border-radius: 3px; font-size: 12px; font-weight: bold;
+    cursor: pointer; border: 1px solid var(--border-color);
+    background: var(--body-bg); color: var(--body-fg);
+  }
+  .btn-sm:hover { background: var(--secondary); color: var(--primary-fg); border-color: var(--secondary); }
+  .btn-sm.primary { background: var(--secondary); color: var(--primary-fg); border-color: var(--secondary); }
+  .btn-sm.primary:hover { opacity: .85; }
+
+  /* Type filter chips */
+  .type-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip {
+    padding: 4px 9px; border-radius: 12px; font-size: 11px; font-weight: bold;
+    cursor: pointer; border: 2px solid transparent; user-select: none;
+    transition: opacity .15s;
+  }
+  .chip.active { opacity: 1; }
+  .chip.inactive { opacity: .35; }
+  .chip-ASSET            { background: #28a745; color: #fff; }
+  .chip-LIABILITY        { background: #dc3545; color: #fff; }
+  .chip-EQUITY           { background: #6610f2; color: #fff; }
+  .chip-REVENUE          { background: #007bff; color: #fff; }
+  .chip-EXPENSE          { background: #fd7e14; color: #fff; }
+  .chip-EQUITY_LIAB      { background: #9b59b6; color: #fff; }
+  .chip-INCOME           { background: #17a2b8; color: #fff; }
+  .chip-EXPENDITURE      { background: #e67e22; color: #fff; }
+
+  /* ── Stats bar ──────────────────────────────────────────────────────── */
+  .coa-stats {
+    background: var(--body-bg);
+    border: 1px solid var(--border-color);
+    border-top: none;
+    padding: 7px 16px;
+    font-size: 12px;
+    color: var(--body-quiet-color);
+    display: flex; gap: 18px; align-items: center;
+  }
+  .coa-stats b { color: var(--body-fg); }
+
+  /* ── Tree container ──────────────────────────────────────────────────── */
+  .coa-tree-wrap {
+    flex: 1;
+    border: 1px solid var(--border-color);
+    border-top: none;
+    border-radius: 0 0 4px 4px;
+    overflow-y: auto;
+    background: var(--body-bg);
+  }
+  .coa-empty {
+    padding: 60px;
+    text-align: center;
+    color: var(--body-quiet-color);
+    font-size: 14px;
+  }
+  .coa-loading {
+    padding: 60px;
+    text-align: center;
+    color: var(--body-quiet-color);
+    font-size: 14px;
+  }
+
+  /* ── Tree nodes ──────────────────────────────────────────────────────── */
+  .tree-ul { list-style: none; margin: 0; padding: 0; }
+
+  .tree-node { border-bottom: 1px solid var(--hairline-color); }
+  .tree-node:last-child { border-bottom: none; }
+  .tree-node.hidden { display: none; }
+  .tree-node.search-hidden { display: none; }
+
+  .tree-row {
+    display: flex;
+    align-items: center;
+    padding: 7px 12px;
+    gap: 0;
+    cursor: default;
+    transition: background .1s;
+    position: relative;
+  }
+  .tree-row:hover { background: var(--darkened-bg); }
+
+  /* Indent per level */
+  .tree-indent { display: inline-block; flex-shrink: 0; }
+
+  /* Toggle arrow */
+  .tree-toggle {
+    width: 18px; height: 18px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; border-radius: 2px; font-size: 10px;
+    color: var(--body-quiet-color); user-select: none;
+    transition: transform .15s;
+  }
+  .tree-toggle:hover { background: var(--hairline-color); color: var(--body-fg); }
+  .tree-toggle.leaf { cursor: default; opacity: 0; pointer-events: none; }
+  .tree-toggle.open { transform: rotate(90deg); }
+
+  /* Icon */
+  .tree-icon { margin: 0 5px; font-size: 13px; flex-shrink: 0; }
+
+  /* Code */
+  .tree-code {
+    font-family: 'Consolas','Courier New',monospace;
+    font-size: 12px;
+    font-weight: bold;
+    background: rgba(95,95,217,.15);
+    color: var(--body-fg);
+    padding: 1px 5px;
+    border-radius: 3px;
+    margin-right: 8px;
+    flex-shrink: 0;
+    min-width: 60px;
+  }
+
+  /* Name */
+  .tree-name { flex: 1; font-size: 13px; color: var(--body-fg); }
+  .tree-name.inactive-name { opacity: .45; text-decoration: line-through; }
+  .tree-name mark {
+    background: rgba(255,200,0,.4); color: var(--body-fg);
+    border-radius: 2px; padding: 0 1px;
+  }
+
+  /* Badges */
+  .tree-badges { display: flex; gap: 4px; align-items: center; flex-shrink: 0; margin-left: 8px; }
+  .badge-type {
+    font-size: 10px; font-weight: bold; padding: 1px 5px;
+    border-radius: 3px; color: #fff; flex-shrink: 0;
+  }
+  .badge-ASSET            { background: #28a745; }
+  .badge-LIABILITY        { background: #dc3545; }
+  .badge-EQUITY           { background: #6610f2; }
+  .badge-REVENUE          { background: #007bff; }
+  .badge-EXPENSE          { background: #fd7e14; }
+  .badge-EQUITY---LIABILITIES { background: #9b59b6; }
+  .badge-INCOME           { background: #17a2b8; }
+  .badge-EXPENDITURE      { background: #e67e22; }
+
+  .badge-balance {
+    font-size: 10px; font-weight: bold; padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .badge-DEBIT  { color: #28a745; border: 1px solid #28a745; }
+  .badge-CREDIT { color: #dc3545; border: 1px solid #dc3545; }
+
+  .badge-header {
+    font-size: 9px; padding: 1px 4px; border-radius: 3px;
+    background: var(--darkened-bg); color: var(--body-quiet-color);
+    border: 1px solid var(--hairline-color);
+  }
+  .badge-inactive {
+    font-size: 9px; padding: 1px 4px; border-radius: 3px;
+    background: rgba(220,53,69,.12); color: #dc3545;
+    border: 1px solid rgba(220,53,69,.3);
+  }
+
+  /* Edit link */
+  .tree-edit {
+    margin-left: 8px; font-size: 11px; color: var(--link-fg);
+    text-decoration: none; opacity: 0; transition: opacity .1s;
+    flex-shrink: 0;
+  }
+  .tree-row:hover .tree-edit { opacity: 1; }
+  .tree-edit:hover { text-decoration: underline; }
+
+  /* Children container */
+  .tree-children {
+    overflow: hidden;
+    transition: max-height .2s ease;
+  }
+  .tree-children.collapsed { max-height: 0 !important; }
+
+  /* Search highlight */
+  .search-match > .tree-row { background: rgba(255,200,0,.08); }
+</style>
+
+<div class="coa-page">
+
+  <!-- ── Toolbar ─────────────────────────────────────────────────────── -->
+  <div class="coa-toolbar">
+
+    <!-- Company selector -->
+    <div class="toolbar-group">
+      <label for="sel-company">Company</label>
+      <select id="sel-company" style="min-width:200px;">
+        <option value="">— select company —</option>
+        {% for c in companies %}
+          <option value="{{ c.id }}">{{ c.company_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- Account type chips -->
+    <div class="toolbar-group">
+      <label>Type</label>
+      <div class="type-chips" id="type-chips">
+        {% for val, label in account_types %}
+          <span class="chip chip-{{ val|cut:' '|cut:'&'|cut:'-' }} active"
+                data-type="{{ val }}"
+                title="{{ label }}">{{ label|truncatechars:5 }}</span>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- Active filter -->
+    <div class="toolbar-group">
+      <label>Status</label>
+      <select id="sel-active">
+        <option value="">All</option>
+        <option value="true">Active</option>
+        <option value="false">Inactive</option>
+      </select>
+    </div>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- Search -->
+    <div class="toolbar-group" style="flex:1; min-width:160px;">
+      <label for="search-input">🔍</label>
+      <input type="text" id="search-input" placeholder="Search code or name…"
+             style="flex:1; min-width:140px;" autocomplete="off">
+    </div>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- Tree controls -->
+    <div class="toolbar-group">
+      <button class="btn-sm" id="btn-expand-all">Expand All</button>
+      <button class="btn-sm" id="btn-collapse-all">Collapse All</button>
+    </div>
+
+    <!-- Load button -->
+    <button class="btn-sm primary" id="btn-load">Load Tree</button>
+  </div>
+
+  <!-- ── Stats bar ──────────────────────────────────────────────────── -->
+  <div class="coa-stats" id="coa-stats" style="display:none;">
+    Total: <b id="stat-total">0</b>
+    &nbsp;|&nbsp; Headers: <b id="stat-headers">0</b>
+    &nbsp;|&nbsp; Leaf: <b id="stat-leaf">0</b>
+    &nbsp;|&nbsp; Active: <b id="stat-active">0</b>
+    &nbsp;|&nbsp; Inactive: <b id="stat-inactive">0</b>
+    &nbsp;|&nbsp; Visible: <b id="stat-visible">0</b>
+  </div>
+
+  <!-- ── Tree ───────────────────────────────────────────────────────── -->
+  <div class="coa-tree-wrap" id="coa-tree-wrap">
+    <div class="coa-empty" id="coa-placeholder">
+      Select a company and click <strong>Load Tree</strong> to visualise the Chart of Accounts.
+    </div>
+  </div>
+
+</div>
+
+
+<script>
+/* ================================================================
+   COA TREE VIEW — Vanilla JavaScript
+   ================================================================ */
+
+const API_URL   = '{% url "admin:accounting_account_tree_data" %}';
+let   treeData  = [];       // raw JSON from API
+let   flatNodes = [];       // all rendered .tree-node elements
+
+/* ── Helpers ──────────────────────────────────────────────────── */
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function typeBadgeClass(type) {
+  return 'badge-' + type.replace(/ /g, '-').replace(/&/g, '-');
+}
+
+/* ── Type-chip toggle ─────────────────────────────────────────── */
+document.querySelectorAll('.chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    chip.classList.toggle('active');
+    chip.classList.toggle('inactive');
+  });
+});
+
+function getActiveTypes() {
+  return [...document.querySelectorAll('.chip.active')].map(c => c.dataset.type);
+}
+
+/* ── Load tree ────────────────────────────────────────────────── */
+document.getElementById('btn-load').addEventListener('click', loadTree);
+document.getElementById('sel-company').addEventListener('change', loadTree);
+
+function loadTree() {
+  const companyId = document.getElementById('sel-company').value;
+  if (!companyId) return;
+
+  const wrap = document.getElementById('coa-tree-wrap');
+  wrap.innerHTML = '<div class="coa-loading">⏳ Loading accounts…</div>';
+  document.getElementById('coa-stats').style.display = 'none';
+
+  const types  = getActiveTypes().join(',');
+  const active = document.getElementById('sel-active').value;
+
+  const params = new URLSearchParams({ company_id: companyId });
+  if (types)  params.set('types', types);
+  if (active) params.set('active', active);
+
+  fetch(API_URL + '?' + params.toString())
+    .then(r => r.json())
+    .then(data => {
+      treeData = data.tree || [];
+      renderTree(treeData);
+      updateStats();
+      applySearch(document.getElementById('search-input').value);
+    })
+    .catch(err => {
+      wrap.innerHTML = `<div class="coa-empty" style="color:var(--error-fg);">
+        ❌ Failed to load tree data.<br><small>${escapeHtml(err)}</small></div>`;
+    });
+}
+
+/* ── Render ───────────────────────────────────────────────────── */
+function renderTree(nodes) {
+  const wrap = document.getElementById('coa-tree-wrap');
+  flatNodes = [];
+
+  if (!nodes.length) {
+    wrap.innerHTML = '<div class="coa-empty">No accounts found for this selection.</div>';
+    return;
+  }
+
+  const ul = document.createElement('ul');
+  ul.className = 'tree-ul';
+  nodes.forEach(n => ul.appendChild(buildNode(n, 0)));
+  wrap.innerHTML = '';
+  wrap.appendChild(ul);
+}
+
+function buildNode(node, level) {
+  const li = document.createElement('li');
+  li.className  = 'tree-node';
+  li.dataset.id   = node.id;
+  li.dataset.code = node.code.toLowerCase();
+  li.dataset.name = node.name.toLowerCase();
+  li.dataset.type = node.account_type;
+  li.dataset.active = node.is_active ? '1' : '0';
+  flatNodes.push(li);
+
+  const hasChildren = node.children && node.children.length > 0;
+
+  /* ── Row ── */
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+
+  // Indent
+  const indent = document.createElement('span');
+  indent.className = 'tree-indent';
+  indent.style.width = (level * 20) + 'px';
+  row.appendChild(indent);
+
+  // Toggle
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle' + (hasChildren ? '' : ' leaf');
+  toggle.innerHTML = hasChildren ? '&#9654;' : '';   // ▶
+  row.appendChild(toggle);
+
+  // Icon
+  const icon = document.createElement('span');
+  icon.className = 'tree-icon';
+  icon.textContent = node.is_header ? '📁' : '📄';
+  row.appendChild(icon);
+
+  // Code
+  const code = document.createElement('span');
+  code.className = 'tree-code';
+  code.textContent = node.code;
+  row.appendChild(code);
+
+  // Name
+  const name = document.createElement('span');
+  name.className = 'tree-name' + (!node.is_active ? ' inactive-name' : '');
+  name.textContent = node.name;
+  row.appendChild(name);
+
+  // Badges
+  const badges = document.createElement('span');
+  badges.className = 'tree-badges';
+
+  const bType = document.createElement('span');
+  bType.className = `badge-type ${typeBadgeClass(node.account_type)}`;
+  bType.textContent = node.account_type_display;
+  badges.appendChild(bType);
+
+  if (node.normal_balance) {
+    const bBal = document.createElement('span');
+    bBal.className = `badge-balance badge-${node.normal_balance}`;
+    bBal.textContent = node.normal_balance === 'DEBIT' ? 'DR' : 'CR';
+    badges.appendChild(bBal);
+  }
+
+  if (node.is_header) {
+    const bH = document.createElement('span');
+    bH.className = 'badge-header';
+    bH.textContent = 'HDR';
+    badges.appendChild(bH);
+  }
+
+  if (!node.is_active) {
+    const bI = document.createElement('span');
+    bI.className = 'badge-inactive';
+    bI.textContent = 'INACTIVE';
+    badges.appendChild(bI);
+  }
+
+  row.appendChild(badges);
+
+  // Edit link
+  const editLink = document.createElement('a');
+  editLink.className = 'tree-edit';
+  editLink.href = node.edit_url;
+  editLink.textContent = '✏ Edit';
+  editLink.target = '_blank';
+  row.appendChild(editLink);
+
+  li.appendChild(row);
+
+  /* ── Children ── */
+  if (hasChildren) {
+    const childrenWrap = document.createElement('div');
+    childrenWrap.className = 'tree-children';
+
+    const childUl = document.createElement('ul');
+    childUl.className = 'tree-ul';
+    node.children.forEach(child => childUl.appendChild(buildNode(child, level + 1)));
+    childrenWrap.appendChild(childUl);
+    li.appendChild(childrenWrap);
+
+    // Set initial max-height to allow natural height
+    childrenWrap.style.maxHeight = '100000px';
+
+    // Toggle on arrow click
+    toggle.addEventListener('click', e => {
+      e.stopPropagation();
+      const open = !childrenWrap.classList.contains('collapsed');
+      if (open) {
+        childrenWrap.style.maxHeight = '0';
+        childrenWrap.classList.add('collapsed');
+        toggle.classList.remove('open');
+      } else {
+        childrenWrap.classList.remove('collapsed');
+        childrenWrap.style.maxHeight = '100000px';
+        toggle.classList.add('open');
+      }
+    });
+
+    // Start expanded
+    toggle.classList.add('open');
+  }
+
+  return li;
+}
+
+/* ── Expand / Collapse All ────────────────────────────────────── */
+document.getElementById('btn-expand-all').addEventListener('click', () => {
+  document.querySelectorAll('.tree-children').forEach(c => {
+    c.classList.remove('collapsed');
+    c.style.maxHeight = '100000px';
+  });
+  document.querySelectorAll('.tree-toggle:not(.leaf)').forEach(t => t.classList.add('open'));
+});
+
+document.getElementById('btn-collapse-all').addEventListener('click', () => {
+  document.querySelectorAll('.tree-children').forEach(c => {
+    c.classList.add('collapsed');
+    c.style.maxHeight = '0';
+  });
+  document.querySelectorAll('.tree-toggle:not(.leaf)').forEach(t => t.classList.remove('open'));
+});
+
+/* ── Search ────────────────────────────────────────────────────── */
+let searchTimer = null;
+document.getElementById('search-input').addEventListener('input', e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => applySearch(e.target.value.trim()), 200);
+});
+
+function applySearch(query) {
+  const q = query.toLowerCase();
+
+  if (!q) {
+    // Clear all search filtering
+    flatNodes.forEach(li => {
+      li.classList.remove('search-hidden');
+      const name = li.querySelector('.tree-name');
+      if (name) name.innerHTML = escapeHtml(li.dataset.name).replace(/</g,'&lt;');
+      // Reset name text
+      name.textContent = name.textContent; // force plain text
+    });
+    // Actually re-set name text properly
+    flatNodes.forEach(li => {
+      const nameEl = li.querySelector('.tree-name');
+      if (nameEl) {
+        // decode original name from dataset
+        nameEl.textContent = li.dataset.name;
+        // restore proper case from data attribute
+      }
+    });
+    updateStats();
+    return;
+  }
+
+  // First pass: mark which nodes match
+  const matched = new Set();
+  flatNodes.forEach(li => {
+    const codeMatch = li.dataset.code.includes(q);
+    const nameMatch = li.dataset.name.includes(q);
+    if (codeMatch || nameMatch) {
+      matched.add(li);
+      // Also show all ancestors
+      let parent = li.parentElement;
+      while (parent) {
+        const parentLi = parent.closest('.tree-node');
+        if (parentLi) matched.add(parentLi);
+        parent = parentLi ? parentLi.parentElement : null;
+      }
+    }
+  });
+
+  // Second pass: hide/show and highlight
+  flatNodes.forEach(li => {
+    const visible = matched.has(li);
+    li.classList.toggle('search-hidden', !visible);
+
+    const nameEl = li.querySelector('.tree-name');
+    if (nameEl && visible) {
+      const original = li.dataset.name;
+      const idx = original.indexOf(q);
+      if (idx !== -1) {
+        nameEl.innerHTML =
+          escapeHtml(original.slice(0, idx)) +
+          '<mark>' + escapeHtml(original.slice(idx, idx + q.length)) + '</mark>' +
+          escapeHtml(original.slice(idx + q.length));
+      } else {
+        nameEl.textContent = original;
+      }
+    } else if (nameEl) {
+      nameEl.textContent = li.dataset.name;
+    }
+
+    // Ensure parent children-wrappers are expanded when search is active
+    if (visible) {
+      let parent = li.parentElement;
+      while (parent) {
+        const wrap = parent.closest('.tree-children');
+        if (wrap) {
+          wrap.classList.remove('collapsed');
+          wrap.style.maxHeight = '100000px';
+        }
+        const parentLi = parent.closest('.tree-node');
+        if (parentLi) {
+          const toggle = parentLi.querySelector(':scope > .tree-row > .tree-toggle');
+          if (toggle) toggle.classList.add('open');
+        }
+        parent = parentLi ? parentLi.parentElement : null;
+      }
+    }
+  });
+
+  updateStats();
+}
+
+/* ── Stats ─────────────────────────────────────────────────────── */
+function updateStats() {
+  let total = 0, headers = 0, leaf = 0, active = 0, inactive = 0, visible = 0;
+
+  flatNodes.forEach(li => {
+    total++;
+    if (li.dataset.active === '1') active++; else inactive++;
+    // is_header can't be stored easily in dataset without re-structuring;
+    // count via icon
+    const icon = li.querySelector('.tree-icon');
+    if (icon && icon.textContent === '📁') headers++; else leaf++;
+    if (!li.classList.contains('search-hidden')) visible++;
+  });
+
+  document.getElementById('stat-total').textContent   = total;
+  document.getElementById('stat-headers').textContent = headers;
+  document.getElementById('stat-leaf').textContent    = leaf;
+  document.getElementById('stat-active').textContent  = active;
+  document.getElementById('stat-inactive').textContent = inactive;
+  document.getElementById('stat-visible').textContent  = visible;
+  document.getElementById('coa-stats').style.display  = total ? '' : 'none';
+}
+
+/* ── Enter key on load ─────────────────────────────────────────── */
+document.getElementById('sel-company').addEventListener('keydown', e => {
+  if (e.key === 'Enter') loadTree();
+});
+</script>
+{% endblock %}

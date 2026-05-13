@@ -1,0 +1,149 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=app_label %}">Data Migrator</a>
+  &rsaquo; <a href="{{ back_url }}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; Delete Results
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+  .result-card {
+    background: var(--body-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+    max-width: 720px;
+  }
+  .result-card h2 {
+    margin-top: 0;
+    font-size: 1.1em;
+    color: var(--body-fg);
+    border-bottom: 1px solid var(--hairline-color);
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+  .delete-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border: 1px solid var(--hairline-color);
+    border-radius: 3px;
+    background: var(--darkened-bg);
+    margin-bottom: 8px;
+  }
+  .delete-row .label { font-weight: bold; color: var(--body-fg); font-size: 14px; }
+  .delete-row .count {
+    background: rgba(46, 125, 50, 0.15);
+    color: #4caf50;
+    border: 1px solid rgba(46, 125, 50, 0.30);
+    border-radius: 3px;
+    padding: 2px 10px;
+    font-size: 13px;
+    font-weight: bold;
+  }
+  .error-box {
+    background: rgba(198, 40, 40, 0.10);
+    border: 1px solid rgba(198, 40, 40, 0.40);
+    border-radius: 4px;
+    padding: 14px 18px;
+    color: var(--error-fg);
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 13px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .success-banner {
+    background: rgba(46, 125, 50, 0.10);
+    border: 1px solid rgba(46, 125, 50, 0.35);
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    max-width: 720px;
+    font-size: 13px;
+    color: var(--body-fg);
+  }
+  .success-banner strong { color: #4caf50; }
+  .no-data-msg {
+    color: var(--body-quiet-color);
+    font-size: 13px;
+    font-style: italic;
+  }
+  .btn-row {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    margin-top: 10px;
+  }
+  .btn-primary {
+    background: transparent;
+    color: var(--link-fg);
+    border: 1px solid var(--border-color);
+    padding: 9px 20px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+  }
+  .btn-primary:hover { background: var(--secondary); color: var(--primary-fg); border-color: var(--secondary); }
+  .btn-secondary {
+    background: var(--darkened-bg);
+    color: var(--body-fg);
+    border: 1px solid var(--border-color);
+    padding: 9px 20px;
+    border-radius: 4px;
+    font-size: 13px;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+  }
+  .btn-secondary:hover { background: var(--hairline-color); }
+</style>
+
+<h1>{{ title }}</h1>
+
+{% if error_msg %}
+<div class="result-card">
+  <h2 style="color:var(--error-fg);">Delete Failed</h2>
+  <div class="error-box">{{ error_msg }}</div>
+</div>
+{% endif %}
+
+{% if deleted %}
+<div class="success-banner">
+  <strong>&#10003; Deletion complete.</strong>
+  Selected migration data has been removed and mapping entries have been cleared.
+</div>
+
+<div class="result-card">
+  <h2>Deleted Records</h2>
+  {% for key, count in deleted.items %}
+  <div class="delete-row">
+    <span class="label">{{ key|title|cut:"_" }}</span>
+    <span class="count">{{ count }} deleted</span>
+  </div>
+  {% endfor %}
+</div>
+{% elif not error_msg %}
+<div class="result-card">
+  <p class="no-data-msg">No steps were selected or no records matched for deletion.</p>
+</div>
+{% endif %}
+
+<div class="btn-row">
+  <a href="{{ back_url }}" class="btn-primary">&#8592;&nbsp; Back to Migration Tool</a>
+  <a href="{% url 'admin:index' %}" class="btn-secondary">Admin Home</a>
+</div>
+{% endblock %}

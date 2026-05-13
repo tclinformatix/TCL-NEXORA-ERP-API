@@ -1,16 +1,25 @@
-from django.db.models import Q
-from datetime import datetime, timedelta
+from django.db.models import Q, FloatField, Value
+from django.db.models.functions import Greatest, Coalesce
+from django.contrib.postgres.search import TrigramWordSimilarity
+from datetime import datetime, timedelta, time
 from django.utils import timezone
+from django.utils.timezone import make_aware
 
 import logging
 
 logger = logging.getLogger(__name__)
 
+# ── Fuzzy search configuration ────────────────────────────────────────────────
+# Minimum trigram similarity score (0.0–1.0) used only in single-token mode.
+# 0.3 keeps fuzzy results focused — catches one-character typos without
+# surfacing unrelated records.
+_FUZZY_THRESHOLD = 0.3
+
 
 class RequisitionFilter:
     """
     Dynamic filter class for Requisition queryset.
-    
+
     Supported filters:
         - project: Filter by project code
         - cost_center: Filter by cost center ID
@@ -20,17 +29,24 @@ class RequisitionFilter:
         - to_store: Filter by destination warehouse ID
         - requested_by: Filter by requester employee ID
         - created_by: Filter by creator employee ID
-        - search: Search in requisition_no, description, remarks
+        - search: Fuzzy search on requisition_no and description (pg_trgm),
+                  plus icontains on requisition_no, description,
+                  and project_name.
         - date_from: Filter by created_at >= date
         - date_to: Filter by created_at <= date
         - required_by_from: Filter by required_by_date >= date
         - required_by_to: Filter by required_by_date <= date
         - raised_for_po: Filter by raised_for_purchase_order flag
+
+    After apply_filters(), check self.fuzzy_search_applied to know whether
+    the queryset carries a _relevance annotation suitable for ordering.
     """
 
     def __init__(self, queryset, params):
         self.queryset = queryset
         self.params = params
+        # True when _apply_fuzzy_search annotated the queryset with _relevance.
+        self.fuzzy_search_applied = False
 
     def apply_filters(self):
         """Apply all filters and return filtered queryset"""
@@ -67,28 +83,33 @@ class RequisitionFilter:
         if self.params.get('created_by'):
             self.queryset = self.queryset.filter(created_by__employee_id=self.params['created_by'])
         
-        # Search filter
+        # Search filter — fuzzy on requisition_no / description, exact on the rest
         if self.params.get('search'):
-            search_term = self.params['search']
-            self.queryset = self.queryset.filter(
-                Q(requisition_no__icontains=search_term) |
-                Q(description__icontains=search_term) |
-                Q(remarks__icontains=search_term) |
-                Q(project__project_name__icontains=search_term)
-            )
+            search_term = self.params['search'].strip()
+            if search_term:
+                self._apply_fuzzy_search(search_term)
         
         # Date range filters for created_at
+        # Use explicit timezone-aware datetime ranges instead of __date lookup.
+        # The __date lookup requires PostgreSQL timezone data for TIME_ZONE
+        # conversion (Asia/Dhaka), which can silently return empty results if
+        # that data is unavailable. make_aware() uses Django's TIME_ZONE setting
+        # to produce correct UTC-equivalent boundaries.
         if self.params.get('date_from'):
             try:
-                date_from = datetime.strptime(self.params['date_from'], '%Y-%m-%d')
-                self.queryset = self.queryset.filter(created_at__date__gte=date_from.date())
+                date_from = datetime.strptime(self.params['date_from'], '%Y-%m-%d').date()
+                self.queryset = self.queryset.filter(
+                    created_at__gte=make_aware(datetime.combine(date_from, time.min))
+                )
             except ValueError:
                 logger.warning(f"Invalid date_from format: {self.params['date_from']}")
-        
+
         if self.params.get('date_to'):
             try:
-                date_to = datetime.strptime(self.params['date_to'], '%Y-%m-%d')
-                self.queryset = self.queryset.filter(created_at__date__lte=date_to.date())
+                date_to = datetime.strptime(self.params['date_to'], '%Y-%m-%d').date()
+                self.queryset = self.queryset.filter(
+                    created_at__lte=make_aware(datetime.combine(date_to, time.max))
+                )
             except ValueError:
                 logger.warning(f"Invalid date_to format: {self.params['date_to']}")
         
@@ -111,8 +132,74 @@ class RequisitionFilter:
         if self.params.get('raised_for_po') is not None:
             raised_for_po = self.params['raised_for_po'].lower() in ('true', '1', 'yes')
             self.queryset = self.queryset.filter(raised_for_purchase_order=raised_for_po)
-        
+
         return self.queryset
+
+    def _apply_fuzzy_search(self, search_term):
+        """
+        Two-mode search strategy selected by whether the query has whitespace.
+
+        ── Multi-token mode (query contains spaces) ─────────────────────────
+        Split on whitespace and apply AND semantics: every token must appear
+        in at least one searchable field via icontains.
+
+        Example: "JLB 333"
+          → token "JLB"  must match requisition_no / description / project
+          → token "333"  must match requisition_no / description / project
+          → result: only records that contain BOTH parts are returned.
+
+        This is intentionally strict so structured searches on requisition
+        numbers do not produce false positives.  Default chronological
+        ordering is preserved (no relevance annotation needed).
+
+        ── Single-token mode (no spaces) ────────────────────────────────────
+        icontains on requisition_no / description / project_name, plus
+        TrigramWordSimilarity on requisition_no for one-character typo
+        tolerance in project codes (e.g. JLP → JLB ≈ 0.50).
+        TrigramWordSimilarity on description is annotated only for ordering.
+        Results are annotated with _relevance and ordered best-match-first.
+        """
+        tokens = search_term.split()
+
+        if len(tokens) > 1:
+            # AND semantics — chain .filter() calls so each narrows the set.
+            for token in tokens:
+                self.queryset = self.queryset.filter(
+                    Q(requisition_no__icontains=token) |
+                    Q(description__icontains=token) |
+                    Q(project__project_name__icontains=token)
+                )
+            # fuzzy_search_applied stays False → caller uses default ordering.
+
+        else:
+            # Single token: icontains + word-level trigram for typo tolerance.
+            # TrigramWordSimilarity compares the token against each word segment
+            # of the req number (words split on hyphens by pg_trgm), giving a
+            # meaningful score for short codes:
+            #   word_similarity('JLP', 'JLB-GREQ-260331-333') ≈ 0.50  ✓
+            #   word_similarity('AWT', 'ST2-GREQ-260224-1')   = 0.00  ✓
+            token = tokens[0]
+
+            self.queryset = self.queryset.annotate(
+                _req_no_sim=TrigramWordSimilarity(token, 'requisition_no'),
+                _desc_word_sim=TrigramWordSimilarity(
+                    token,
+                    Coalesce('description', Value('')),
+                ),
+            ).filter(
+                Q(requisition_no__icontains=token) |
+                Q(description__icontains=token) |
+                Q(project__project_name__icontains=token) |
+                Q(_req_no_sim__gte=_FUZZY_THRESHOLD)
+            ).annotate(
+                _relevance=Greatest(
+                    '_req_no_sim',
+                    '_desc_word_sim',
+                    output_field=FloatField(),
+                )
+            )
+
+            self.fuzzy_search_applied = True
 
 
 class RequisitionLineItemFilter:

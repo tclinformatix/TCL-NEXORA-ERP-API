@@ -1,0 +1,272 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}Migrate Journals & Vouchers – KGeCom{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=app_label %}">Data Migrator</a>
+  &rsaquo; Migrate Journals &amp; Vouchers from KGeCom Database
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+  .migration-card {
+    background: var(--body-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+    max-width: 720px;
+  }
+  .migration-card h2 {
+    margin-top: 0;
+    font-size: 1.1em;
+    color: var(--secondary);
+    border-bottom: 1px solid var(--hairline-color);
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+  .field-row {
+    display: flex;
+    align-items: flex-start;
+    margin-bottom: 14px;
+    gap: 14px;
+  }
+  .field-row label {
+    min-width: 160px;
+    font-weight: bold;
+    color: var(--body-fg);
+    padding-top: 4px;
+  }
+  .field-row input[type=number] {
+    width: 120px;
+    padding: 5px 8px;
+    background: var(--darkened-bg);
+    color: var(--body-fg);
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    font-size: 14px;
+  }
+  .field-help {
+    color: var(--body-quiet-color);
+    font-size: 12px;
+    margin-top: 3px;
+  }
+  .checkbox-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--hairline-color);
+    border-radius: 3px;
+    background: var(--darkened-bg);
+  }
+  .checkbox-row input[type=checkbox] { margin-top: 3px; flex-shrink: 0; }
+  .checkbox-row .cb-info { flex: 1; }
+  .checkbox-row .cb-title { font-weight: bold; color: var(--body-fg); }
+  .checkbox-row .cb-desc  { color: var(--body-quiet-color); font-size: 12px; margin-top: 3px; }
+  .badge {
+    font-size: 10px;
+    border-radius: 3px;
+    padding: 2px 6px;
+    margin-left: 8px;
+    font-weight: bold;
+  }
+  .badge.step1 { background: #17a2b8; color: #fff; }
+  .badge.step2 { background: #6f42c1; color: #fff; }
+  .info-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .info-table td {
+    padding: 6px 10px;
+    border: 1px solid var(--hairline-color);
+    color: var(--body-fg);
+  }
+  .info-table td:first-child {
+    font-weight: bold;
+    background: var(--darkened-bg);
+    width: 180px;
+    color: var(--body-quiet-color);
+  }
+  .submit-row {
+    margin-top: 20px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .btn-migrate {
+    background: var(--default-button-bg);
+    color: var(--button-fg);
+    border: none;
+    padding: 10px 22px;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    letter-spacing: 0.3px;
+  }
+  .btn-migrate:hover { background: var(--default-button-hover-bg); }
+  .btn-cancel {
+    color: var(--body-quiet-color);
+    font-size: 13px;
+    text-decoration: none;
+  }
+  .btn-cancel:hover { color: var(--body-fg); }
+  .warning-box {
+    background: rgba(192, 57, 43, 0.82);
+    border: 1px solid rgba(192, 57, 43, 0.5);
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    max-width: 720px;
+    font-size: 13px;
+    color: #fff;
+  }
+  .warning-box code { background: rgba(0,0,0,0.2); border-radius: 3px; padding: 1px 4px; color: #fff; }
+  .info-box {
+    background: rgba(33, 97, 140, 0.15);
+    border: 1px solid rgba(33, 97, 140, 0.40);
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    max-width: 720px;
+    font-size: 13px;
+    color: var(--body-fg);
+  }
+  .divider {
+    border: none;
+    border-top: 1px solid var(--hairline-color);
+    margin: 12px 0;
+  }
+</style>
+
+<div class="warning-box">
+  <strong>Before you proceed:</strong> Ensure environment variables
+  (<code>COMPANY_ID_OLD</code>, <code>COMPANY_ID_NEW</code>,
+  <code>old_database_server</code>, <code>old_database_name</code>)
+  are correctly set in <code>.env</code>, and the
+  <strong>COA Migration must be completed first</strong> (account mappings
+  are required for journal line resolution).
+</div>
+
+<div class="info-box">
+  <strong>Migration order:</strong>
+  Step 1 migrates <code>VoucherType</code> → <code>Journal</code>.
+  Step 2 migrates <code>Voucher</code> → <code>JournalEntry</code> and
+  <code>VoucherDetail</code> → <code>JournalLine</code>.
+  Both steps are <strong>resumable</strong> — already-migrated records are
+  detected via the persisted mapping file and skipped automatically.
+</div>
+
+<form method="post" action="{% url 'admin:data_migrator_run_journal_migration' %}">
+  {% csrf_token %}
+
+  <!-- Migration Mode -->
+  <div class="migration-card">
+    <h2>Migration Mode</h2>
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="migrate_journals" name="migrate_journals" checked>
+      <div class="cb-info">
+        <div class="cb-title">
+          Full Migration (Journals + Vouchers)
+          <span class="badge step1">Step 1+2</span>
+        </div>
+        <div class="cb-desc">
+          Runs both steps: VoucherType → Journal, then Voucher → JournalEntry + Lines.
+          Recommended for a fresh run.
+        </div>
+      </div>
+    </div>
+
+    <hr class="divider">
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="journals_only" name="journals_only">
+      <div class="cb-info">
+        <div class="cb-title">
+          Journals Only (VoucherType → Journal)
+          <span class="badge step1">Step 1</span>
+        </div>
+        <div class="cb-desc">
+          Only migrates journal definitions. Use when you want to verify journal
+          mapping before running vouchers.
+        </div>
+      </div>
+    </div>
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="vouchers_only" name="vouchers_only">
+      <div class="cb-info">
+        <div class="cb-title">
+          Vouchers Only (Voucher → JournalEntry + Lines)
+          <span class="badge step2">Step 2</span>
+        </div>
+        <div class="cb-desc">
+          Only migrates vouchers. Journals must already be migrated (mapping file must exist).
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- What gets migrated -->
+  <div class="migration-card">
+    <h2>Old DB Tables → New Models</h2>
+    <table class="info-table">
+      <tr><td>Step 1 — Old table</td><td><code>VoucherType</code></td></tr>
+      <tr><td>Step 1 — New model</td><td><code>accounting.Journal</code> + <code>JournalSequence</code></td></tr>
+      <tr><td>Step 2 — Old tables</td><td><code>Voucher</code> + <code>VoucherDetail</code></td></tr>
+      <tr><td>Step 2 — New models</td><td><code>accounting.JournalEntry</code> + <code>JournalLine</code></td></tr>
+      <tr><td>Account resolution</td><td>AccountHeadId → old AccCode → COA mapping → Account</td></tr>
+      <tr><td>Fiscal period</td><td>Auto-created if missing for the voucher date</td></tr>
+      <tr><td>Voucher status</td><td>All migrated as <strong>POSTED</strong></td></tr>
+    </table>
+  </div>
+
+  <!-- Batch Options -->
+  <div class="migration-card">
+    <h2>Batch Options</h2>
+    <div class="field-row">
+      <label for="batch_size">Batch Size</label>
+      <div>
+        <input type="number" id="batch_size" name="batch_size"
+               value="{{ default_batch_size }}" min="1" max="5000">
+        <div class="field-help">
+          Vouchers processed per batch (default: {{ default_batch_size }}).
+          Smaller = less memory; larger = faster overall.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Error Handling -->
+  <div class="migration-card">
+    <h2>Error Handling</h2>
+    <div class="field-row">
+      <label></label>
+      <div>
+        <label style="display:flex; align-items:center; gap:8px; font-weight:normal; color:var(--body-fg);">
+          <input type="checkbox" name="continue_on_error" id="continue_on_error" checked>
+          Continue on error
+        </label>
+        <div class="field-help">
+          If checked, failed vouchers are logged and skipped instead of aborting the run.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="submit-row">
+    <button type="submit" class="btn-migrate">
+      &#9654;&nbsp; Start Journal Migration
+    </button>
+    <a href="{% url 'admin:index' %}" class="btn-cancel">Cancel</a>
+  </div>
+</form>
+{% endblock %}
