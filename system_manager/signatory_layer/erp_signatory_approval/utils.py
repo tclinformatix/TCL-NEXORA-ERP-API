@@ -829,11 +829,19 @@ class ERPSignatoryApprovalUtils:
                     .order_by('sequence')
                 )
 
+                sequence_approvals_map = {}
+                for approval in round_approvals:
+                    sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
+
                 layers = {}
                 for approval in round_approvals:
                     approver = approval.role_approvers.first()
+                    layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
+                        sequence_approvals_map[approval.sequence]
+                    )
                     layer_data = {
                         'pk': approval.pk,
+                        'layer_final_status': layer_final_status,
                         'sequence_no': approval.sequence,
                         'status': approval.status,
                         'role': approval.role_type,
@@ -903,11 +911,19 @@ class ERPSignatoryApprovalUtils:
                     .order_by('sequence')
                 )
 
+                sequence_approvals_map = {}
+                for approval in round_approvals:
+                    sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
+
                 layers = {}
                 for approval in round_approvals:
                     approver = approval.role_approvers.first()
+                    layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
+                        sequence_approvals_map[approval.sequence]
+                    )
                     layer_data = {
                         'pk': approval.pk,
+                        'layer_final_status': layer_final_status,
                         'sequence_no': approval.sequence,
                         'status': approval.status,
                         'role': approval.role_type,
