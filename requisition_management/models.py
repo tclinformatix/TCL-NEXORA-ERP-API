@@ -334,7 +334,7 @@ class RequisitionLineItem(models.Model):
     )
     remaining_quantity_on_requisition_date = models.DecimalField(
         null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
-        help_text="Quantity remaining in stock at time of requisition"
+        help_text="Budget quantity remaining (budget_quantity − total_committed) at the time this line item was created (snapshot)"
     )
     
     # Order & Receive Tracking
