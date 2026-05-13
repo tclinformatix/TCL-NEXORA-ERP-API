@@ -85,9 +85,8 @@ class AssetAssignmentDetailsSerializer(serializers.ModelSerializer):
     def get_operator_information(self,obj):
         if obj.operator:
             return {
-                'employee_id':obj.request.requester.employee_id,
-                'employee_full_name':obj.request.requester.employee_full_name,
-                'asset_request_type':obj.request.get_request_type_display()
+                'employee_id':obj.operator.employee_id,
+                'employee_full_name':obj.operator.employee_full_name
             }
         return {}
     

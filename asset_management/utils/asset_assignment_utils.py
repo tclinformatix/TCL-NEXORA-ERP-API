@@ -251,7 +251,8 @@ class AssetAssignmentUtils:
             except AssetAssignment.DoesNotExist:
                 raise ValidationError(f"Asset Assignment with id {assignment_pk} not found.")
 
-            SystemManager._check_user_company_permission(self.user_companies,instance.request.company.pk)
+            company = CompanyModelSnapShot.objects.get(reference_id=instance.operator.company_reference_id)
+            SystemManager._check_user_company_permission(self.user_companies,company.pk)
 
             serializer = AssetAssignmentUpdateSerializer(instance, data=self.request.data, partial=True)
             serializer.is_valid(raise_exception=True)

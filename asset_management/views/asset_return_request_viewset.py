@@ -28,6 +28,17 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
             logger.error(f"Error listing asset return requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @action(detail=False, methods=["GET"], url_path="list-all", permission_classes=[IsAuthenticated])
+    def list_all_asset_return_requests(self, request):
+        try:
+            data = self._utils(request).fetch_list(all=True)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error listing all asset return requests: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_asset_return_request(self, request,pk=None):
         try:

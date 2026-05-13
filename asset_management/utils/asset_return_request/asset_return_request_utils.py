@@ -85,7 +85,7 @@ class AssetReturnRequestUtils:
         except Exception:
             raise
     
-    def fetch_list(self):
+    def fetch_list(self,all=False):
         try:
             company_id = self.request.query_params.get('company_id')
             if not company_id:
@@ -99,7 +99,7 @@ class AssetReturnRequestUtils:
             
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
-            if self.request.user.is_superuser:
+            if all:
                 qs = AssetReturnRequest.objects.filter(assignment__asset__company__id=company_id).order_by('-created_at')
             else:
                 employee_id = self.request.user.employee_id

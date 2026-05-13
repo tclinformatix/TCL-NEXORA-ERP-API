@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from ...models import AssetRequest,AssetRequestStatus
+from ...models import AssetRequest,AssetRequestStatus,AssetAssignment
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.utils import timezone
 
@@ -10,11 +10,12 @@ class AssetRequestListSerializer(serializers.ModelSerializer):
     category = serializers.SerializerMethodField()
     sub_category = serializers.CharField(source='sub_category.name')
     status = serializers.CharField(source='get_status_display')
+    asset_assignment_status = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
         fields = ['id', 'description','justification','request_type', 'requester', 'project', 'category','sub_category',
-                  'quantity', 'required_date', 'status', 'created_at']
+                  'quantity', 'required_date', 'status','asset_assignment_status', 'created_at']
 
     def get_requester(self, obj):
         return {
@@ -33,6 +34,13 @@ class AssetRequestListSerializer(serializers.ModelSerializer):
                 'category_id':obj.sub_category.category.id,
                 'category_name':obj.sub_category.category.name
             }
+        
+    def get_asset_assignment_status(self,obj):
+        request = AssetAssignment.objects.filter(request=obj).first()
+        status = 'Pending'
+        if request:
+            status = request.get_status_display()
+        return status
 
 
 class AssetRequestDetailSerializer(serializers.ModelSerializer):
