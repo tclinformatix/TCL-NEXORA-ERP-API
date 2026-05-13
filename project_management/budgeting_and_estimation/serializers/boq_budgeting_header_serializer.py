@@ -77,11 +77,10 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
 
     def get_signatory_history(self, obj):
         request = self.context.get('request')
-        latest_version = BOQBudgetVersion.objects.filter(budget_header=obj).order_by('-version_no').first()
-        if not latest_version:
+        versions = list(BOQBudgetVersion.objects.filter(budget_header=obj).values_list('pk', flat=True))
+        if not versions:
             return {}
-        version_to_use = latest_version.get_approval_version()
-        return ERPSignatoryApprovalUtils.get_signatory_history(request, version_to_use)
+        return ERPSignatoryApprovalUtils.get_signatory_history_for_versions(request, versions)
 
     def get_can_submit(self, obj):
         if obj.status != 'draft':

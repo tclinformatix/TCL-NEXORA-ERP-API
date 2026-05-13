@@ -866,6 +866,80 @@ class ERPSignatoryApprovalUtils:
             raise serializers.ValidationError(f"Error retrieving signatory history: {str(e)}")
 
     @staticmethod
+    def get_signatory_history_for_versions(request, version_pks: list, model_class=None):
+        """Fetch signatory history across multiple version PKs (e.g. all BOQBudgetVersion PKs for a header)."""
+        try:
+            from django.contrib.contenttypes.models import ContentType
+            from system_manager.signatory_layer.models import ERPSignatoryApproval
+            if model_class is None:
+                from project_management.budgeting_and_estimation.models import BOQBudgetVersion
+                model_class = BOQBudgetVersion
+            content_type = ContentType.objects.get_for_model(model_class)
+
+            str_pks = [str(pk) for pk in version_pks]
+
+            historical_rounds = list(
+                ERPSignatoryApproval.all_objects.filter(
+                    task_content_type=content_type,
+                    task_object_id__in=str_pks,
+                    is_current_round=False,
+                ).values_list('submission_round', flat=True).distinct().order_by('-submission_round')
+            )
+
+            paginator = Pagination()
+            paginated_rounds = paginator.paginate_queryset(historical_rounds, request)
+
+            results = []
+            for round_no in paginated_rounds:
+                round_approvals = (
+                    ERPSignatoryApproval.all_objects
+                    .select_related('layer', 'action_by')
+                    .prefetch_related('role_approvers')
+                    .filter(
+                        task_content_type=content_type,
+                        task_object_id__in=str_pks,
+                        submission_round=round_no,
+                    )
+                    .order_by('sequence')
+                )
+
+                layers = {}
+                for approval in round_approvals:
+                    approver = approval.role_approvers.first()
+                    layer_data = {
+                        'pk': approval.pk,
+                        'sequence_no': approval.sequence,
+                        'status': approval.status,
+                        'role': approval.role_type,
+                        'sequence_approver_information': {
+                            'id': approver.employee_id if approver else approval.approver_employee_id,
+                            'full_name': approver.employee_full_name if approver else approval.approver_name,
+                            'department_name': approver.employee_department_name if approver else approval.approver_department,
+                            'designation_title': approver.employee_designation_title if approver else approval.approver_designation,
+                            'comments': approval.comments,
+                            'layer_status': approval.status,
+                        },
+                        'action_by_information': {
+                            'full_name': approval.action_by.employee_full_name if approval.action_by else approval.action_by_name,
+                            'id': approval.action_by.employee_id if approval.action_by else approval.action_by_employee_id,
+                            'department_name': approval.action_by.employee_department_name if approval.action_by else approval.action_by_department,
+                            'designation_title': approval.action_by.employee_designation_title if approval.action_by else approval.action_by_designation,
+                        } if (approval.action_by or approval.action_by_name) else {},
+                        'action_at': localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p") if approval.action_at else None,
+                    }
+                    if approval.sequence in layers:
+                        layers[approval.sequence].append(layer_data)
+                    else:
+                        layers[approval.sequence] = [layer_data]
+
+                results.append({'round': round_no, 'layers': layers})
+
+            return paginator.get_paginated_response(results)
+
+        except Exception as e:
+            raise serializers.ValidationError(f"Error retrieving signatory history for versions: {str(e)}")
+
+    @staticmethod
     def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user

@@ -322,7 +322,7 @@ class BOQBudgetingHeaderUtils:
             latest_version.save()
 
             content_type = ContentType.objects.get_for_model(previous_version)
-            ERPSignatoryApproval.objects.filter(
+            ERPSignatoryApproval.all_objects.filter(
                 task_content_type=content_type,
                 task_object_id=str(previous_version.pk)
             ).update(task_object_id=str(latest_version.pk))
