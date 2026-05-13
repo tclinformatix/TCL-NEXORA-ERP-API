@@ -120,7 +120,7 @@ class BOQBudgetingHeaderUtils:
                         Q(title__icontains=search_term)
                     )
             
-            queryset = queryset.order_by('created_at')
+            queryset = queryset.order_by('-created_at')
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer = BOQBudgetingHeaderListSerializer(page, many=True)
@@ -295,14 +295,12 @@ class BOQBudgetingHeaderUtils:
             latest_version.save()
 
             content_type = ContentType.objects.get_for_model(previous_version)
-            boq_budgeting_version_approvals = ERPSignatoryApproval.objects.filter(task_content_type=content_type,task_object_id=previous_version.pk).order_by('sequence')
-            for signatory_approval in boq_budgeting_version_approvals:
-                    signatory_approval.task_object_id = latest_version.pk
-                    signatory_approval.status = 'Pending'
-                    signatory_approval.action_at = None
-                    signatory_approval.action_by = None
-                    signatory_approval.comments = ''
-                    signatory_approval.save()
+            ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(previous_version.pk)
+            ).update(task_object_id=str(latest_version.pk))
+
+            ERPSignatoryApproval.reset_all_approvals(latest_version)
 
             if not BOQBudgetVersion.objects.filter(budget_header=latest_version.budget_header).count() > 1:
                 latest_version.budget_header.status = 'submitted'
@@ -326,10 +324,10 @@ class BOQBudgetingHeaderUtils:
             raise
 
     def can_resubmit_for_approval(self,boq_budget_version: BOQBudgetVersion):
-        """Checks if resubmitting is allowed"""
+        """Checks if resubmitting is allowed — latest version must be draft and not the first version"""
         try:
             SystemManager._check_user_company_permission(self.user_companies,boq_budget_version.budget_header.boq_header_line.boq_header.project.project_type.company.pk)
-            if boq_budget_version.version_status in ['approved','rejected']:
+            if boq_budget_version.version_status == 'draft' and boq_budget_version.version_no > 1:
                 return True
             return False
         except ValidationError:
@@ -399,7 +397,7 @@ class BOQBudgetingHeaderUtils:
             boq_budget_version.save()
 
             boq_budget_header = boq_budget_version.budget_header
-            boq_budget_header.status = 'rejected'
+            boq_budget_header.status = 'draft'
             boq_budget_header.save()
 
             max_version_no = BOQBudgetVersion.objects.filter(

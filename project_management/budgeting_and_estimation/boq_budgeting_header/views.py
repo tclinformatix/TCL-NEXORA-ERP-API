@@ -178,72 +178,6 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('budget-items', 'restricted')
-    @action(detail=True, methods=['POST'], url_path='unsubmit-for-approval', permission_classes=[IsAuthenticated])
-    def unsubmit_for_approval(self,request,pk=None):
-        """Unsubmit for approval for a BOQ Budgeting Header only if in no one approves it"""
-        try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
-            latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
-            
-            is_unsubmitted, message, data = self.boq_budgeting_header_utils.unsubmit_for_approval(latest_version)
-            if is_unsubmitted:
-                return Response(data, status=STATUS.HTTP_200_OK)
-            return Response(
-                {'error': message},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
-        except BOQBudgetingHeader.DoesNotExist:
-            return Response(
-                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
-                status=STATUS.HTTP_404_NOT_FOUND
-            )
-        except ValidationError as e:
-            msg = _flatten_django_validation_error(e)
-            return Response(
-                {'error': f"Error validating boq budgeting header unsubmit request. {msg}"},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
-        except Exception:
-            logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
-            return Response(
-                {'error': "Unexpected error occurred while unsubmitting boq budgeting header"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-        
-    @require_hrm_permission('budget-items', 'submit')
-    @action(detail=True, methods=['GET'], url_path='can-resubmit-for-approval', permission_classes=[IsAuthenticated])
-    def can_resubmit_for_approval(self,request,pk=None):
-        """API to check if can user resubmit for approval"""
-        try:
-            boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
-            previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no')[1:2].first()
-            
-            can_resubmitted = self.boq_budgeting_header_utils.can_resubmit_for_approval(previous_version)
-            if can_resubmitted:
-                return Response({'can_resubmit': True}, status=STATUS.HTTP_200_OK)
-            return Response(
-                {'can_resubmit': False},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
-        except BOQBudgetingHeader.DoesNotExist:
-            return Response(
-                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
-                status=STATUS.HTTP_404_NOT_FOUND
-            )
-        except ValidationError as e:
-            msg = _flatten_django_validation_error(e)
-            return Response(
-                {'error': f"Error validating whether boq budgeting header can be resubmit. {msg}"},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
-        except Exception:
-            logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
-            return Response(
-                {'error': "Unexpected error occurred while checking if boq budgeting header can be resubmitted."},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-        
     @require_hrm_permission('budget-items', 'resubmit')
     @action(detail=True, methods=['POST'], url_path='resubmit-approval', permission_classes=[IsAuthenticated])
     def resubmit_for_approval(self,request,pk=None):
@@ -377,7 +311,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('budget-management', 'audit-model-view')
+    @require_hrm_permission('budget-management', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-boq-budgeting-header-model-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_header_model_history(self,request):
         try:

@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot,LocationModelSnapshot
-from snapshot.serializers import EmployeeModelSnapshotListSerialier,CompanyModelSnapshotListSerializer
+from snapshot.serializers import EmployeeModelSnapshotListSerializer,CompanyModelSnapshotListSerializer
 from ...serializers.signatory_layer.erp_signatory_layer_serializer import *
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -55,7 +55,7 @@ class ERPSignatoryLayerUtils:
                 employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company_inst.reference_id)
                 
                 engine = ERPSignatoryEngineListSerializer(engine,many=True).data
-                employees = EmployeeModelSnapshotListSerialier(employees,many=True).data
+                employees = EmployeeModelSnapshotListSerializer(employees,many=True).data
 
                 information['engine'] = engine
                 information['employees'] = employees
@@ -187,7 +187,15 @@ class ERPSignatoryLayerUtils:
     @transaction.atomic
     def delete_erp_signatory_layer(self, layer):
         """Delete a layer"""
-        try:     
+        try:   
+            higher_exists = ERPSignatoryLayer.objects.filter(
+                engine = layer.engine,
+                level_number__gt = layer.layer_number
+            ).exists()
+            if higher_exists:
+                raise ValidationError(
+                    "Cannot delete this level — higher levels exist. Delete them first to maintain sequence."
+                )
                    
             self.audit_logger.log_action(
                 request=self.request,

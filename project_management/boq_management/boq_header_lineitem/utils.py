@@ -143,7 +143,7 @@ class BOQHeaderLineItemsUtils:
 
                 queryset = queryset.filter(q)
             
-            queryset = queryset.order_by('created_at')
+            queryset = queryset.order_by('-pk')
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer = BOQHeaderLineItemsListSerializer(page, many=True)
@@ -157,7 +157,7 @@ class BOQHeaderLineItemsUtils:
         """Fetch company boq headers line items"""
         try:
             SystemManager._check_user_company_permission(self.user_companies,company_id)
-            queryset = BOQHeaderLineItem.objects.filter(boq_header__project__project_type__company__id=company_id).order_by('-created_at')
+            queryset = BOQHeaderLineItem.objects.filter(boq_header__project__project_type__company__id=company_id)
             if filters:
                 if filters.get('project_code'):
                     queryset = queryset.filter(boq_header__project__project_code = filters.get('project_code'))
@@ -174,7 +174,7 @@ class BOQHeaderLineItemsUtils:
                         Q(unit__symbol__icontains = search)
                     )
             
-            queryset = queryset.order_by('created_at')
+            queryset = queryset.order_by('-pk')
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer = BOQHeaderLineItemsListSerializer(page, many=True)

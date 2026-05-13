@@ -34,7 +34,7 @@ class LocationModelSnapshotListSerializer(serializers.ModelSerializer):
         model = LocationModelSnapshot
         fields = ['id','reference_id','location_name']
 
-class EmployeeModelSnapshotListSerialier(serializers.ModelSerializer):
+class EmployeeModelSnapshotListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = EmployeeModelSnapshot

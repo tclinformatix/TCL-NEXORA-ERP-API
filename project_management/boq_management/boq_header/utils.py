@@ -96,7 +96,7 @@ class BOQHeaderUtils:
                 if filters.get('project_work_id'):
                     queryset = queryset.filter(project_work__project_work_id=filters['project_work_id'])
 
-            queryset = queryset.order_by('created_at')
+            queryset = queryset.order_by('-pk')
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer = BOQHeaderListSerializer(page, many=True)

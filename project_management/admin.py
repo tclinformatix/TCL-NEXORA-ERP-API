@@ -21,6 +21,7 @@ from project_management.budgeting_and_estimation.models import (
     BOQBudgetVersion,
     BOQBudgetingLine
 )
+from system_manager.signatory_layer.models import ERPSignatoryApproval
 
 
 # ==================== PROJECT TYPE ADMIN ====================
@@ -776,6 +777,22 @@ class BOQBudgetVersionAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         return qs.select_related('budget_header', 'created_by')
+    
+    def delete_model(self, request, obj):
+        ERPSignatoryApproval.objects.filter(
+            task_object_id=obj.id
+        ).delete()
+        super().delete_model(request, obj)
+
+
+    def delete_queryset(self, request, queryset):
+
+        for obj in queryset:
+            ERPSignatoryApproval.objects.filter(
+                task_object_id=obj.id
+            ).delete()
+
+        super().delete_queryset(request, queryset)
 
 
 # ==================== BOQ BUDGETING LINE ADMIN ====================

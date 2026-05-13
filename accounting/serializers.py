@@ -320,6 +320,12 @@ class AccountCreateUpdateSerializer(serializers.ModelSerializer):
         if not company:
             raise serializers.ValidationError("Company context is required")
         
+        if self.instance and 'account_type' in attrs:
+            if attrs['account_type'] != self.instance.account_type:
+                raise serializers.ValidationError({
+                    'account_type': "Account type cannot be changed once created."
+                })
+        
         # If parent is provided, ensure it belongs to same company
         parent = attrs.get('parent')
         if parent and parent.company != company:

@@ -34,6 +34,18 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error listing sub-categories: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    # GET /asset-management/sub-category/{sub_category_pk}/list-asset 
+    @action(detail=True, methods=["GET"], url_path="list-asset", permission_classes=[IsAuthenticated])
+    def list_asset(self, request,pk=None):
+        try:
+            data = self._utils(request).list_assets(pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error listing sub-categories: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # GET /asset-management/category/{category_pk}/sub-category/list/
     # @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
@@ -162,14 +174,14 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
             return Response(audit_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in get Asset Sub-Category model history: {message}", exc_info=True)
+            logger.error(f"Database error in get Asset Sub-Category history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Asset Sub-Category model history.{message}"},
+                {"error": f"Database error occurred while fetching Asset Sub-Category history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in get Asset Sub-Category model history: {message}", exc_info=True)
+            logger.error(f"Unexpected error in get Asset Sub-Category history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -202,14 +214,14 @@ class AssetSubCategoryViewset(viewsets.ViewSet):
             return Response(audit_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in get Asset Field Requirement model history: {message}", exc_info=True)
+            logger.error(f"Database error in get Asset Field Requirement history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Asset Field Requirement model history.{message}"},
+                {"error": f"Database error occurred while fetching Asset Field Requirement history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in get Asset Field Requirement model history: {message}", exc_info=True)
+            logger.error(f"Unexpected error in get Asset Field Requirement history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

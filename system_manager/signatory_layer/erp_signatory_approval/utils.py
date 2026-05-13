@@ -19,9 +19,10 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = 'ERP Signatory Approval'
 
-BOQ_BUDGET_VERSION = "boqbudgetversion"
-JOURNAL_ENTRY = 'journalentry'
-
+BOQ_BUDGET_VERSION   = "boqbudgetversion"
+JOURNAL_ENTRY        = 'journalentry'
+ASSET_REQUEST        = 'assetrequest'
+ASSET_RETURN_REQUEST = 'assetreturnrequest'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -372,16 +373,181 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
     
+    # ── can_employee_action truth table ─────────────────────────────────────────
+    #
+    # PART 1 · Normal layers  (can_override = False)
+    # ─────────────────────────────────────────────────────────────────────────
+    # can_approve / can_reject are set by can_be_actioned_by + lower-rejection
+    # block; override columns are always F for non-last-layer employees.
+    #
+    #   Status    can_approve  can_reject  lower_rejected  → can_ovr_approve  can_ovr_reject
+    #   Pending   T            T           -                 F                 F
+    #   Pending   F            F           T  (blocked)      F                 F
+    #   Pending   F            F           F  (blocked)      F                 F
+    #   Approved  -            -           n/a               F                 F
+    #   Rejected  -            -           n/a               F                 F
+    #
+    # ─────────────────────────────────────────────────────────────────────────
+    # PART 2 · Last layer  (can_override = True), WITHOUT time limit
+    # ─────────────────────────────────────────────────────────────────────────
+    #   Status    can_approve  can_reject  lower_rejected  can_ovr_approve   can_ovr_reject
+    #   Pending   T            T           -               F                 F   ← normal Approve/Reject only
+    #   Pending   F            F           T               T                 F
+    #   Pending   F            F           F               T                 T
+    #   Approved  F            F           n/a             F                 T
+    #   Rejected  F            F           n/a             T                 F
+    #
+    # ─────────────────────────────────────────────────────────────────────────
+    # PART 3 · Last layer  (can_override = True), WITH time limit
+    # ─────────────────────────────────────────────────────────────────────────
+    #   Status    can_approve  can_reject  has_time_limit  lower_rejected  can_ovr_approve   can_ovr_reject
+    #   Pending   T            T           -               -               F                 F   ← normal Approve/Reject only
+    #   Pending   F            F           -               T               T                 F
+    #   Pending   F            F           -               F               T                 T
+    #   Approved  F            T→F(*)      T               -               F                 T    (*) promoted to override_reject
+    #   Approved  F            F           T               -               F                 T
+    #   Approved  F            F           F               -               F                 F
+    #   Rejected  T→F(*)       F           T               -               T                 F    (*) promoted to override_approve
+    #   Rejected  F            F           T               -               T                 F
+    #   Rejected  F            F           F               -               F                 F
+
+
     @staticmethod
-    def can_employee_action(employee_id,approval_pk):
+    def can_employee_action(employee_id,approval_pk,task_content_type_id,task_object_id):
         """Check if current employee can action an approval"""
         try:
             employee = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
             approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
             approval_allowed = approval.can_be_actioned_by(employee)
+            
+            can_approve = False
+            can_reject = False
+            if approval_allowed[0]:
+                if approval.status == 'Pending':
+                    can_approve = True
+                    can_reject = True
+                elif approval.status == 'Approved':
+                    can_approve = False
+                    can_reject = True
+                else:
+                    can_approve = True
+                    can_reject = False
+
+            any_lower_rejected = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id,
+                sequence__lt=approval.sequence,
+                status='Rejected'
+            ).exists()
+
+            # If employee is acting via time-limit window (changing own decision),
+            # skip the lower-layer check — they are already authorised by can_be_actioned_by.
+            # Otherwise, if any lower sequence layer is rejected, block both actions.
+            is_time_limit_window_action = (
+                approval_allowed[0] and approval.status in ['Approved', 'Rejected']
+            )
+            if not is_time_limit_window_action:
+                if any_lower_rejected:
+                    can_approve = False
+                    can_reject = False
+
+            # Override logics
+            can_override = False
+
+            erp_signtory_approval = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id
+            ).order_by('-sequence').first()
+
+            last_sequence_number = erp_signtory_approval.sequence if erp_signtory_approval else None
+
+            last_approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type_id=task_content_type_id,
+                task_object_id=task_object_id,
+                sequence = last_sequence_number
+            )
+
+            if not last_approvals:
+                can_override = False
+
+            can_override = last_approvals.filter(
+                pk=approval_pk,
+                role_approvers__employee_id=employee.employee_id
+            ).exists()
+
+            try:
+                ERPSignatoryApproval.check_override_approve_time(last_approvals.first(),last_approvals.first()._get_engine())
+                has_time_limit = True
+            except ValidationError:
+                has_time_limit = False
+
+            engine = last_approvals.first()._get_engine()
+
+            can_override_approve = False
+            can_override_reject = False
+            if can_override: # meets last signatory
+                if not engine.allow_time_limit:
+                    if approval.status == 'Pending':
+                        if can_approve and can_reject:
+                            # All lower layers passed and last layer hasn't acted — normal Approve/Reject only
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            # override_approve always available; override_reject only if nothing below rejected
+                            can_override_approve = True
+                            can_override_reject = not any_lower_rejected
+                    elif approval.status == 'Approved':
+                        if not can_approve and can_reject:
+                            can_override_approve = False
+                            can_override_reject = True
+                        elif not can_approve and not can_reject:
+                            can_override_approve = False
+                            can_override_reject = True
+                    else:  # Rejected
+                        if can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            can_override_approve = True
+                            can_override_reject = False
+                else:
+                    if approval.status == 'Pending':
+                        if can_approve and can_reject:
+                            # All lower layers passed and last layer hasn't acted — normal Approve/Reject only
+                            can_override_approve = False
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            # override_approve always available; override_reject only if nothing below rejected
+                            can_override_approve = True
+                            can_override_reject = not any_lower_rejected
+                    elif approval.status == 'Approved':
+                        if not can_approve and can_reject:
+                            # Last signatory within time window — promote to override reject, not normal reject
+                            can_reject = False
+                            can_override_approve = False
+                            can_override_reject = True
+                        elif not can_approve and not can_reject:
+                            # Normal flow blocked — override to reject only if override window is still open
+                            can_override_approve = False
+                            can_override_reject = has_time_limit
+                    else:  # Rejected
+                        if can_approve and not can_reject:
+                            # Last signatory within time window — promote to override approve, not normal approve
+                            can_approve = False
+                            can_override_approve = True
+                            can_override_reject = False
+                        elif not can_approve and not can_reject:
+                            # Normal flow blocked — override to approve only if override window is still open
+                            can_override_approve = has_time_limit
+                            can_override_reject = False
+
             return {
                 'can_action': approval_allowed[0],
-                'message':approval_allowed[1]
+                'can_approve': can_approve,
+                'can_reject': can_reject,
+                'can_override_approve': can_override_approve,
+                'can_override_reject': can_override_reject,
+                'message': approval_allowed[1]
             }
         except ERPSignatoryApproval.DoesNotExist:
             raise ValidationError(f"{MODEL_NAME} with key: {approval_pk} not found.")
@@ -417,12 +583,12 @@ class ERPSignatoryApprovalUtils:
         """Check if current employee can override (is last layer signatory)"""
         try:
             
-            last_sequence_number = ERPSignatoryApproval.objects.filter(
+            erp_signtory_approval = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
                 task_object_id=task_object_id
             ).order_by('-sequence').first()
 
-            last_sequence_number = last_sequence_number.sequence if last_sequence_number else None
+            last_sequence_number = erp_signtory_approval.sequence if erp_signtory_approval else None
 
             last_approvals = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
@@ -583,6 +749,7 @@ class ERPSignatoryApprovalUtils:
                 sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
             
             for approval in approvals:
+                approval_data = ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk,approval.task_content_type.id,approval.task_object_id)
                 approver = approval.role_approvers.first()
                 layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
                     sequence_approvals_map[approval.sequence]
@@ -593,8 +760,10 @@ class ERPSignatoryApprovalUtils:
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
-                    'can_approve': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk),
-                    'can_override': True if is_superuser else ERPSignatoryApprovalUtils.can_employee_override(employee_id,approval.task_content_type.id,approval.task_object_id,approval.pk),
+                    'can_approve': True if is_superuser else approval_data['can_approve'],
+                    'can_reject':True if is_superuser else approval_data['can_reject'],
+                    'can_override_approve':True if is_superuser else approval_data['can_override_approve'],
+                    'can_override_reject':True if is_superuser else approval_data['can_override_reject'],
                     'sequence_approver_informtion':
                     {
                         'id':approver.employee_id if approver else approval.approver_employee_id,
@@ -625,12 +794,77 @@ class ERPSignatoryApprovalUtils:
                     signatory_details[approval.sequence].append(result)
                 else:
                     signatory_details[approval.sequence] = [result]
-                    
             return signatory_details
 
         except Exception as e:
             raise serializers.ValidationError(f"Error Retrieving signatory details: {str(e)}")
-    
+
+    @staticmethod
+    def get_signatory_history(request, obj):
+        try:
+            content_type = ContentType.objects.get_for_model(obj)
+
+            historical_rounds = list(
+                ERPSignatoryApproval.all_objects.filter(
+                    task_content_type=content_type,
+                    task_object_id=str(obj.pk),
+                    is_current_round=False,
+                ).values_list('submission_round', flat=True).distinct().order_by('-submission_round')
+            )
+
+            paginator = Pagination()
+            paginated_rounds = paginator.paginate_queryset(historical_rounds, request)
+
+            results = []
+            for round_no in paginated_rounds:
+                round_approvals = (
+                    ERPSignatoryApproval.all_objects
+                    .select_related('layer', 'action_by')
+                    .prefetch_related('role_approvers')
+                    .filter(
+                        task_content_type=content_type,
+                        task_object_id=str(obj.pk),
+                        submission_round=round_no,
+                    )
+                    .order_by('sequence')
+                )
+
+                layers = {}
+                for approval in round_approvals:
+                    approver = approval.role_approvers.first()
+                    layer_data = {
+                        'pk': approval.pk,
+                        'sequence_no': approval.sequence,
+                        'status': approval.status,
+                        'role': approval.role_type,
+                        'sequence_approver_information': {
+                            'id': approver.employee_id if approver else approval.approver_employee_id,
+                            'full_name': approver.employee_full_name if approver else approval.approver_name,
+                            'department_name': approver.employee_department_name if approver else approval.approver_department,
+                            'designation_title': approver.employee_designation_title if approver else approval.approver_designation,
+                            'comments': approval.comments,
+                            'layer_status': approval.status,
+                        },
+                        'action_by_information': {
+                            'full_name': approval.action_by.employee_full_name if approval.action_by else approval.action_by_name,
+                            'id': approval.action_by.employee_id if approval.action_by else approval.action_by_employee_id,
+                            'department_name': approval.action_by.employee_department_name if approval.action_by else approval.action_by_department,
+                            'designation_title': approval.action_by.employee_designation_title if approval.action_by else approval.action_by_designation,
+                        } if (approval.action_by or approval.action_by_name) else {},
+                        'action_at': localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p") if approval.action_at else None,
+                    }
+                    if approval.sequence in layers:
+                        layers[approval.sequence].append(layer_data)
+                    else:
+                        layers[approval.sequence] = [layer_data]
+
+                results.append({'round': round_no, 'layers': layers})
+
+            return paginator.get_paginated_response(results)
+
+        except Exception as e:
+            raise serializers.ValidationError(f"Error retrieving signatory history: {str(e)}")
+
     @staticmethod
     def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
@@ -642,7 +876,13 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             JournalEntryUtils.post_approval_logic(task_object_id)
-    
+        elif task_content_type.model == ASSET_REQUEST:
+            from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
+            AssetRequestUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            AssetReturnRequestUtils.post_approval_logic(task_object_id)
+
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
         # TODO:
@@ -658,6 +898,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             JournalEntryUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == ASSET_REQUEST:
+            from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
+            AssetRequestUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            AssetReturnRequestUtils.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -668,6 +914,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == JOURNAL_ENTRY:
             from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
             return JournalEntryUtils.get_status_of_journal_entry(task_object_id)
+        elif task_content_type.model == ASSET_REQUEST:
+            from asset_management.utils.asset_request.asset_request_utils import AssetRequestUtils
+            return AssetRequestUtils.get_main_status(task_object_id)
+        elif task_content_type.model == ASSET_RETURN_REQUEST:
+            from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
+            return AssetReturnRequestUtils.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):

@@ -8,8 +8,10 @@ from sync_consumer.utils import HRMServiceClient
 from django.db import transaction
 
 NOTIFICATION_APPROVAL_LINK_DICT = {
-    'Voucher': 'accounting/voucher-details/{id}/',
-    'BOQ Budget Version': 'project-management/budget-management/budget-items/{id}?company_id={company_id}'
+    'Voucher':              'accounting/voucher-details/{id}/',
+    'BOQ Budget Version':   'project-management/budget-management/budget-items/{id}?company_id={company_id}',
+    'Asset Request':        'asset-management/asset-request/{id}/',
+    'Asset Return Request': 'asset-management/asset-return-request/{id}/',
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -160,6 +162,11 @@ class ERPSignatoryLayer(models.Model):
         ).first()
 
 
+class CurrentRoundManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(is_current_round=True)
+
+
 class ERPSignatoryApproval(models.Model):
     APPROVAL_STATUS_CHOICES = [
         ('Pending', 'Pending'),
@@ -194,15 +201,20 @@ class ERPSignatoryApproval(models.Model):
     action_at = models.DateTimeField(null=True, blank=True)
     meta_data = models.JSONField(default=dict)
 
+    submission_round = models.PositiveIntegerField(default=1)
+    is_current_round = models.BooleanField(default=True, db_index=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = CurrentRoundManager()
+    all_objects = models.Manager()
 
     class Meta:
         ordering = ['sequence']
         indexes = [
-            models.Index(
-                fields=['task_content_type']
-            ),
+            models.Index(fields=['task_content_type']),
+            models.Index(fields=['task_content_type', 'task_object_id', 'is_current_round']),
         ]
 
     def _get_engine(self):
@@ -214,7 +226,7 @@ class ERPSignatoryApproval(models.Model):
             ).first()
         except:
             return None
-
+        
     def can_be_actioned_by(self, employee,allow_time=True):
         from django.utils import timezone
         engine = self._get_engine()
@@ -446,7 +458,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
+        if  main_status.lower() not in ['draft','pending','submitted','resubmitted','rejected']:
             raise ValidationError(f"Already {main_status}. Cannot Approve Now")
         
         engine = self._get_engine()
@@ -485,7 +497,7 @@ class ERPSignatoryApproval(models.Model):
         self.save()
         if previous_status == 'Pending':
             self._auto_approve_same_layer(employee)
-        if self.all_layers_approved():
+        if self.all_layers_approved() or ERPSignatoryApproval._is_last_layer_signatory(employee,self.task_content_type,self.task_object_id):
             ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id)
 
         content_type = self.task_content_type
@@ -526,7 +538,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','submitted','resubmitted']:
+        if  main_status.lower() not in ['draft','pending','submitted','resubmitted','posted','approved','rejected']:
             raise ValidationError(f"Already {main_status}. Cannot Reject now")
         
         engine = self._get_engine()
@@ -853,7 +865,58 @@ class ERPSignatoryApproval(models.Model):
             return False, "No Content Type Found"
         except Exception:
             return False, "Error while deleting all approval"
-    
+        
+    @staticmethod
+    def reset_all_approvals(task):
+        try:
+            content_type = ContentType.objects.get_for_model(task)
+            current_approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(task.pk)
+            )
+            if not current_approvals.exists():
+                return False, "No approvals found to reset."
+
+            current_round = current_approvals.aggregate(
+                max_round=models.Max('submission_round')
+            )['max_round'] or 1
+            new_round = current_round + 1
+
+            # Capture M2M data via direct DB queries before any modification
+            approval_snapshots = [
+                (approval, list(approval.role_approvers.all()))
+                for approval in current_approvals
+            ]
+
+            current_approvals.update(is_current_round=False)
+
+            for old, role_approvers in approval_snapshots:
+                new_approval = ERPSignatoryApproval(
+                    task_content_type=old.task_content_type,
+                    task_object_id=old.task_object_id,
+                    layer=old.layer,
+                    role_type=old.role_type,
+                    sequence=old.sequence,
+                    approver_employee_id=old.approver_employee_id,
+                    approver_name=old.approver_name,
+                    approver_company=old.approver_company,
+                    approver_department=old.approver_department,
+                    approver_designation=old.approver_designation,
+                    status='Pending',
+                    comments='',
+                    meta_data={},
+                    submission_round=new_round,
+                    is_current_round=True,
+                )
+                new_approval.save()
+                new_approval.role_approvers.set(role_approvers)
+
+            return True, "New approval round created."
+        except ContentType.DoesNotExist:
+            return False, "No Content Type Found"
+        except Exception:
+            return False, "Error while creating new approval round."
+        
     @staticmethod
     def get_task_status(task):
         content_type = ContentType.objects.get_for_model(task)

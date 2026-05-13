@@ -366,47 +366,47 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @action(detail=True, methods=['GET'], url_path='can-action', permission_classes=[IsAuthenticated])
-    def can_action(self, request, pk=None):
-        """Check if current employee can action an approval"""
-        try:
-            employee_id = self.request.user.employee_id
-            data = ERPSignatoryApprovalUtils.can_employee_action(employee_id,pk)
-            return Response(data, status=STATUS.HTTP_200_OK)
-        except ValidationError as e:
-            return Response(
-                {'error': str(e)},
-                status=STATUS.HTTP_404_NOT_FOUND
-            )
-        except Exception:
-            logger.error(f"Error checking action permission for {MODEL_NAME}", exc_info=True)
-            return Response(
-                {'error': "Error checking action permission"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+    # @action(detail=True, methods=['GET'], url_path='can-action', permission_classes=[IsAuthenticated])
+    # def can_action(self, request, pk=None):
+    #     """Check if current employee can action an approval"""
+    #     try:
+    #         employee_id = self.request.user.employee_id
+    #         data = ERPSignatoryApprovalUtils.can_employee_action(employee_id,pk)
+    #         return Response(data, status=STATUS.HTTP_200_OK)
+    #     except ValidationError as e:
+    #         return Response(
+    #             {'error': str(e)},
+    #             status=STATUS.HTTP_404_NOT_FOUND
+    #         )
+    #     except Exception:
+    #         logger.error(f"Error checking action permission for {MODEL_NAME}", exc_info=True)
+    #         return Response(
+    #             {'error': "Error checking action permission"},
+    #             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+    #        )
 
-    @action(detail=True, methods=['GET'], url_path='can-override', permission_classes=[IsAuthenticated])
-    def can_override(self, request,pk=None):
-        """Check if current employee can override"""
-        try:
-            task_content_type_id = request.query_params.get('task_content_type_id')
-            task_object_id = request.query_params.get('task_object_id')
-            employee_id = self.request.user.employee_id
+    # @action(detail=True, methods=['GET'], url_path='can-override', permission_classes=[IsAuthenticated])
+    # def can_override(self, request,pk=None):
+    #     """Check if current employee can override"""
+    #     try:
+    #         task_content_type_id = request.query_params.get('task_content_type_id')
+    #         task_object_id = request.query_params.get('task_object_id')
+    #         employee_id = self.request.user.employee_id
             
-            if not task_content_type_id or not task_object_id:
-                return Response(
-                    {'error': 'task_content_type and task_object_id are required.'},
-                    status=STATUS.HTTP_400_BAD_REQUEST
-                )
+    #         if not task_content_type_id or not task_object_id:
+    #             return Response(
+    #                 {'error': 'task_content_type and task_object_id are required.'},
+    #                 status=STATUS.HTTP_400_BAD_REQUEST
+    #             )
             
-            data = ERPSignatoryApprovalUtils.can_employee_override(employee_id,task_content_type_id, task_object_id,pk)
-            return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Error checking override permission", exc_info=True)
-            return Response(
-                {'error': "Error checking override permission"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+    #         data = ERPSignatoryApprovalUtils.can_employee_override(employee_id,task_content_type_id, task_object_id,pk)
+    #         return Response(data, status=STATUS.HTTP_200_OK)
+    #     except Exception:
+    #         logger.error("Error checking override permission", exc_info=True)
+    #         return Response(
+    #             {'error': "Error checking override permission"},
+    #             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+    #         )
 
     @action(detail=True, methods=['GET'], url_path='get-approval-history', permission_classes=[IsAuthenticated])
     def get_approval_history(self, request, pk=None):

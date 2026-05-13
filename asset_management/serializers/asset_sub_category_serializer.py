@@ -1,10 +1,12 @@
 from rest_framework import serializers
 from ..models import (
     AssetSubCategory,
-    AssetFieldRequirement
+    AssetFieldRequirement,
+    Asset
 )
 from .asset_field_requirement_serializer import AssetFieldRequirementCategoryDetailsSerializer
 from .asset_field_requirement_serializer import AssetFieldRequirementSubCategoryDetailsSerializer
+from .asset_serializer import AssetListSerializer
 
 class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name",read_only=True, allow_null=True)
@@ -43,12 +45,17 @@ class AssetSubCategoryDetailSerializer(serializers.ModelSerializer):
 class AssetSubCategoryListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for dropdown / list views."""
     category_name = serializers.CharField(source="category.name",read_only=True, allow_null=True)
+    asset_count = serializers.SerializerMethodField()
+
     class Meta:
         model=AssetSubCategory
         fields=[
-            "id","category","category_name","name","code_prefix"
+            "id","category","category_name","name","code_prefix","asset_count"
         ]
 
+    def get_asset_count(self,obj):
+        asset_count = Asset.objects.filter(category=obj.category,sub_category=obj).count()
+        return asset_count
 
 class AssetSubCategoryCreateSerializer(serializers.ModelSerializer):
     class Meta:

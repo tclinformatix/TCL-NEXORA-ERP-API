@@ -26,6 +26,7 @@ class AssetStatus(models.TextChoices):
     DRAFT            = "DRAFT",            "Draft"
     ACTIVE           = "ACTIVE",           "Active"
     IDLE             = "IDLE",             "Idle"
+    ASSIGNED         = "ASSIGNED",          "Assigned"
     BREAKDOWN        = "BREAKDOWN",        "Breakdown"
     UNDER_MAINTENANCE= "UNDER_MAINTENANCE","Under Maintenance"
     DISPOSED         = "DISPOSED",         "Disposed"
@@ -147,10 +148,21 @@ class AssetField(models.TextChoices):
     INSURANCE_EXPIRY    = "insurance_expiry",    "Insurance Expiry Date"
     INSURED_VALUE       = "insured_value",       "Insured / Sum Assured Value"
 
-    # ── Assignment ───────────────────────────────────────────────────────
-    CUSTODIAN        = "custodian",        "Custodian / Responsible Person"
-    PROJECT          = "project",          "Project"
-    CURRENT_LOCATION = "current_location", "Current Location"
+class AssetRequestStatus(models.TextChoices):
+    DRAFT                 = 'DRAFT',                 'Draft'
+    SUBMITTED             = 'SUBMITTED',             'Submitted'
+    APPROVED              = 'APPROVED',              'Approved'
+    REJECTED              = 'REJECTED',              'Rejected'
+
+class AssetAssignmentStatus(models.TextChoices):
+    WAITING_FOR_STOCK = 'WAITING_FOR_STOCK', 'Waiting for Stock'
+    ASSIGNED          = 'ASSIGNED',          'Assigned'
+    REMOVED           = 'REMOVED',           'Removed'
+
+class ReturnRequestStatus(models.TextChoices):
+    PENDING          = 'PENDING',          'Pending'
+    APPROVED         = 'APPROVED',         'Approved'
+    REJECTED         = 'REJECTED',         'Rejected'
     
 
 class AssetCategory(models.Model):
@@ -251,10 +263,10 @@ class AssetCategory(models.Model):
             DepreciationMethod.REDUCING_BALANCE,
             DepreciationMethod.FIXED_PERCENTAGE,
         }
-        if self.depreciation_method in rate_methods and not self.depreciation_rate_annual:
+        if self.default_depreciation_method in rate_methods and not self.default_depreciation_rate:
             raise ValidationError({
-                "depreciation_rate_annual": (
-                    f"Annual rate is required for {self.get_depreciation_method_display()}."
+                "default_depreciation_rate": (
+                    f"Annual rate is required for {self.default_depreciation_method}."
                 )
             })
 
@@ -474,7 +486,7 @@ class Asset(models.Model):
         null=True, blank=True, related_name="assets"
     )
     status = models.CharField(
-        max_length=30, choices=AssetStatus.choices, default=AssetStatus.DRAFT
+        max_length=30, choices=AssetStatus.choices, default=AssetStatus.ACTIVE
     )
 
     # ── General identification ───────────────────────────────────────────
@@ -551,19 +563,6 @@ class Asset(models.Model):
     insured_value       = models.DecimalField(
         max_digits=14, decimal_places=2, null=True, blank=True,
         help_text="Sum insured / assured value on the policy"
-    )
-
-    # ── Depreciation overrides (asset = highest priority tier) ────────────
-    # Leave null to inherit from sub_category → category in that order.
-    useful_life_months       = models.PositiveIntegerField(null=True, blank=True)
-    residual_value           = models.DecimalField(
-        max_digits=14, decimal_places=2, null=True, blank=True
-    )
-    depreciation_method      = models.CharField(
-        max_length=30, choices=DepreciationMethod.choices, null=True, blank=True
-    )
-    depreciation_rate_annual = models.DecimalField(
-        max_digits=6, decimal_places=2, null=True, blank=True
     )
 
     # ── Assignment ───────────────────────────────────────────────────────
@@ -665,32 +664,31 @@ class Asset(models.Model):
     # ------------------------------------------------------------------
     @property
     def effective_useful_life_months(self):
-        return self.useful_life_months or self.category.default_useful_life_months
+        return self.category.default_useful_life_months
 
     @property
-    def effective_residual_value(self):
-        if self.residual_value is not None:
-            return self.residual_value
-        return self.category.default_residual_value
+    def effective_residual_percent(self):
+        return self.category.default_residual_percent
 
     @property
     def effective_depreciation_method(self):
-        return self.depreciation_method or self.category.depreciation_method
+        return self.category.default_depreciation_method
 
     @property
-    def effective_depreciation_rate_annual(self):
-        if self.depreciation_rate_annual is not None:
-            return self.depreciation_rate_annual
-        return self.category.depreciation_rate_annual
+    def effective_depreciation_rate(self):
+        return self.category.default_depreciation_rate
+
+    @property
+    def effective_convention(self):
+        return self.category.default_convention
 
     @property
     def is_depreciable(self) -> bool:
         """
-        False for asset types that must not be depreciated (e.g. Land).
-        Driven by effective_depreciation_method — if NONE, no depreciation runs.
-        The depreciation scheduler checks this before processing each asset.
+        Driven by the category's default_is_depreciable flag.
+        Land categories (default_is_depreciable=False) are skipped by the scheduler.
         """
-        return self.effective_depreciation_method != DepreciationMethod.NONE
+        return self.category.default_is_depreciable
 
     @property
     def full_prefix(self) -> str:
@@ -745,9 +743,6 @@ class Asset(models.Model):
             AssetField.INSURANCE_POLICY_NO:      self.insurance_policy_no,
             AssetField.INSURANCE_EXPIRY:         self.insurance_expiry,
             AssetField.INSURED_VALUE:            self.insured_value,
-            AssetField.CUSTODIAN:                self.custodian_id,
-            AssetField.PROJECT:                  self.project_id,
-            AssetField.CURRENT_LOCATION:         self.current_location_id,
         }
 
         errors = {}
@@ -776,9 +771,81 @@ class Asset(models.Model):
                 )
 
         return errors
+    
+class AssetStatusHistory(models.Model):
+
+    asset = models.ForeignKey(Asset,on_delete=models.PROTECT,related_name='asset_status_history')
+    current_status = models.CharField(max_length=30, choices=AssetStatus.choices)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        verbose_name        = "Asset Status History"
+        verbose_name_plural = "Asset Status Histories"
+        indexes             = [models.Index(fields=["asset"])]
+
+    def __str__(self):
+        return f"Asset: {self.asset.name}. Asset current status changed {self.current_status.capitalize()}"
+
+
+class AssetCustodianHistory(models.Model):
+
+    asset = models.ForeignKey(Asset,on_delete=models.PROTECT,related_name='asset_custodian_history')
+    custodian = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, null=True, blank=True)
+    assigned_from = models.DateField(auto_now_add=True)
+    assigned_to   = models.DateField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name        = "Asset Custodian History"
+        verbose_name_plural = "Asset Custodian Histories"
+        indexes             = [models.Index(fields=["asset", "assigned_from"])]
+
+    def __str__(self):
+        assigned_till = self.assigned_to if self.assigned_to else "-"
+        return f"Asset: {self.asset.name}, Current Custodian: {self.custodian.employee_full_name} ({self.custodian.employee_id}). Assigned From: {self.assigned_from}. Assigned Till: {assigned_till}"
+
+class AssetRequest(models.Model):
+
+    REQUEST_PERSONAL = 'PERSONAL'
+    REQUEST_PROJECT  = 'PROJECT'
+    REQUEST_TYPE_CHOICES = [('PERSONAL', 'Personal'), ('PROJECT', 'Project')]
+
+    DURATION_TEMPORARY = 'TEMPORARY'
+    DURATION_PERMANENT = 'PERMANENT'
+    DURATION_CHOICES = [('TEMPORARY', 'Temporary'), ('PERMANENT', 'Permanent')]
+
+    company       = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT)
+    request_type  = models.CharField(max_length=20, choices=REQUEST_TYPE_CHOICES)
+    requester     = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, related_name='asset_requests')
+    project       = models.ForeignKey(Project, on_delete=models.PROTECT, null=True, blank=True)
+    sub_category  = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT)
+    quantity      = models.PositiveIntegerField(default=1)
+    description   = models.TextField(blank=True)
+    justification = models.TextField()
+    required_date = models.DateField()
+    duration_type    = models.CharField(max_length=20, choices=DURATION_CHOICES, default=DURATION_PERMANENT)
+    duration_months  = models.PositiveIntegerField(null=True, blank=True)  
+    status        = models.CharField(max_length=30, choices=AssetRequestStatus.choices, default=AssetRequestStatus.DRAFT)
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Asset Request'
+
+    def get_notification_id(self):
+        return self.pk
+
+    def clean(self):
+        if self.request_type == self.REQUEST_PROJECT and not self.project_id:
+            raise ValidationError("Project is required for project-type requests.")
+        if self.duration_type == self.DURATION_TEMPORARY and not self.duration_months:
+            raise ValidationError("Duration months is required for temporary requests.")
+        
+
 
 class AssetAssignment(models.Model):
-    asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="assignments")
+    asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="assignments",null=True, blank=True)
     assigned_from = models.DateField(auto_now_add=True)
     assigned_to   = models.DateField(null=True, blank=True)   # null = currently open
 
@@ -787,13 +854,20 @@ class AssetAssignment(models.Model):
     operator  = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, null=True, blank=True)
     notes     = models.TextField(blank=True)
 
+    request   = models.OneToOneField(AssetRequest, on_delete=models.PROTECT,null=True, blank=True, related_name='assignment')
+    status    = models.CharField(max_length=30, choices=AssetAssignmentStatus.choices,null=True, blank=True)
+    condition = models.TextField(blank=True)
+
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+
     class Meta:
         verbose_name        = "Asset Assignment"
         verbose_name_plural = "Asset Assignments"
         indexes             = [models.Index(fields=["asset", "assigned_from"])]
 
     def __str__(self):
-        return f"Assignment: {self.asset.asset_code} from {self.assigned_from}"
+        return f"Assignment: {self.asset.name}  from {self.assigned_from}" if self.asset else f"{self.pk}"
 
 class AssetMeterReading(models.Model):
     asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="meter_readings")
@@ -1029,3 +1103,34 @@ class AssetGLLink(models.Model):
 
     def __str__(self):
         return f"GLLink: {self.asset.asset_code} | {self.event_type} | JE#{self.journal_entry_id}"
+
+class AssetSubCategoryApprovalLevel(models.Model):
+    sub_category = models.ForeignKey(AssetSubCategory, on_delete=models.PROTECT, related_name='approval_levels')
+    level_number = models.PositiveIntegerField()
+    name         = models.CharField(max_length=255, blank=True)
+    signatories  = models.ManyToManyField(EmployeeModelSnapshot, related_name='subcategory_approval_levels')
+
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        unique_together = ['sub_category', 'level_number']
+        ordering        = ['sub_category', 'level_number']
+
+class AssetReturnRequest(models.Model):
+
+    assignment = models.ForeignKey(AssetAssignment, on_delete=models.PROTECT, related_name='return_requests')
+    reason     = models.TextField()
+    condition  = models.TextField(blank=True)
+    status     = models.CharField(max_length=30, choices=ReturnRequestStatus.choices, default=ReturnRequestStatus.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Asset Return Request"
+
+    def get_notification_id(self):
+        return self.pk
+
+
+
