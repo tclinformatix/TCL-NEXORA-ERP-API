@@ -151,7 +151,7 @@ class AssetRequestUtils:
             raise
 
 
-    def get_asset_request_list(self):
+    def get_asset_request_list(self,all=False):
         try:
 
             company_id = self.request.query_params.get('company_id')
@@ -168,7 +168,7 @@ class AssetRequestUtils:
 
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
-            if self.request.user.is_superuser:
+            if all:
                 employee_asset_requests = AssetRequest.objects.filter(company__id=company_id).order_by('-created_at')
             else:
                 employee_id = self.request.user.employee_id
