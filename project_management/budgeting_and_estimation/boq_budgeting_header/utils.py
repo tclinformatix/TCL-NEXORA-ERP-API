@@ -286,14 +286,38 @@ class BOQBudgetingHeaderUtils:
                 budget_header=boq_budgeting_header,
                 version_status='draft'
             ).order_by('-version_no').first()
-            
+
+            if not latest_version:
+                max_version_no = BOQBudgetVersion.objects.filter(
+                    budget_header=boq_budgeting_header
+                ).order_by('-version_no').values_list('version_no', flat=True).first() or 0
+
+                latest_version = BOQBudgetVersion.objects.create(
+                    budget_header=boq_budgeting_header,
+                    version_no=max_version_no + 1,
+                    version_status='draft',
+                    created_by=previous_version.created_by,
+                )
+                for line in BOQBudgetingLine.objects.filter(boq_budgeting_header=boq_budgeting_header, version_id=previous_version):
+                    BOQBudgetingLine.objects.create(
+                        boq_budgeting_header=boq_budgeting_header,
+                        version_id=latest_version,
+                        boq_item=line.boq_item,
+                        planned_quantity=line.planned_quantity,
+                        unit=line.unit,
+                        planned_rate=line.planned_rate,
+                        planned_cost=line.planned_cost,
+                        consumption=line.consumption,
+                        boq_item_type=line.boq_item_type,
+                    )
+
             returned_data = {}
             boq_budgeting_header_line_items_count = BOQBudgetingLine.objects.filter(
                     boq_budgeting_header=latest_version.budget_header,
                     version_id=latest_version
                 ).count()
             if boq_budgeting_header_line_items_count == 0:
-                return False,"BOQ Budgeting Header has no line items",returned_data 
+                return False,"BOQ Budgeting Header has no line items",returned_data
             latest_version.version_status = 'submitted'
             latest_version.save()
 
