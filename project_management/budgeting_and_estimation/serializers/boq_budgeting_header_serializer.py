@@ -94,13 +94,10 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         boq_budgeting_header_utils = BOQBudgetingHeaderUtils(request)
         boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=obj.pk)
-        previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no')[1:2].first()
-        
-        can_resubmitted = boq_budgeting_header_utils.can_resubmit_for_approval(previous_version)
-        if can_resubmitted:
-            return True
-        else:
+        latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+        if not latest_version:
             return False
+        return boq_budgeting_header_utils.can_resubmit_for_approval(latest_version)
 
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):
