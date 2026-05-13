@@ -61,6 +61,7 @@ class WorkOrderStatus(models.TextChoices):
 
 
 class DepreciationMethod(models.TextChoices):
+    NONE               = "NONE", "No Depreciation (e.g. Land)"
     STRAIGHT_LINE      = "STRAIGHT_LINE", "Straight Line"
     REDUCING_BALANCE   = "REDUCING_BALANCE", "Reducing Balance"
     FIXED_PERCENTAGE   = "FIXED_PERCENTAGE", "Fixed Percentage on Original Cost"
