@@ -1,10 +1,9 @@
 from rest_framework import serializers
 from .asset_field_requirement_serializer import AssetFieldRequirementCategoryDetailsSerializer
-from .asset_sub_category_serializer import AssetSubCategoryListSerializer
-from .asset_serializer import AssetListSerializer
 from ..models import (
     AssetCategory,
-    Asset
+    Asset,
+    DepreciationMethod
 )
 
 class AssetCategoryDetailsSerializer(serializers.ModelSerializer):
@@ -42,7 +41,7 @@ class AssetCategoryListSerializer(serializers.ModelSerializer):
         return asset_count
 
 class AssetCategoryCreateUpdateSerializer(serializers.ModelSerializer):
-    
+
     class Meta:
         model=AssetCategory
         fields=[
@@ -51,3 +50,22 @@ class AssetCategoryCreateUpdateSerializer(serializers.ModelSerializer):
             'default_useful_life_months','default_residual_percent',
             'default_depreciation_rate','default_convention',
         ]
+
+    def validate(self, data):
+        rate_methods = {
+            DepreciationMethod.REDUCING_BALANCE,
+            DepreciationMethod.FIXED_PERCENTAGE,
+        }
+        method = data.get(
+            'default_depreciation_method',
+            getattr(self.instance, 'default_depreciation_method', None)
+        )
+        rate = data.get(
+            'default_depreciation_rate',
+            getattr(self.instance, 'default_depreciation_rate', None)
+        )
+        if method in rate_methods and not rate:
+            raise serializers.ValidationError({
+                "default_depreciation_rate": f"Annual rate is required for {method}."
+            })
+        return data
