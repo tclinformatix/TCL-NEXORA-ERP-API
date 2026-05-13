@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetCategory,DepreciationMethod,AssetField,FieldRequirementLevel,AssetFieldRequirement,AssetSubCategory,Asset
+from ..models import AssetCategory,DepreciationMethod,AssetField,FieldRequirementLevel,AssetFieldRequirement,AssetSubCategory,Asset,DepreciationConvention
 from ..serializers.asset_category_serializer import (AssetCategoryDetailsSerializer,
                                                      AssetCategoryListSerializer,AssetCategoryCreateUpdateSerializer)
 from ..serializers.asset_sub_category_serializer import (AssetSubCategoryListSerializer)
@@ -43,6 +43,7 @@ class AssetCategoryUtils:
             informations['asset_field_choices'] = dict(AssetField.choices)
             informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
             informations['asset_depreciation_method'] = dict(DepreciationMethod.choices)
+            informations['asset_depreciation_convention'] = dict(DepreciationConvention.choices)
             return informations
 
         except Exception as e:
