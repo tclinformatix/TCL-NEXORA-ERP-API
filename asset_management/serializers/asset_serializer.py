@@ -26,6 +26,7 @@ class AssetListSerializer(serializers.ModelSerializer):
 class AssetDetailsSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source="company.company_name", read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
+    asset_depreciation = serializers.SerializerMethodField()
     sub_category_name = serializers.CharField(source="sub_category.name", read_only=True, default=None)
     current_location_name = serializers.CharField(source="current_location.location_name", read_only=True, default=None)
     project_name = serializers.CharField(source="project.name", read_only=True, default=None)
@@ -46,6 +47,9 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             "category", "category_name",
             "sub_category", "sub_category_name",
             "status", "status_display",
+
+            # Depreciation
+            "asset_depreciation",
 
             # ── General identification ───────────────────────────────────
             "brand", "model", "serial_no",
@@ -94,6 +98,16 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     
     def get_asset_status_history(self,obj):
         return AssetStatusHistoryDetailsSerializer(obj.asset_status_history.all().order_by('-created_at'),many=True).data
+    
+    def get_asset_depreciation(self,obj):
+        return {
+            'is_depreciable':obj.category.default_is_depreciable,
+            'depreciation_method':obj.category.get_default_depreciation_method_display(),
+            'useful_life_months':obj.category.default_useful_life_months,
+            'residual_percent':obj.category.default_residual_percent,
+            'depreciation_rate':obj.category.default_depreciation_rate,
+            'convention':obj.category.default_convention
+        }
     
 class AssetCreateSerializer(serializers.ModelSerializer):
     class Meta:
