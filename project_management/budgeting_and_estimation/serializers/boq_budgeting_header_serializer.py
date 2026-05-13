@@ -90,10 +90,17 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
         return latest_version is not None and latest_version.version_no == 1
 
     def get_can_resubmit(self, obj):
-        if obj.status != 'draft':
+        from ..boq_budgeting_header.utils import BOQBudgetingHeaderUtils
+        request = self.context.get('request')
+        boq_budgeting_header_utils = BOQBudgetingHeaderUtils(request)
+        boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=obj.pk)
+        previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no')[1:2].first()
+        
+        can_resubmitted = boq_budgeting_header_utils.can_resubmit_for_approval(previous_version)
+        if can_resubmitted:
+            return True
+        else:
             return False
-        latest_version = BOQBudgetVersion.objects.filter(budget_header=obj).order_by('-version_no').first()
-        return latest_version is not None and latest_version.version_no > 1 and latest_version.version_status == 'rejected'
 
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):
