@@ -77,12 +77,15 @@ class AssetCategoryViewset(viewsets.ViewSet):
     def create_category(self, request):
         """
         Body:
-          - name (required):                     e.g. "Heavy Equipment"
+          - name (required):                       e.g. "Heavy Equipment"
           - description (optional)
+          - category_type (optional)
+          - default_is_depreciable (optional):     defaults to True
+          - default_depreciation_method (optional): defaults to STRAIGHT_LINE
           - default_useful_life_months (optional): defaults to 60
-          - default_residual_value (optional):    defaults to 0
-          - depreciation_method (optional):       STRAIGHT_LINE | DIMINISHING | STRAIGHT_LINE_PERCENT
-          - depreciation_rate_annual (optional):  required for DIMINISHING and STRAIGHT_LINE_PERCENT
+          - default_residual_percent (optional):   defaults to 0 (percentage of acquisition cost)
+          - default_depreciation_rate (optional):  required for REDUCING_BALANCE and FIXED_PERCENTAGE methods
+          - default_convention (optional):         defaults to FULL_MONTH
 
         code_prefix is auto-generated from the first 3 letters of the name.
         """

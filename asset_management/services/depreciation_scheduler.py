@@ -185,8 +185,8 @@ class DepreciationScheduler:
 
             method      = asset.effective_depreciation_method
             useful_life = asset.effective_useful_life_months
-            residual    = asset.effective_residual_value
-            annual_rate = asset.effective_depreciation_rate_annual
+            residual    = asset.effective_residual_percent
+            annual_rate = asset.effective_depreciation_rate
             accumulated = self._accumulated_depreciation(asset)
 
             if not method:

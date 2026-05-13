@@ -60,8 +60,8 @@ class AssetCategoryUtils:
         if search:
             qs = qs.annotate(
                 life_str=Cast('default_useful_life_months', CharField()),
-                residual_str=Cast('default_residual_value', CharField()),
-                rate_str=Cast('depreciation_rate_annual', CharField()),
+                residual_str=Cast('default_residual_percent', CharField()),
+                rate_str=Cast('default_depreciation_rate', CharField()),
             ).filter(
                 Q(name__icontains=search) |
                 Q(code_prefix__icontains=search) |
@@ -296,10 +296,12 @@ class AssetCategoryUtils:
                 "asset_category_name":asset_category.name,
                 "asset_category_code_prefix":asset_category.code_prefix,
                 "asset_category_description":asset_category.description,
+                "asset_category_default_is_depreciable":asset_category.default_is_depreciable,
+                "asset_category_default_depreciation_method":asset_category.default_depreciation_method,
                 "asset_category_default_useful_life_months":asset_category.default_useful_life_months,
-                "asset_category_default_residual_value":asset_category.default_residual_value,
-                "asset_category_depreciation_method":asset_category.depreciation_method,
-                "asset_category_depreciation_rate_annual":asset_category.depreciation_rate_annual,
+                "asset_category_default_residual_percent":asset_category.default_residual_percent,
+                "asset_category_default_depreciation_rate":asset_category.default_depreciation_rate,
+                "asset_category_default_convention":asset_category.default_convention,
                 "total_changes": history_queryset.count(),
                 "history": formatted_history
             }

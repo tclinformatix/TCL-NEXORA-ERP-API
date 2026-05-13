@@ -26,15 +26,15 @@ class AssetFieldRequirementInline(admin.TabularInline):
 
 @admin.register(AssetCategory)
 class AssetCategoryAdmin(admin.ModelAdmin):
-    list_display = ("code_prefix", "name", "company", "depreciation_method", "default_useful_life_months", "created_at")
-    list_filter = ("company", "depreciation_method")
+    list_display = ("code_prefix", "name", "company", "default_is_depreciable", "default_depreciation_method", "default_useful_life_months", "created_at")
+    list_filter = ("company", "default_depreciation_method")
     search_fields = ("name", "code_prefix")
     readonly_fields = ("code_prefix", "created_at", "updated_at")
     inlines = [AssetSubCategoryInline, AssetFieldRequirementInline]
     fieldsets = (
-        (None, {"fields": ("company", "name", "code_prefix", "description")}),
+        (None, {"fields": ("company", "name", "code_prefix", "description", "category_type")}),
         ("Depreciation Defaults", {
-            "fields": ("depreciation_method", "default_useful_life_months", "default_residual_value", "depreciation_rate_annual")
+            "fields": ("default_is_depreciable", "default_depreciation_method", "default_useful_life_months", "default_residual_percent", "default_depreciation_rate", "default_convention")
         }),
         ("Timestamps", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
     )
@@ -71,7 +71,7 @@ class AssetMeterReadingInline(admin.TabularInline):
 @admin.register(Asset)
 class AssetAdmin(admin.ModelAdmin):
     list_display = ("pk","asset_code", "name", "company", "category", "sub_category", "status", "purchase_cost", "created_at")
-    list_filter = ("company", "category", "sub_category", "status", "depreciation_method")
+    list_filter = ("company", "category", "sub_category", "status")
     search_fields = ("asset_code", "name", "serial_no", "registration_no", "chassis_no")
     readonly_fields = ("asset_code", "created_at", "updated_at")
     inlines = [AssetStatusHistoryInline, AssetMeterReadingInline]
@@ -105,10 +105,6 @@ class AssetAdmin(admin.ModelAdmin):
         }),
         ("Insurance", {
             "fields": ("insurance_policy_no", "insurance_expiry", "insured_value"),
-            "classes": ("collapse",),
-        }),
-        ("Depreciation Overrides", {
-            "fields": ("useful_life_months", "residual_value", "depreciation_method", "depreciation_rate_annual"),
             "classes": ("collapse",),
         }),
         ("Assignment", {

@@ -263,10 +263,10 @@ class AssetCategory(models.Model):
             DepreciationMethod.REDUCING_BALANCE,
             DepreciationMethod.FIXED_PERCENTAGE,
         }
-        if self.depreciation_method in rate_methods and not self.depreciation_rate_annual:
+        if self.default_depreciation_method in rate_methods and not self.default_depreciation_rate:
             raise ValidationError({
-                "depreciation_rate_annual": (
-                    f"Annual rate is required for {self.get_depreciation_method_display()}."
+                "default_depreciation_rate": (
+                    f"Annual rate is required for {self.default_depreciation_method}."
                 )
             })
 
@@ -565,19 +565,6 @@ class Asset(models.Model):
         help_text="Sum insured / assured value on the policy"
     )
 
-    # ── Depreciation overrides (asset = highest priority tier) ────────────
-    # Leave null to inherit from sub_category → category in that order.
-    useful_life_months       = models.PositiveIntegerField(null=True, blank=True)
-    residual_value           = models.DecimalField(
-        max_digits=14, decimal_places=2, null=True, blank=True
-    )
-    depreciation_method      = models.CharField(
-        max_length=30, choices=DepreciationMethod.choices, null=True, blank=True
-    )
-    depreciation_rate_annual = models.DecimalField(
-        max_digits=6, decimal_places=2, null=True, blank=True
-    )
-
     # ── Assignment ───────────────────────────────────────────────────────
     current_location = models.ForeignKey(
         LocationModelSnapshot, on_delete=models.PROTECT, null=True, blank=True
@@ -677,32 +664,31 @@ class Asset(models.Model):
     # ------------------------------------------------------------------
     @property
     def effective_useful_life_months(self):
-        return self.useful_life_months or self.category.default_useful_life_months
+        return self.category.default_useful_life_months
 
     @property
-    def effective_residual_value(self):
-        if self.residual_value is not None:
-            return self.residual_value
-        return self.category.default_residual_value
+    def effective_residual_percent(self):
+        return self.category.default_residual_percent
 
     @property
     def effective_depreciation_method(self):
-        return self.depreciation_method or self.category.depreciation_method
+        return self.category.default_depreciation_method
 
     @property
-    def effective_depreciation_rate_annual(self):
-        if self.depreciation_rate_annual is not None:
-            return self.depreciation_rate_annual
-        return self.category.depreciation_rate_annual
+    def effective_depreciation_rate(self):
+        return self.category.default_depreciation_rate
+
+    @property
+    def effective_convention(self):
+        return self.category.default_convention
 
     @property
     def is_depreciable(self) -> bool:
         """
-        False for asset types that must not be depreciated (e.g. Land).
-        Driven by effective_depreciation_method — if NONE, no depreciation runs.
-        The depreciation scheduler checks this before processing each asset.
+        Driven by the category's default_is_depreciable flag.
+        Land categories (default_is_depreciable=False) are skipped by the scheduler.
         """
-        return self.effective_depreciation_method != DepreciationMethod.NONE
+        return self.category.default_is_depreciable
 
     @property
     def full_prefix(self) -> str:
@@ -757,9 +743,6 @@ class Asset(models.Model):
             AssetField.INSURANCE_POLICY_NO:      self.insurance_policy_no,
             AssetField.INSURANCE_EXPIRY:         self.insurance_expiry,
             AssetField.INSURED_VALUE:            self.insured_value,
-            AssetField.CUSTODIAN:                self.custodian_id,
-            AssetField.PROJECT:                  self.project_id,
-            AssetField.CURRENT_LOCATION:         self.current_location_id,
         }
 
         errors = {}
