@@ -232,9 +232,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             )
 
     @action(detail=False, methods=['GET'], url_path='items-by-type', permission_classes=[IsAuthenticated])
-    def fetch_items_by_type(self, request):
+    def fetch_items_by_type_and_boq_line(self, request):
         """
-        Return items filtered by requisition item type.
+        Return items filtered by requisition item type and BOQ Line Item.
 
         Query Parameters:
             - item_type : RAW_MATERIAL | SERVICE | CONSUMABLE | OVERHEAD | EQUIPMENT  (required)
@@ -275,13 +275,10 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     boq_budgeting_header__boq_header_line__id=boq_header_line_item
                 ).select_related(
                     'boq_item',
-                    'boq_item__name',
                     'boq_item__sub_category',
                     'boq_item__sub_category__category',
                     'boq_item__base_uom',
                     'unit',
-                    'planned_rate',
-                    'consumption'
                 )
 
                 if item_type == 'RAW_MATERIAL':
@@ -303,6 +300,10 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     d['boq_planned_quantity'] = float(line.planned_quantity)
                     d['boq_planned_rate'] = float(line.planned_rate)
                     d['boq_item_type'] = line.boq_item_type
+                    try:
+                        d['budget_stats'] = self.requisition_line_item_utils.get_line_item_budget_values(budget_line=line)
+                    except Exception:
+                        d['budget_stats'] = None
                     result.append(d)
 
                 return Response(result, status=status.HTTP_200_OK)
@@ -336,3 +337,97 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 {'error': f'Error fetching items. {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+    
+    @action(detail=False, methods=['GET'], url_path='budget-commitment-breakdown', permission_classes=[IsAuthenticated])
+    def get_budget_commitment_breakdown(self, request):
+        """
+        Show how the committed quantity is split between APPROVED and SUBMITTED
+        requisitions for a given (project_work, item) pair.
+
+        Query Parameters:
+            project_work_id  – ProjectWorks.project_work_id (required)
+            item_id          – Item UUID (required)
+
+        Response fields:
+            approved_quantity             – total across APPROVED requisitions
+            submitted_quantity            – total across SUBMITTED (pending) requisitions
+            total_committed_quantity      – approved + submitted
+            budget_quantity               – BOQ planned quantity (null if no budget line)
+            remaining_quantity_on_budget  – budget_quantity - total_committed_quantity
+            planned_rate                  – BOQ planned rate
+            unit                          – unit symbol
+            boq_budgeting_line_id         – UUID of matched BOQBudgetingLine
+        """
+        try:
+            project_work_id = request.query_params.get('project_work_id', '').strip()
+            item_id = request.query_params.get('item_id', '').strip()
+
+            if not project_work_id or not item_id:
+                return Response(
+                    {'error': "'project_work_id' and 'item_id' query parameters are required."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            breakdown = self.requisition_line_item_utils.get_commitment_breakdown_for_item(
+                project_work_id=project_work_id,
+                item_id=item_id,
+            )
+            return Response(breakdown, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            logger.error(f'Error fetching commitment breakdown: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching commitment breakdown. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @action(detail=False, methods=['GET'], url_path='budget-stats-for-item', permission_classes=[IsAuthenticated])
+    def get_budget_stats_for_item(self, request):
+        """
+        Return the five key budget variables for a specific (project_work, item)
+        pair before creating a RequisitionLineItem.
+
+        Query Parameters:
+            project_work_id  – ProjectWorks.project_work_id (required)
+            item_id          – Item UUID (required)
+
+        Response fields:
+            budget_quantity               – BOQ planned quantity for the item
+            total_committed_quantity      – sum of SUBMITTED + APPROVED req. quantities
+            approved_quantity             – APPROVED req. quantities only
+            submitted_quantity            – SUBMITTED (pending) req. quantities
+            remaining_quantity_on_budget  – budget_quantity - total_committed_quantity
+            planned_rate                  – BOQ planned rate
+            unit                          – unit symbol
+            boq_budgeting_line_id         – UUID of the matched BOQBudgetingLine
+        """
+        try:
+            project_work_id = request.query_params.get('project_work_id', '').strip()
+            item_id = request.query_params.get('item_id', '').strip()
+
+            if not project_work_id or not item_id:
+                return Response(
+                    {'error': "'project_work_id' and 'item_id' query parameters are required."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            stats = self.requisition_line_item_utils.get_budget_stats_for_item(
+                project_work_id=project_work_id,
+                item_id=item_id,
+            )
+
+            if stats is None:
+                return Response(
+                    {'budget_stats': None, 'message': 'No approved budget line found for this item.'},
+                    status=status.HTTP_200_OK,
+                )
+
+            return Response({'budget_stats': stats}, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            logger.error(f'Error fetching budget stats for item: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching budget stats. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+

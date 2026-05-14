@@ -328,17 +328,13 @@ class RequisitionLineItem(models.Model):
     )
     
     # Budget and Inventory Tracking
-    total_consumed_quantity_on_requisition_date = models.DecimalField(
+    total_committed_quantity_on_requisition_date = models.DecimalField(
         null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
-        help_text="Total quantity consumed at time of requisition"
+        help_text="Total quantity across all SUBMITTED + APPROVED requisitions for the same BOQ item at the time this line item was created (snapshot)"
     )
     remaining_quantity_on_requisition_date = models.DecimalField(
         null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
-        help_text="Quantity remaining in stock at time of requisition"
-    )
-    available_quantity = models.DecimalField(
-        null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
-        help_text="Currently available quantity in Inventory for the related project work"
+        help_text="Budget quantity remaining (budget_quantity − total_committed) at the time this line item was created (snapshot)"
     )
     
     # Order & Receive Tracking
