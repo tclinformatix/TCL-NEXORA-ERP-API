@@ -68,7 +68,7 @@ class ERPSignatoryApprovalUtils:
         if engine.allow_project_manager_first_signatory:
             if content_type.model == REQUISITION:
                 from requisition_management.utils.requisition_utils import RequisitionUtils
-                context['project_managers'] = RequisitionUtils.fetch_project_managers(task_instance.task_object_id)
+                context['project_managers'] = RequisitionUtils.fetch_project_managers(task_instance.pk)
         # Add more role-based approvers here as needed
         
         return context
