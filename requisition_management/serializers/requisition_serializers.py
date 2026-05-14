@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from requisition_management.models import Requisition, RequisitionLineItem
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 class RequisitionListSerializer(serializers.ModelSerializer):
     """Serializer for listing requisitions with minimal nested data"""
@@ -77,6 +78,10 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
     can_delete = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
 
+    # signatory Details
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
+
     class Meta:
         model = Requisition
         fields = [
@@ -107,7 +112,9 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             'total_amount',
             # Computed
             'line_item_count', 'total_quantity',
-            'can_edit', 'can_delete', 'can_submit'
+            'can_edit', 'can_delete', 'can_submit',
+
+            'signatory_details','signatory_history'
         ]
 
     def get_line_item_count(self, obj):
@@ -124,6 +131,14 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
 
     def get_can_submit(self, obj):
         return obj.requisition_status == 'DRAFT' and obj.line_items.exists()
+    
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class RequisitionCreateSerializer(serializers.ModelSerializer):

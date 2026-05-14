@@ -23,6 +23,7 @@ BOQ_BUDGET_VERSION   = "boqbudgetversion"
 JOURNAL_ENTRY        = 'journalentry'
 ASSET_REQUEST        = 'assetrequest'
 ASSET_RETURN_REQUEST = 'assetreturnrequest'
+REQUISITION          = 'requisition'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -981,6 +982,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_RETURN_REQUEST:
             from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
             AssetReturnRequestUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == REQUISITION:
+            from requisition_management.utils.requisition_utils import RequisitionUtils
+            RequisitionUtils.post_approval_logic(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1003,6 +1007,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_RETURN_REQUEST:
             from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
             AssetReturnRequestUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == REQUISITION:
+            from requisition_management.utils.requisition_utils import RequisitionUtils
+            RequisitionUtils.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -1019,6 +1026,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_RETURN_REQUEST:
             from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
             return AssetReturnRequestUtils.get_main_status(task_object_id)
+        elif task_content_type.model == REQUISITION:
+            from requisition_management.utils.requisition_utils import RequisitionUtils
+            return RequisitionUtils.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):

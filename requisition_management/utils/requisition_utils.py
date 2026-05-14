@@ -19,7 +19,17 @@ from requisition_management.filters import RequisitionFilter
 from requisition_management.pagination import CustomPageNumberPagination
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from authentication.user_handler import UserHandler
+from sync_consumer.utils import HRMServiceClient
+from snapshot.models import CompanyModelSnapShot
+from django.contrib.contenttypes.models import ContentType
+
+NOTIFICATION_LINK_DICT = {
+    'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
+}
 
 import logging
 
@@ -31,6 +41,7 @@ class RequisitionUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
         self.user_companies=self.user_access_service_utils.get_user_company()[1]
         self.user_handler=UserHandler(request=self.request)
 
@@ -129,7 +140,7 @@ class RequisitionUtils:
         try:
             requisition = self._get_base_queryset().get(id=requisition_id)
             
-            serializer = RequisitionDetailSerializer(requisition)
+            serializer = RequisitionDetailSerializer(requisition,context={'request':self.request})
             data = serializer.data
             
             # Add budget summary
@@ -156,7 +167,7 @@ class RequisitionUtils:
         """
         try:
             requisition = self._get_base_queryset().get(requisition_no=requisition_no)
-            serializer = RequisitionDetailSerializer(requisition)
+            serializer = RequisitionDetailSerializer(requisition,context={'request':self.request})
             return serializer.data
             
         except Requisition.DoesNotExist:
@@ -212,7 +223,7 @@ class RequisitionUtils:
             
             logger.info(f"Requisition created: {instance.requisition_no}")
             
-            return RequisitionDetailSerializer(instance).data
+            return RequisitionDetailSerializer(instance,context={'request':self.request}).data
             
         except ValidationError:
             raise
@@ -238,7 +249,7 @@ class RequisitionUtils:
                 return False, f"Requisition with status '{requisition.get_requisition_status_display()}' cannot be edited.", None
             
             # Store previous data for audit
-            previous_data = RequisitionDetailSerializer(requisition).data
+            previous_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
             
             # Get employee for last_updated_by
             employee = self._get_employee_snapshot()
@@ -248,7 +259,7 @@ class RequisitionUtils:
             instance = serializer.save(last_updated_by=employee)
             
             # Log audit action
-            changed_data = RequisitionDetailSerializer(instance).data
+            changed_data = RequisitionDetailSerializer(instance,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -259,7 +270,7 @@ class RequisitionUtils:
             
             logger.info(f"Requisition updated: {instance.requisition_no}")
             
-            return True, "Requisition updated successfully.", RequisitionDetailSerializer(instance).data
+            return True, "Requisition updated successfully.", RequisitionDetailSerializer(instance,context={'request':self.request}).data
             
         except ValidationError:
             raise
@@ -347,7 +358,7 @@ class RequisitionUtils:
             employee = self._get_employee_snapshot()
             
             # Store previous data for audit
-            previous_data = RequisitionDetailSerializer(requisition).data
+            previous_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
             
             # Update status
             requisition.requisition_status = 'SUBMITTED'
@@ -355,9 +366,23 @@ class RequisitionUtils:
             requisition.submitted_at = timezone.now()
             requisition.last_updated_by = employee
             requisition.save()
-            
+
+            # Trigger signatory approval workflow
+            company = requisition.project.project_type.company
+            model = SystemManager._get_content_type("Requisition")
+            signatory_engine_pk = ERPSignatoryEngine.objects.get(
+                company=company,
+                task_content_type=model
+            ).pk
+            payload = {
+                "signatory_engine_id": signatory_engine_pk,
+                "task_object_id": requisition.pk,
+                "model_name": "Requisition"
+            }
+            self.erp_signatory_approval_utils.create_approvals_for_task(payload)
+
             # Log audit action
-            changed_data = RequisitionDetailSerializer(requisition).data
+            changed_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -366,10 +391,13 @@ class RequisitionUtils:
                 changes=changes,
                 operation='Requisition Submitted'
             )
-            
+
             logger.info(f"Requisition submitted: {requisition.requisition_no}")
-            
-            return True, "Requisition submitted successfully.", RequisitionDetailSerializer(requisition).data, warnings
+
+            returned_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
+            returned_data['approval_status'] = ERPSignatoryApproval.get_task_status(requisition)
+
+            return True, "Requisition submitted successfully.", returned_data, warnings
             
         except Exception as e:
             logger.error(f"Error submitting requisition: {str(e)}", exc_info=True)
@@ -526,10 +554,71 @@ class RequisitionUtils:
                 'priority_breakdown': priority_breakdown,
                 'project_code': project_code
             }
-            
+
         except Exception as e:
             logger.error(f"Error getting requisitions summary: {str(e)}", exc_info=True)
             raise
-    
-    
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        requisition = Requisition.objects.get(pk=task_object_id)
+        return requisition.requisition_status.lower()
+
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(task_object_id):
+        """Set status to APPROVED and notify the submitter."""
+        requisition = Requisition.objects.select_related(
+            'submitted_by', 'project__project_type__company'
+        ).get(pk=task_object_id)
+        requisition.requisition_status = 'APPROVED'
+        requisition.save(update_fields=['requisition_status'])
+
+        RequisitionUtils._notify_submitter(
+            requisition,
+            title=f"Requisition {requisition.requisition_no} Approved",
+            description=f"Requisition {requisition.requisition_no} has been approved.",
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(task_object_id):
+        """Set status back to DRAFT and notify the submitter."""
+        requisition = Requisition.objects.select_related(
+            'submitted_by', 'project__project_type__company'
+        ).get(pk=task_object_id)
+        requisition.requisition_status = 'DRAFT'
+        requisition.save(update_fields=['requisition_status'])
+
+        RequisitionUtils._notify_submitter(
+            requisition,
+            title=f"Requisition {requisition.requisition_no} Rejected",
+            description=f"Requisition {requisition.requisition_no} has been rejected. Modify and resubmit if required.",
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def _notify_submitter(requisition: Requisition, title: str, description: str):
+        notified_by = requisition.submitted_by or requisition.created_by
+        if not notified_by:
+            return
+
+        content_type = ContentType.objects.get_for_model(requisition)
+        model_name = content_type.model_class()._meta.verbose_name.title()
+        path_template = NOTIFICATION_LINK_DICT.get(model_name)
+        if not path_template:
+            raise ValidationError("Notification link not configured for Requisition")
+
+        company_id = CompanyModelSnapShot.objects.get(
+            reference_id=notified_by.company_reference_id
+        ).id
+        link = path_template.format(id=requisition.pk, company_id=company_id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
 
