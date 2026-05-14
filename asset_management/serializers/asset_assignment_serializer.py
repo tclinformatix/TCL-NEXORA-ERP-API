@@ -40,6 +40,7 @@ class AssetAssignmentListSerializer(serializers.ModelSerializer):
         return {}
         
 class AssetAssignmentDetailsSerializer(serializers.ModelSerializer):
+    asset_information = serializers.SerializerMethodField()
     asset_name = serializers.CharField(source='asset.name',read_only=True)
     asset_code = serializers.CharField(source='asset.asset_code',read_only=True)
     asset_assignment_status = serializers.SerializerMethodField()
@@ -52,7 +53,13 @@ class AssetAssignmentDetailsSerializer(serializers.ModelSerializer):
         model = AssetAssignment
         fields = ['pk','asset_name','assigned_from','assigned_to','asset_assignment_status',
                   'requester_information','project_information','operator_information','notes','condition',
-                  'location_information','asset_code']
+                  'location_information','asset_code','asset_information']
+        
+    def get_asset_information(self,obj):
+        return {
+            'asset_pk':obj.asset.pk,
+            'asset_name':obj.asset.name
+        }
 
     def get_asset_assignment_status(self,obj):
         return obj.get_status_display()
