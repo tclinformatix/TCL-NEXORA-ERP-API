@@ -574,6 +574,7 @@ class RequisitionUtils:
 
     def _create_submitter_approval(self, requisition, content_type, submitter):
         """Sequence 0 — submitter layer, auto-approved immediately on submit."""
+        now = timezone.now()
         approval = ERPSignatoryApproval.objects.create(
             task_content_type=content_type,
             task_object_id=str(requisition.pk),
@@ -586,13 +587,26 @@ class RequisitionUtils:
             action_by_name=submitter.employee_full_name,
             action_by_department=submitter.employee_department_name,
             action_by_designation=submitter.employee_designation_title,
-            action_at=timezone.now(),
+            action_at=now,
             approver_employee_id=submitter.employee_id,
             approver_name=submitter.employee_full_name,
             approver_company=submitter.company_name,
             approver_department=submitter.employee_department_name,
             approver_designation=submitter.employee_designation_title,
             comments='Auto-approved on submission.',
+            meta_data={
+                now.isoformat(): {
+                    'employee_id': submitter.employee_id,
+                    'employee_name': submitter.employee_full_name,
+                    'employee_company': submitter.company_name,
+                    'layer_previous_status': 'Pending',
+                    'layer_new_status': 'Approved',
+                    'role_type': 'submitter',
+                    'layer_number': 0,
+                    'comment': 'Auto-approved on submission.',
+                    'auto': 'Auto-approved on submission.',
+                }
+            },
         )
         approval.role_approvers.add(submitter)
 
@@ -605,14 +619,26 @@ class RequisitionUtils:
             sequence=0,
             status='Pending',
         ):
+            now = timezone.now()
             approval.status = 'Approved'
             approval.action_by = submitter
             approval.action_by_employee_id = submitter.employee_id
             approval.action_by_name = submitter.employee_full_name
             approval.action_by_department = submitter.employee_department_name
             approval.action_by_designation = submitter.employee_designation_title
-            approval.action_at = timezone.now()
+            approval.action_at = now
             approval.comments = 'Auto-approved on resubmission.'
+            approval.meta_data[now.isoformat()] = {
+                'employee_id': submitter.employee_id,
+                'employee_name': submitter.employee_full_name,
+                'employee_company': submitter.company_name,
+                'layer_previous_status': 'Pending',
+                'layer_new_status': 'Approved',
+                'role_type': 'submitter',
+                'layer_number': 0,
+                'comment': 'Auto-approved on resubmission.',
+                'auto': 'Auto-approved on resubmission.',
+            }
             approval.save()
             approval.role_approvers.set([submitter])
 
