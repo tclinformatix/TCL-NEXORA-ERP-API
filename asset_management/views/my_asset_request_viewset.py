@@ -32,7 +32,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_asset_requests(self, request,pk=None):
         try:
-            data = self._utils(request).get_asset_request(pk)
+            data = self._utils(request).get_my_asset_request(pk)
             return Response(data, status=status.HTTP_200_OK)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)

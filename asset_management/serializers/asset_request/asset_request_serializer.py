@@ -52,6 +52,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     sub_category = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    company_information = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -62,7 +63,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'required_date', 'duration_type', 'duration_type_display',
             'duration_months', 'status', 'status_display',
             'signatory_details', 'signatory_history',
-            'created_at', 'updated_at',
+            'created_at', 'updated_at','company_information'
         ]
 
     def get_requester(self, obj):
@@ -98,6 +99,12 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
     
+    def get_company_information(self,obj):
+        return {
+            'company_pk':obj.company.pk,
+            'company_name':obj.company.company_name
+        }
+    
 class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     request_type_display = serializers.CharField(source='get_request_type_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
@@ -109,6 +116,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     can_submit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    company_information = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -119,7 +127,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
             'required_date', 'duration_type', 'duration_type_display',
             'duration_months', 'status', 'status_display',
             'signatory_details', 'signatory_history', 'can_resubmit',
-            'can_submit',
+            'can_submit','company_information',
             'created_at', 'updated_at',
         ]
 
@@ -165,6 +173,12 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     def get_signatory_history(self,obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
+    
+    def get_company_information(self,obj):
+        return {
+            'company_pk':obj.company.pk,
+            'company_name':obj.company.company_name
+        }
 
 
 class AssetRequestCreateSerializer(serializers.ModelSerializer):
