@@ -243,7 +243,9 @@ class AssetRequestUtils:
                 instance = SystemManager.validate_user_access(AssetRequest,pk,self.user_companies)
             except AssetRequest.DoesNotExist:
                 raise ValidationError(f"Asset Request with id {pk} not found.")
-            
+            employee_id = self.request.user.username
+            if not instance.requester.employee_id == employee_id:
+                raise ValidationError(f"Permission Denied")
             return MyAssetRequestDetailSerializer(instance,context= {'request':self.request}).data
         except Exception:
             raise

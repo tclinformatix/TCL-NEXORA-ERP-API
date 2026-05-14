@@ -151,6 +151,9 @@ class AssetReturnRequestUtils:
                 instance = SystemManager.validate_user_access(AssetReturnRequest,pk,self.user_companies,{"assignment__asset__company__in":self.user_companies})
             except AssetReturnRequest.DoesNotExist:
                 raise ValidationError(f"Asset Return Request with id {pk} not found.")
+            employee_id = self.request.user.username
+            if not instance.assignment.operator.employee_id == employee_id:
+                raise ValidationError("Permission Denied")
             return MyAssetReturnRequestDetailsSerializer(instance,context= {'request':self.request}).data
         except Exception:
             raise
