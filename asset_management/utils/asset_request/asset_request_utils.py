@@ -10,6 +10,7 @@ from .asset_request_approval_service_utils import AssetRequestApprovalService
 from ...serializers.asset_request.asset_request_serializer import (AssetRequestListSerializer,
                                                                    AssetRequestCreateSerializer,
                                                                    AssetRequestDetailSerializer,
+                                                                   MyAssetRequestDetailSerializer,
                                                                    AssetRequestUpdateSerializer)
 from ...serializers.asset_assignment_serializer import (
     AssetAssignmentCreateSerializer,
@@ -58,16 +59,36 @@ class AssetRequestUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
-    def utility_informations(self):
+    def utility_informations_my_asset_request(self):
         try:
             informations = {}
 
             company_id = self.request.query_params.get('company_id')
             category_id = self.request.query_params.get('category_id')
+
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data 
+            informations['request_type'] = dict(AssetRequest.REQUEST_TYPE_CHOICES) 
+            informations['duration_type'] = dict(AssetRequest.DURATION_CHOICES) 
+            informations['status'] = dict(AssetRequestStatus.choices) 
+
+            if company_id:
+                informations['projects'] = self._get_projects(company_id) 
+                informations['categories'] = self._get_categories(company_id) 
+                informations['employees'] = self._get_employees_for_assign(company_id) 
+                if category_id:
+                    informations['sub_categories'] = self._get_sub_categories(company_id,category_id) 
+
+            return informations
+
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations for My Asset Request Utils: {str(e)}",exc_info=True)
+            raise
+
+    def utility_informations_asset_request(self):
+        try:
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['request_type'] = dict(AssetRequest.REQUEST_TYPE_CHOICES)
-            informations['duration_type'] = dict(AssetRequest.DURATION_CHOICES)
-            informations['status'] = dict(AssetRequestStatus.choices)
 
             if company_id:
                 informations['projects'] = self._get_projects(company_id)
@@ -75,13 +96,11 @@ class AssetRequestUtils:
                 informations['assets'] = self._get_available_assets_for_assign(company_id)
                 informations['locations'] = self._get_locations_for_assign(company_id)
                 informations['employees'] = self._get_employees_for_assign(company_id)
-                if category_id:
-                    informations['sub_categories'] = self._get_sub_categories(company_id,category_id)
 
             return informations
 
         except Exception as e:
-            logger.error(f"Error getting Utility Informations from Asset Request Utils: {str(e)}",exc_info=True)
+            logger.error(f"Error getting Utility Informations for Asset Request Utils: {str(e)}",exc_info=True)
             raise
 
     def _get_available_assets_for_assign(self, company_id):
@@ -215,6 +234,17 @@ class AssetRequestUtils:
                 raise ValidationError(f"Asset Request with id {pk} not found.")
             
             return AssetRequestDetailSerializer(instance,context= {'request':self.request}).data
+        except Exception:
+            raise
+
+    def get_my_asset_request(self,pk):
+        try:
+            try:
+                instance = SystemManager.validate_user_access(AssetRequest,pk,self.user_companies)
+            except AssetRequest.DoesNotExist:
+                raise ValidationError(f"Asset Request with id {pk} not found.")
+            
+            return MyAssetRequestDetailSerializer(instance,context= {'request':self.request}).data
         except Exception:
             raise
 
