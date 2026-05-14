@@ -391,7 +391,7 @@ class RequisitionUtils:
                     task_content_type=content_type
                 )
                 self._create_submitter_approval(requisition, content_type, employee)
-                context = self.erp_signatory_approval_utils._prepare_context(engine, requisition)
+                context = self.erp_signatory_approval_utils._prepare_context(engine, requisition,content_type)
                 ERPSignatoryApproval.create_approvals_for_task(requisition, engine, context)
 
             # Log audit action
