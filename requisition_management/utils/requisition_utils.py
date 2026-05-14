@@ -382,19 +382,17 @@ class RequisitionUtils:
             if has_previous_approvals:
                 # Resubmission after rejection — archive current round, start a fresh one
                 ERPSignatoryApproval.reset_all_approvals(requisition)
+                self._auto_approve_submitter_layer(requisition, employee, content_type)
                 ERPSignatoryApproval.notify_current_layer(requisition, title, description, model_name)
             else:
-                # First submission — create approvals from the engine
-                signatory_engine_pk = ERPSignatoryEngine.objects.get(
+                # First submission — seq 0 submitter (auto-approved) + engine layers
+                engine = ERPSignatoryEngine.objects.get(
                     company=company,
                     task_content_type=content_type
-                ).pk
-                payload = {
-                    "signatory_engine_id": signatory_engine_pk,
-                    "task_object_id": requisition.pk,
-                    "model_name": "Requisition"
-                }
-                self.erp_signatory_approval_utils.create_approvals_for_task(payload)
+                )
+                self._create_submitter_approval(requisition, content_type, employee)
+                context = self.erp_signatory_approval_utils._prepare_context(engine, requisition)
+                ERPSignatoryApproval.create_approvals_for_task(requisition, engine, context)
 
             # Log audit action
             changed_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
@@ -574,10 +572,62 @@ class RequisitionUtils:
             logger.error(f"Error getting requisitions summary: {str(e)}", exc_info=True)
             raise
 
+    def _create_submitter_approval(self, requisition, content_type, submitter):
+        """Sequence 0 — submitter layer, auto-approved immediately on submit."""
+        approval = ERPSignatoryApproval.objects.create(
+            task_content_type=content_type,
+            task_object_id=str(requisition.pk),
+            layer=None,
+            role_type='submitter',
+            sequence=0,
+            status='Approved',
+            action_by=submitter,
+            action_by_employee_id=submitter.employee_id,
+            action_by_name=submitter.employee_full_name,
+            action_by_department=submitter.employee_department_name,
+            action_by_designation=submitter.employee_designation_title,
+            action_at=timezone.now(),
+            approver_employee_id=submitter.employee_id,
+            approver_name=submitter.employee_full_name,
+            approver_company=submitter.company_name,
+            approver_department=submitter.employee_department_name,
+            approver_designation=submitter.employee_designation_title,
+            comments='Auto-approved on submission.',
+        )
+        approval.role_approvers.add(submitter)
+
+    @staticmethod
+    def _auto_approve_submitter_layer(requisition, submitter, content_type):
+        """On resubmission, re-auto-approve sequence-0 (submitter) layer of the new round."""
+        for approval in ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(requisition.pk),
+            sequence=0,
+            status='Pending',
+        ):
+            approval.status = 'Approved'
+            approval.action_by = submitter
+            approval.action_by_employee_id = submitter.employee_id
+            approval.action_by_name = submitter.employee_full_name
+            approval.action_by_department = submitter.employee_department_name
+            approval.action_by_designation = submitter.employee_designation_title
+            approval.action_at = timezone.now()
+            approval.comments = 'Auto-approved on resubmission.'
+            approval.save()
+            approval.role_approvers.set([submitter])
+
     @staticmethod
     def get_main_status(task_object_id):
         requisition = Requisition.objects.get(pk=task_object_id)
         return requisition.requisition_status.lower()
+    
+    @staticmethod
+    def fetch_project_managers(task_object_id):
+        requisition = Requisition.objects.select_related(
+            'submitted_by', 'project__project_type__company'
+        ).get(pk=task_object_id)
+        project_manager_list = [requisition.project.manager] if requisition.project.manager else []
+        return project_manager_list
 
     @staticmethod
     @transaction.atomic

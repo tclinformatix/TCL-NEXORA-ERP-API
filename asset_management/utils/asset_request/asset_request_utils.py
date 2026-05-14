@@ -88,6 +88,7 @@ class AssetRequestUtils:
         try:
             informations = {}
             company_id = self.request.query_params.get('company_id')
+            category_id = self.request.query_params.get('category_id')
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
 
             if company_id:
@@ -96,6 +97,9 @@ class AssetRequestUtils:
                 informations['assets'] = self._get_available_assets_for_assign(company_id)
                 informations['locations'] = self._get_locations_for_assign(company_id)
                 informations['employees'] = self._get_employees_for_assign(company_id)
+
+                if category_id:
+                    informations['sub_categories'] = self._get_sub_categories(company_id,category_id) 
 
             return informations
 

@@ -60,13 +60,15 @@ class ERPSignatoryApprovalUtils:
             raise ValidationError("Employee not found for user.")
         return employee
     
-    def _prepare_context(self, engine, task_instance):
+    def _prepare_context(self, engine, task_instance,content_type: ContentType):
         """Prepare context with role-based approvers (project managers, etc.)"""
         context = {}
         # TODO: Ensure the managers are coming based on location of enabled in engine
         # Add project managers if enabled
         if engine.allow_project_manager_first_signatory:
-            pass
+            if content_type.model == REQUISITION:
+                from requisition_management.utils.requisition_utils import RequisitionUtils
+                context['project_managers'] = RequisitionUtils.fetch_project_managers(task_instance.task_object_id)
         # Add more role-based approvers here as needed
         
         return context
@@ -352,7 +354,7 @@ class ERPSignatoryApprovalUtils:
                 raise ValidationError(f"{model_name} with id {task_object_id} not found.")
             
             # Prepare context
-            context = self._prepare_context(engine, task_instance)
+            context = self._prepare_context(engine, task_instance,content_type)
             
             # Create approvals
             approvals = ERPSignatoryApproval.create_approvals_for_task(
