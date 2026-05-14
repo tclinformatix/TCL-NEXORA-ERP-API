@@ -94,7 +94,8 @@ from .views.asset_fuel_log_viewset import AssetFuelLogViewSet
 from .views.asset_maintenance_plan_viewset import AssetMaintenancePlanViewSet
 from .views.asset_posting_viewset import AssetPostingViewSet
 from .utility_views.utility_views import AssetManagementUtilityViewset
-from .views.asset_request_viewset import AssetRequestViewset
+from .views.asset_request_viewset import MyAssetRequestViewset
+from .views.signatory_asset_request_viewset import AssetRequestViewset
 from .views.asset_sub_category_approval_level_viewset import AssetSubCategoryApprovalLevelViewset
 from .views.asset_assignment_viewset import AssetAssignmentViewset
 from .views.asset_return_request_viewset import AssetReturnRequestViewset
@@ -131,6 +132,7 @@ subcategory_router.register(
 )
 
 root_router.register(r"asset",AssetViewSet,basename="asset")
+root_router.register(r"my-asset-request",MyAssetRequestViewset,basename="my-asset-request")
 root_router.register(r"asset-request",AssetRequestViewset,basename="asset-request")
 root_router.register(r"asset-return-request",AssetReturnRequestViewset,basename="asset-return=request")
 root_router.register(r"asset-sub-category-approval-level",AssetSubCategoryApprovalLevelViewset,basename="asset-sub-category-approval-level")
