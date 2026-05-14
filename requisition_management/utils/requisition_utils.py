@@ -19,13 +19,13 @@ from requisition_management.filters import RequisitionFilter
 from requisition_management.pagination import CustomPageNumberPagination
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from authentication.user_handler import UserHandler
 from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot
 from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
 
 NOTIFICATION_LINK_DICT = {
     'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
@@ -369,17 +369,32 @@ class RequisitionUtils:
 
             # Trigger signatory approval workflow
             company = requisition.project.project_type.company
-            model = SystemManager._get_content_type("Requisition")
-            signatory_engine_pk = ERPSignatoryEngine.objects.get(
-                company=company,
-                task_content_type=model
-            ).pk
-            payload = {
-                "signatory_engine_id": signatory_engine_pk,
-                "task_object_id": requisition.pk,
-                "model_name": "Requisition"
-            }
-            self.erp_signatory_approval_utils.create_approvals_for_task(payload)
+            content_type = ContentType.objects.get_for_model(requisition)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approval Required for {model_name}."
+            description = f"{model_name} requires approval."
+
+            has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(requisition.pk)
+            ).exists()
+
+            if has_previous_approvals:
+                # Resubmission after rejection — archive current round, start a fresh one
+                ERPSignatoryApproval.reset_all_approvals(requisition)
+                ERPSignatoryApproval.notify_current_layer(requisition, title, description, model_name)
+            else:
+                # First submission — create approvals from the engine
+                signatory_engine_pk = ERPSignatoryEngine.objects.get(
+                    company=company,
+                    task_content_type=content_type
+                ).pk
+                payload = {
+                    "signatory_engine_id": signatory_engine_pk,
+                    "task_object_id": requisition.pk,
+                    "model_name": "Requisition"
+                }
+                self.erp_signatory_approval_utils.create_approvals_for_task(payload)
 
             # Log audit action
             changed_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
