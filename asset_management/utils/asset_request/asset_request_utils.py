@@ -10,6 +10,7 @@ from .asset_request_approval_service_utils import AssetRequestApprovalService
 from ...serializers.asset_request.asset_request_serializer import (AssetRequestListSerializer,
                                                                    AssetRequestCreateSerializer,
                                                                    AssetRequestDetailSerializer,
+                                                                   MyAssetRequestDetailSerializer,
                                                                    AssetRequestUpdateSerializer)
 from ...serializers.asset_assignment_serializer import (
     AssetAssignmentCreateSerializer,
@@ -233,6 +234,17 @@ class AssetRequestUtils:
                 raise ValidationError(f"Asset Request with id {pk} not found.")
             
             return AssetRequestDetailSerializer(instance,context= {'request':self.request}).data
+        except Exception:
+            raise
+
+    def get_my_asset_request(self,pk):
+        try:
+            try:
+                instance = SystemManager.validate_user_access(AssetRequest,pk,self.user_companies)
+            except AssetRequest.DoesNotExist:
+                raise ValidationError(f"Asset Request with id {pk} not found.")
+            
+            return MyAssetRequestDetailSerializer(instance,context= {'request':self.request}).data
         except Exception:
             raise
 

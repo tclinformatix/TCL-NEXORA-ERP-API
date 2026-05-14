@@ -735,7 +735,7 @@ class ERPSignatoryApprovalUtils:
         return latest_status
 
     @staticmethod
-    def get_signatory_details(request,obj):
+    def get_signatory_details(request,obj,all_false=False):
         try:
             signatory_details = {}
             content_type = ContentType.objects.get_for_model(obj)
@@ -754,16 +754,25 @@ class ERPSignatoryApprovalUtils:
                 layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
                     sequence_approvals_map[approval.sequence]
                 )
+                can_approve =  True if is_superuser else approval_data['can_approve']
+                can_reject = True if is_superuser else approval_data['can_reject']
+                can_override_approve = True if is_superuser else approval_data['can_override_approve']
+                can_override_reject = True if is_superuser else approval_data['can_override_reject']
+                if all_false:
+                    can_approve = False
+                    can_reject = False
+                    can_override_reject = False
+                    can_override_approve = False
                 result = {
                     'pk':approval.pk,
                     'layer_final_status':layer_final_status,
                     'sequence_no':approval.sequence,
                     'status':approval.status,
                     'role':approval.role_type,
-                    'can_approve': True if is_superuser else approval_data['can_approve'],
-                    'can_reject':True if is_superuser else approval_data['can_reject'],
-                    'can_override_approve':True if is_superuser else approval_data['can_override_approve'],
-                    'can_override_reject':True if is_superuser else approval_data['can_override_reject'],
+                    'can_approve': can_approve,
+                    'can_reject':can_reject,
+                    'can_override_approve':can_override_approve,
+                    'can_override_reject':can_override_reject,
                     'sequence_approver_informtion':
                     {
                         'id':approver.employee_id if approver else approval.approver_employee_id,

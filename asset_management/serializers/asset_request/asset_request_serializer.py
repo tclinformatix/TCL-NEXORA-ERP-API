@@ -103,6 +103,67 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     def get_signatory_history(self,obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
+    
+class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
+    request_type_display = serializers.CharField(source='get_request_type_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    duration_type_display = serializers.CharField(source='get_duration_type_display', read_only=True)
+    requester = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
+    sub_category = serializers.SerializerMethodField()
+    can_resubmit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AssetRequest
+        fields = [
+            'id', 'request_type', 'request_type_display',
+            'requester', 'project', 'sub_category',
+            'quantity', 'description', 'justification',
+            'required_date', 'duration_type', 'duration_type_display',
+            'duration_months', 'status', 'status_display',
+            'signatory_details', 'signatory_history', 'can_resubmit',
+            'created_at', 'updated_at',
+        ]
+
+    def get_can_resubmit(self,obj):
+        if obj.status == AssetRequestStatus.REJECTED:
+            return True
+        return False
+
+    def get_requester(self, obj):
+        return {
+            'id': obj.requester_id,
+            'employee_name': obj.requester.employee_full_name,
+            'employee_id': obj.requester.employee_id,
+        }
+
+    def get_project(self, obj):
+        if obj.project:
+            return {
+                'id': obj.project_id,
+                'project_name': obj.project.project_name,
+            }
+        return None
+
+    def get_sub_category(self, obj):
+        return {
+            'id': obj.sub_category_id,
+            'name': obj.sub_category.name,
+            'category': {
+                'id': obj.sub_category.category_id,
+                'name': obj.sub_category.category.name,
+            },
+        }
+    
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj,all_false=True)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class AssetRequestCreateSerializer(serializers.ModelSerializer):
