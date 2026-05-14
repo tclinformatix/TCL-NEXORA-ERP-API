@@ -53,6 +53,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
     company_information = serializers.SerializerMethodField()
+    asset_assignment_status = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -63,7 +64,8 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'required_date', 'duration_type', 'duration_type_display',
             'duration_months', 'status', 'status_display',
             'signatory_details', 'signatory_history',
-            'created_at', 'updated_at','company_information'
+            'created_at', 'updated_at','company_information',
+            'asset_assignment_status'
         ]
 
     def get_requester(self, obj):
@@ -105,6 +107,13 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'company_name':obj.company.company_name
         }
     
+    def get_asset_assignment_status(self,obj):
+        request = AssetAssignment.objects.filter(request=obj).first()
+        status = 'Pending'
+        if request:
+            status = request.get_status_display()
+        return status
+    
 class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     request_type_display = serializers.CharField(source='get_request_type_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
@@ -117,6 +126,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
     company_information = serializers.SerializerMethodField()
+    asset_assignment_status = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -129,6 +139,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
             'signatory_details', 'signatory_history', 'can_resubmit',
             'can_submit','company_information',
             'created_at', 'updated_at',
+            'asset_assignment_status'
         ]
 
     def get_can_resubmit(self,obj):
@@ -179,6 +190,13 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
             'company_pk':obj.company.pk,
             'company_name':obj.company.company_name
         }
+    
+    def get_asset_assignment_status(self,obj):
+        request = AssetAssignment.objects.filter(request=obj).first()
+        status = 'Pending'
+        if request:
+            status = request.get_status_display()
+        return status
 
 
 class AssetRequestCreateSerializer(serializers.ModelSerializer):

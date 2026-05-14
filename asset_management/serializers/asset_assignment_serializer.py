@@ -76,15 +76,15 @@ class AssetAssignmentDetailsSerializer(serializers.ModelSerializer):
     def get_location_information(self,obj):
         if obj.location:
             return {
-                'location_name':obj.location_name
+                'location_name':obj.location.location_name
             }
         return {}
         
     def get_project_information(self,obj):
         if obj.project:
             return {
-                'project_code':obj.project_code,
-                'project_name':obj.project_name
+                'project_code':obj.project.project_code,
+                'project_name':obj.project.project_name
             }
         return {}
         
