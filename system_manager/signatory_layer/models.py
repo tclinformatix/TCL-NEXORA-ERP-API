@@ -12,6 +12,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'BOQ Budget Version':   'project-management/budget-management/budget-items/{id}?company_id={company_id}',
     'Asset Request':        'asset-management/asset-request/{id}/',
     'Asset Return Request': 'asset-management/asset-return-request/{id}/',
+    'Requisition':          'requisition-management/requisitions/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):
