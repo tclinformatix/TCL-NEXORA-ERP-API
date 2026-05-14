@@ -418,7 +418,10 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
 
             serialized = RequisitionListSerializer(page, many=True).data
 
-            include_line_items = params.get('include_line_items', '').lower() in ('true', '1', 'yes')
+            include_line_items = (
+                params.get('include_line_items', '').lower() in ('true', '1', 'yes')
+                or bool(params.get('item_id'))
+            )
 
             if include_line_items:
                 page_ids = [r['id'] for r in serialized]
