@@ -74,7 +74,7 @@ class AssetRequestUtils:
             if company_id:
                 informations['projects'] = self._get_projects(company_id) 
                 informations['categories'] = self._get_categories(company_id) 
-                informations['employees'] = self._get_employees_for_assign(company_id) 
+
                 if category_id:
                     informations['sub_categories'] = self._get_sub_categories(company_id,category_id) 
 
