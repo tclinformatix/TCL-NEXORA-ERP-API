@@ -37,7 +37,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error listing asset requests: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error listing my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
@@ -48,7 +48,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error creating asset requests: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error creating my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True,methods=['PATCH'],url_path="update", permission_classes=[IsAuthenticated])
@@ -70,7 +70,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error deleting asset requests: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error deleting my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=["GET"], url_path="get-asset-request-history", permission_classes=[IsAuthenticated])
@@ -80,7 +80,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
             return Response(audit_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in getting Asset Request history: {message}", exc_info=True)
+            logger.error(f"Database error in getting My Asset Request history: {message}", exc_info=True)
             return Response(
                 {"error": f"Database error occurred while fetching Asset Request history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -100,9 +100,9 @@ class MyAssetRequestViewset(viewsets.ViewSet):
             return Response(asset_request_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in get Asset Request model history: {message}", exc_info=True)
+            logger.error(f"Database error in getting MyAsset Request model history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Asset Request model history.{message}"},
+                {"error": f"Database error occurred while fetching My Asset Request model history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
@@ -121,7 +121,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error submitting asset requests: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error submitting my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True,methods=['POST'],url_path='resubmit',permission_classes=[IsAuthenticated])
@@ -132,7 +132,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error resubmitting asset requests: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error resubmitting my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         

@@ -99,6 +99,7 @@ from .views.asset_request_viewset import AssetRequestViewset
 from .views.asset_sub_category_approval_level_viewset import AssetSubCategoryApprovalLevelViewset
 from .views.asset_assignment_viewset import AssetAssignmentViewset
 from .views.asset_return_request_viewset import AssetReturnRequestViewset
+from .views.my_asset_return_request_viewset import MyAssetReturnRequestViewset
 
 app_name='asset_management'
 
@@ -135,6 +136,7 @@ root_router.register(r"asset",AssetViewSet,basename="asset")
 root_router.register(r"my-asset-request",MyAssetRequestViewset,basename="my-asset-request")
 root_router.register(r"asset-request",AssetRequestViewset,basename="asset-request")
 root_router.register(r"asset-return-request",AssetReturnRequestViewset,basename="asset-return=request")
+root_router.register(r"my-asset-return-request",MyAssetReturnRequestViewset,basename="my-asset-return=request")
 root_router.register(r"asset-sub-category-approval-level",AssetSubCategoryApprovalLevelViewset,basename="asset-sub-category-approval-level")
 root_router.register(r"asset-assignment",AssetAssignmentViewset,basename="asset-assignment")
 
