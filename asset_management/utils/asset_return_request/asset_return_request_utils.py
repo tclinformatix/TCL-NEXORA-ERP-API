@@ -16,6 +16,7 @@ from ...models import (
 from ...serializers.asset_sub_category_serializer import AssetSubCategoryListSerializer
 from ...serializers.asset_category_serializer import AssetCategoryListSerializer
 from ...serializers.asset_return_request_serializer import (AssetReturnRequestListSerializer,AssetReturnRequestDetailsSerializer,
+                                                            MyAssetReturnRequestDetailsSerializer,
                                                            AssetReturnRequestCreateSerializer,AssetReturnRequestUpdateSerializer)
 from ...serializers.asset_assignment_serializer import AssetAssignmentListSerializer
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
@@ -141,6 +142,16 @@ class AssetReturnRequestUtils:
             except AssetReturnRequest.DoesNotExist:
                 raise ValidationError(f"Asset Return Request with id {pk} not found.")
             return AssetReturnRequestDetailsSerializer(instance,context= {'request':self.request}).data
+        except Exception:
+            raise
+
+    def get_my_asset_return_request(self,pk):
+        try:
+            try:
+                instance = SystemManager.validate_user_access(AssetReturnRequest,pk,self.user_companies,{"assignment__asset__company__in":self.user_companies})
+            except AssetReturnRequest.DoesNotExist:
+                raise ValidationError(f"Asset Return Request with id {pk} not found.")
+            return MyAssetReturnRequestDetailsSerializer(instance,context= {'request':self.request}).data
         except Exception:
             raise
 

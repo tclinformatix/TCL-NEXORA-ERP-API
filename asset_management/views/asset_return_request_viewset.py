@@ -20,17 +20,6 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_asset_return_requests(self, request):
         try:
-            data = self._utils(request).fetch_list()
-            return Response(data, status=status.HTTP_200_OK)
-        except ValidationError as e:
-            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Error listing asset return requests: {flatten_error(e)}", exc_info=True)
-            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
-    @action(detail=False, methods=["GET"], url_path="list-all", permission_classes=[IsAuthenticated])
-    def list_all_asset_return_requests(self, request):
-        try:
             data = self._utils(request).fetch_list(all=True)
             return Response(data, status=status.HTTP_200_OK)
         except ValidationError as e:
@@ -48,39 +37,6 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error getting asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
-            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
-    @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
-    def create_asset_return_requests(self, request):
-        try:
-            data = self._utils(request).create_request()
-            return Response(data, status=status.HTTP_200_OK)
-        except ValidationError as e:
-            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Error creating asset return requests: {flatten_error(e)}", exc_info=True)
-            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
-    @action(detail=True,methods=['PATCH'],url_path="update", permission_classes=[IsAuthenticated])
-    def update_asset_return_requests(self, request,pk=None):
-        try:
-            data = self._utils(request).update_request(pk)
-            return Response(data, status=status.HTTP_200_OK)
-        except ValidationError as e:
-            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Error updating asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
-            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
-    @action(detail=True,methods=['DELETE'],url_path="delete", permission_classes=[IsAuthenticated])
-    def delete_asset_return_requests(self, request,pk=None):
-        try:
-            self._utils(request).delete_request(pk)
-            return Response({'success':True,'message':f'Asset Return Request with pk: {pk} deleted'}, status=status.HTTP_200_OK)
-        except ValidationError as e:
-            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Error deleting asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True, methods=["GET"], url_path="get-asset-return-request-history", permission_classes=[IsAuthenticated])
