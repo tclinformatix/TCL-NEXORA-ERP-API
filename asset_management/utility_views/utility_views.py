@@ -107,6 +107,15 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             return Response({'error':f"Error while fetching asset assignment utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     @action(detail=False,methods=['GET'],url_path='my-asset-return-request/utils',permission_classes=[IsAuthenticated])
+    def get_my_asset_return_request_utility_informations(self,request):
+        try:
+            informations=self.asset_return_request_utils.utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching my asset return request utility informations: {str(e)}",exc_info=True)
+            return Response({'error':f"Error while fetching asset return request utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='asset-return-request/utils',permission_classes=[IsAuthenticated])
     def get_asset_return_request_utility_informations(self,request):
         try:
             informations=self.asset_return_request_utils.utility_information()
