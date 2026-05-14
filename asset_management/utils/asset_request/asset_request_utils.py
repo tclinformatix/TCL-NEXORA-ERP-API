@@ -456,7 +456,7 @@ class AssetRequestUtils:
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': asset_request.requester.employee_id,
             'company_id':  asset_request.requester.company_reference_id,
-            'link':        f"asset-management/asset-request/{asset_request.pk}/",
+            'link':        f"asset-management/my-asset-requests/{asset_request.pk}?company={asset_request.company.pk}",
             'title':       title,
             'description': description,
         })
