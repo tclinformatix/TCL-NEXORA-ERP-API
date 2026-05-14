@@ -127,14 +127,13 @@ class AssetAssignmentCreateSerializer(serializers.ModelSerializer):
         return data
     
 class AssetAssignmentUpdateSerializer(serializers.ModelSerializer):
-    asset         = serializers.PrimaryKeyRelatedField(queryset=Asset.objects.all(), required=False)
     location      = serializers.PrimaryKeyRelatedField(queryset=LocationModelSnapshot.objects.all(), required=False, allow_null=True)
     project       = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all(), required=False, allow_null=True)
     assigned_from = serializers.DateField(required=False)
 
     class Meta:
         model  = AssetAssignment
-        fields = ['pk','asset', 'assigned_from', 'assigned_to', 'location', 'project', 'notes', 'condition']
+        fields = ['pk','assigned_from', 'assigned_to', 'location', 'project', 'notes', 'condition']
 
     def validate_asset(self, value):
         if value and value.status not in [AssetStatus.ASSIGNED]:
