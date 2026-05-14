@@ -90,6 +90,7 @@ class AssetRequestUtils:
             company_id = self.request.query_params.get('company_id')
             category_id = self.request.query_params.get('category_id')
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            informations['status'] = dict(AssetRequestStatus.choices) 
 
             if company_id:
                 informations['projects'] = self._get_projects(company_id)
