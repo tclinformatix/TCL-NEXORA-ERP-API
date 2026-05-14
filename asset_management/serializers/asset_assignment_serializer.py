@@ -24,18 +24,18 @@ class AssetAssignmentListSerializer(serializers.ModelSerializer):
     def get_requester_information(self,obj):
         if obj.request:
             return {
-                'employee_id':obj.operator.employee_id,
-                'employee_full_name':obj.operator.employee_full_name,
-                'asset_request_type':obj.request.get_request_type_display() if obj.request else None
+                'employee_id':obj.request.requester.employee_id,
+                'employee_full_name':obj.request.requester.employee_full_name,
+                'asset_request_type':obj.request.get_request_type_display()
             }
         return {}
     
     def get_operator_information(self,obj):
         if obj.operator:
             return {
-                'employee_id':obj.request.requester.employee_id,
-                'employee_full_name':obj.request.requester.employee_full_name,
-                'asset_request_type':obj.request.get_request_type_display()
+                'employee_id':obj.operator.employee_id,
+                'employee_full_name':obj.operator.employee_full_name,
+                'asset_request_type':obj.request.get_request_type_display() if obj.request else ""
             }
         return {}
         
