@@ -50,7 +50,6 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     requester = serializers.SerializerMethodField()
     project = serializers.SerializerMethodField()
     sub_category = serializers.SerializerMethodField()
-    can_resubmit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
 
@@ -62,14 +61,9 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'quantity', 'description', 'justification',
             'required_date', 'duration_type', 'duration_type_display',
             'duration_months', 'status', 'status_display',
-            'signatory_details', 'signatory_history', 'can_resubmit',
+            'signatory_details', 'signatory_history',
             'created_at', 'updated_at',
         ]
-
-    def get_can_resubmit(self,obj):
-        if obj.status == AssetRequestStatus.REJECTED:
-            return True
-        return False
 
     def get_requester(self, obj):
         return {
@@ -112,6 +106,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     project = serializers.SerializerMethodField()
     sub_category = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
+    can_submit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
 
@@ -124,11 +119,17 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
             'required_date', 'duration_type', 'duration_type_display',
             'duration_months', 'status', 'status_display',
             'signatory_details', 'signatory_history', 'can_resubmit',
+            'can_submit',
             'created_at', 'updated_at',
         ]
 
     def get_can_resubmit(self,obj):
         if obj.status == AssetRequestStatus.REJECTED:
+            return True
+        return False
+    
+    def get_can_submit(self,obj):
+        if obj.status == AssetRequestStatus.DRAFT:
             return True
         return False
 

@@ -12,7 +12,7 @@ from ..models import AssetReturnRequest
 
 logger=logging.getLogger(__name__)
 
-class AssetReturnRequestViewset(viewsets.ViewSet):
+class MyAssetReturnRequestViewset(viewsets.ViewSet):
     
     def _utils(self, request):
         return AssetReturnRequestUtils(request)
@@ -36,7 +36,7 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error getting asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error getting my asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
@@ -47,7 +47,7 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error creating asset return requests: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error creating my asset return requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True,methods=['PATCH'],url_path="update", permission_classes=[IsAuthenticated])
@@ -58,7 +58,7 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error updating asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error updating my asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True,methods=['DELETE'],url_path="delete", permission_classes=[IsAuthenticated])
@@ -69,7 +69,7 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f"Error deleting asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
+            logger.error(f"Error deleting my asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True, methods=["GET"], url_path="get-asset-return-request-history", permission_classes=[IsAuthenticated])
@@ -79,14 +79,14 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
             return Response(audit_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in getting Asset Return Request history: {message}", exc_info=True)
+            logger.error(f"Database error in getting My Asset Return Request history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Asset Return Request history.{message}"},
+                {"error": f"Database error occurred while fetching My Asset Return Request history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in getting Asset Return Request history: {message}", exc_info=True)
+            logger.error(f"Unexpected error in getting My Asset Return Request history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -99,14 +99,14 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
             return Response(asset_return_request_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
-            logger.error(f"Database error in getting Asset Return Request model history: {message}", exc_info=True)
+            logger.error(f"Database error in getting My Asset Return Request model history: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while fetching Asset Return Request model history.{message}"},
+                {"error": f"Database error occurred while fetching My Asset Return Request model history.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in getting Asset Return Request model history: {message}", exc_info=True)
+            logger.error(f"Unexpected error in getting My Asset Return Request model history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
