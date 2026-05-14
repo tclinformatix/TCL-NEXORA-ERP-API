@@ -8,11 +8,12 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
 
 class SubsidiaryEntityType(models.TextChoices):
-    SUPPLIER = "SUPPLIER", "Supplier"
-    CUSTOMER = "CUSTOMER", "Customer"
-    EMPLOYEE = "EMPLOYEE", "Employee"
-    PROJECT = "PROJECT", "Project"
-    EQUIPMENT = "EQUIPMENT", "Equipment"
+    SUPPLIER    = "SUPPLIER",    "Supplier"
+    CUSTOMER    = "CUSTOMER",    "Customer"
+    EMPLOYEE    = "EMPLOYEE",    "Employee"
+    PROJECT     = "PROJECT",     "Project"
+    EQUIPMENT   = "EQUIPMENT",   "Equipment"
+    FIXED_ASSET = "FIXED_ASSET", "Fixed Asset"
 
 class SubsidiaryEntity(models.Model):
     """
@@ -92,11 +93,12 @@ class AccountSubLedgerPolicy(models.Model):
     )
     
     # If empty => allow ANY entity type (not recommended for AP/AR)
-    allow_supplier = models.BooleanField(default=False)
-    allow_customer = models.BooleanField(default=False)
-    allow_employee = models.BooleanField(default=False)
-    allow_project = models.BooleanField(default=False)
-    allow_equipment = models.BooleanField(default=False)
+    allow_supplier    = models.BooleanField(default=False)
+    allow_customer    = models.BooleanField(default=False)
+    allow_employee    = models.BooleanField(default=False)
+    allow_project     = models.BooleanField(default=False)
+    allow_equipment   = models.BooleanField(default=False)
+    allow_fixed_asset = models.BooleanField(default=False)
 
     is_active = models.BooleanField(default=True)
     
@@ -127,6 +129,8 @@ class AccountSubLedgerPolicy(models.Model):
             allowed.add(SubsidiaryEntityType.PROJECT)
         if self.allow_equipment:
             allowed.add(SubsidiaryEntityType.EQUIPMENT)
+        if self.allow_fixed_asset:
+            allowed.add(SubsidiaryEntityType.FIXED_ASSET)
         return allowed
 
     def validate_entity(self, entity: "SubsidiaryEntity") -> None:

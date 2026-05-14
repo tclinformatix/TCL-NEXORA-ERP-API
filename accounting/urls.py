@@ -1,5 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+from .asset_management.urls import router as asset_router
 from .configuration.views.currency_viewset import CurrencyViewSet
 from .configuration.views.fx_rate_viewset import FxRateViewset
 from .utility_funcs.utility_views import AccountingUtilityViewset
@@ -175,4 +176,5 @@ router.register(r'ledger/account', SubsidiaryLedgerReportViewSet, basename='ledg
 
 urlpatterns = [
     path('', include(router.urls)),
+    path('', include(asset_router.urls)),
 ]

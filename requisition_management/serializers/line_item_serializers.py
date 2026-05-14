@@ -29,7 +29,8 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'project_work', 'project_work_name',
             'requisition_quantity', 'unit', 'unit_name', 'unit_symbol',
             'unit_price', 'line_total',
-            'available_quantity',
+            'total_committed_quantity_on_requisition_date',
+            'remaining_quantity_on_requisition_date',
             'ordered_quantity', 'received_quantity',
             'order_status', 'order_status_display',
             'receive_status', 'receive_status_display',
@@ -72,6 +73,9 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
     # Computed fields
     pending_order_quantity = serializers.SerializerMethodField()
     pending_receive_quantity = serializers.SerializerMethodField()
+    budget_quantity = serializers.SerializerMethodField()
+    projected_remaining_on_approval = serializers.SerializerMethodField()
+    remaining_quantity_on_budget = serializers.SerializerMethodField()
     budget_info = serializers.SerializerMethodField()
 
     class Meta:
@@ -91,10 +95,14 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
             # Quantity & Pricing
             'requisition_quantity', 'unit', 'unit_name', 'unit_symbol',
             'unit_price', 'line_total',
-            # Budget tracking
-            'total_consumed_quantity_on_requisition_date',
+            # Budget tracking — snapshot at creation (the "before" state)
+            'total_committed_quantity_on_requisition_date',
             'remaining_quantity_on_requisition_date',
-            'available_quantity',
+            # Budget tracking — derived from snapshot (explicit "after" at creation time)
+            'projected_remaining_on_approval',
+            # Budget tracking — live / computed (current "after" state)
+            'budget_quantity',
+            'remaining_quantity_on_budget',
             # Order tracking
             'ordered_quantity', 'received_quantity',
             'order_status', 'order_status_display',
@@ -114,8 +122,35 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
     def get_pending_receive_quantity(self, obj):
         return obj.get_pending_receive_quantity()
 
+    def get_budget_quantity(self, obj):
+        """Planned quantity from the BOQ budget line (live lookup)."""
+        ctx = self.context.get('budget_info', {}).get(str(obj.id)) or {}
+        if ctx and ctx.get('planned_quantity') is not None:
+            return ctx['planned_quantity']
+        return None
+
+    def get_projected_remaining_on_approval(self, obj):
+        """
+        Explicit 'after' state at the time this line item was created:
+            remaining_quantity_on_requisition_date − requisition_quantity
+
+        A negative value means this line item exceeded the available budget at
+        the moment it was created.  This never changes after creation (it is
+        derived purely from stored snapshot fields).
+        """
+        if obj.remaining_quantity_on_requisition_date is None:
+            return None
+        return float(obj.remaining_quantity_on_requisition_date - obj.requisition_quantity)
+
+    def get_remaining_quantity_on_budget(self, obj):
+        """
+        Live remaining budget = budget_quantity - current total committed
+        (SUBMITTED + APPROVED).  Passed in context as 'remaining_quantity_on_budget'.
+        """
+        return self.context.get('remaining_quantity_on_budget', {}).get(str(obj.id))
+
     def get_budget_info(self, obj):
-        """Get budget information from context if available"""
+        """Full budget info dict from context if available."""
         return self.context.get('budget_info', {}).get(str(obj.id), None)
 
 
