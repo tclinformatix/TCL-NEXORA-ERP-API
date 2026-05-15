@@ -13,11 +13,12 @@ class AssetAssignmentListSerializer(serializers.ModelSerializer):
     asset_assignment_status = serializers.SerializerMethodField()
     requester_information = serializers.SerializerMethodField()
     operator_information = serializers.SerializerMethodField()
+    can_remove_assignment = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetAssignment
         fields = ['pk','asset_name','assigned_from','assigned_to','asset_assignment_status',
-                  'requester_information','operator_information','asset_code']
+                  'requester_information','operator_information','asset_code','can_remove_assignment']
 
     def get_asset_assignment_status(self,obj):
         return obj.get_status_display()
@@ -39,6 +40,11 @@ class AssetAssignmentListSerializer(serializers.ModelSerializer):
                 'asset_request_type':obj.request.get_request_type_display() if obj.request else ""
             }
         return {}
+    
+    def get_can_remove_assignment(self,obj):
+        if obj.status == AssetAssignmentStatus.ASSIGNED:
+            return True
+        return False
         
 class AssetAssignmentDetailsSerializer(serializers.ModelSerializer):
     asset_information = serializers.SerializerMethodField()
