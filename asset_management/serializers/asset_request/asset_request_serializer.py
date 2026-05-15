@@ -127,6 +127,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     signatory_history = serializers.SerializerMethodField()
     company_information = serializers.SerializerMethodField()
     asset_assignment_status = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -139,11 +140,16 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
             'signatory_details', 'signatory_history', 'can_resubmit',
             'can_submit','company_information',
             'created_at', 'updated_at',
-            'asset_assignment_status'
+            'asset_assignment_status', 'can_edit'
         ]
 
     def get_can_resubmit(self,obj):
         if obj.status == AssetRequestStatus.REJECTED:
+            return True
+        return False
+
+    def get_can_edit(self,obj):
+        if obj.status in [AssetRequestStatus.DRAFT, AssetRequestStatus.REJECTED]:
             return True
         return False
     
