@@ -406,6 +406,16 @@ class AssetRequestUtils:
             request.status,
             request.status.lower()  
         )
+    
+    @staticmethod
+    def get_subcategory_custodians(asset_request: AssetRequest):
+        subcategory = asset_request.sub_category
+        assets = Asset.objects.filter(sub_category=subcategory)
+        custodians = set()
+        for asset in assets:
+            if asset.custodian:
+                custodians.add(asset.custodian)
+        return list(custodians)
 
     @transaction.atomic
     @staticmethod
@@ -425,17 +435,19 @@ class AssetRequestUtils:
             defaults={'status': AssetAssignmentStatus.WAITING_FOR_STOCK}
         )
 
-        # hrm_server = HRMServiceClient()
-        # responsibles = 
+        # Nottify all sub category asset custodians
+        custodians = AssetRequestUtils.get_subcategory_custodians(request)
+        hrm_server = HRMServiceClient()
+        responsibles = None
 
-        # for responsible in responsibles:
-        #     hrm_server.post('sync_provider/send-notification/', {
-        #         'employee_id': responsible.employee.employee_id,
-        #         'company_id':  responsible.employee.company_reference_id,
-        #         'link':        f"asset-management/asset-request/{request.pk}/",
-        #         'title':       "Asset Request Ready for Allocation",
-        #         'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation.",
-        #     })
+        for responsible in custodians:
+            hrm_server.post('sync_provider/send-notification/', {
+                'employee_id': responsible.employee_id,
+                'company_id':  responsible.company_reference_id,
+                'link':        f"asset-management/all-asset-requests/79?company=9dbef4fc-f248-4a40-bfe6-a1454436b893",
+                'title':       "Asset Request Ready for Allocation",
+                'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation for the subcategory {request.sub_category.name}.",
+            })
 
     @transaction.atomic
     @staticmethod
