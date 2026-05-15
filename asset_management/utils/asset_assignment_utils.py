@@ -296,9 +296,9 @@ class AssetAssignmentUtils:
             except AssetAssignment.DoesNotExist:
                 raise ValidationError(f"Asset Assignment with id {assignment_pk} not found.")
             if instance.status == AssetAssignmentStatus.REMOVED:
-                return {'detail':'Already removed'}
+                raise ValidationError("Asset Assignment is already removed.")
 
-            SystemManager._check_user_company_permission(self.user_companies,instance.request.company.pk)
+            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
 
             asset = instance.asset
             instance.status = AssetAssignmentStatus.REMOVED
