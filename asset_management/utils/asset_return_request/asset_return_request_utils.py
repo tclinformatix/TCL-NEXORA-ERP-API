@@ -310,7 +310,7 @@ class AssetReturnRequestUtils:
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': requester.employee_id,
             'company_id':  requester.company_reference_id,
-            'link':        f"asset-management/asset-return-request/{return_request.pk}/",
+            'link':        f"asset-management/my-asset-requests/{return_request.pk}?company={return_request.assignment.asset.company.pk}",
             'title':       title,
             'description': description,
         })

@@ -3,7 +3,8 @@ from ..models import (
     Asset,
     AssetFieldRequirement,
     AssetCustodianHistory,
-    AssetStatusHistory
+    AssetStatusHistory,
+    AssetAssignment
 )
 from ..serializers.asset_custodian_history_serializer import AssetCustodianHistoryDetailsSerializer
 from ..serializers.asset_status_history_serializer import AssetStatusHistoryDetailsSerializer
@@ -37,6 +38,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     field_requirements = serializers.SerializerMethodField()
     asset_custodian_history = serializers.SerializerMethodField()
     asset_status_history = serializers.SerializerMethodField()
+    asset_assignment_history = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -86,7 +88,8 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
 
             #__History_____________________________________________________
             "asset_custodian_history",
-            "asset_status_history"
+            "asset_status_history",
+            "asset_assignment_history"
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
 
@@ -108,6 +111,23 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             'depreciation_rate':obj.category.default_depreciation_rate,
             'convention':obj.category.default_convention
         }
+    
+    def get_asset_assignment_history(self,obj):
+        assignments = AssetAssignment.objects.filter(asset=obj).order_by('-created_at')
+        result = []
+        for assignment in assignments:
+            result.append({
+                'id':assignment.pk,
+                'assigned_from':assignment.assigned_from,
+                'assigned_to':assignment.assigned_to,
+                'status':assignment.get_status_display(),
+                'location':assignment.location.location_name if assignment.location else None,
+                'project':assignment.project.project_name if assignment.project else None,
+                'operator':assignment.operator.employee_full_name if assignment.operator else None,
+                'notes':assignment.notes,
+                'condition':assignment.condition
+            })
+        return result
     
 class AssetCreateSerializer(serializers.ModelSerializer):
     class Meta:

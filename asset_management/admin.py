@@ -162,7 +162,7 @@ class AssetReturnRequestInline(admin.TabularInline):
 
 @admin.register(AssetAssignment)
 class AssetAssignmentAdmin(admin.ModelAdmin):
-    list_display = ("asset", "operator", "location", "project", "status", "assigned_from", "assigned_to")
+    list_display = ("id","asset", "operator", "location", "project", "status", "assigned_from", "assigned_to")
     list_filter = ("status",)
     search_fields = ("asset__asset_code", "asset__name")
     readonly_fields = ("assigned_from",)
