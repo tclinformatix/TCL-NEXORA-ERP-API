@@ -143,6 +143,32 @@ class AssetAssignmentCreateSerializer(serializers.ModelSerializer):
 
         return data
     
+class AssetAssignmentCreateSerializerFromDetailPage(serializers.ModelSerializer):
+    asset    = serializers.PrimaryKeyRelatedField(queryset=Asset.objects.all())
+    location = serializers.PrimaryKeyRelatedField(queryset=LocationModelSnapshot.objects.all(), required=False, allow_null=True)
+    project  = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all(), required=False, allow_null=True)
+    operator = serializers.PrimaryKeyRelatedField(queryset=EmployeeModelSnapshot.objects.all(), required=False, allow_null=True)
+    request  = serializers.PrimaryKeyRelatedField(queryset=AssetRequest.objects.filter(status=AssetRequestStatus.APPROVED), required=False, allow_null=True)
+
+    class Meta:
+        model  = AssetAssignment
+        fields = ['pk','asset', 'assigned_to', 'location', 'project', 'operator', 'notes', 'request', 'condition']
+
+    def validate(self, data):
+        req   = data.get('request')
+        asset = data.get('asset')
+
+        if req:
+            data['operator'] = req.requester
+            data['project']  = req.project if req.request_type == 'PROJECT' else None
+
+        if asset and asset.status not in [AssetStatus.IDLE, AssetStatus.ACTIVE]:
+            raise serializers.ValidationError(
+                {"asset": f"Asset must be idle or active to assign. Current status: {asset.get_status_display()}."}
+            )
+
+        return data
+    
 class AssetAssignmentUpdateSerializer(serializers.ModelSerializer):
     location      = serializers.PrimaryKeyRelatedField(queryset=LocationModelSnapshot.objects.all(), required=False, allow_null=True)
     project       = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all(), required=False, allow_null=True)

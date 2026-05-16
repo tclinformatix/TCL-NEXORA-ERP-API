@@ -15,6 +15,7 @@ from ...serializers.asset_request.asset_request_serializer import (AssetRequestL
 from ...serializers.asset_assignment_serializer import (
     AssetAssignmentCreateSerializer,
     AssetAssignmentDetailsSerializer,
+    AssetAssignmentCreateSerializerFromDetailPage
 )
 from sync_consumer.utils import HRMServiceClient
 from audit.mixins import AuditLogMixin
@@ -500,14 +501,14 @@ class AssetRequestUtils:
 
             data = self.request.data.copy()
             data['request'] = asset_request_pk
-            serializer = AssetAssignmentCreateSerializer(data=data)
+            serializer = AssetAssignmentCreateSerializerFromDetailPage(data=data)
             serializer.is_valid(raise_exception=True)
 
             vdata = serializer.validated_data
             asset = vdata['asset']
 
             assignment.asset       = asset
-            assignment.operator    = vdata['operator']
+            assignment.operator    =  asset_request.requester
             assignment.assigned_to = vdata.get('assigned_to')
             assignment.location    = vdata.get('location')
             assignment.project     = vdata.get('project')
