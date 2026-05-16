@@ -53,7 +53,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
     company_information = serializers.SerializerMethodField()
-    asset_assignment_status = serializers.SerializerMethodField()
+    asset_assignment = serializers.SerializerMethodField()
     can_remove_assignment = serializers.SerializerMethodField()
 
     class Meta:
@@ -66,7 +66,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'duration_months', 'status', 'status_display',
             'signatory_details', 'signatory_history',
             'created_at', 'updated_at','company_information',
-            'asset_assignment_status',
+            'asset_assignment',
             'can_remove_assignment'
         ]
 
@@ -109,12 +109,24 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'company_name':obj.company.company_name
         }
     
-    def get_asset_assignment_status(self,obj):
+    def get_asset_assignment(self,obj):
         request = AssetAssignment.objects.filter(request=obj).first()
         status = 'Pending'
         if request:
-            status = request.get_status_display()
-        return status
+            return {
+                'status': request.get_status_display(),
+                'asset_id': request.asset.id if request.asset else None,
+                'asset_name': request.asset.name if request.asset else None,
+                'asset_category': request.asset.category.name if request.asset and request.asset.category else None,
+                'asset_sub_category': request.asset.sub_category.name if request.asset and request.asset.sub_category else None,
+            }
+        return {
+            'status': status,
+            'asset_id': None,
+            'asset_name': None,
+            'asset_category': None,
+            'asset_sub_category': None,
+        }
     
     def get_can_remove_assignment(self,obj):
         assignment = AssetAssignment.objects.filter(request=obj).first()
@@ -134,7 +146,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
     company_information = serializers.SerializerMethodField()
-    asset_assignment_status = serializers.SerializerMethodField()
+    asset_assignment = serializers.SerializerMethodField()
     can_edit = serializers.SerializerMethodField()
 
     class Meta:
@@ -148,7 +160,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
             'signatory_details', 'signatory_history', 'can_resubmit',
             'can_submit','company_information',
             'created_at', 'updated_at',
-            'asset_assignment_status', 'can_edit'
+            'asset_assignment', 'can_edit'
         ]
 
     def get_can_resubmit(self,obj):
@@ -205,12 +217,25 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
             'company_name':obj.company.company_name
         }
     
-    def get_asset_assignment_status(self,obj):
+    def get_asset_assignment(self,obj):
         request = AssetAssignment.objects.filter(request=obj).first()
         status = 'Pending'
         if request:
-            status = request.get_status_display()
-        return status
+            return {
+                'status': request.get_status_display(),
+                'asset_id': request.asset.id if request.asset else None,
+                'asset_name': request.asset.name if request.asset else None,
+                'asset_category': request.asset.category.name if request.asset and request.asset.category else None,
+                'asset_sub_category': request.asset.sub_category.name if request.asset and request.asset.sub_category else None,
+            }
+        return {
+            'status': status,
+            'asset_id': None,
+            'asset_name': None,
+            'asset_category': None,
+            'asset_sub_category': None,
+        }
+        
 
 
 class AssetRequestCreateSerializer(serializers.ModelSerializer):
