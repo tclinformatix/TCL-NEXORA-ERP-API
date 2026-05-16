@@ -4,6 +4,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from asset_management.utils.asset_assignment_utils import AssetAssignmentUtils
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 from django.db import DatabaseError
@@ -17,6 +18,9 @@ class AssetRequestViewset(viewsets.ViewSet):
     
     def _utils(self, request):
         return AssetRequestUtils(request)
+    
+    def _asset_assignment_utils(self, request):
+        return AssetAssignmentUtils(request)
         
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_all_asset_requests(self, request):
@@ -62,6 +66,17 @@ class AssetRequestViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error assigning asset for asset request {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=["POST"], url_path="remove", permission_classes=[IsAuthenticated])
+    def remove_asset_from_request(self, request, pk=None):
+        try:
+            data = self._asset_assignment_utils(request).remove_asset_assignment(pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error removing asset from asset {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=["GET"], url_path="get-asset-request-history", permission_classes=[IsAuthenticated])

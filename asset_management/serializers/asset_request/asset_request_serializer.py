@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from ...models import AssetRequest,AssetRequestStatus,AssetAssignment
+from ...models import AssetAssignmentStatus, AssetRequest,AssetRequestStatus,AssetAssignment
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.utils import timezone
 
@@ -54,6 +54,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
     signatory_history = serializers.SerializerMethodField()
     company_information = serializers.SerializerMethodField()
     asset_assignment_status = serializers.SerializerMethodField()
+    can_remove_assignment = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetRequest
@@ -65,7 +66,8 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'duration_months', 'status', 'status_display',
             'signatory_details', 'signatory_history',
             'created_at', 'updated_at','company_information',
-            'asset_assignment_status'
+            'asset_assignment_status',
+            'can_remove_assignment'
         ]
 
     def get_requester(self, obj):
@@ -113,6 +115,12 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
         if request:
             status = request.get_status_display()
         return status
+    
+    def get_can_remove_assignment(self,obj):
+        assignment = AssetAssignment.objects.filter(request=obj).first()
+        if assignment and assignment.status == AssetAssignmentStatus.ASSIGNED:
+            return True
+        return False
     
 class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
     request_type_display = serializers.CharField(source='get_request_type_display', read_only=True)
