@@ -115,6 +115,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
         if request:
             return {
                 'status': request.get_status_display(),
+                'assignment_id': request.pk,
                 'asset_id': request.asset.id if request.asset else None,
                 'asset_name': request.asset.name if request.asset else None,
                 'asset_category': request.asset.category.name if request.asset and request.asset.category else None,
@@ -126,6 +127,7 @@ class AssetRequestDetailSerializer(serializers.ModelSerializer):
             'asset_name': None,
             'asset_category': None,
             'asset_sub_category': None,
+            'assignment_id': None,
         }
     
     def get_can_remove_assignment(self,obj):
@@ -223,6 +225,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
         if request:
             return {
                 'status': request.get_status_display(),
+                'assignment_id': request.pk,
                 'asset_id': request.asset.id if request.asset else None,
                 'asset_name': request.asset.name if request.asset else None,
                 'asset_category': request.asset.category.name if request.asset and request.asset.category else None,
@@ -230,6 +233,7 @@ class MyAssetRequestDetailSerializer(serializers.ModelSerializer):
             }
         return {
             'status': status,
+            'assignment_id': None,
             'asset_id': None,
             'asset_name': None,
             'asset_category': None,
