@@ -90,6 +90,7 @@ class AssetRequestUtils:
             informations = {}
             company_id = self.request.query_params.get('company_id')
             category_id = self.request.query_params.get('category_id')
+            sub_category_id = self.request.query_params.get('sub_category_id')
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['status'] = dict(AssetRequestStatus.choices) 
 
@@ -103,15 +104,20 @@ class AssetRequestUtils:
                 if category_id:
                     informations['sub_categories'] = self._get_sub_categories(company_id,category_id) 
 
+                    if sub_category_id:
+                        informations['assets'] = self._get_available_assets_for_assign(company_id,sub_category_id)
+
             return informations
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations for Asset Request Utils: {str(e)}",exc_info=True)
             raise
 
-    def _get_available_assets_for_assign(self, company_id):
+    def _get_available_assets_for_assign(self, company_id,sub_category_id=None):
         try:
             assets = Asset.objects.filter(company__id=company_id,status__in=[AssetStatus.ACTIVE, AssetStatus.IDLE]).order_by('-created_at')
+            if sub_category_id:
+                assets = assets.filter(sub_category__id=sub_category_id)
             return [
                 {'asset_pk': a.pk, 'asset_code': a.asset_code, 'asset_name': a.name}
                 for a in assets
