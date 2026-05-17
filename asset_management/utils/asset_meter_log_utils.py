@@ -5,7 +5,7 @@ from django.db import transaction
 from audit.mixins import AuditLogMixin
 from ..models import AssetMeterReading,MeterType,Asset
 from ..serializers.asset_meter_log_serializer import (
-    AssetMeterReadingSerializer,
+    AssetMeterReadingDetailSerializer,
     AssetMeterReadingListSerializer,
     AssetMeterReadingCreateSerializer,
     AssetMeterReadingUpdateSerializer
@@ -15,6 +15,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
 from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.system_manager_utils import SystemManager
 
 logger = logging.getLogger(__name__)
 
@@ -77,45 +78,53 @@ class AssetMeterLogUtils:
                     Q(asset__name__icontains=search)|
                     Q(meter_type__icontains=search))
 
-
-            return AssetMeterReadingListSerializer(qs, many=True).data
+            paginator = Pagination()
+            page = paginator.paginate_queryset(qs, self.request)
+            serializer = AssetMeterReadingListSerializer(page,many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        
         except Exception:
             raise
 
-    def get_meter_reading(self, asset_pk, log_pk):
-        company = self._get_user_company()
-        asset = self._get_asset(asset_pk, company)
-        instance = self._get_instance(asset, log_pk)
-        return AssetMeterReadingSerializer(instance).data
-
-    def create_meter_reading(self, asset_pk):
-        with transaction.atomic():
-            company = self._get_user_company()
-            asset = self._get_asset(asset_pk, company)
-
+    def get_meter_reading(self,pk):
+        try:
+            instance = SystemManager.validate_user_access(AssetMeterReading,pk,self.user_companies,{"asset__company__in": self.user_companies})
+        except Asset.DoesNotExist:
+            raise ValidationError(f"Asset Meter Log with id {pk} not found.")
+        return AssetMeterReadingDetailSerializer(instance).data
+    
+    @transaction.atomic
+    def create_meter_reading(self):
+        try:
             data = self.request.data.copy()
-            data["asset"] = asset.id
 
             serializer = AssetMeterReadingCreateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
 
             self.audit_logger.log_action(
                 request=self.request, action="CREATE", instance=instance
             )
             logger.info(
-                f"Meter reading created for asset {asset.asset_code} "
+                f"Meter reading created for asset with pk {data['asset']}"
                 f"| type={instance.meter_type} | value={instance.reading_value}"
             )
-            return AssetMeterReadingSerializer(instance).data
+            return AssetMeterReadingDetailSerializer(instance).data
+        except Exception:
+            raise
 
-    def update_meter_reading(self, asset_pk, log_pk):
-        with transaction.atomic():
-            company = self._get_user_company()
-            asset = self._get_asset(asset_pk, company)
-            instance = self._get_instance(asset, log_pk)
+    @transaction.atomic
+    def update_meter_reading(self, pk):
+        try:
+            try:
+                instance = AssetMeterReading.objects.get(pk=pk)
+            except AssetMeterReading.DoesNotExist:
+                raise ValidationError(f"Asset Meter Reading with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.id)
 
-            old_data = AssetMeterReadingSerializer(instance).data
+            old_data = AssetMeterReadingDetailSerializer(instance).data
 
             serializer = AssetMeterReadingUpdateSerializer(
                 instance, data=self.request.data, partial=True
@@ -125,29 +134,31 @@ class AssetMeterLogUtils:
 
             changes = self.audit_logger._get_changes(
                 old_data=old_data,
-                new_data=AssetMeterReadingSerializer(updated).data,
+                new_data=AssetMeterReadingDetailSerializer(updated).data,
             )
             self.audit_logger.log_action(
                 request=self.request, action="UPDATE", instance=updated, changes=changes
             )
-            logger.info(f"Meter reading {log_pk} updated for asset {asset.asset_code}.")
-            return AssetMeterReadingSerializer(updated).data
+            logger.info(f"Meter reading {pk} updated for asset {instance.asset.asset_code}.")
+            return AssetMeterReadingDetailSerializer(updated).data
+        except Exception:
+            raise
 
-    def delete_meter_reading(self, asset_pk, log_pk):
-        with transaction.atomic():
-            company = self._get_user_company()
-            asset = self._get_asset(asset_pk, company)
-            instance = self._get_instance(asset, log_pk)
+    @transaction.atomic
+    def delete_meter_reading(self,pk):
+        try:
+            try:
+                instance = AssetMeterReading.objects.get(pk=pk)
+            except AssetMeterReading.DoesNotExist:
+                raise ValidationError(f"Asset Meter Reading with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.id)
 
-            if instance.work_logs.exists():
-                raise ValidationError(
-                    "Cannot delete this meter reading — it is linked to one or more work logs."
-                )
-
-            instance_data = AssetMeterReadingSerializer(instance).data
+            instance_data = AssetMeterReadingDetailSerializer(instance).data
             self.audit_logger.log_action(
                 request=self.request, action="DELETE",
                 instance=instance, changes=instance_data,
             )
+            logger.info(f"Meter reading {pk} deleted for asset {instance.asset.asset_code}.")
             instance.delete()
-            logger.info(f"Meter reading {log_pk} deleted for asset {asset.asset_code}.")
+        except Exception:
+            raise

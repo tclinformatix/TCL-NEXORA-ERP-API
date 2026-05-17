@@ -36,6 +36,7 @@ def _item_to_dict(item):
         'is_consumable': item.is_consumable,
         'is_service': item.is_service,
         'is_tool': item.is_tool,
+        'boq_budgeting_line_id':''
     }
 
 class RequisitionManagementUtilityViewset(viewsets.ViewSet):
@@ -309,10 +310,15 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     )
 
                 from project_management.budgeting_and_estimation.models import BOQBudgetingLine
-                from project_management.boq_management.serializers.boq_header_lineitem_serializer import BOQHeaderLineItemsListSerializer
 
                 boq_qs = BOQBudgetingLine.objects.filter(
                     boq_budgeting_header__boq_header_line__id=boq_header_line_item
+                ).select_related(
+                    'boq_item',
+                    'boq_item__sub_category',
+                    'boq_item__sub_category__category',
+                    'boq_item__base_uom',
+                    'unit',
                 )
 
                 if item_type == 'RAW_MATERIAL':
@@ -322,43 +328,43 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 elif item_type == 'CONSUMABLE':
                     boq_qs = boq_qs.filter(boq_item__is_consumable=True)
 
-                header_line_ids = boq_qs.values_list(
-                    'boq_budgeting_header__boq_header_line', flat=True
-                ).distinct()
+                # Deduplicate by item — keep the first BOQ line per item
+                seen, result = set(), []
+                for line in boq_qs:
+                    item = line.boq_item
+                    iid = str(item.id)
+                    if iid in seen:
+                        continue
+                    seen.add(iid)
+                    d = _item_to_dict(item)
+                    d['boq_planned_quantity'] = float(line.planned_quantity)
+                    d['boq_planned_rate'] = float(line.planned_rate)
+                    d['boq_item_type'] = line.boq_item_type
+                    d['boq_budgeting_line_id'] = line.id
+                    try:
+                        d['budget_stats'] = self.requisition_line_item_utils.get_line_item_budget_values(budget_line=line)
+                    except Exception:
+                        d['budget_stats'] = None
+                    result.append(d)
 
-                header_lines = BOQHeaderLineItem.objects.filter(
-                    id__in=header_line_ids
-                ).select_related(
-                    'boq_header', 'work_breakdown', 'work_breakdown__work_type', 'unit'
-                )
-
-                return Response(BOQHeaderLineItemsListSerializer(header_lines, many=True).data, status=status.HTTP_200_OK)
+                return Response(result, status=status.HTTP_200_OK)
 
             # ── Inventory-based types ──────────────────────────────────────────
-            elif item_type in ('OVERHEAD', 'EQUIPMENT'):
-                from project_management.budgeting_and_estimation.models import BOQBudgetingLine
-                from project_management.boq_management.serializers.boq_header_lineitem_serializer import BOQHeaderLineItemsListSerializer
-
-                boq_qs = BOQBudgetingLine.objects.filter(
-                    boq_budgeting_header__boq_header_line__id=boq_header_line_item
-                )
-
-                if item_type == 'OVERHEAD':
-                    boq_qs = boq_qs.filter(boq_item_type='overhead')
-                elif item_type == 'EQUIPMENT':
-                    boq_qs = boq_qs.filter(boq_item__is_tool=True)
-
-                header_line_ids = boq_qs.values_list(
-                    'boq_budgeting_header__boq_header_line', flat=True
-                ).distinct()
-
-                header_lines = BOQHeaderLineItem.objects.filter(
-                    id__in=header_line_ids
+            elif item_type == 'OVERHEAD':
+                items = Item.objects.filter(
+                    company=company, is_active=True
                 ).select_related(
-                    'boq_header', 'work_breakdown', 'work_breakdown__work_type', 'unit'
-                )
+                    'sub_category', 'sub_category__category', 'base_uom'
+                ).order_by('name')
+                return Response([_item_to_dict(i) for i in items], status=status.HTTP_200_OK)
 
-                return Response(BOQHeaderLineItemsListSerializer(header_lines, many=True).data, status=status.HTTP_200_OK)
+            elif item_type == 'EQUIPMENT':
+                items = Item.objects.filter(
+                    company=company, is_active=True, is_tool=True
+                ).select_related(
+                    'sub_category', 'sub_category__category', 'base_uom'
+                ).order_by('name')
+                return Response([_item_to_dict(i) for i in items], status=status.HTTP_200_OK)
 
             else:
                 return Response(

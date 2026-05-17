@@ -2,7 +2,7 @@ from rest_framework import serializers
 from ..models import AssetMeterReading
 
 
-class AssetMeterReadingSerializer(serializers.ModelSerializer):
+class AssetMeterReadingDetailSerializer(serializers.ModelSerializer):
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
 
     class Meta:
