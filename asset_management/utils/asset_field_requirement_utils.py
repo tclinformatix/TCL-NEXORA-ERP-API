@@ -403,35 +403,29 @@ class AssetFieldRequirementUtils:
 
     @staticmethod
     def _validate_work_log_dependencies(field_name, category, sub_category, exclude_id=None):
+        from ..models import FieldRequirementLevel
         if field_name != AssetField.REQUIRES_WORK_LOG:
             return
 
-        required_peers = {AssetField.REQUIRES_FUEL_LOG, AssetField.REQUIRES_METER_LOG}
-        missing = []
+        peers = {AssetField.REQUIRES_FUEL_LOG: None, AssetField.REQUIRES_METER_LOG: None}
 
-        for peer in required_peers:
-            exists = False
-
+        for peer in peers:
             if sub_category:
-                # Check sub-category level first
                 qs = AssetFieldRequirement.objects.filter(
                     sub_category=sub_category,
                     field_name=peer,
                 )
                 if exclude_id:
                     qs = qs.exclude(pk=exclude_id)
-                if qs.exists():
-                    exists = True
+                instance = qs.first()
 
-                # Fall back to parent category level (inheritance)
-                if not exists:
-                    parent_qs = AssetFieldRequirement.objects.filter(
+                if instance is None:
+                    # fall back to parent category
+                    instance = AssetFieldRequirement.objects.filter(
                         category=sub_category.category,
                         sub_category__isnull=True,
                         field_name=peer,
-                    )
-                    if parent_qs.exists():
-                        exists = True
+                    ).first()
             elif category:
                 qs = AssetFieldRequirement.objects.filter(
                     category=category,
@@ -440,16 +434,29 @@ class AssetFieldRequirementUtils:
                 )
                 if exclude_id:
                     qs = qs.exclude(pk=exclude_id)
-                if qs.exists():
-                    exists = True
+                instance = qs.first()
+            else:
+                instance = None
 
-            if not exists:
-                missing.append(peer.label if hasattr(peer, 'label') else peer)
+            peers[peer] = instance
 
+        label = lambda peer: peer.label if hasattr(peer, 'label') else str(peer)
+
+        missing = [label(p) for p, inst in peers.items() if inst is None]
+        not_required = [
+            label(p) for p, inst in peers.items()
+            if inst is not None and inst.requirement != FieldRequirementLevel.REQUIRED
+        ]
+
+        errors = []
         if missing:
-            raise ValidationError({
-                "field_name": (
-                    f"Work log requires the following to also be configured: "
-                    f"{', '.join(missing)}."
-                )
-            })
+            errors.append(
+                f"Work log requires the following to also be configured: {', '.join(missing)}."
+            )
+        if not_required:
+            errors.append(
+                f"The following must be set to REQUIRED before enabling work log: {', '.join(not_required)}."
+            )
+
+        if errors:
+            raise ValidationError({"field_name": " ".join(errors)})
