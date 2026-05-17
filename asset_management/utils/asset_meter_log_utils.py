@@ -16,6 +16,10 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
+from audit.models import CRUDLog
+from django.utils.timezone import localtime
+from audit.utils import _format_field_name,_format_change_display
+from django.db import DatabaseError 
 
 logger = logging.getLogger(__name__)
 
@@ -161,4 +165,111 @@ class AssetMeterLogUtils:
             logger.info(f"Meter reading {pk} deleted for asset {instance.asset.asset_code}.")
             instance.delete()
         except Exception:
+            raise
+
+    def get_asset_meter_history(self,pk):
+        try:
+            asset_meter = SystemManager.validate_user_access(AssetMeterReading,pk,self.user_companies,{"asset__company__in":self.user_companies})
+            history_queryset = CRUDLog.objects.for_object(asset_meter).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "asset_meter_id":str(asset_meter.pk),
+                    "total_changes":0,
+                    "message":"No history available for this asset meter log",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Asset Meter Log created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Asset Meter Log deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "asset_meter_pk":asset_meter.pk,
+                "asset_name":asset_meter.asset.name,
+                "meter_type":asset_meter.meter_type,
+                "reading_at":asset_meter.reading_at,
+                "reading_value":asset_meter.reading_value,
+                "source_note":asset_meter.source_note,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for Asset Meter Log")
+            
+            return response_data
+        
+        except AssetMeterReading.DoesNotExist:
+            logger.warning(f"Asset Meter Log with ID {pk} does not exist.")
+            raise ValidationError(f"Asset Meter Log with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Asset Meter Log history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Asset Meter Log history: {str(e)}", exc_info=True)
             raise
