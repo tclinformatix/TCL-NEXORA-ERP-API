@@ -161,11 +161,11 @@ asset_router = nested_routers.NestedDefaultRouter(root_router, r"asset", lookup=
 #     basename="asset-work-log"
 # )
 
-asset_router.register(
-    r"fuel-log", 
-    AssetFuelLogViewSet, 
-    basename="asset-fuel-log"
-)
+# asset_router.register(
+#     r"fuel-log", 
+#     AssetFuelLogViewSet, 
+#     basename="asset-fuel-log"
+# )
 
 asset_router.register(
     r"maintenance-plan",
