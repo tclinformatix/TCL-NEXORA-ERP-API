@@ -402,10 +402,15 @@ class AssetFieldRequirementUtils:
             raise
 
     @staticmethod
-    def _validate_work_log_dependencies(field_name, category, sub_category, exclude_id=None):
+    def _validate_work_log_dependencies(field_name, requirement, category, sub_category, exclude_id=None):
         from ..models import FieldRequirementLevel
         if field_name != AssetField.REQUIRES_WORK_LOG:
             return
+
+        if requirement != FieldRequirementLevel.REQUIRED:
+            raise ValidationError({
+                "requirement": "Work log must always be set to REQUIRED."
+            })
 
         peers = {AssetField.REQUIRES_FUEL_LOG: None, AssetField.REQUIRES_METER_LOG: None}
 

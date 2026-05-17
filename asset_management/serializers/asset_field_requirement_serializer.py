@@ -117,7 +117,8 @@ class AssetFieldRequirementCreateSerializer(serializers.ModelSerializer):
                 "The sub-category does not belong to the selected category."
             )
 
-        AssetFieldRequirementUtils._validate_work_log_dependencies(field_name, category, sub_category)
+        requirement = attrs.get("requirement")
+        AssetFieldRequirementUtils._validate_work_log_dependencies(field_name, requirement, category, sub_category)
 
         return attrs
 
@@ -133,8 +134,10 @@ class AssetFieldRequirementUpdateSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         instance = self.instance
+        requirement = attrs.get("requirement", instance.requirement)
         AssetFieldRequirementUtils._validate_work_log_dependencies(
             instance.field_name,
+            requirement,
             instance.category,
             instance.sub_category,
             exclude_id=instance.pk,
