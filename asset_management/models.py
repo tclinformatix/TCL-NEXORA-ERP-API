@@ -149,6 +149,12 @@ class AssetField(models.TextChoices):
     INSURANCE_EXPIRY    = "insurance_expiry",    "Insurance Expiry Date"
     INSURED_VALUE       = "insured_value",       "Insured / Sum Assured Value"
 
+    # ── Logs ────────────────────────────────────────────────────────
+    REQUIRES_FUEL_LOG   = "requires_fuel_log",   "Requires Fuel Log"
+    REQUIRES_METER_LOG  = "requires_meter_log",  "Requires Meter Log"
+    REQUIRES_WORK_LOG   = "requires_work_log",   "Requires Work Log"
+
+
 class AssetRequestStatus(models.TextChoices):
     DRAFT                 = 'DRAFT',                 'Draft'
     SUBMITTED             = 'SUBMITTED',             'Submitted'
@@ -566,6 +572,11 @@ class Asset(models.Model):
         help_text="Sum insured / assured value on the policy"
     )
 
+    # ── Log ───────────────────────────────────────────────────────
+    requires_fuel_log = models.BooleanField(default=False)
+    requires_meter_log = models.BooleanField(default=False)
+    requires_work_log = models.BooleanField(default=False)
+
     # ── Assignment ───────────────────────────────────────────────────────
     current_location = models.ForeignKey(
         LocationModelSnapshot, on_delete=models.PROTECT, null=True, blank=True
@@ -744,6 +755,9 @@ class Asset(models.Model):
             AssetField.INSURANCE_POLICY_NO:      self.insurance_policy_no,
             AssetField.INSURANCE_EXPIRY:         self.insurance_expiry,
             AssetField.INSURED_VALUE:            self.insured_value,
+            AssetField.REQUIRES_FUEL_LOG:        self.requires_fuel_log,
+            AssetField.REQUIRES_METER_LOG:       self.requires_meter_log,
+            AssetField.REQUIRES_WORK_LOG:        self.requires_work_log
         }
 
         errors = {}
@@ -917,6 +931,7 @@ class AssetWorkLog(models.Model):
 
 class AssetFuelLog(models.Model):
     asset     = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="fuel_logs")
+    # connect asset meter reading with nullable field
     work_log  = models.ForeignKey(
         AssetWorkLog, on_delete=models.SET_NULL,
         null=True, blank=True, related_name="fuel_entries"

@@ -1,7 +1,8 @@
 from rest_framework import serializers
 from ..models import (
-    AssetFieldRequirement
+    AssetFieldRequirement,
 )
+from ..utils.asset_field_requirement_utils import AssetFieldRequirementUtils
 
 class AssetFieldRequirementCategoryDetailsSerializer(serializers.ModelSerializer):
     '''Serializer to get details requirements field for asset category'''
@@ -78,7 +79,7 @@ class AssetFieldRequirementDetailsSerializer(serializers.ModelSerializer):
         if obj.requirement:
             return obj.get_requirement_display()
         return None
-    
+
 
 class AssetFieldRequirementCreateSerializer(serializers.ModelSerializer):
     category_name     = serializers.CharField(source="category.name",     read_only=True, allow_null=True)
@@ -110,14 +111,17 @@ class AssetFieldRequirementCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     "field_name": "This field is already defined at the parent category level and is inherited."
                 })
-            
+
         if sub_category and category and sub_category.category_id != category.id:
             raise serializers.ValidationError(
                 "The sub-category does not belong to the selected category."
             )
 
+        AssetFieldRequirementUtils._validate_work_log_dependencies(field_name, category, sub_category)
+
         return attrs
-    
+
+
 class AssetFieldRequirementUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
@@ -126,3 +130,13 @@ class AssetFieldRequirementUpdateSerializer(serializers.ModelSerializer):
             "requirement"
         ]
         read_only_fields = ["id"]
+
+    def validate(self, attrs):
+        instance = self.instance
+        AssetFieldRequirementUtils._validate_work_log_dependencies(
+            instance.field_name,
+            instance.category,
+            instance.sub_category,
+            exclude_id=instance.pk,
+        )
+        return attrs

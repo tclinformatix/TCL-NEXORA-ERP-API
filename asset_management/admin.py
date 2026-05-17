@@ -107,6 +107,10 @@ class AssetAdmin(admin.ModelAdmin):
             "fields": ("insurance_policy_no", "insurance_expiry", "insured_value"),
             "classes": ("collapse",),
         }),
+        ("Logs", {
+            "fields": ("requires_fuel_log", "requires_meter_log", "requires_work_log"),
+            "classes": ("collapse",),
+        }),
         ("Assignment", {
             "fields": ("current_location", "project", "custodian"),
             "classes": ("collapse",),
