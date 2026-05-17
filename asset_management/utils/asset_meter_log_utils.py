@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 
 class AssetMeterLogUtils:
-    """Business logic for asset meter readings."""
 
     def __init__(self, request):
         self.request = request
@@ -27,58 +26,28 @@ class AssetMeterLogUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
-    def _get_user_company(self) -> CompanyModelSnapShot:
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
-
-    def _get_asset(self, asset_pk, company) -> Asset:
-        try:
-            return Asset.objects.get(pk=asset_pk, company=company)
-        except Asset.DoesNotExist:
-            raise ValidationError(f"Asset with id {asset_pk} not found.")
-
-    def _get_instance(self, asset, log_pk) -> AssetMeterReading:
-        try:
-            return AssetMeterReading.objects.get(pk=log_pk, asset=asset)
-        except AssetMeterReading.DoesNotExist:
-            raise ValidationError(f"Meter reading with id {log_pk} not found for this asset.")
-
-    def _get_queryset(self, asset):
-        return (
-            AssetMeterReading.objects
-            .filter(asset=asset)
-            .order_by("-reading_at")
-        )
-
-    # ------------------------------------------------------------------
-    # Public methods
-    # ------------------------------------------------------------------
 
     def list_meter_readings(self, asset_pk):
-        company = self._get_user_company()
-        asset = self._get_asset(asset_pk, company)
+        try:
+            company = ""
+            asset = self._get_asset(asset_pk, company)
 
-        qs = self._get_queryset(asset)
+            qs = self._get_queryset(asset)
 
-        meter_type = self.request.query_params.get("meter_type")
-        date_from  = self.request.query_params.get("date_from")
-        date_to    = self.request.query_params.get("date_to")
+            meter_type = self.request.query_params.get("meter_type")
+            date_from  = self.request.query_params.get("date_from")
+            date_to    = self.request.query_params.get("date_to")
 
-        if meter_type:
-            qs = qs.filter(meter_type=meter_type)
-        if date_from:
-            qs = qs.filter(reading_at__date__gte=date_from)
-        if date_to:
-            qs = qs.filter(reading_at__date__lte=date_to)
+            if meter_type:
+                qs = qs.filter(meter_type=meter_type)
+            if date_from:
+                qs = qs.filter(reading_at__date__gte=date_from)
+            if date_to:
+                qs = qs.filter(reading_at__date__lte=date_to)
 
-        return AssetMeterReadingListSerializer(qs, many=True).data
+            return AssetMeterReadingListSerializer(qs, many=True).data
+        except Exception:
+            raise
 
     def get_meter_reading(self, asset_pk, log_pk):
         company = self._get_user_company()

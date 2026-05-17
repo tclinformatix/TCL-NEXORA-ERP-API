@@ -89,7 +89,7 @@ from .views.asset_category_viewset import AssetCategoryViewset
 from .views.asset_subcategory_viewset import AssetSubCategoryViewset
 from .views.asset_field_requirement_viewset import AssetFieldRequirementViewSet
 from .views.asset_viewset import AssetViewSet
-from .views.asset_meter_worklog_views import AssetMeterReadingViewSet,AssetWorkLogViewSet
+# from .views.asset_meter_worklog_views import AssetMeterReadingViewSet,AssetWorkLogViewSet
 from .views.asset_fuel_log_viewset import AssetFuelLogViewSet
 from .views.asset_maintenance_plan_viewset import AssetMaintenancePlanViewSet
 from .views.asset_posting_viewset import AssetPostingViewSet
@@ -146,17 +146,17 @@ root_router.register(r"asset-assignment",AssetAssignmentViewset,basename="asset-
 asset_router = nested_routers.NestedDefaultRouter(root_router, r"asset", lookup="asset")
 
 # Meter readings
-asset_router.register(
-    r"meter-reading",
-    AssetMeterReadingViewSet,
-    basename="asset-meter-reading",
-)
+# asset_router.register(
+#     r"meter-reading",
+#     AssetMeterReadingViewSet,
+#     basename="asset-meter-reading",
+# )
 # Worklog
-asset_router.register(
-    r"work-log", 
-    AssetWorkLogViewSet, 
-    basename="asset-work-log"
-)
+# asset_router.register(
+#     r"work-log", 
+#     AssetWorkLogViewSet, 
+#     basename="asset-work-log"
+# )
 
 asset_router.register(
     r"fuel-log", 
