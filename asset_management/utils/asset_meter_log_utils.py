@@ -37,6 +37,8 @@ class AssetMeterLogUtils:
             
             information['meter_type'] = dict(MeterType.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['assets'] = self._get_asset(company_id)
             return information
 
         except Exception:

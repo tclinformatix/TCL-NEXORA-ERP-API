@@ -84,7 +84,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             
             # ── Logs ───────────────────────────────────────────────
             "requires_fuel_log","requires_meter_log",
-            "requires_work_log"
+            "requires_work_log",
 
             # ── Meta ─────────────────────────────────────────────────────
             "field_requirements",
