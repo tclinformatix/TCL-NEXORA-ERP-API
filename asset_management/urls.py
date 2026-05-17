@@ -91,7 +91,7 @@ from .views.asset_field_requirement_viewset import AssetFieldRequirementViewSet
 from .views.asset_viewset import AssetViewSet
 # from .views.asset_meter_worklog_views import AssetMeterReadingViewSet,AssetWorkLogViewSet
 from .views.asset_meter_log_viewset import AssetMeterLogViewset
-from .views.asset_fuel_log_viewset import AssetFuelLogViewSet
+from .views.asset_fuel_log_viewset import AssetFuelLogViewset
 from .views.asset_maintenance_plan_viewset import AssetMaintenancePlanViewSet
 from .views.asset_posting_viewset import AssetPostingViewSet
 from .utility_views.utility_views import AssetManagementUtilityViewset
@@ -141,6 +141,7 @@ root_router.register(r"my-asset-return-request",MyAssetReturnRequestViewset,base
 root_router.register(r"asset-sub-category-approval-level",AssetSubCategoryApprovalLevelViewset,basename="asset-sub-category-approval-level")
 root_router.register(r"asset-assignment",AssetAssignmentViewset,basename="asset-assignment")
 root_router.register(r"asset-meter-log",AssetMeterLogViewset,basename="asset_meter_log")
+root_router.register(r"asset-fuel-log",AssetFuelLogViewset,basename="asset_fuel_log")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # NESTED UNDER /asset/{asset_pk}/
