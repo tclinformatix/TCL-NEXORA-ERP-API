@@ -235,6 +235,40 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 {'error': f'Error fetching employees. {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+        
+    @action(detail=False, methods=['GET'], url_path='budgeting-headers', permission_classes=[IsAuthenticated])
+    def fetch_budgeting_headers(self, request):
+        try:
+            from project_management.budgeting_and_estimation.models import BOQBudgetingHeader
+
+            boq_line_pk=request.query_params.get('boq_line_pk')
+            qs = list(BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_line_pk).order_by('-created_at').values(
+                'id','title','status'
+            ))
+            return qs
+
+        except Exception as e:
+            logger.error(f'Error fetching budgeting headers: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching budgeting headers. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        
+    @action(detail=False, methods=['GET'], url_path='budgeting-header-items', permission_classes=[IsAuthenticated])
+    def fetch_budgeting_header_items(self, request):
+        try:
+            from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+            budgeting_header_pk = request.query_params.get('budgeting_header_pk')
+            qs = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__pk=budgeting_header_pk).order_by('-created_at').values(
+                'id','version_id','boq_item'
+            ))
+            return qs
+        except Exception as e:
+            logger.error(f'Error fetching budgeting header items: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching budgeting header items. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @action(detail=False, methods=['GET'], url_path='items-by-type', permission_classes=[IsAuthenticated])
     def fetch_items_by_type_and_boq_line(self, request):
