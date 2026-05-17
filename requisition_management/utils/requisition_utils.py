@@ -712,4 +712,174 @@ class RequisitionUtils:
             'title': title,
             'description': description,
         })
+    
+    def fetch_requisitions_by_params(self, params):
+        """
+        Fetch requisitions matching cross-model query parameters.
 
+        All supplied params are ANDed. Every filter is optional.
+
+        Params:
+            item_id                  – inventory Item UUID
+            project_code             – project code
+            project_work_id          – ProjectWorks.project_work_id
+            boq_header_line_item_id  – BOQHeaderLineItem UUID
+            budgeting_line_item_id   – BOQBudgetingLine UUID
+            status                   – comma-separated DRAFT/SUBMITTED/APPROVED/REJECTED/RECIEVED
+            priority                 – comma-separated LOW/MEDIUM/HIGH/URGENT
+            date_from / date_to      – created_at range (YYYY-MM-DD)
+            order_status             – line item order status (comma-separated)
+            receive_status           – line item receive status (comma-separated)
+
+        Returns:
+            Queryset of distinct Requisitions ordered by -created_at.
+        """
+        try:
+            queryset = self._get_base_queryset()
+
+            # ── Requisition-level filters ──────────────────────────────────
+            if params.get('project_code'):
+                queryset = queryset.filter(project__project_code=params['project_code'])
+
+            if params.get('status'):
+                statuses = [s.strip().upper() for s in params['status'].split(',')]
+                queryset = queryset.filter(requisition_status__in=statuses)
+
+            if params.get('priority'):
+                priorities = [p.strip().upper() for p in params['priority'].split(',')]
+                queryset = queryset.filter(priority__in=priorities)
+
+            if params.get('date_from'):
+                try:
+                    from datetime import datetime, time as dt_time
+                    from django.utils.timezone import make_aware
+                    date_from = datetime.strptime(params['date_from'], '%Y-%m-%d').date()
+                    queryset = queryset.filter(
+                        created_at__gte=make_aware(datetime.combine(date_from, dt_time.min))
+                    )
+                except ValueError:
+                    logger.warning(f"Invalid date_from: {params['date_from']}")
+
+            if params.get('date_to'):
+                try:
+                    from datetime import datetime, time as dt_time
+                    from django.utils.timezone import make_aware
+                    date_to = datetime.strptime(params['date_to'], '%Y-%m-%d').date()
+                    queryset = queryset.filter(
+                        created_at__lte=make_aware(datetime.combine(date_to, dt_time.max))
+                    )
+                except ValueError:
+                    logger.warning(f"Invalid date_to: {params['date_to']}")
+
+            # ── Line-item-level filters ────────────────────────────────────
+
+            if params.get('item_id'):
+                queryset = queryset.filter(
+                    line_items__requisition_item__id=params['item_id']
+                )
+
+            if params.get('project_work_id'):
+                queryset = queryset.filter(
+                    line_items__project_work__project_work_id=params['project_work_id']
+                )
+
+            # Traversal: line_items → project_work → boq_headers → boq_header_lineitems
+            if params.get('boq_header_line_item_id'):
+                queryset = queryset.filter(
+                    line_items__project_work__boq_headers__boq_header_lineitems__id=(
+                        params['boq_header_line_item_id']
+                    )
+                )
+
+            # Resolve BOQBudgetingLine → item + BOQ header line → filter both
+            if params.get('budgeting_line_item_id'):
+                from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+                try:
+                    budget_line = BOQBudgetingLine.objects.select_related(
+                        'boq_item',
+                        'boq_budgeting_header__boq_header_line',
+                    ).get(id=params['budgeting_line_item_id'])
+                except BOQBudgetingLine.DoesNotExist:
+                    raise ValidationError(
+                        f"BOQ budgeting line item with ID "
+                        f"'{params['budgeting_line_item_id']}' not found."
+                    )
+                item_filter = Q(line_items__requisition_item=budget_line.boq_item)
+                boq_header_line = budget_line.boq_budgeting_header.boq_header_line
+                if boq_header_line:
+                    item_filter &= Q(
+                        line_items__project_work__boq_headers__boq_header_lineitems=boq_header_line
+                    )
+                queryset = queryset.filter(item_filter)
+
+            if params.get('order_status'):
+                order_statuses = [s.strip().upper() for s in params['order_status'].split(',')]
+                queryset = queryset.filter(line_items__order_status__in=order_statuses)
+
+            if params.get('receive_status'):
+                receive_statuses = [s.strip().upper() for s in params['receive_status'].split(',')]
+                queryset = queryset.filter(line_items__receive_status__in=receive_statuses)
+
+            return queryset.distinct().order_by('-created_at', '-requisition_no')
+
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching requisitions by params: {str(e)}", exc_info=True)
+            raise
+
+    def get_line_items_for_params(self, requisitions_qs, params):
+        """
+        Return line items belonging to the given requisitions queryset that
+        also match the same line-level filter params.
+
+        Used alongside fetch_requisitions_by_params to show only the
+        matched line items for each requisition in the response.
+        """
+        qs = RequisitionLineItem.objects.filter(
+            requisition__in=requisitions_qs
+        ).select_related(
+            'requisition_item',
+            'requisition_item__sub_category__category',
+            'unit',
+            'project_work',
+        ).order_by('requisition_id', 'line_no')
+
+        if params.get('item_id'):
+            qs = qs.filter(requisition_item__id=params['item_id'])
+
+        if params.get('project_work_id'):
+            qs = qs.filter(project_work__project_work_id=params['project_work_id'])
+
+        if params.get('boq_header_line_item_id'):
+            qs = qs.filter(
+                project_work__boq_headers__boq_header_lineitems__id=(
+                    params['boq_header_line_item_id']
+                )
+            ).distinct()
+
+        if params.get('budgeting_line_item_id'):
+            from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+            try:
+                budget_line = BOQBudgetingLine.objects.select_related(
+                    'boq_item',
+                    'boq_budgeting_header__boq_header_line',
+                ).get(id=params['budgeting_line_item_id'])
+                qs = qs.filter(requisition_item=budget_line.boq_item)
+                boq_header_line = budget_line.boq_budgeting_header.boq_header_line
+                if boq_header_line:
+                    qs = qs.filter(
+                        project_work__boq_headers__boq_header_lineitems=boq_header_line
+                    ).distinct()
+            except BOQBudgetingLine.DoesNotExist:
+                pass
+
+        if params.get('order_status'):
+            order_statuses = [s.strip().upper() for s in params['order_status'].split(',')]
+            qs = qs.filter(order_status__in=order_statuses)
+
+        if params.get('receive_status'):
+            receive_statuses = [s.strip().upper() for s in params['receive_status'].split(',')]
+            qs = qs.filter(receive_status__in=receive_statuses)
+
+        return qs
