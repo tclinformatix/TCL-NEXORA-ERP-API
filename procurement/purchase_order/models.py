@@ -1,0 +1,431 @@
+import uuid
+from django.db import models
+from accounting.models import Currency
+from inventory_management.models import UnitOfMeasure,Item
+from requisition_management.models import Requisition, RequisitionLineItem
+from supplier_management.models import Supplier
+from snapshot.models import EmployeeModelSnapshot
+
+# Create your models here.
+
+class RequisitionRaisedForPO(models.Model):
+
+    RAISED_FOR_PO_STATUS = (
+        ('PENDING', 'Pending Approval'),
+        ('RFQ', 'On RFQ'),
+        ('PO_CREATED', 'PO Created'),
+        ('PO_APPROVED', 'PO Approved'),
+        ('CANCELLED', 'Cancelled'),
+    )
+
+    # Linked Requisition (one per PO record)
+    requisition_no = models.ForeignKey(
+        Requisition, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='purchase_orders',
+        help_text="Requisition this PO was raised from"
+    )
+
+    # Selected line items from the requisition (multiple)
+    requisition_line_items = models.ManyToManyField(
+        RequisitionLineItem, blank=True,
+        related_name='purchase_orders',
+        help_text="Line items from the requisition included in this PO"
+    )
+
+    # Status
+    status = models.CharField(
+        choices=RAISED_FOR_PO_STATUS, max_length=20,
+        null=False, blank=False, default='PENDING'
+    )
+
+    # Optional remarks
+    remarks = models.TextField(null=True, blank=True)
+
+    # Audit — creation
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='created_purchase_orders'
+    )
+
+    # Audit — last update
+    last_updated_at = models.DateTimeField(null=False, blank=False, auto_now=True)
+    last_updated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='updated_purchase_orders'
+    )
+
+    class Meta:
+        verbose_name = 'Requisition Raised For PO'
+        verbose_name_plural = 'Requisitions Raised For PO'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['status']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def __str__(self):
+        req_no = self.requisition_no.requisition_no if self.requisition_no else 'N/A'
+        return f"Requisition: {req_no} | Status: {self.get_status_display()}"
+
+
+class POTermsandConditions(models.Model):
+    terms_and_conditions = models.TextField(null=False, blank=False)
+    for_supplier = models.ManyToManyField(
+        Supplier, blank=True,
+        related_name='terms_and_conditions',
+        help_text="Suppliers this T&C applies to. Leave empty for a global T&C."
+    )
+    is_active = models.BooleanField(null=False, blank=False, default=True)
+
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='created_po_terms'
+    )
+
+    updated_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='updated_po_terms'
+    )
+
+    class Meta:
+        verbose_name = "PO Terms and Conditions"
+        verbose_name_plural = "PO Terms and Conditions"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['created_at']),
+            models.Index(fields=['is_active']),
+        ]
+
+    def __str__(self):
+        if self.pk and self.for_supplier.exists():
+            supplier_names = ', '.join(
+                self.for_supplier.values_list('supplier_name', flat=True)
+            )
+            return f"Terms and Condition {self.pk} | Suppliers: {supplier_names}"
+        return f"Terms and Condition {self.pk} | Global"
+
+
+class PurchaseOrderStatusChoices(models.TextChoices):
+    DRAFT = 'DRAFT', 'Draft'
+    PENDING_APPROVAL = 'PENDING_APPROVAL', 'Pending Approval'
+    APPROVED = 'APPROVED', 'Approved'
+    SENT_TO_VENDOR = 'SENT_TO_VENDOR', 'Sent To Vendor'
+    PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED', 'Partially Received'
+    FULLY_RECEIVED = 'FULLY_RECEIVED', 'Fully Received'
+    PARTIALLY_BILLED = 'PARTIALLY_BILLED', 'Partially Billed'
+    FULLY_BILLED = 'FULLY_BILLED', 'Fully Billed'
+    CANCELLED = 'CANCELLED', 'Cancelled'
+    CLOSED = 'CLOSED', 'Closed'
+
+
+class PurchaseOrder(models.Model):
+
+    # Primary Key
+    id = models.UUIDField(
+        null=False, blank=False, default=uuid.uuid4,
+        primary_key=True, editable=False
+    )
+
+    # PO No generation — structure: {company_short_name}-PO-{YYMMDD}-{serial}
+    po_no = models.CharField(
+        null=False, blank=False, max_length=50, unique=True
+    )
+
+    # Linked Requisition
+    requisition = models.ForeignKey(
+        RequisitionRaisedForPO, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='purchase_orders'
+    )
+
+    # Supplier & Terms
+    supplier = models.ForeignKey(
+        Supplier, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='purchase_orders'
+    )
+    terms_and_conditions = models.ForeignKey(
+        POTermsandConditions, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='purchase_orders'
+    )
+
+    # Purchaser
+    purchaser = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='purchased_orders'
+    )
+
+    # Currency & Exchange
+    purchase_currency = models.ForeignKey(
+        Currency, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='purchase_currency_pos'
+    )
+    exchange_rate = models.DecimalField(
+        max_digits=18, decimal_places=6, default=1,
+        help_text="Exchange rate from purchase currency to base currency" #In terms of auto fetching, it will be fetched from CompanyAccountingConfig, company's base currency.
+    )
+    exchange_currency = models.ForeignKey(
+        Currency, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='exchange_currency_pos',
+        help_text="Base/local currency after exchange"
+    )
+
+    # Financials
+    subtotal = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    value_added_tax_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text="VAT percentage (e.g. 15.000 for 15%)"
+    )
+    value_added_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    advance_income_tax_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text="AIT percentage (e.g. 5.000 for 5%)"
+    )
+    advance_income_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    discount_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    others_additional_particulars = models.CharField(null=True, blank=True, max_length=200)
+    others_additional_particulars_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0
+    )
+
+    grand_total = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    # Status
+    status = models.CharField(
+        max_length=30, null=False, blank=False,
+        choices=PurchaseOrderStatusChoices.choices,
+        default=PurchaseOrderStatusChoices.DRAFT
+    )
+
+    # Delivery
+    expected_delivery_date = models.DateField(null=False, blank=False)
+    delivery_address = models.TextField(null=False, blank=False)
+    delivery_contact_person = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='po_delivery_contact'
+    )
+    delivery_contact_person_contact_no = models.CharField(null=True, blank=True, max_length=20)
+
+    # Remarks
+    remarks = models.TextField(null=True, blank=True)
+
+    # Audit — creation
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='created_pos'
+    )
+
+    # Audit — last update
+    last_updated_at = models.DateTimeField(null=False, blank=False, auto_now=True)
+    last_updated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='updated_pos'
+    )
+
+    # Approval
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='approved_pos'
+    )
+
+    class Meta:
+        verbose_name = 'Purchase Order'
+        verbose_name_plural = 'Purchase Orders'
+        ordering = ['-created_at', '-po_no']
+        indexes = [
+            models.Index(fields=['po_no']),
+            models.Index(fields=['status']),
+            models.Index(fields=['supplier']),
+            models.Index(fields=['created_at']),
+            models.Index(fields=['expected_delivery_date']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.po_no:
+            self.po_no = self._generate_po_no()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def _generate_po_no(self):
+        """
+        Generate PO number: {company_short_name}-PO-{YYMMDD}-{serial}
+
+        Serial is company-scoped and continuously incrementing across all dates,
+        so PO numbers for a company always go up regardless of the day they were created.
+        Example: TCL-PO-260517-1, TCL-PO-260518-2, TCL-PO-260518-3
+        """
+        from django.utils import timezone
+        from snapshot.models import CompanyModelSnapShot
+
+        date_str = timezone.now().strftime('%y%m%d')
+
+        # Resolve company short name via purchaser's linked company snapshot
+        company_short_name = 'TCL'  # safe fallback if snapshot is missing
+        company_ref_id = getattr(self.purchaser, 'company_reference_id', None)
+        if company_ref_id:
+            snapshot = (
+                CompanyModelSnapShot.objects
+                .filter(reference_id=company_ref_id)
+                .values('company_short_name', 'company_name')
+                .first()
+            )
+            if snapshot:
+                company_short_name = (
+                    snapshot['company_short_name']
+                    or snapshot['company_name']
+                    or 'TCL'
+                )
+
+        po_prefix = f'{company_short_name}-PO-'
+
+        # Find the most recently created PO for this company to get the last serial.
+        # Serial is extracted from the tail of the po_no (format: {prefix}{YYMMDD}-{serial}).
+        last = (
+            PurchaseOrder.objects
+            .filter(po_no__startswith=po_prefix)
+            .order_by('-created_at')
+            .first()
+        )
+
+        if last:
+            try:
+                serial = int(last.po_no.rsplit('-', 1)[-1]) + 1
+            except (ValueError, IndexError):
+                serial = 1
+        else:
+            serial = 1
+
+        return f'{po_prefix}{date_str}-{serial}'
+
+    def __str__(self):
+        supplier_name = self.supplier.supplier_name if self.supplier else 'N/A'
+        return f"PO: {self.po_no} | Supplier: {supplier_name} | Status: {self.get_status_display()}"
+
+
+class PurchaseOrderLineItems(models.Model):
+
+    # Parent PO
+    purchase_order = models.ForeignKey(
+        PurchaseOrder, null=False, blank=False,
+        on_delete=models.CASCADE,
+        related_name='line_items'
+    )
+
+    # Line ordering within a PO
+    line_no = models.PositiveIntegerField(
+        null=False, blank=False, default=1,
+        help_text="Line number within the PO (auto-managed)"
+    )
+
+    # Optional back-reference to the originating requisition line
+    tagged_requisition_line = models.ForeignKey(
+        RequisitionLineItem, null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='purchase_order_line_items',
+        help_text="Requisition line item this PO line was raised from"
+    )
+
+    # Item
+    item = models.ForeignKey(
+        Item, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='purchase_order_lines'
+    )
+    description = models.TextField(null=True, blank=True)
+
+    # Quantity & Unit
+    ordered_quantity = models.DecimalField(
+        max_digits=18, decimal_places=3,
+        null=False, blank=False, default=0
+    )
+    order_unit = models.ForeignKey(
+        UnitOfMeasure, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='purchase_order_lines'
+    )
+
+    # Pricing
+    unit_price = models.DecimalField(
+        null=False, blank=False,
+        max_digits=18, decimal_places=3, default=0
+    )
+
+    # Taxes & Discounts
+    value_added_tax_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text="VAT percentage (e.g. 15.000 for 15%)"
+    )
+    value_added_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    advance_income_tax_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text="AIT percentage (e.g. 5.000 for 5%)"
+    )
+    advance_income_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    discount_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    # Totals
+    line_total = models.DecimalField(
+        null=False, blank=False,
+        max_digits=18, decimal_places=3, default=0
+    )
+
+    # Fulfillment tracking — consistent decimal_places=3 with the rest of the model
+    received_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    billed_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    # Audit — creation
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='created_po_line_items'
+    )
+
+    # Audit — last update
+    last_updated_at = models.DateTimeField(null=False, blank=False, auto_now=True)
+    last_updated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='updated_po_line_items'
+    )
+
+    class Meta:
+        verbose_name = 'Purchase Order Line Item'
+        verbose_name_plural = 'Purchase Order Line Items'
+        ordering = ['purchase_order', 'line_no']
+        unique_together = [['purchase_order', 'line_no']]
+        indexes = [
+            models.Index(fields=['purchase_order', 'line_no']),
+            models.Index(fields=['item']),
+        ]
+
+    def __str__(self):
+        po_no = self.purchase_order.po_no if self.purchase_order else 'N/A'
+        item_name = self.item.name if self.item else 'N/A'
+        return f"Line {self.line_no}: {po_no} | {item_name} — Qty: {self.ordered_quantity}"
+
+
