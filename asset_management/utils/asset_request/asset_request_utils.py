@@ -310,6 +310,9 @@ class AssetRequestUtils:
                 instance = AssetRequest.objects.select_related('company').get(id=pk)
             except AssetRequest.DoesNotExist:
                 raise ValidationError(f"Asset request with id {pk} not found.")
+            
+            if instance.status != AssetRequestStatus.DRAFT:
+                raise ValidationError(f"Cannot be deleted, not in draft status. Current status: {instance.get_status_display()}")
             SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
 
             ERPSignatoryApproval.objects.filter(task_object_id=instance.pk).delete()
