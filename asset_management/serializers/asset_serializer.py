@@ -81,6 +81,10 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             "current_location", "current_location_name",
             "project", "project_name",
             "custodian", "custodian_name",
+            
+            # ── Logs ───────────────────────────────────────────────
+            "requires_fuel_log","requires_meter_log",
+            "requires_work_log"
 
             # ── Meta ─────────────────────────────────────────────────────
             "field_requirements",
@@ -160,6 +164,10 @@ class AssetCreateSerializer(serializers.ModelSerializer):
 
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "project", "custodian",
+
+            # ── Logs ───────────────────────────────────────────────
+            "requires_fuel_log","requires_meter_log",
+            "requires_work_log"
         ]
 
     def validate_current_location(self,location):
@@ -192,16 +200,15 @@ class AssetCreateSerializer(serializers.ModelSerializer):
         return sub_category
 
     def validate(self, attrs):
-        category = attrs.get("category")
-        sub_category = attrs.get("sub_category")
+        requires_fuel_log = attrs.get("requires_fuel_log")
+        requires_meter_log = attrs.get("requires_meter_log")
+        requires_work_log = attrs.get("requires_work_log")
 
-        if not sub_category:
-            raise serializers.ValidationError("Sub Category is required")
-
-        if sub_category and sub_category.category_id != category.id:
+        if requires_work_log and not (requires_fuel_log and requires_meter_log):
             raise serializers.ValidationError(
-                {"Sub-category does not belong to the selected category."}
+                {"requires_work_log": "Work log requires both fuel log and meter log to be enabled."}
             )
+
         return attrs
 
     def create(self, validated_data):
@@ -249,6 +256,10 @@ class AssetUpdateSerializer(serializers.ModelSerializer):
 
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "project", "custodian",
+
+            # ── Logs ───────────────────────────────────────────────
+            "requires_fuel_log","requires_meter_log",
+            "requires_work_log"
         ]
 
     def validate_current_location(self,location):
@@ -265,6 +276,19 @@ class AssetUpdateSerializer(serializers.ModelSerializer):
         if not custodian:
             raise serializers.ValidationError("Custodian is required")
         return custodian
+
+    def validate(self, attrs):
+        instance = self.instance
+        requires_fuel_log  = attrs.get("requires_fuel_log",  instance.requires_fuel_log)
+        requires_meter_log = attrs.get("requires_meter_log", instance.requires_meter_log)
+        requires_work_log  = attrs.get("requires_work_log",  instance.requires_work_log)
+
+        if requires_work_log and not (requires_fuel_log and requires_meter_log):
+            raise serializers.ValidationError(
+                {"requires_work_log": "Work log requires both fuel log and meter log to be enabled."}
+            )
+
+        return attrs
 
     def update(self, instance, validated_data):
 

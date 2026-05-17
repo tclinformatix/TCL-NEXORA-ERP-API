@@ -899,16 +899,38 @@ class AssetMeterReading(models.Model):
     def __str__(self):
         return f"{self.asset.asset_code} | {self.meter_type} | {self.reading_value}"
 
+class AssetFuelLog(models.Model):
+    asset     = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="fuel_logs")
+    fuel_date     = models.DateField()
+    fuel_type     = models.CharField(max_length=50, choices=FuelTypes.choices, default=FuelTypes.DIESEL)
+    quantity      = models.DecimalField(max_digits=10, decimal_places=4, validators=[MinValueValidator(0)])
+    unit          = models.CharField(max_length=20, choices=FuelUnits.choices, default=FuelUnits.LITER)
+    rate_per_unit = models.DecimalField(max_digits=12, decimal_places=4, validators=[MinValueValidator(0)])
+    total_cost    = models.DecimalField(max_digits=14, decimal_places=4, validators=[MinValueValidator(0)])
+
+    supplier  = models.ForeignKey(Supplier, on_delete=models.PROTECT, null=True, blank=True)
+    slip_no   = models.CharField(max_length=80, blank=True)
+    notes     = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name        = "Asset Fuel Log"
+        verbose_name_plural = "Asset Fuel Logs"
+        indexes             = [models.Index(fields=["asset", "fuel_date"])]
+
+    def __str__(self):
+        return f"Fuel: {self.asset.asset_code} on {self.fuel_date} | {self.quantity} {self.unit}"
 
 class AssetWorkLog(models.Model):
-    asset            = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="work_logs")
-    work_date        = models.DateField()
+    asset               = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="work_logs")
+    asset_meter_reading = models.ForeignKey(AssetMeterReading,on_delete=models.CASCADE,related_name="work_logs",null=True)
+    asset_fuel_reading  = models.ForeignKey(AssetFuelLog,on_delete=models.CASCADE,related_name="work_logs",null=True)
+    work_date           = models.DateField()
 
-    start_time       = models.TimeField(null=True, blank=True)
-    end_time         = models.TimeField(null=True, blank=True)
-    start_meter      = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    end_meter        = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    run_hours        = models.DecimalField(
+    start_time          = models.TimeField(null=True, blank=True)
+    end_time            = models.TimeField(null=True, blank=True)
+    start_meter         = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    end_meter           = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    run_hours           = models.DecimalField(
         max_digits=8, decimal_places=2, default=0, validators=[MinValueValidator(0)]
     )
 
@@ -928,33 +950,6 @@ class AssetWorkLog(models.Model):
     def __str__(self):
         return f"WorkLog: {self.asset.asset_code} on {self.work_date} | {self.run_hours}h"
 
-
-class AssetFuelLog(models.Model):
-    asset     = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="fuel_logs")
-    # connect asset meter reading with nullable field
-    work_log  = models.ForeignKey(
-        AssetWorkLog, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="fuel_entries"
-    )
-
-    fuel_date     = models.DateField()
-    fuel_type     = models.CharField(max_length=50, choices=FuelTypes.choices, default=FuelTypes.DIESEL)
-    quantity      = models.DecimalField(max_digits=10, decimal_places=4, validators=[MinValueValidator(0)])
-    unit          = models.CharField(max_length=20, choices=FuelUnits.choices, default=FuelUnits.LITER)
-    rate_per_unit = models.DecimalField(max_digits=12, decimal_places=4, validators=[MinValueValidator(0)])
-    total_cost    = models.DecimalField(max_digits=14, decimal_places=4, validators=[MinValueValidator(0)])
-
-    supplier  = models.ForeignKey(Supplier, on_delete=models.PROTECT, null=True, blank=True)
-    slip_no   = models.CharField(max_length=80, blank=True)
-    notes     = models.TextField(blank=True)
-
-    class Meta:
-        verbose_name        = "Asset Fuel Log"
-        verbose_name_plural = "Asset Fuel Logs"
-        indexes             = [models.Index(fields=["asset", "fuel_date"])]
-
-    def __str__(self):
-        return f"Fuel: {self.asset.asset_code} on {self.fuel_date} | {self.quantity} {self.unit}"
 
 class AssetMaintenancePlan(models.Model):
     asset                   = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="maintenance_plans")

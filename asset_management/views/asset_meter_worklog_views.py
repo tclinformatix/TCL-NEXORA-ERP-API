@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 
-from ..utils.asset_meter_worklog_utils import AssetMeterReadingUtils, AssetWorkLogUtils
+from ..utils.asset_meter_log_utils import AssetMeterReadingUtils, AssetWorkLogUtils
 
 logger = logging.getLogger(__name__)
 

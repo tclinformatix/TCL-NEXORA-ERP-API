@@ -2,7 +2,7 @@ from rest_framework import serializers
 from .models import (
     AssetAssignment,
     AssetAccountingProfile,
-    AssetMeterReading,AssetWorkLog,AssetFuelLog,
+    AssetWorkLog,AssetFuelLog,
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart
 )
 
@@ -26,17 +26,6 @@ class AssetAccountingProfileSerializer(serializers.ModelSerializer):
             "loss_on_disposal_account", "is_active",
         ]
         read_only_fields = ["id"]
-
-class AssetMeterReadingSerializer(serializers.ModelSerializer):
-    asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
-
-    class Meta:
-        model = AssetMeterReading
-        fields = [
-            "id", "asset", "asset_code",
-            "meter_type", "reading_at", "reading_value", "source_note",
-        ]
-        read_only_fields = ["id", "reading_at"]
 
 
 class AssetWorkLogSerializer(serializers.ModelSerializer):
