@@ -303,7 +303,7 @@ class AssetAssignmentUtils:
             asset = instance.asset
             instance.status = AssetAssignmentStatus.REMOVED
             instance.assigned_to = timezone.now().date()
-            instance.save(update_fields=['status'])
+            instance.save(update_fields=['status','assigned_to'])
 
             if asset:
                 asset.status = AssetStatus.IDLE

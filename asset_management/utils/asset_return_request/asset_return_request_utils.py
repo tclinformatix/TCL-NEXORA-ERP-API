@@ -67,7 +67,8 @@ class AssetReturnRequestUtils:
     def _get_assignments(self,company_id):
         try:
             employee_id = self.request.user.employee_id
-            assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id)
+            assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id,
+                                                        status=AssetAssignmentStatus.ASSIGNED)
             return AssetAssignmentListSerializer(assignment,many=True).data
         except Exception:
             raise
