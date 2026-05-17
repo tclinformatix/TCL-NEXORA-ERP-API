@@ -3,15 +3,18 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.mixins import AuditLogMixin
-from ..models import Asset, AssetMeterReading
+from ..models import AssetMeterReading,MeterType,Asset
 from ..serializers.asset_meter_log_serializer import (
     AssetMeterReadingSerializer,
     AssetMeterReadingListSerializer,
     AssetMeterReadingCreateSerializer,
-    AssetMeterReadingUpdateSerializer,
+    AssetMeterReadingUpdateSerializer
 )
+from ..serializers.asset_serializer import (AssetListSerializer) 
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.db.models import Q
+from system_manager.utils.pagination_utils import Pagination
 
 logger = logging.getLogger(__name__)
 
@@ -21,29 +24,57 @@ class AssetMeterLogUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-
-
-    def list_meter_readings(self, asset_pk):
+    
+    def utility_information(self):
         try:
-            company = ""
-            asset = self._get_asset(asset_pk, company)
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            
+            information['meter_type'] = dict(MeterType.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
 
-            qs = self._get_queryset(asset)
+        except Exception:
+            raise
 
-            meter_type = self.request.query_params.get("meter_type")
-            date_from  = self.request.query_params.get("date_from")
-            date_to    = self.request.query_params.get("date_to")
+    def _get_asset(self,company_id):
+        try:
+            asset = Asset.objects.filter(company__id=company_id).order_by('-created_at')
+            return AssetListSerializer(asset,many=True).data
+        except Exception:
+            raise
 
+    def list_meter_readings(self):
+        try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            asset_id = self.request.query_params.get('asset_id')
+            meter_type = self.request.query_params.get('meter_type')
+            date_from  = self.request.query_params.get('date_from')
+            date_to    = self.request.query_params.get('date_to')
+            search = self.request.query_params.get('search')
+
+            qs = AssetMeterReading.objects.filter(asset__company__id=company_id).order_by('-created_at')
+
+            if asset_id:
+                qs = qs.filter(asset__pk=asset_id)
             if meter_type:
                 qs = qs.filter(meter_type=meter_type)
             if date_from:
                 qs = qs.filter(reading_at__date__gte=date_from)
             if date_to:
                 qs = qs.filter(reading_at__date__lte=date_to)
+            if search:
+                qs = qs.filter(
+                    Q(asset__name__icontains=search)|
+                    Q(meter_type__icontains=search))
+
 
             return AssetMeterReadingListSerializer(qs, many=True).data
         except Exception:

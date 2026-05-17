@@ -891,6 +891,9 @@ class AssetMeterReading(models.Model):
     reading_value = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
     source_note   = models.CharField(max_length=200, blank=True)
 
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+
     class Meta:
         verbose_name        = "Asset Meter Reading"
         verbose_name_plural = "Asset Meter Readings"
