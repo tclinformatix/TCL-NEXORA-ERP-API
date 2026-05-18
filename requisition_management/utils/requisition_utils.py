@@ -26,6 +26,8 @@ from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
+from project_management.models import Project
+from snapshot.serializers import EmployeeModelSnapshotListSerializer
 
 NOTIFICATION_LINK_DICT = {
     'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
@@ -52,10 +54,38 @@ class RequisitionUtils:
     def utility_informations(self):
         try:
             informations={}
+            company_id = self.request.query_params.get('company_id')
+
+            informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
+            informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
             informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                informations['projects'] = self._get_projects(company_id)
+                informations['employees'] = self._get_employees(company_id)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            data = []
+            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            for project in projects:
+                data.append({
+                    'project_code':project.project_code,
+                    'project_name':project.project_name
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_employees(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).order_by('-employee_id')
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
+        except Exception:
             raise
         
     def _get_user_company(self):
