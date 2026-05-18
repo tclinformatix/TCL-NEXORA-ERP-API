@@ -144,8 +144,8 @@ class AssetWorkLogUtils:
             page = paginator.paginate_queryset(qs, self.request)
             serializer = AssetWorkLogListSerializer(page, many=True)
             response = paginator.get_paginated_response(serializer.data)
-            response.data['grand_total_run_hours']    = grand_total['total_run_hours']
-            response.data['filtered_total_run_hours'] = filtered_total['filtered_run_hours']
+            response['grand_total_run_hours']    = grand_total['total_run_hours']
+            response['filtered_total_run_hours'] = filtered_total['filtered_run_hours']
             return response
 
         except Exception:

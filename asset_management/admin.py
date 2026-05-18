@@ -182,24 +182,56 @@ class AssetReturnRequestAdmin(admin.ModelAdmin):
 
 @admin.register(AssetMeterReading)
 class AssetMeterReadingAdmin(admin.ModelAdmin):
-    list_display = ("asset", "meter_type", "reading_value", "source_note", "reading_at")
+    list_display = ("id","asset", "meter_type", "reading_value", "source_note", "reading_at")
     list_filter = ("meter_type",)
     search_fields = ("asset__asset_code",)
-    readonly_fields = ("reading_at",)
+    readonly_fields = ("reading_at", "created_at", "updated_at")
+    fieldsets = (
+        (None, {"fields": ("asset", "meter_type", "reading_value", "source_note")}),
+        ("Timestamps", {"fields": ("reading_at", "created_at", "updated_at"), "classes": ("collapse",)}),
+    )
 
 
 @admin.register(AssetWorkLog)
 class AssetWorkLogAdmin(admin.ModelAdmin):
-    list_display = ("asset", "work_date", "run_hours", "operator", "project", "cost_center")
+    list_display = ("id","asset", "work_date", "run_hours", "operator", "project", "cost_center", "asset_meter_reading", "asset_fuel_reading")
     list_filter = ("project", "cost_center")
     search_fields = ("asset__asset_code",)
+    readonly_fields = ("created_at", "updated_at")
+    fieldsets = (
+        ("Work Log", {
+            "fields": ("asset", "work_date", "asset_meter_reading", "asset_fuel_reading"),
+        }),
+        ("Time & Meter", {
+            "fields": ("start_time", "end_time", "start_meter", "end_meter", "run_hours"),
+            "classes": ("collapse",),
+        }),
+        ("Assignment", {
+            "fields": ("project", "cost_center", "operator"),
+            "classes": ("collapse",),
+        }),
+        ("Details", {
+            "fields": ("work_description", "remarks"),
+            "classes": ("collapse",),
+        }),
+        ("Timestamps", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
+    )
 
 
 @admin.register(AssetFuelLog)
 class AssetFuelLogAdmin(admin.ModelAdmin):
-    list_display = ("asset", "fuel_date", "fuel_type", "quantity", "unit", "total_cost", "supplier")
+    list_display = ("id","asset", "fuel_date", "fuel_type", "quantity", "unit", "rate_per_unit", "total_cost", "supplier")
     list_filter = ("fuel_type", "unit")
     search_fields = ("asset__asset_code", "slip_no")
+    readonly_fields = ("created_at", "updated_at")
+    fieldsets = (
+        (None, {"fields": ("asset", "fuel_date", "fuel_type", "quantity", "unit", "rate_per_unit", "total_cost")}),
+        ("Details", {
+            "fields": ("supplier", "slip_no", "notes"),
+            "classes": ("collapse",),
+        }),
+        ("Timestamps", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
+    )
 
 
 @admin.register(AssetMaintenancePlan)

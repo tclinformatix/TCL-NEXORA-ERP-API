@@ -5,6 +5,7 @@ from ..models import AssetFuelLog
 class AssetFuelLogDetailSerializer(serializers.ModelSerializer):
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
     supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetFuelLog
@@ -19,13 +20,18 @@ class AssetFuelLogDetailSerializer(serializers.ModelSerializer):
             "supplier", "supplier_name",
             "slip_no",
             "notes",
+            "can_delete"
         ]
         read_only_fields = ["id"]
+
+    def get_can_delete(self,obj):
+        return obj.can_delete()[0]
 
 
 class AssetFuelLogListSerializer(serializers.ModelSerializer):
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
     supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetFuelLog
@@ -39,8 +45,11 @@ class AssetFuelLogListSerializer(serializers.ModelSerializer):
             "total_cost",
             "supplier", "supplier_name",
             "slip_no",
+            "can_delete"
         ]
 
+    def get_can_delete(self,obj):
+        return obj.can_delete()[0]
 
 class AssetFuelLogCreateSerializer(serializers.ModelSerializer):
     class Meta:
