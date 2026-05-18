@@ -10,8 +10,9 @@ from django.db import transaction
 NOTIFICATION_APPROVAL_LINK_DICT = {
     'Voucher':              'accounting/voucher-details/{id}/',
     'BOQ Budget Version':   'project-management/budget-management/budget-items/{id}?company_id={company_id}',
-    'Asset Request':        'asset-management/asset-request/{id}/',
-    'Asset Return Request': 'asset-management/asset-return-request/{id}/',
+    'Asset Request':        'asset-management/all-asset-requests/{id}?company={company_id}',
+    'Asset Return Request': 'asset-management/all-asset-return-requests/{id}?company={company_id}',
+    'Requisition':          'requisition-management/requisitions/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):

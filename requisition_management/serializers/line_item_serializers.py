@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from django.db.models import Max
 from requisition_management.models import RequisitionLineItem, Requisition
 from decimal import Decimal
 
@@ -189,15 +190,26 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
         """Cross-field validation"""
         requisition = attrs.get('requisition')
         project_work = attrs.get('project_work')
-        
+
         # Validate project_work belongs to same project as requisition
         if project_work and requisition:
             if project_work.project != requisition.project:
                 raise serializers.ValidationError({
                     'project_work': 'Project work must belong to the same project as the requisition.'
                 })
-        
+
         return attrs
+
+    def create(self, validated_data):
+        requisition = validated_data['requisition']
+        last_line_no = (
+            RequisitionLineItem.objects
+            .filter(requisition=requisition)
+            .aggregate(max_line=Max('line_no'))
+            ['max_line']
+        ) or 0
+        validated_data['line_no'] = last_line_no + 1
+        return super().create(validated_data)
 
 
 class LineItemUpdateSerializer(serializers.ModelSerializer):

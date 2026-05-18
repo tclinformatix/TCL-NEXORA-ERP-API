@@ -9,6 +9,7 @@ from project_management.models import Project
 from cost_center.models import CostCenter
 from accounting.models import Account, JournalEntry
 from supplier_management.models import Supplier
+from system_manager.utils.model_utils import ModelSettings
 
 class AssetCategoryType(models.TextChoices):
     HEAVY_EQUIPMENT       = "HEAVY_EQUIPMENT",       "Heavy Equipment"
@@ -149,6 +150,12 @@ class AssetField(models.TextChoices):
     INSURANCE_EXPIRY    = "insurance_expiry",    "Insurance Expiry Date"
     INSURED_VALUE       = "insured_value",       "Insured / Sum Assured Value"
 
+    # ── Logs ────────────────────────────────────────────────────────
+    REQUIRES_FUEL_LOG   = "requires_fuel_log",   "Requires Fuel Log"
+    REQUIRES_METER_LOG  = "requires_meter_log",  "Requires Meter Log"
+    REQUIRES_WORK_LOG   = "requires_work_log",   "Requires Work Log"
+
+
 class AssetRequestStatus(models.TextChoices):
     DRAFT                 = 'DRAFT',                 'Draft'
     SUBMITTED             = 'SUBMITTED',             'Submitted'
@@ -202,14 +209,14 @@ class AssetCategory(models.Model):
             "Default estimated useful life in months."
         )
     )
-    default_residual_percent = models.DecimalField(max_digits=5,decimal_places=2,default=0,validators=[MinValueValidator(0),],
+    default_residual_percent = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),],
         help_text=(
             "Estimated residual/salvage value as percentage "
             "of acquisition cost. Example: 10.00 means 10%."
         )
     )
 
-    default_depreciation_rate = models.DecimalField(max_digits=7,decimal_places=4,null=True,blank=True,validators=[MinValueValidator(0),],
+    default_depreciation_rate = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,null=True,blank=True,validators=[MinValueValidator(0),],
         help_text=(
             "Annual depreciation rate percentage. "
             "Required for reducing balance and fixed percentage methods."
@@ -514,7 +521,7 @@ class Asset(models.Model):
     # ── Location / Land / Building ───────────────────────────────────────
     address         = models.TextField(blank=True)
     land_area       = models.DecimalField(
-        max_digits=14, decimal_places=4, null=True, blank=True,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
         help_text="Area of land or built-up floor area"
     )
     land_area_unit  = models.CharField(
@@ -542,7 +549,7 @@ class Asset(models.Model):
 
     # ── Machinery / Plant / Generator ────────────────────────────────────
     capacity      = models.DecimalField(
-        max_digits=12, decimal_places=3, null=True, blank=True,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
         help_text="Rated output capacity, e.g. 500 KW, 20 Tons, 3000 m³/hr"
     )
     capacity_unit = models.CharField(
@@ -553,7 +560,7 @@ class Asset(models.Model):
     # ── Financial ────────────────────────────────────────────────────────
     purchase_date     = models.DateField(null=True, blank=True)
     purchase_cost     = models.DecimalField(
-        max_digits=14, decimal_places=2, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         validators=[MinValueValidator(0)]
     )
     warranty_end_date = models.DateField(null=True, blank=True)
@@ -562,9 +569,14 @@ class Asset(models.Model):
     insurance_policy_no = models.CharField(max_length=120, blank=True)
     insurance_expiry    = models.DateField(null=True, blank=True)
     insured_value       = models.DecimalField(
-        max_digits=14, decimal_places=2, null=True, blank=True,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
         help_text="Sum insured / assured value on the policy"
     )
+
+    # ── Log ───────────────────────────────────────────────────────
+    requires_fuel_log = models.BooleanField(default=False)
+    requires_meter_log = models.BooleanField(default=False)
+    requires_work_log = models.BooleanField(default=False)
 
     # ── Assignment ───────────────────────────────────────────────────────
     current_location = models.ForeignKey(
@@ -744,6 +756,9 @@ class Asset(models.Model):
             AssetField.INSURANCE_POLICY_NO:      self.insurance_policy_no,
             AssetField.INSURANCE_EXPIRY:         self.insurance_expiry,
             AssetField.INSURED_VALUE:            self.insured_value,
+            AssetField.REQUIRES_FUEL_LOG:        self.requires_fuel_log,
+            AssetField.REQUIRES_METER_LOG:       self.requires_meter_log,
+            AssetField.REQUIRES_WORK_LOG:        self.requires_work_log
         }
 
         errors = {}
@@ -874,8 +889,11 @@ class AssetMeterReading(models.Model):
     asset         = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="meter_readings")
     meter_type    = models.CharField(max_length=20, choices=MeterType.choices, default=MeterType.HOUR_METER)
     reading_at    = models.DateTimeField(auto_now_add=True)
-    reading_value = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
+    reading_value = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, validators=[MinValueValidator(0)])
     source_note   = models.CharField(max_length=200, blank=True)
+
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
 
     class Meta:
         verbose_name        = "Asset Meter Reading"
@@ -885,17 +903,39 @@ class AssetMeterReading(models.Model):
     def __str__(self):
         return f"{self.asset.asset_code} | {self.meter_type} | {self.reading_value}"
 
+class AssetFuelLog(models.Model):
+    asset     = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="fuel_logs")
+    fuel_date     = models.DateField()
+    fuel_type     = models.CharField(max_length=50, choices=FuelTypes.choices, default=FuelTypes.DIESEL)
+    quantity      = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, validators=[MinValueValidator(0)])
+    unit          = models.CharField(max_length=20, choices=FuelUnits.choices, default=FuelUnits.LITER)
+    rate_per_unit = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, validators=[MinValueValidator(0)])
+    total_cost    = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, validators=[MinValueValidator(0)])
+
+    supplier  = models.ForeignKey(Supplier, on_delete=models.PROTECT, null=True, blank=True)
+    slip_no   = models.CharField(max_length=80, blank=True)
+    notes     = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name        = "Asset Fuel Log"
+        verbose_name_plural = "Asset Fuel Logs"
+        indexes             = [models.Index(fields=["asset", "fuel_date"])]
+
+    def __str__(self):
+        return f"Fuel: {self.asset.asset_code} on {self.fuel_date} | {self.quantity} {self.unit}"
 
 class AssetWorkLog(models.Model):
-    asset            = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="work_logs")
-    work_date        = models.DateField()
+    asset               = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="work_logs")
+    asset_meter_reading = models.ForeignKey(AssetMeterReading,on_delete=models.CASCADE,related_name="work_logs",null=True)
+    asset_fuel_reading  = models.ForeignKey(AssetFuelLog,on_delete=models.CASCADE,related_name="work_logs",null=True)
+    work_date           = models.DateField()
 
-    start_time       = models.TimeField(null=True, blank=True)
-    end_time         = models.TimeField(null=True, blank=True)
-    start_meter      = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    end_meter        = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    run_hours        = models.DecimalField(
-        max_digits=8, decimal_places=2, default=0, validators=[MinValueValidator(0)]
+    start_time          = models.TimeField(null=True, blank=True)
+    end_time            = models.TimeField(null=True, blank=True)
+    start_meter         = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
+    end_meter           = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
+    run_hours           = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0, validators=[MinValueValidator(0)]
     )
 
     project     = models.ForeignKey(Project,              on_delete=models.PROTECT, null=True, blank=True)
@@ -915,39 +955,13 @@ class AssetWorkLog(models.Model):
         return f"WorkLog: {self.asset.asset_code} on {self.work_date} | {self.run_hours}h"
 
 
-class AssetFuelLog(models.Model):
-    asset     = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="fuel_logs")
-    work_log  = models.ForeignKey(
-        AssetWorkLog, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="fuel_entries"
-    )
-
-    fuel_date     = models.DateField()
-    fuel_type     = models.CharField(max_length=50, choices=FuelTypes.choices, default=FuelTypes.DIESEL)
-    quantity      = models.DecimalField(max_digits=10, decimal_places=4, validators=[MinValueValidator(0)])
-    unit          = models.CharField(max_length=20, choices=FuelUnits.choices, default=FuelUnits.LITER)
-    rate_per_unit = models.DecimalField(max_digits=12, decimal_places=4, validators=[MinValueValidator(0)])
-    total_cost    = models.DecimalField(max_digits=14, decimal_places=4, validators=[MinValueValidator(0)])
-
-    supplier  = models.ForeignKey(Supplier, on_delete=models.PROTECT, null=True, blank=True)
-    slip_no   = models.CharField(max_length=80, blank=True)
-    notes     = models.TextField(blank=True)
-
-    class Meta:
-        verbose_name        = "Asset Fuel Log"
-        verbose_name_plural = "Asset Fuel Logs"
-        indexes             = [models.Index(fields=["asset", "fuel_date"])]
-
-    def __str__(self):
-        return f"Fuel: {self.asset.asset_code} on {self.fuel_date} | {self.quantity} {self.unit}"
-
 class AssetMaintenancePlan(models.Model):
     asset                   = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="maintenance_plans")
     name                    = models.CharField(max_length=150)
     interval_days           = models.PositiveIntegerField(null=True, blank=True)
-    interval_hours          = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    interval_hours          = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
     last_service_date       = models.DateField(null=True, blank=True)
-    last_service_hour_meter = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    last_service_hour_meter = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
     active                  = models.BooleanField(default=True)
 
     class Meta:
@@ -991,7 +1005,7 @@ class AssetWorkOrder(models.Model):
     completed_at   = models.DateTimeField(null=True, blank=True)
 
     downtime_hours = models.DecimalField(
-        max_digits=8, decimal_places=2, default=0, validators=[MinValueValidator(0)]
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0, validators=[MinValueValidator(0)]
     )
 
     assigned_to = models.ForeignKey(
@@ -1000,10 +1014,10 @@ class AssetWorkOrder(models.Model):
     )
     vendor_name = models.CharField(max_length=150, blank=True)
 
-    labor_cost    = models.DecimalField(max_digits=14, decimal_places=2, default=0)
-    parts_cost    = models.DecimalField(max_digits=14, decimal_places=2, default=0)
-    external_cost = models.DecimalField(max_digits=14, decimal_places=2, default=0)
-    total_cost    = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    labor_cost    = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+    parts_cost    = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+    external_cost = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+    total_cost    = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
     project     = models.ForeignKey(Project,    on_delete=models.PROTECT, null=True, blank=True)
     cost_center = models.ForeignKey(CostCenter, on_delete=models.PROTECT, null=True, blank=True)
@@ -1048,9 +1062,9 @@ class AssetWorkOrderPart(models.Model):
     work_order  = models.ForeignKey(AssetWorkOrder, on_delete=models.CASCADE, related_name="parts")
     part_name   = models.CharField(max_length=150)
     part_number = models.CharField(max_length=100, blank=True)
-    quantity    = models.DecimalField(max_digits=10, decimal_places=3, validators=[MinValueValidator(0)])
-    unit_cost   = models.DecimalField(max_digits=12, decimal_places=4, validators=[MinValueValidator(0)])
-    total_cost  = models.DecimalField(max_digits=14, decimal_places=4, validators=[MinValueValidator(0)])
+    quantity    = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, validators=[MinValueValidator(0)])
+    unit_cost   = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, validators=[MinValueValidator(0)])
+    total_cost  = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, validators=[MinValueValidator(0)])
     supplier    = models.ForeignKey(Supplier, on_delete=models.PROTECT, null=True, blank=True)
     notes       = models.TextField(blank=True)
 

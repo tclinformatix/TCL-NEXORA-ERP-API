@@ -2,6 +2,7 @@ from django.db import models
 from django.core.exceptions import ValidationError
 from snapshot.models import *
 import uuid
+from system_manager.utils.model_utils import ModelSettings
 
 class ProjectType(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
@@ -32,7 +33,7 @@ class Project(models.Model):
     )
     short_name = models.CharField(null=True, blank=True, max_length=50)
     
-    project_value = models.DecimalField(null=True, blank=True, max_digits=20, decimal_places=4)
+    project_value = models.DecimalField(null=True, blank=True, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES)
     
     created_at = models.DateTimeField(auto_now_add=True,null=True,blank=True)
     updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)

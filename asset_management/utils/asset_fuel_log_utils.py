@@ -1,242 +1,301 @@
 import logging
-from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.db.models import Sum
+from django.db import transaction, DatabaseError
 
 from audit.mixins import AuditLogMixin
-from ..models import Asset, AssetFuelLog, AssetWorkLog
-from ..serializer import AssetFuelLogSerializer, AssetFuelLogListSerializer
-
-from snapshot.models import CompanyModelSnapShot
+from ..models import AssetFuelLog, FuelTypes, FuelUnits, Asset
+from ..serializers.asset_fuel_log_serializer import (
+    AssetFuelLogDetailSerializer,
+    AssetFuelLogListSerializer,
+    AssetFuelLogCreateSerializer,
+    AssetFuelLogUpdateSerializer,
+)
+from ..serializers.asset_serializer import AssetListSerializer
+from supplier_management.models import Supplier
+from supplier_management.serializers.supplier_serializers import SupplierListSerializer
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.db.models import Q,Sum
+from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.system_manager_utils import SystemManager
+from audit.models import CRUDLog
+from django.utils.timezone import localtime
+from audit.utils import _format_field_name, _format_change_display
 
 logger = logging.getLogger(__name__)
 
-class AssetFuelLogUtils:
-    """
-    Business logic for fuel logs.
 
-    Rules enforced:
-    - quantity and rate_per_unit must be > 0
-    - total_cost is always auto-calculated (quantity × rate_per_unit) — never accepted from payload
-    - If work_log is provided, it must belong to the same asset
-    - A fuel log cannot be deleted once it has a GL link (accounting entry posted)
-    """
+class AssetFuelLogUtils:
+
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-    
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-        
-    def _get_user_company(self) -> CompanyModelSnapShot:
-        """Get the user's company from request"""
+
+    def utility_information(self):
         try:
-            company = self.user_access_service_utils.get_user_company[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+
+            information['fuel_type'] = dict(FuelTypes.choices)
+            information['fuel_unit'] = dict(FuelUnits.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+            if company_id:
+                information['assets'] = self._get_asset(company_id)
+                information['suppliers'] = self._get_suppliers(company_id)
+            return information
+
         except Exception:
             raise
-    
-    def _get_asset(pk, company) -> Asset:
+
+    def _get_asset(self, company_id):
         try:
-            return Asset.objects.select_related("category").get(pk=pk, company=company)
-        except Asset.DoesNotExist:
-            raise ValidationError(f"Asset with id {pk} not found.")
+            asset = Asset.objects.filter(company__id=company_id).order_by('-created_at')
+            return AssetListSerializer(asset, many=True).data
+        except Exception:
+            raise
 
-
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
-
-    def _validate_work_log(self, work_log_id, asset):
-        """Ensures the referenced work log belongs to the same asset."""
+    def _get_suppliers(self, company_id):
         try:
-            work_log = AssetWorkLog.objects.get(pk=work_log_id)
-        except AssetWorkLog.DoesNotExist:
-            raise ValidationError(f"Work log with id {work_log_id} not found.")
-        if work_log.asset_id != asset.id:
-            raise ValidationError(
-                f"Work log {work_log_id} does not belong to asset '{asset.asset_code}'."
+            suppliers = Supplier.objects.filter(company__id=company_id).order_by('name')
+            return SupplierListSerializer(suppliers, many=True).data
+        except Exception:
+            raise
+
+    def list_fuel_logs(self):
+        try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+
+            asset_id   = self.request.query_params.get('asset_id')
+            fuel_type  = self.request.query_params.get('fuel_type')
+            date_from  = self.request.query_params.get('date_from')
+            date_to    = self.request.query_params.get('date_to')
+            search     = self.request.query_params.get('search')
+
+            qs = AssetFuelLog.objects.filter(asset__company__id=company_id).order_by('-fuel_date')
+
+            grand_cost = qs.aggregate(
+                total_cost=Sum('total_cost')
             )
-        return work_log
-    
-    def _parse_decimal(self, value, field_name):
+
+            if asset_id:
+                qs = qs.filter(asset__pk=asset_id)
+            if fuel_type:
+                qs = qs.filter(fuel_type=fuel_type)
+            if date_from:
+                qs = qs.filter(fuel_date__gte=date_from)
+            if date_to:
+                qs = qs.filter(fuel_date__lte=date_to)
+            if search:
+                qs = qs.filter(
+                    Q(asset__name__icontains=search) |
+                    Q(fuel_type__icontains=search) |
+                    Q(slip_no__icontains=search)
+                )
+
+            filtered_cost = qs.aggregate(filtered_total=Sum('total_cost'))
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(qs, self.request)
+            serializer = AssetFuelLogListSerializer(page, many=True)
+            response = paginator.get_paginated_response(serializer.data)
+            response.data['grand_total_cost'] = grand_cost['total_cost']
+            response.data['filtered_total_cost'] = filtered_cost['filtered_total']
+            return response
+
+        except Exception:
+            raise
+
+    def get_fuel_log(self, pk):
         try:
-            result = Decimal(str(value))
-        except (InvalidOperation, TypeError):
-            raise ValidationError(f"{field_name} must be a valid number.")
-        if result <= 0:
-            raise ValidationError(f"{field_name} must be greater than 0.")
-        return result
-
-    def _get_queryset(self, asset):
-        return (
-            AssetFuelLog.objects
-            .filter(asset=asset)
-            .select_related("work_log", "supplier")
-            .order_by("-fuel_date")
-        )
-    
-    # ------------------------------------------------------------------
-    # Public methods
-    # ------------------------------------------------------------------
-
-    def list_fuel_logs(self, asset_pk):
-        company = self._get_user_company(self.request)
-        asset = self._get_asset(asset_pk, company)
-
-        qs = self._get_queryset(asset)
-
-        # Optional filters
-        date_from = self.request.query_params.get("date_from")
-        date_to   = self.request.query_params.get("date_to")
-        fuel_type = self.request.query_params.get("fuel_type")
-
-        if date_from:
-            qs = qs.filter(fuel_date__gte=date_from)
-        if date_to:
-            qs = qs.filter(fuel_date__lte=date_to)
-        if fuel_type:
-            qs = qs.filter(fuel_type=fuel_type)
-
-        return AssetFuelLogListSerializer(qs, many=True).data
-    
-    def get_fuel_log(self, asset_pk, log_pk):
-        company = self._get_user_company(self.request)
-        asset = self._get_asset(asset_pk, company)
-        try:
-            instance = AssetFuelLog.objects.get(pk=log_pk, asset=asset)
+            instance = SystemManager.validate_user_access(
+                AssetFuelLog, pk, self.user_companies,
+                {"asset__company__in": self.user_companies}
+            )
         except AssetFuelLog.DoesNotExist:
-            raise ValidationError(f"Fuel log with id {log_pk} not found for this asset.")
-        return AssetFuelLogSerializer(instance).data
-    
-    def create_fuel_log(self, asset_pk):
-        with transaction.atomic():
-            company = self._get_user_company(self.request)
-            asset = self._get_asset(asset_pk, company)
+            raise ValidationError(f"Asset Fuel Log with id {pk} not found.")
+        return AssetFuelLogDetailSerializer(instance).data
 
+    @transaction.atomic
+    def create_fuel_log(self):
+        try:
             data = self.request.data.copy()
 
-            # Validate and parse required numeric fields
-            quantity       = self._parse_decimal(data.get("quantity"),       "quantity")
-            rate_per_unit  = self._parse_decimal(data.get("rate_per_unit"),  "rate_per_unit")
-
-            # Always calculate total_cost — never trust the payload
-            total_cost = quantity * rate_per_unit
-
-            # Validate work_log linkage if provided
-            work_log_id = data.get("work_log")
-            if work_log_id:
-                self._validate_work_log(work_log_id, asset)
-
-            # Validate fuel_date is present
-            if not data.get("fuel_date"):
-                raise ValidationError("fuel_date is required.")
-
-            payload = {
-                **data,
-                "asset":      asset.id,
-                "quantity":   str(quantity),
-                "rate_per_unit": str(rate_per_unit),
-                "total_cost": str(total_cost),
-            }
-
-            serializer = AssetFuelLogSerializer(data=payload)
+            serializer = AssetFuelLogCreateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            SystemManager._check_user_company_permission(self.user_companies, instance.asset.company.pk)
 
             self.audit_logger.log_action(
                 request=self.request, action="CREATE", instance=instance
             )
             logger.info(
-                f"Fuel log created for asset {asset.asset_code} on {instance.fuel_date} "
-                f"| qty={quantity} | total_cost={total_cost}"
+                f"Fuel log created for asset {data['asset']}"
+                f" | type={instance.fuel_type} | qty={instance.quantity} {instance.unit}"
+                f" | total_cost={instance.total_cost}"
             )
-            return AssetFuelLogSerializer(instance).data
-    
-    def delete_fuel_log(self, asset_pk, log_pk):
-        with transaction.atomic():
-            company = self._get_user_company(self.request)
-            asset = self._get_asset(asset_pk, company)
+            return AssetFuelLogDetailSerializer(instance).data
 
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def update_fuel_log(self, pk):
+        try:
             try:
-                instance = AssetFuelLog.objects.get(pk=log_pk, asset=asset)
+                instance = AssetFuelLog.objects.get(pk=pk)
             except AssetFuelLog.DoesNotExist:
-                raise ValidationError(f"Fuel log with id {log_pk} not found for this asset.")
+                raise ValidationError(f"Asset Fuel Log with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies, instance.asset.company.id)
 
-            # Block deletion if an accounting entry has already been posted for this fuel log
-            from django.contrib.contenttypes.models import ContentType
-            from ..models import AssetGLLink
-            ct = ContentType.objects.get_for_model(AssetFuelLog)
-            if AssetGLLink.objects.filter(
-                event_content_type=ct, event_ref_id=str(instance.pk)
-            ).exists():
-                raise ValidationError(
-                    "Cannot delete this fuel log — an accounting entry has already been posted. "
-                    "Reverse the journal entry first."
-                )
+            old_data = AssetFuelLogDetailSerializer(instance).data
 
-            instance_data = AssetFuelLogSerializer(instance).data
+            serializer = AssetFuelLogUpdateSerializer(
+                instance, data=self.request.data, partial=True
+            )
+            serializer.is_valid(raise_exception=True)
+            updated = serializer.save()
+
+            changes = self.audit_logger._get_changes(
+                old_data=old_data,
+                new_data=AssetFuelLogDetailSerializer(updated).data,
+            )
+            self.audit_logger.log_action(
+                request=self.request, action="UPDATE", instance=updated, changes=changes
+            )
+            logger.info(f"Fuel log {pk} updated for asset {instance.asset.asset_code}.")
+            return AssetFuelLogDetailSerializer(updated).data
+
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def delete_fuel_log(self, pk):
+        try:
+            try:
+                instance = AssetFuelLog.objects.get(pk=pk)
+            except AssetFuelLog.DoesNotExist:
+                raise ValidationError(f"Asset Fuel Log with id {pk} not found.")
+            SystemManager._check_user_company_permission(self.user_companies, instance.asset.company.id)
+
+            instance_data = AssetFuelLogDetailSerializer(instance).data
             self.audit_logger.log_action(
                 request=self.request, action="DELETE",
-                instance=instance, changes=instance_data
+                instance=instance, changes=instance_data,
             )
+            logger.info(f"Fuel log {pk} deleted for asset {instance.asset.asset_code}.")
             instance.delete()
-            logger.info(f"Fuel log {log_pk} deleted for asset {asset.asset_code}.")
-    
-    # ------------------------------------------------------------------
-    # Summary / reporting helpers (used by report endpoints later)
-    # ------------------------------------------------------------------
 
-    def fuel_summary(self, asset_pk):
-        """
-        Returns total fuel cost, total quantity, and fuel-per-run-hour
-        for the asset within an optional date range.
-        """
-        company = self._get_user_company(self.request)
-        asset = self._get_asset(asset_pk, company)
+        except Exception:
+            raise
 
-        qs = self._get_queryset(asset)
-        date_from = self.request.query_params.get("date_from")
-        date_to   = self.request.query_params.get("date_to")
-        if date_from:
-            qs = qs.filter(fuel_date__gte=date_from)
-        if date_to:
-            qs = qs.filter(fuel_date__lte=date_to)
+    def get_fuel_log_history(self, pk):
+        try:
+            fuel_log = SystemManager.validate_user_access(
+                AssetFuelLog, pk, self.user_companies,
+                {"asset__company__in": self.user_companies}
+            )
+            history_queryset = CRUDLog.objects.for_object(fuel_log).order_by('-timestamp')
 
-        totals = qs.aggregate(
-            total_quantity=Sum("quantity"),
-            total_cost=Sum("total_cost"),
-        )
+            if not history_queryset.exists():
+                return {
+                    "fuel_log_id": str(fuel_log.pk),
+                    "total_changes": 0,
+                    "message": "No history available for this asset fuel log",
+                    "history": []
+                }
 
-        # Fuel per run hour: sum run_hours from linked work logs
-        work_log_ids = qs.exclude(work_log=None).values_list("work_log_id", flat=True)
-        total_run_hours = (
-            AssetWorkLog.objects
-            .filter(id__in=work_log_ids)
-            .aggregate(total=Sum("run_hours"))["total"]
-            or Decimal("0")
-        )
+            formatted_history = []
 
-        total_quantity = totals["total_quantity"] or Decimal("0")
-        total_cost     = totals["total_cost"]     or Decimal("0")
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
 
-        fuel_per_hour = (
-            round(total_quantity / total_run_hours, 4)
-            if total_run_hours > 0 else None
-        )
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get('old', 'N/A')
+                        new_value = change_data.get('new', 'N/A')
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
 
-        return {
-            "total_quantity":  total_quantity,
-            "total_cost":      total_cost,
-            "total_run_hours": total_run_hours,
-            "fuel_per_hour":   fuel_per_hour,
-        }
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
 
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Asset Fuel Log created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Asset Fuel Log deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+
+            response_data = {
+                "fuel_log_pk": fuel_log.pk,
+                "asset_name": fuel_log.asset.name,
+                "fuel_date": fuel_log.fuel_date,
+                "fuel_type": fuel_log.fuel_type,
+                "quantity": fuel_log.quantity,
+                "unit": fuel_log.unit,
+                "rate_per_unit": fuel_log.rate_per_unit,
+                "total_cost": fuel_log.total_cost,
+                "slip_no": fuel_log.slip_no,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history,
+            }
+
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+
+            logger.info(f"Retrieved {len(formatted_history)} history records for Asset Fuel Log {pk}")
+            return response_data
+
+        except AssetFuelLog.DoesNotExist:
+            logger.warning(f"Asset Fuel Log with ID {pk} does not exist.")
+            raise ValidationError(f"Asset Fuel Log with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Asset Fuel Log history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Asset Fuel Log history: {str(e)}", exc_info=True)
+            raise

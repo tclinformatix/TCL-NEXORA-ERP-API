@@ -9,6 +9,7 @@ from cost_center.models import CostCenter
 from accounting.subsidiary_ledger_management.models import SubLedgerStrictness,SubsidiaryEntity,AccountSubLedgerPolicy
 from snapshot.models import CompanyModelSnapShot,LocationModelSnapshot
 import uuid,re
+from system_manager.utils.model_utils import ModelSettings
 # Create your models here.
 
 class Currency(models.Model):
@@ -33,7 +34,7 @@ class FxRate(models.Model):
     company=models.ForeignKey(CompanyModelSnapShot,on_delete=models.SET_NULL,related_name='fx_rates',null=True)
     from_currency=models.ForeignKey(Currency,on_delete=models.CASCADE,related_name='fx_rates_from')
     to_currency=models.ForeignKey(Currency,on_delete=models.CASCADE,related_name='fx_rates_to')
-    rate=models.DecimalField(max_digits=20,decimal_places=6)
+    rate=models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES)
     date=models.DateField(auto_now_add=True)
     
     class Meta:
@@ -1282,8 +1283,8 @@ class JournalLine(models.Model):
     description=models.TextField(null=True,blank=True)
     
     # Amounts in base currency (company currency) for the TB/GL
-    debit = models.DecimalField(max_digits=18, decimal_places=2, default=0)
-    credit = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    debit = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+    credit = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
     
     class Meta:
         verbose_name="Journal Line"

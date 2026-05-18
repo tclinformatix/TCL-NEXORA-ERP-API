@@ -3,7 +3,8 @@ from ..models import (
     Asset,
     AssetFieldRequirement,
     AssetCustodianHistory,
-    AssetStatusHistory
+    AssetStatusHistory,
+    AssetAssignment
 )
 from ..serializers.asset_custodian_history_serializer import AssetCustodianHistoryDetailsSerializer
 from ..serializers.asset_status_history_serializer import AssetStatusHistoryDetailsSerializer
@@ -37,6 +38,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     field_requirements = serializers.SerializerMethodField()
     asset_custodian_history = serializers.SerializerMethodField()
     asset_status_history = serializers.SerializerMethodField()
+    asset_assignment_history = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -79,6 +81,10 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             "current_location", "current_location_name",
             "project", "project_name",
             "custodian", "custodian_name",
+            
+            # ── Logs ───────────────────────────────────────────────
+            "requires_fuel_log","requires_meter_log",
+            "requires_work_log",
 
             # ── Meta ─────────────────────────────────────────────────────
             "field_requirements",
@@ -86,7 +92,8 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
 
             #__History_____________________________________________________
             "asset_custodian_history",
-            "asset_status_history"
+            "asset_status_history",
+            "asset_assignment_history"
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
 
@@ -108,6 +115,23 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             'depreciation_rate':obj.category.default_depreciation_rate,
             'convention':obj.category.default_convention
         }
+    
+    def get_asset_assignment_history(self,obj):
+        assignments = AssetAssignment.objects.filter(asset=obj).order_by('-created_at')
+        result = []
+        for assignment in assignments:
+            result.append({
+                'id':assignment.pk,
+                'assigned_from':assignment.assigned_from,
+                'assigned_to':assignment.assigned_to,
+                'status':assignment.get_status_display(),
+                'location':assignment.location.location_name if assignment.location else None,
+                'project':assignment.project.project_name if assignment.project else None,
+                'operator':assignment.operator.employee_full_name if assignment.operator else None,
+                'notes':assignment.notes,
+                'condition':assignment.condition
+            })
+        return result
     
 class AssetCreateSerializer(serializers.ModelSerializer):
     class Meta:
@@ -140,6 +164,10 @@ class AssetCreateSerializer(serializers.ModelSerializer):
 
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "project", "custodian",
+
+            # ── Logs ───────────────────────────────────────────────
+            "requires_fuel_log","requires_meter_log",
+            "requires_work_log"
         ]
 
     def validate_current_location(self,location):
@@ -172,16 +200,15 @@ class AssetCreateSerializer(serializers.ModelSerializer):
         return sub_category
 
     def validate(self, attrs):
-        category = attrs.get("category")
-        sub_category = attrs.get("sub_category")
+        requires_fuel_log = attrs.get("requires_fuel_log")
+        requires_meter_log = attrs.get("requires_meter_log")
+        requires_work_log = attrs.get("requires_work_log")
 
-        if not sub_category:
-            raise serializers.ValidationError("Sub Category is required")
-
-        if sub_category and sub_category.category_id != category.id:
+        if requires_work_log and not (requires_fuel_log and requires_meter_log):
             raise serializers.ValidationError(
-                {"Sub-category does not belong to the selected category."}
+                {"requires_work_log": "Work log requires both fuel log and meter log to be enabled."}
             )
+
         return attrs
 
     def create(self, validated_data):
@@ -229,6 +256,10 @@ class AssetUpdateSerializer(serializers.ModelSerializer):
 
             # ── Assignment ───────────────────────────────────────────────
             "current_location", "project", "custodian",
+
+            # ── Logs ───────────────────────────────────────────────
+            "requires_fuel_log","requires_meter_log",
+            "requires_work_log"
         ]
 
     def validate_current_location(self,location):
@@ -245,6 +276,19 @@ class AssetUpdateSerializer(serializers.ModelSerializer):
         if not custodian:
             raise serializers.ValidationError("Custodian is required")
         return custodian
+
+    def validate(self, attrs):
+        instance = self.instance
+        requires_fuel_log  = attrs.get("requires_fuel_log",  instance.requires_fuel_log)
+        requires_meter_log = attrs.get("requires_meter_log", instance.requires_meter_log)
+        requires_work_log  = attrs.get("requires_work_log",  instance.requires_work_log)
+
+        if requires_work_log and not (requires_fuel_log and requires_meter_log):
+            raise serializers.ValidationError(
+                {"requires_work_log": "Work log requires both fuel log and meter log to be enabled."}
+            )
+
+        return attrs
 
     def update(self, instance, validated_data):
 

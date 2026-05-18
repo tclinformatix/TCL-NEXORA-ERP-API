@@ -89,8 +89,9 @@ from .views.asset_category_viewset import AssetCategoryViewset
 from .views.asset_subcategory_viewset import AssetSubCategoryViewset
 from .views.asset_field_requirement_viewset import AssetFieldRequirementViewSet
 from .views.asset_viewset import AssetViewSet
-from .views.asset_meter_worklog_views import AssetMeterReadingViewSet,AssetWorkLogViewSet
-from .views.asset_fuel_log_viewset import AssetFuelLogViewSet
+# from .views.asset_meter_worklog_views import AssetMeterReadingViewSet,AssetWorkLogViewSet
+from .views.asset_meter_log_viewset import AssetMeterLogViewset
+from .views.asset_fuel_log_viewset import AssetFuelLogViewset
 from .views.asset_maintenance_plan_viewset import AssetMaintenancePlanViewSet
 from .views.asset_posting_viewset import AssetPostingViewSet
 from .utility_views.utility_views import AssetManagementUtilityViewset
@@ -139,6 +140,8 @@ root_router.register(r"asset-return-request",AssetReturnRequestViewset,basename=
 root_router.register(r"my-asset-return-request",MyAssetReturnRequestViewset,basename="my-asset-return=request")
 root_router.register(r"asset-sub-category-approval-level",AssetSubCategoryApprovalLevelViewset,basename="asset-sub-category-approval-level")
 root_router.register(r"asset-assignment",AssetAssignmentViewset,basename="asset-assignment")
+root_router.register(r"asset-meter-log",AssetMeterLogViewset,basename="asset_meter_log")
+root_router.register(r"asset-fuel-log",AssetFuelLogViewset,basename="asset_fuel_log")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # NESTED UNDER /asset/{asset_pk}/
@@ -146,23 +149,23 @@ root_router.register(r"asset-assignment",AssetAssignmentViewset,basename="asset-
 asset_router = nested_routers.NestedDefaultRouter(root_router, r"asset", lookup="asset")
 
 # Meter readings
-asset_router.register(
-    r"meter-reading",
-    AssetMeterReadingViewSet,
-    basename="asset-meter-reading",
-)
+# asset_router.register(
+#     r"meter-reading",
+#     AssetMeterReadingViewSet,
+#     basename="asset-meter-reading",
+# )
 # Worklog
-asset_router.register(
-    r"work-log", 
-    AssetWorkLogViewSet, 
-    basename="asset-work-log"
-)
+# asset_router.register(
+#     r"work-log", 
+#     AssetWorkLogViewSet, 
+#     basename="asset-work-log"
+# )
 
-asset_router.register(
-    r"fuel-log", 
-    AssetFuelLogViewSet, 
-    basename="asset-fuel-log"
-)
+# asset_router.register(
+#     r"fuel-log", 
+#     AssetFuelLogViewSet, 
+#     basename="asset-fuel-log"
+# )
 
 asset_router.register(
     r"maintenance-plan",

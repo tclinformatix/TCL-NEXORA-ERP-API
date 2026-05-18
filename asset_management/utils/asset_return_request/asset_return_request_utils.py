@@ -67,7 +67,8 @@ class AssetReturnRequestUtils:
     def _get_assignments(self,company_id):
         try:
             employee_id = self.request.user.employee_id
-            assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id)
+            assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id,
+                                                        status=AssetAssignmentStatus.ASSIGNED)
             return AssetAssignmentListSerializer(assignment,many=True).data
         except Exception:
             raise
@@ -151,6 +152,9 @@ class AssetReturnRequestUtils:
                 instance = SystemManager.validate_user_access(AssetReturnRequest,pk,self.user_companies,{"assignment__asset__company__in":self.user_companies})
             except AssetReturnRequest.DoesNotExist:
                 raise ValidationError(f"Asset Return Request with id {pk} not found.")
+            employee_id = self.request.user.username
+            if not instance.assignment.operator.employee_id == employee_id:
+                raise ValidationError("Permission Denied")
             return MyAssetReturnRequestDetailsSerializer(instance,context= {'request':self.request}).data
         except Exception:
             raise
@@ -307,7 +311,7 @@ class AssetReturnRequestUtils:
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': requester.employee_id,
             'company_id':  requester.company_reference_id,
-            'link':        f"asset-management/asset-return-request/{return_request.pk}/",
+            'link':        f"asset-management/my-asset-requests/{return_request.pk}?company={return_request.assignment.asset.company.pk}",
             'title':       title,
             'description': description,
         })

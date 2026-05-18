@@ -23,6 +23,7 @@ BOQ_BUDGET_VERSION   = "boqbudgetversion"
 JOURNAL_ENTRY        = 'journalentry'
 ASSET_REQUEST        = 'assetrequest'
 ASSET_RETURN_REQUEST = 'assetreturnrequest'
+REQUISITION          = 'requisition'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -59,13 +60,15 @@ class ERPSignatoryApprovalUtils:
             raise ValidationError("Employee not found for user.")
         return employee
     
-    def _prepare_context(self, engine, task_instance):
+    def _prepare_context(self, engine, task_instance,content_type: ContentType):
         """Prepare context with role-based approvers (project managers, etc.)"""
         context = {}
         # TODO: Ensure the managers are coming based on location of enabled in engine
         # Add project managers if enabled
         if engine.allow_project_manager_first_signatory:
-            pass
+            if content_type.model == REQUISITION:
+                from requisition_management.utils.requisition_utils import RequisitionUtils
+                context['project_managers'] = RequisitionUtils.fetch_project_managers(task_instance.pk)
         # Add more role-based approvers here as needed
         
         return context
@@ -351,7 +354,7 @@ class ERPSignatoryApprovalUtils:
                 raise ValidationError(f"{model_name} with id {task_object_id} not found.")
             
             # Prepare context
-            context = self._prepare_context(engine, task_instance)
+            context = self._prepare_context(engine, task_instance,content_type)
             
             # Create approvals
             approvals = ERPSignatoryApproval.create_approvals_for_task(
@@ -981,6 +984,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_RETURN_REQUEST:
             from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
             AssetReturnRequestUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == REQUISITION:
+            from requisition_management.utils.requisition_utils import RequisitionUtils
+            RequisitionUtils.post_approval_logic(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1003,6 +1009,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_RETURN_REQUEST:
             from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
             AssetReturnRequestUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == REQUISITION:
+            from requisition_management.utils.requisition_utils import RequisitionUtils
+            RequisitionUtils.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -1019,6 +1028,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == ASSET_RETURN_REQUEST:
             from asset_management.utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
             return AssetReturnRequestUtils.get_main_status(task_object_id)
+        elif task_content_type.model == REQUISITION:
+            from requisition_management.utils.requisition_utils import RequisitionUtils
+            return RequisitionUtils.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):

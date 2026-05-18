@@ -2,7 +2,7 @@ from rest_framework import serializers
 from .models import (
     AssetAssignment,
     AssetAccountingProfile,
-    AssetMeterReading,AssetWorkLog,AssetFuelLog,
+    AssetWorkLog,
     AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart
 )
 
@@ -26,17 +26,6 @@ class AssetAccountingProfileSerializer(serializers.ModelSerializer):
             "loss_on_disposal_account", "is_active",
         ]
         read_only_fields = ["id"]
-
-class AssetMeterReadingSerializer(serializers.ModelSerializer):
-    asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
-
-    class Meta:
-        model = AssetMeterReading
-        fields = [
-            "id", "asset", "asset_code",
-            "meter_type", "reading_at", "reading_value", "source_note",
-        ]
-        read_only_fields = ["id", "reading_at"]
 
 
 class AssetWorkLogSerializer(serializers.ModelSerializer):
@@ -68,34 +57,6 @@ class AssetWorkLogListSerializer(serializers.ModelSerializer):
             "project", "operator",
         ]
 
-class AssetFuelLogSerializer(serializers.ModelSerializer):
-    asset_code    = serializers.CharField(source="asset.asset_code", read_only=True)
-    work_log_date = serializers.DateField(source="work_log.work_date", read_only=True)
-
-    class Meta:
-        model = AssetFuelLog
-        fields = [
-            "id", "asset", "asset_code",
-            "work_log", "work_log_date",
-            "fuel_date", "fuel_type",
-            "quantity", "unit", "rate_per_unit", "total_cost",
-            "supplier", "slip_no", "notes",
-        ]
-        read_only_fields = ["id", "total_cost"]
-
-class AssetFuelLogListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for list / report views."""
-    asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
-
-    class Meta:
-        model = AssetFuelLog
-        fields = [
-            "id", "asset", "asset_code",
-            "fuel_date", "fuel_type",
-            "quantity", "unit", "total_cost",
-            "work_log",
-        ]
-        
 class AssetMaintenancePlanSerializer(serializers.ModelSerializer):
     asset_code   = serializers.CharField(source="asset.asset_code", read_only=True)
     next_due_date  = serializers.DateField(read_only=True)

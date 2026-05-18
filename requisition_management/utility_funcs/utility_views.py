@@ -1,13 +1,18 @@
 import logging
+from collections import defaultdict
 from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from django.core.exceptions import ValidationError
 from authentication.permissions import (IsAuthenticated)
 from project_management.models import ProjectWorks
 from project_management.boq_management.models import BOQHeader,BOQHeaderLineItem
 from ..utils.requisition_utils import RequisitionUtils
 from ..utils.line_item_utils import LineItemUtils
 from ..utils.analytics_utils import RequisitionAnalyticsUtils
+from ..serializers.requisition_serializers import RequisitionListSerializer
+from ..serializers.line_item_serializers import LineItemListSerializer
+from ..pagination import CustomPageNumberPagination
 
 logger=logging.getLogger(__name__)
 
@@ -31,6 +36,7 @@ def _item_to_dict(item):
         'is_consumable': item.is_consumable,
         'is_service': item.is_service,
         'is_tool': item.is_tool,
+        'boq_budgeting_line_id':''
     }
 
 class RequisitionManagementUtilityViewset(viewsets.ViewSet):
@@ -230,6 +236,40 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 {'error': f'Error fetching employees. {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+        
+    @action(detail=False, methods=['GET'], url_path='budgeting-headers', permission_classes=[IsAuthenticated])
+    def fetch_budgeting_headers(self, request):
+        try:
+            from project_management.budgeting_and_estimation.models import BOQBudgetingHeader
+
+            boq_line_pk=request.query_params.get('boq_line_pk')
+            qs = list(BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_line_pk).order_by('-created_at').values(
+                'id','title','status'
+            ))
+            return qs
+
+        except Exception as e:
+            logger.error(f'Error fetching budgeting headers: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching budgeting headers. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        
+    @action(detail=False, methods=['GET'], url_path='budgeting-header-items', permission_classes=[IsAuthenticated])
+    def fetch_budgeting_header_items(self, request):
+        try:
+            from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+            budgeting_header_pk = request.query_params.get('budgeting_header_pk')
+            qs = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__pk=budgeting_header_pk).order_by('-created_at').values(
+                'id','version_id','boq_item'
+            ))
+            return qs
+        except Exception as e:
+            logger.error(f'Error fetching budgeting header items: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching budgeting header items. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @action(detail=False, methods=['GET'], url_path='items-by-type', permission_classes=[IsAuthenticated])
     def fetch_items_by_type_and_boq_line(self, request):
@@ -300,6 +340,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     d['boq_planned_quantity'] = float(line.planned_quantity)
                     d['boq_planned_rate'] = float(line.planned_rate)
                     d['boq_item_type'] = line.boq_item_type
+                    d['boq_budgeting_line_id'] = line.id
                     try:
                         d['budget_stats'] = self.requisition_line_item_utils.get_line_item_budget_values(budget_line=line)
                     except Exception:
@@ -378,6 +419,70 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f'Error fetching commitment breakdown: {str(e)}', exc_info=True)
             return Response(
                 {'error': f'Error fetching commitment breakdown. {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @action(detail=False, methods=['GET'], url_path='fetch-by-params', permission_classes=[IsAuthenticated])
+    def fetch_requisitions_by_params(self, request):
+        """
+        Fetch requisitions and their details by cross-model query parameters.
+
+        Query Parameters:
+            item_id                  – inventory Item UUID
+            project_code             – project code
+            project_work_id          – ProjectWorks.project_work_id
+            boq_header_line_item_id  – BOQHeaderLineItem UUID
+            budgeting_line_item_id   – BOQBudgetingLine UUID
+            status                   – comma-separated: DRAFT,SUBMITTED,APPROVED,REJECTED,RECIEVED
+            priority                 – comma-separated: LOW,MEDIUM,HIGH,URGENT
+            date_from / date_to      – YYYY-MM-DD (filters on created_at)
+            order_status             – line item order status (comma-separated)
+            receive_status           – line item receive status (comma-separated)
+            include_line_items       – true/false; when true each result includes
+                                       only the line items that matched the filter
+
+        All filters are optional and ANDed together.
+        Results are paginated (page / page_size).
+        """
+        try:
+            params = request.query_params
+
+            queryset = self.requisition_utils.fetch_requisitions_by_params(params)
+
+            paginator = CustomPageNumberPagination()
+            page = paginator.paginate_queryset(queryset, request)
+
+            serialized = RequisitionListSerializer(page, many=True).data
+
+            include_line_items = (
+                params.get('include_line_items', '').lower() in ('true', '1', 'yes')
+                or bool(params.get('item_id'))
+            )
+
+            if include_line_items:
+                page_ids = [r['id'] for r in serialized]
+                matched_qs = self.requisition_utils.get_line_items_for_params(
+                    queryset.filter(id__in=page_ids), params
+                )
+                line_items_by_req = defaultdict(list)
+                for li in LineItemListSerializer(matched_qs, many=True).data:
+                    line_items_by_req[str(li['requisition'])].append(li)
+
+                result = [
+                    {**dict(req), 'matched_line_items': line_items_by_req.get(str(req['id']), [])}
+                    for req in serialized
+                ]
+            else:
+                result = list(serialized)
+
+            return paginator.get_paginated_response(result)
+
+        except ValidationError as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'Error fetching requisitions by params: {str(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching requisitions by params. {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 

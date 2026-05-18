@@ -19,7 +19,17 @@ from requisition_management.filters import RequisitionFilter
 from requisition_management.pagination import CustomPageNumberPagination
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from authentication.user_handler import UserHandler
+from sync_consumer.utils import HRMServiceClient
+from snapshot.models import CompanyModelSnapShot
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+
+NOTIFICATION_LINK_DICT = {
+    'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
+}
 
 import logging
 
@@ -31,6 +41,7 @@ class RequisitionUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
         self.user_companies=self.user_access_service_utils.get_user_company()[1]
         self.user_handler=UserHandler(request=self.request)
 
@@ -129,7 +140,7 @@ class RequisitionUtils:
         try:
             requisition = self._get_base_queryset().get(id=requisition_id)
             
-            serializer = RequisitionDetailSerializer(requisition)
+            serializer = RequisitionDetailSerializer(requisition,context={'request':self.request})
             data = serializer.data
             
             # Add budget summary
@@ -156,7 +167,7 @@ class RequisitionUtils:
         """
         try:
             requisition = self._get_base_queryset().get(requisition_no=requisition_no)
-            serializer = RequisitionDetailSerializer(requisition)
+            serializer = RequisitionDetailSerializer(requisition,context={'request':self.request})
             return serializer.data
             
         except Requisition.DoesNotExist:
@@ -212,7 +223,7 @@ class RequisitionUtils:
             
             logger.info(f"Requisition created: {instance.requisition_no}")
             
-            return RequisitionDetailSerializer(instance).data
+            return RequisitionDetailSerializer(instance,context={'request':self.request}).data
             
         except ValidationError:
             raise
@@ -238,7 +249,7 @@ class RequisitionUtils:
                 return False, f"Requisition with status '{requisition.get_requisition_status_display()}' cannot be edited.", None
             
             # Store previous data for audit
-            previous_data = RequisitionDetailSerializer(requisition).data
+            previous_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
             
             # Get employee for last_updated_by
             employee = self._get_employee_snapshot()
@@ -248,7 +259,7 @@ class RequisitionUtils:
             instance = serializer.save(last_updated_by=employee)
             
             # Log audit action
-            changed_data = RequisitionDetailSerializer(instance).data
+            changed_data = RequisitionDetailSerializer(instance,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -259,7 +270,7 @@ class RequisitionUtils:
             
             logger.info(f"Requisition updated: {instance.requisition_no}")
             
-            return True, "Requisition updated successfully.", RequisitionDetailSerializer(instance).data
+            return True, "Requisition updated successfully.", RequisitionDetailSerializer(instance,context={'request':self.request}).data
             
         except ValidationError:
             raise
@@ -347,7 +358,7 @@ class RequisitionUtils:
             employee = self._get_employee_snapshot()
             
             # Store previous data for audit
-            previous_data = RequisitionDetailSerializer(requisition).data
+            previous_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
             
             # Update status
             requisition.requisition_status = 'SUBMITTED'
@@ -355,9 +366,36 @@ class RequisitionUtils:
             requisition.submitted_at = timezone.now()
             requisition.last_updated_by = employee
             requisition.save()
-            
+
+            # Trigger signatory approval workflow
+            company = requisition.project.project_type.company
+            content_type = ContentType.objects.get_for_model(requisition)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approval Required for {model_name}."
+            description = f"{model_name} requires approval."
+
+            has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(requisition.pk)
+            ).exists()
+
+            if has_previous_approvals:
+                # Resubmission after rejection — archive current round, start a fresh one
+                ERPSignatoryApproval.reset_all_approvals(requisition)
+                self._auto_approve_submitter_layer(requisition, employee, content_type)
+                ERPSignatoryApproval.notify_current_layer(requisition, title, description, model_name)
+            else:
+                # First submission — seq 0 submitter (auto-approved) + engine layers
+                engine = ERPSignatoryEngine.objects.get(
+                    company=company,
+                    task_content_type=content_type
+                )
+                self._create_submitter_approval(requisition, content_type, employee)
+                context = self.erp_signatory_approval_utils._prepare_context(engine, requisition,content_type)
+                ERPSignatoryApproval.create_approvals_for_task(requisition, engine, context)
+
             # Log audit action
-            changed_data = RequisitionDetailSerializer(requisition).data
+            changed_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -366,10 +404,13 @@ class RequisitionUtils:
                 changes=changes,
                 operation='Requisition Submitted'
             )
-            
+
             logger.info(f"Requisition submitted: {requisition.requisition_no}")
-            
-            return True, "Requisition submitted successfully.", RequisitionDetailSerializer(requisition).data, warnings
+
+            returned_data = RequisitionDetailSerializer(requisition,context={'request':self.request}).data
+            returned_data['approval_status'] = ERPSignatoryApproval.get_task_status(requisition)
+
+            return True, "Requisition submitted successfully.", returned_data, warnings
             
         except Exception as e:
             logger.error(f"Error submitting requisition: {str(e)}", exc_info=True)
@@ -526,10 +567,319 @@ class RequisitionUtils:
                 'priority_breakdown': priority_breakdown,
                 'project_code': project_code
             }
-            
+
         except Exception as e:
             logger.error(f"Error getting requisitions summary: {str(e)}", exc_info=True)
             raise
-    
-    
 
+    def _create_submitter_approval(self, requisition, content_type, submitter):
+        """Sequence 0 — submitter layer, auto-approved immediately on submit."""
+        now = timezone.now()
+        approval = ERPSignatoryApproval.objects.create(
+            task_content_type=content_type,
+            task_object_id=str(requisition.pk),
+            layer=None,
+            role_type='submitter',
+            sequence=0,
+            status='Approved',
+            action_by=submitter,
+            action_by_employee_id=submitter.employee_id,
+            action_by_name=submitter.employee_full_name,
+            action_by_department=submitter.employee_department_name,
+            action_by_designation=submitter.employee_designation_title,
+            action_at=now,
+            approver_employee_id=submitter.employee_id,
+            approver_name=submitter.employee_full_name,
+            approver_company=submitter.company_name,
+            approver_department=submitter.employee_department_name,
+            approver_designation=submitter.employee_designation_title,
+            comments='Auto-approved on submission.',
+            meta_data={
+                now.isoformat(): {
+                    'employee_id': submitter.employee_id,
+                    'employee_name': submitter.employee_full_name,
+                    'employee_company': submitter.company_name,
+                    'layer_previous_status': 'Pending',
+                    'layer_new_status': 'Approved',
+                    'role_type': 'submitter',
+                    'layer_number': 0,
+                    'comment': 'Auto-approved on submission.',
+                    'auto': 'Auto-approved on submission.',
+                }
+            },
+        )
+        approval.role_approvers.add(submitter)
+
+    @staticmethod
+    def _auto_approve_submitter_layer(requisition, submitter, content_type):
+        """On resubmission, re-auto-approve sequence-0 (submitter) layer of the new round."""
+        for approval in ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(requisition.pk),
+            sequence=0,
+            status='Pending',
+        ):
+            now = timezone.now()
+            approval.status = 'Approved'
+            approval.action_by = submitter
+            approval.action_by_employee_id = submitter.employee_id
+            approval.action_by_name = submitter.employee_full_name
+            approval.action_by_department = submitter.employee_department_name
+            approval.action_by_designation = submitter.employee_designation_title
+            approval.action_at = now
+            approval.comments = 'Auto-approved on resubmission.'
+            approval.meta_data[now.isoformat()] = {
+                'employee_id': submitter.employee_id,
+                'employee_name': submitter.employee_full_name,
+                'employee_company': submitter.company_name,
+                'layer_previous_status': 'Pending',
+                'layer_new_status': 'Approved',
+                'role_type': 'submitter',
+                'layer_number': 0,
+                'comment': 'Auto-approved on resubmission.',
+                'auto': 'Auto-approved on resubmission.',
+            }
+            approval.save()
+            approval.role_approvers.set([submitter])
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        requisition = Requisition.objects.get(pk=task_object_id)
+        return requisition.requisition_status.lower()
+    
+    @staticmethod
+    def fetch_project_managers(task_object_id):
+        requisition = Requisition.objects.select_related(
+            'submitted_by', 'project__project_type__company'
+        ).get(pk=task_object_id)
+        project_manager_list = [requisition.project.manager] if requisition.project.manager else []
+        return project_manager_list
+
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(task_object_id):
+        """Set status to APPROVED and notify the submitter."""
+        requisition = Requisition.objects.select_related(
+            'submitted_by', 'project__project_type__company'
+        ).get(pk=task_object_id)
+        requisition.requisition_status = 'APPROVED'
+        requisition.save(update_fields=['requisition_status'])
+
+        RequisitionUtils._notify_submitter(
+            requisition,
+            title=f"Requisition {requisition.requisition_no} Approved",
+            description=f"Requisition {requisition.requisition_no} has been approved.",
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(task_object_id):
+        """Set status back to DRAFT and notify the submitter."""
+        requisition = Requisition.objects.select_related(
+            'submitted_by', 'project__project_type__company'
+        ).get(pk=task_object_id)
+        requisition.requisition_status = 'DRAFT'
+        requisition.save(update_fields=['requisition_status'])
+
+        RequisitionUtils._notify_submitter(
+            requisition,
+            title=f"Requisition {requisition.requisition_no} Rejected",
+            description=f"Requisition {requisition.requisition_no} has been rejected. Modify and resubmit if required.",
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def _notify_submitter(requisition: Requisition, title: str, description: str):
+        notified_by = requisition.submitted_by or requisition.created_by
+        if not notified_by:
+            return
+
+        content_type = ContentType.objects.get_for_model(requisition)
+        model_name = content_type.model_class()._meta.verbose_name.title()
+        path_template = NOTIFICATION_LINK_DICT.get(model_name)
+        if not path_template:
+            raise ValidationError("Notification link not configured for Requisition")
+
+        company_id = CompanyModelSnapShot.objects.get(
+            reference_id=notified_by.company_reference_id
+        ).id
+        link = path_template.format(id=requisition.pk, company_id=company_id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+    
+    def fetch_requisitions_by_params(self, params):
+        """
+        Fetch requisitions matching cross-model query parameters.
+
+        All supplied params are ANDed. Every filter is optional.
+
+        Params:
+            item_id                  – inventory Item UUID
+            project_code             – project code
+            project_work_id          – ProjectWorks.project_work_id
+            boq_header_line_item_id  – BOQHeaderLineItem UUID
+            budgeting_line_item_id   – BOQBudgetingLine UUID
+            status                   – comma-separated DRAFT/SUBMITTED/APPROVED/REJECTED/RECIEVED
+            priority                 – comma-separated LOW/MEDIUM/HIGH/URGENT
+            date_from / date_to      – created_at range (YYYY-MM-DD)
+            order_status             – line item order status (comma-separated)
+            receive_status           – line item receive status (comma-separated)
+
+        Returns:
+            Queryset of distinct Requisitions ordered by -created_at.
+        """
+        try:
+            queryset = self._get_base_queryset()
+
+            # ── Requisition-level filters ──────────────────────────────────
+            if params.get('project_code'):
+                queryset = queryset.filter(project__project_code=params['project_code'])
+
+            if params.get('status'):
+                statuses = [s.strip().upper() for s in params['status'].split(',')]
+                queryset = queryset.filter(requisition_status__in=statuses)
+
+            if params.get('priority'):
+                priorities = [p.strip().upper() for p in params['priority'].split(',')]
+                queryset = queryset.filter(priority__in=priorities)
+
+            if params.get('date_from'):
+                try:
+                    from datetime import datetime, time as dt_time
+                    from django.utils.timezone import make_aware
+                    date_from = datetime.strptime(params['date_from'], '%Y-%m-%d').date()
+                    queryset = queryset.filter(
+                        created_at__gte=make_aware(datetime.combine(date_from, dt_time.min))
+                    )
+                except ValueError:
+                    logger.warning(f"Invalid date_from: {params['date_from']}")
+
+            if params.get('date_to'):
+                try:
+                    from datetime import datetime, time as dt_time
+                    from django.utils.timezone import make_aware
+                    date_to = datetime.strptime(params['date_to'], '%Y-%m-%d').date()
+                    queryset = queryset.filter(
+                        created_at__lte=make_aware(datetime.combine(date_to, dt_time.max))
+                    )
+                except ValueError:
+                    logger.warning(f"Invalid date_to: {params['date_to']}")
+
+            # ── Line-item-level filters ────────────────────────────────────
+
+            if params.get('item_id'):
+                queryset = queryset.filter(
+                    line_items__requisition_item__id=params['item_id']
+                )
+
+            if params.get('project_work_id'):
+                queryset = queryset.filter(
+                    line_items__project_work__project_work_id=params['project_work_id']
+                )
+
+            # Traversal: line_items → project_work → boq_headers → boq_header_lineitems
+            if params.get('boq_header_line_item_id'):
+                queryset = queryset.filter(
+                    line_items__project_work__boq_headers__boq_header_lineitems__id=(
+                        params['boq_header_line_item_id']
+                    )
+                )
+
+            # Resolve BOQBudgetingLine → item + BOQ header line → filter both
+            if params.get('budgeting_line_item_id'):
+                from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+                try:
+                    budget_line = BOQBudgetingLine.objects.select_related(
+                        'boq_item',
+                        'boq_budgeting_header__boq_header_line',
+                    ).get(id=params['budgeting_line_item_id'])
+                except BOQBudgetingLine.DoesNotExist:
+                    raise ValidationError(
+                        f"BOQ budgeting line item with ID "
+                        f"'{params['budgeting_line_item_id']}' not found."
+                    )
+                item_filter = Q(line_items__requisition_item=budget_line.boq_item)
+                boq_header_line = budget_line.boq_budgeting_header.boq_header_line
+                if boq_header_line:
+                    item_filter &= Q(
+                        line_items__project_work__boq_headers__boq_header_lineitems=boq_header_line
+                    )
+                queryset = queryset.filter(item_filter)
+
+            if params.get('order_status'):
+                order_statuses = [s.strip().upper() for s in params['order_status'].split(',')]
+                queryset = queryset.filter(line_items__order_status__in=order_statuses)
+
+            if params.get('receive_status'):
+                receive_statuses = [s.strip().upper() for s in params['receive_status'].split(',')]
+                queryset = queryset.filter(line_items__receive_status__in=receive_statuses)
+
+            return queryset.distinct().order_by('-created_at', '-requisition_no')
+
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching requisitions by params: {str(e)}", exc_info=True)
+            raise
+
+    def get_line_items_for_params(self, requisitions_qs, params):
+        """
+        Return line items belonging to the given requisitions queryset that
+        also match the same line-level filter params.
+
+        Used alongside fetch_requisitions_by_params to show only the
+        matched line items for each requisition in the response.
+        """
+        qs = RequisitionLineItem.objects.filter(
+            requisition__in=requisitions_qs
+        ).select_related(
+            'requisition_item',
+            'requisition_item__sub_category__category',
+            'unit',
+            'project_work',
+        ).order_by('requisition_id', 'line_no')
+
+        if params.get('item_id'):
+            qs = qs.filter(requisition_item__id=params['item_id'])
+
+        if params.get('project_work_id'):
+            qs = qs.filter(project_work__project_work_id=params['project_work_id'])
+
+        if params.get('boq_header_line_item_id'):
+            qs = qs.filter(
+                project_work__boq_headers__boq_header_lineitems__id=(
+                    params['boq_header_line_item_id']
+                )
+            ).distinct()
+
+        if params.get('budgeting_line_item_id'):
+            from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+            try:
+                budget_line = BOQBudgetingLine.objects.select_related(
+                    'boq_item',
+                    'boq_budgeting_header__boq_header_line',
+                ).get(id=params['budgeting_line_item_id'])
+                qs = qs.filter(requisition_item=budget_line.boq_item)
+                boq_header_line = budget_line.boq_budgeting_header.boq_header_line
+                if boq_header_line:
+                    qs = qs.filter(
+                        project_work__boq_headers__boq_header_lineitems=boq_header_line
+                    ).distinct()
+            except BOQBudgetingLine.DoesNotExist:
+                pass
+
+        if params.get('order_status'):
+            order_statuses = [s.strip().upper() for s in params['order_status'].split(',')]
+            qs = qs.filter(order_status__in=order_statuses)
+
+        if params.get('receive_status'):
+            receive_statuses = [s.strip().upper() for s in params['receive_status'].split(',')]
+            qs = qs.filter(receive_status__in=receive_statuses)
+
+        return qs

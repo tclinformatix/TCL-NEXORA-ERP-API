@@ -107,6 +107,10 @@ class AssetAdmin(admin.ModelAdmin):
             "fields": ("insurance_policy_no", "insurance_expiry", "insured_value"),
             "classes": ("collapse",),
         }),
+        ("Logs", {
+            "fields": ("requires_fuel_log", "requires_meter_log", "requires_work_log"),
+            "classes": ("collapse",),
+        }),
         ("Assignment", {
             "fields": ("current_location", "project", "custodian"),
             "classes": ("collapse",),
@@ -162,7 +166,7 @@ class AssetReturnRequestInline(admin.TabularInline):
 
 @admin.register(AssetAssignment)
 class AssetAssignmentAdmin(admin.ModelAdmin):
-    list_display = ("asset", "operator", "location", "project", "status", "assigned_from", "assigned_to")
+    list_display = ("id","asset", "operator", "location", "project", "status", "assigned_from", "assigned_to")
     list_filter = ("status",)
     search_fields = ("asset__asset_code", "asset__name")
     readonly_fields = ("assigned_from",)
