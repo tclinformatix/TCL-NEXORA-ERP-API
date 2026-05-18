@@ -942,8 +942,8 @@ class AssetFuelLog(models.Model):
 
 class AssetWorkLog(models.Model):
     asset               = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="work_logs")
-    asset_meter_reading = models.ForeignKey(AssetMeterReading,on_delete=models.CASCADE,related_name="work_logs",null=True)
-    asset_fuel_reading  = models.ForeignKey(AssetFuelLog,on_delete=models.CASCADE,related_name="work_logs",null=True)
+    asset_meter_reading = models.ForeignKey(AssetMeterReading,on_delete=models.PROTECT,related_name="work_logs",null=True)
+    asset_fuel_reading  = models.ForeignKey(AssetFuelLog,on_delete=models.PROTECT,related_name="work_logs",null=True)
     work_date           = models.DateField()
 
     start_time          = models.TimeField(null=True, blank=True)
