@@ -10,6 +10,7 @@ from ..utils.asset_utils import AssetUtils
 from django.db import DatabaseError
 from audit.utils import get_model_class_history
 from ..models import Asset
+from ..utils.asset_meter_log_utils import AssetMeterLogUtils
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,9 @@ class AssetViewSet(viewsets.ViewSet):
 
     def _utils(self, request):
         return AssetUtils(request)
+    
+    def _asset_meter_log_utils(self,request):
+        return AssetMeterLogUtils(request)
     
     # GET /asset-management/asset/{company_pk}/list/
     @action(detail=False, methods=["GET"], url_path=r"(?P<company_pk>[^/.]+)/list", permission_classes=[IsAuthenticated])
@@ -212,6 +216,72 @@ class AssetViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error listing assignments for asset {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    # -------------------------------------- Asset Meter Readings -------------------------------------------
+
+    @action(detail=True, methods=["GET"], url_path="asset-meter-list", permission_classes=[IsAuthenticated])
+    def list_asset_meter_log(self, request,pk=None):
+        try:
+            data = self._asset_meter_log_utils(request).list_meter_readings_by_asset(pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error listing asset meter logs with pk {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=["GET"], url_path="asset-meter-details", permission_classes=[IsAuthenticated])
+    def get_asset_meter_log(self, request, pk=None):
+        asset_meter_reading_pk = request.query_params.get("meter_reading_id")
+        if not asset_meter_reading_pk:
+            raise ValidationError("Asset Meter Reading PK is required")
+        try:
+            data = self._asset_meter_log_utils(request).get_meter_reading_by_asset(pk, asset_meter_reading_pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error getting asset meter log with pk {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=True, methods=["POST"], url_path="asset-meter-create", permission_classes=[IsAuthenticated])
+    def create_asset_meter_log(self, request,pk=None):
+        try:
+            data = self._asset_meter_log_utils(request).create_meter_reading_by_asset(pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error creating asset meter log: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=["PATCH"], url_path="asset-meter-update", permission_classes=[IsAuthenticated])
+    def update_asset_meter_log(self, request,pk=None):
+        asset_meter_reading_pk = request.query_params.get("meter_reading_id")
+        if not asset_meter_reading_pk:
+            raise ValidationError("Asset Meter Reading PK is required")
+        try:
+            data = self._asset_meter_log_utils(request).update_meter_reading_by_asset(pk,asset_meter_reading_pk)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating asset meter log with pk {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=["DELETE"], url_path="asset-meter-delete", permission_classes=[IsAuthenticated])
+    def delete_asset_meter_log(self, request,pk=None):
+        asset_meter_reading_pk = request.query_params.get("meter_reading_id")
+        if not asset_meter_reading_pk:
+            raise ValidationError("Asset Meter Reading PK is required")
+        try:
+            self._asset_meter_log_utils(request).delete_meter_reading_by_asset(pk,asset_meter_reading_pk)
+            return Response({'success':f'Asset Meter Log with pk {pk} deleted success fully'}, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error deleting asset meter log with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
