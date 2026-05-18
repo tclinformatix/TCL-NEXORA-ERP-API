@@ -145,3 +145,22 @@ class RequestForQuotation(models.Model):
 
     def __str__(self):
         return f"RFQ: {self.rfq_no} | Status: {self.get_status_display()}"
+
+class SupplierQuotationStatus(models.TextChoices):
+    PENDING='PENDING','Pending'
+    VIEWED='VIEWED','Viewed'
+    SUBMITTED='SUBMITTED','Submitted'
+    CANCELLED='CANCELLED','Cancelled'
+
+class SupplierQuotation(models.Model):
+    rfq=models.ForeignKey(RequestForQuotation,null=False,blank=False,on_delete=models.PROTECT)
+    supplier=models.ForeignKey(Supplier,null=False,blank=False,on_delete=models.PROTECT)
+    
+    quotation_status=models.CharField(max_length=20,null=False,blank=False,choices=SupplierQuotationStatus.choices,default=SupplierQuotationStatus.PENDING)
+    
+    # Supplier end data
+    quotation_date=models.DateField(null=False,blank=False,auto_now_add=True)
+    validity_date=models.DateField(null=False,blank=False)
+    
+    
+    
