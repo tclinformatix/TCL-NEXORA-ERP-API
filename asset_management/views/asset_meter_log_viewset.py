@@ -62,6 +62,16 @@ class AssetMeterLogViewset(viewsets.ViewSet):
             logger.error(f"Error updating asset meter log with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
+    def delete_asset_meter_log(self, request,pk=None):
+        try:
+            self._utils(request).delete_meter_reading(pk)
+            return Response({'success':f'Asset Meter Log with pk {pk} deleted success fully'}, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error deleting asset meter log with pk {pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True, methods=["GET"], url_path="get-asset-meter-history", permission_classes=[IsAuthenticated])
     def get_asset_meter_history(self, request, pk=None):
