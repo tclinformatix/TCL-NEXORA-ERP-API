@@ -108,9 +108,7 @@ class Requisition(models.Model):
         on_delete=models.PROTECT, related_name='submitted_requisitions'
     )
     submitted_at = models.DateTimeField(null=True, blank=True)
-    
-    final_approval_at=models.DateTimeField(null=True, blank=True)
-    
+        
     # Purchase Order Flag
     raised_for_purchase_order = models.BooleanField(
         null=False, blank=False, default=False,
@@ -127,6 +125,9 @@ class Requisition(models.Model):
         null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
         help_text="Total amount of all line items"
     )
+    
+    requisition_approval_date=models.DateTimeField(null=True,blank=True)
+    requisition_approved_by=models.ForeignKey(EmployeeModelSnapshot,null=True,blank=True,on_delete=models.PROTECT)
     
     class Meta:
         verbose_name = 'Requisition'
