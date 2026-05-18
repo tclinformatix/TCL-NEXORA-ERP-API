@@ -109,15 +109,21 @@ class RequisitionViewSet(viewsets.ViewSet):
             params = {k: v for k, v in params.items() if v is not None}
             
             queryset = self.requisition_utils.fetch_requisitions(params)
-            
+            statistics = self.requisition_utils.get_fetch_statistics(queryset)
+
             # Paginate
             page = self.paginator.paginate_queryset(queryset, request)
             if page is not None:
                 serializer = RequisitionListSerializer(page, many=True)
-                return self.paginator.get_paginated_response(serializer.data)
-            
+                response = self.paginator.get_paginated_response(serializer.data)
+                response.data['statistics'] = statistics
+                return response
+
             serializer = RequisitionListSerializer(queryset, many=True)
-            return Response(serializer.data, status=STATUS.HTTP_200_OK)
+            return Response(
+                {'statistics': statistics, 'results': serializer.data},
+                status=STATUS.HTTP_200_OK,
+            )
             
         except Exception as e:
             message = flatten_error(e)
