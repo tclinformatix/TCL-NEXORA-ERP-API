@@ -2,8 +2,7 @@ from rest_framework import serializers
 from .models import (
     AssetAssignment,
     AssetAccountingProfile,
-    AssetWorkLog,
-    AssetMaintenancePlan, AssetWorkOrder, AssetWorkOrderPart
+    AssetWorkOrder, AssetWorkOrderPart
 )
 
 class AssetAssignmentSerializer(serializers.ModelSerializer):
@@ -24,53 +23,6 @@ class AssetAccountingProfileSerializer(serializers.ModelSerializer):
             "depreciation_expense_account", "maintenance_expense_account",
             "fuel_expense_account", "gain_on_disposal_account",
             "loss_on_disposal_account", "is_active",
-        ]
-        read_only_fields = ["id"]
-
-
-class AssetWorkLogSerializer(serializers.ModelSerializer):
-    asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
-
-    class Meta:
-        model = AssetWorkLog
-        fields = [
-            "id", "asset", "asset_code",
-            "work_date",
-            "start_time", "end_time",
-            "start_meter", "end_meter",
-            "run_hours",
-            "project", "cost_center", "operator",
-            "work_description", "remarks",
-        ]
-        read_only_fields = ["id"]
-
-
-class AssetWorkLogListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for list views."""
-    asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
-
-    class Meta:
-        model = AssetWorkLog
-        fields = [
-            "id", "asset", "asset_code",
-            "work_date", "run_hours",
-            "project", "operator",
-        ]
-
-class AssetMaintenancePlanSerializer(serializers.ModelSerializer):
-    asset_code   = serializers.CharField(source="asset.asset_code", read_only=True)
-    next_due_date  = serializers.DateField(read_only=True)
-    next_due_hours = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
-
-    class Meta:
-        model = AssetMaintenancePlan
-        fields = [
-            "id", "asset", "asset_code",
-            "name",
-            "interval_days", "interval_hours",
-            "last_service_date", "last_service_hour_meter",
-            "active",
-            "next_due_date", "next_due_hours",
         ]
         read_only_fields = ["id"]
 

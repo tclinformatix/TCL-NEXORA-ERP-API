@@ -4,6 +4,7 @@ from ..models import AssetMeterReading
 
 class AssetMeterReadingDetailSerializer(serializers.ModelSerializer):
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetMeterReading
@@ -13,12 +14,17 @@ class AssetMeterReadingDetailSerializer(serializers.ModelSerializer):
             "reading_value",
             "reading_at",
             "source_note",
+            "can_delete"
         ]
         read_only_fields = ["id", "reading_at"]
+
+    def get_can_delete(self,obj):
+        return obj.can_delete()[0]
 
 
 class AssetMeterReadingListSerializer(serializers.ModelSerializer):
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetMeterReading
@@ -27,7 +33,10 @@ class AssetMeterReadingListSerializer(serializers.ModelSerializer):
             "meter_type",
             "reading_value",
             "reading_at",
+            'can_delete'
         ]
+    def get_can_delete(self,obj):
+        return obj.can_delete()[0]
 
 
 class AssetMeterReadingCreateSerializer(serializers.ModelSerializer):

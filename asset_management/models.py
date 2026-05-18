@@ -902,6 +902,13 @@ class AssetMeterReading(models.Model):
 
     def __str__(self):
         return f"{self.asset.asset_code} | {self.meter_type} | {self.reading_value}"
+    
+    def can_delete(self):
+        work_log_count = self.work_logs.count()
+        if work_log_count > 0:
+            return False, f"Cannot delete. This meter reading has {work_log_count} associated work log(s)."
+        return True, "This meter reading can be deleted."
+
 
 class AssetFuelLog(models.Model):
     asset     = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="fuel_logs")
@@ -916,6 +923,9 @@ class AssetFuelLog(models.Model):
     slip_no   = models.CharField(max_length=80, blank=True)
     notes     = models.TextField(blank=True)
 
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+
     class Meta:
         verbose_name        = "Asset Fuel Log"
         verbose_name_plural = "Asset Fuel Logs"
@@ -923,11 +933,17 @@ class AssetFuelLog(models.Model):
 
     def __str__(self):
         return f"Fuel: {self.asset.asset_code} on {self.fuel_date} | {self.quantity} {self.unit}"
+    
+    def can_delete(self):
+        work_log_count = self.work_logs.count()
+        if work_log_count > 0:
+            return False, f"Cannot delete. This fuel log has {work_log_count} associated work log(s)."
+        return True, "This fuel log can be deleted."
 
 class AssetWorkLog(models.Model):
     asset               = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="work_logs")
-    asset_meter_reading = models.ForeignKey(AssetMeterReading,on_delete=models.CASCADE,related_name="work_logs",null=True)
-    asset_fuel_reading  = models.ForeignKey(AssetFuelLog,on_delete=models.CASCADE,related_name="work_logs",null=True)
+    asset_meter_reading = models.ForeignKey(AssetMeterReading,on_delete=models.PROTECT,related_name="work_logs",null=True)
+    asset_fuel_reading  = models.ForeignKey(AssetFuelLog,on_delete=models.PROTECT,related_name="work_logs",null=True)
     work_date           = models.DateField()
 
     start_time          = models.TimeField(null=True, blank=True)
@@ -944,6 +960,9 @@ class AssetWorkLog(models.Model):
 
     work_description = models.TextField(blank=True)
     remarks          = models.TextField(blank=True)
+
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
 
     class Meta:
         verbose_name        = "Asset Work Log"
@@ -964,6 +983,9 @@ class AssetMaintenancePlan(models.Model):
     last_service_hour_meter = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
     active                  = models.BooleanField(default=True)
 
+    created_at    = models.DateTimeField(auto_now_add=True)
+    updated_at    = models.DateTimeField(auto_now=True)
+
     class Meta:
         verbose_name        = "Asset Maintenance Plan"
         verbose_name_plural = "Asset Maintenance Plans"
@@ -983,6 +1005,12 @@ class AssetMaintenancePlan(models.Model):
         if self.last_service_hour_meter is not None and self.interval_hours:
             return self.last_service_hour_meter + self.interval_hours
         return None
+    
+    def can_delete(self):
+        work_orders_count = self.work_orders.count()
+        if work_orders_count > 0:
+            return False, f"Cannot delete. This asset maintainanace has {work_orders_count} associated work order(s)."
+        return True, "This asset maintainance can be deleted."
 
 class AssetWorkOrder(models.Model):
     asset            = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="work_orders")

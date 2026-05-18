@@ -14,7 +14,7 @@ from requisition_management.models import Requisition, RequisitionLineItem
 from requisition_management.utils.line_item_utils import LineItemUtils
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer, LineItemDetailSerializer
 from requisition_management.pagination import CustomPageNumberPagination
-
+from audit.utils import get_model_class_history
 import logging
 
 logger = logging.getLogger(__name__)
@@ -408,6 +408,26 @@ class LineItemViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching line item history: {pk}. {message}", exc_info=True)
             return Response(
                 {'error': f"Error fetching history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_requisition_line_item_model_history(self,request):
+        try:
+            requisition_line_item_model_history = get_model_class_history(RequisitionLineItem)
+            return Response(requisition_line_item_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting Requisition line item model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Requisition line item model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting Requisition line item model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 

@@ -14,7 +14,7 @@ from requisition_management.models import Requisition
 from requisition_management.utils.requisition_utils import RequisitionUtils
 from requisition_management.serializers.requisition_serializers import RequisitionListSerializer
 from requisition_management.pagination import CustomPageNumberPagination
-
+from audit.utils import get_model_class_history
 import logging
 
 logger = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ class RequisitionViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    @require_hrm_permission('requisition-list', 'view')
+    # @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-requisitions', permission_classes=[IsAuthenticated])
     def fetch_requisitions(self, request):
         """
@@ -344,6 +344,26 @@ class RequisitionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching requisition history: {pk}. {message}", exc_info=True)
             return Response(
                 {'error': f"Error fetching history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_requisition_model_history(self,request):
+        try:
+            requisition_model_history = get_model_class_history(Requisition)
+            return Response(requisition_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting Requisition model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Requisition model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting Requisition model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 

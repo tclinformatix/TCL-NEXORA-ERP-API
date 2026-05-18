@@ -93,7 +93,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             #__History_____________________________________________________
             "asset_custodian_history",
             "asset_status_history",
-            "asset_assignment_history"
+            "asset_assignment_history",
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
 
@@ -132,7 +132,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
                 'condition':assignment.condition
             })
         return result
-    
+        
 class AssetCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Asset

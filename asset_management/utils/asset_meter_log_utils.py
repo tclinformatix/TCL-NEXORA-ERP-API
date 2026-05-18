@@ -157,6 +157,10 @@ class AssetMeterLogUtils:
                 raise ValidationError(f"Asset Meter Reading with id {pk} not found.")
             SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.id)
 
+            work_logs_count = instance.work_logs.count()
+            if work_logs_count > 0:
+                raise ValidationError(f"Cannot delete meter reading, as it is associated with {work_logs_count} work log(s).")
+
             instance_data = AssetMeterReadingDetailSerializer(instance).data
             self.audit_logger.log_action(
                 request=self.request, action="DELETE",
@@ -166,6 +170,7 @@ class AssetMeterLogUtils:
             instance.delete()
         except Exception:
             raise
+
 
     def get_asset_meter_history(self,pk):
         try:
