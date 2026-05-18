@@ -105,8 +105,8 @@ class AssetFuelLogUtils:
             page = paginator.paginate_queryset(qs, self.request)
             serializer = AssetFuelLogListSerializer(page, many=True)
             response = paginator.get_paginated_response(serializer.data)
-            response.data['grand_total_cost'] = grand_cost['total_cost']
-            response.data['filtered_total_cost'] = filtered_cost['filtered_total']
+            response['grand_total_cost'] = grand_cost['total_cost']
+            response['filtered_total_cost'] = filtered_cost['filtered_total']
             return response
 
         except Exception:
