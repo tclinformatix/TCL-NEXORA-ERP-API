@@ -105,7 +105,7 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             # Status
             'requisition_status', 'status_display',
             'submitted_by', 'submitted_by_name', 'submitted_at',
-            'final_approval_at',
+            'requisition_approval_date',
             # Purchase Order
             'raised_for_purchase_order', 'purchase_order_no',
             # Financials

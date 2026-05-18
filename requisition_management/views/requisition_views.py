@@ -80,6 +80,8 @@ class RequisitionViewSet(viewsets.ViewSet):
             - required_by_from: Filter by required_by_date >= date
             - required_by_to: Filter by required_by_date <= date
             - raised_for_po: Filter by raised_for_purchase_order (true/false)
+            - approval_date_from: Filter by requisition_approval_date >= date (YYYY-MM-DD)
+            - approval_date_to: Filter by requisition_approval_date <= date (YYYY-MM-DD)
             - page: Page number
             - page_size: Items per page (max 100)
         """
@@ -100,20 +102,28 @@ class RequisitionViewSet(viewsets.ViewSet):
                 'required_by_from': request.query_params.get('required_by_from'),
                 'required_by_to': request.query_params.get('required_by_to'),
                 'raised_for_po': request.query_params.get('raised_for_po'),
+                'approval_date_from': request.query_params.get('approval_date_from'),
+                'approval_date_to': request.query_params.get('approval_date_to'),
             }
             # Remove None values
             params = {k: v for k, v in params.items() if v is not None}
             
             queryset = self.requisition_utils.fetch_requisitions(params)
-            
+            statistics = self.requisition_utils.get_fetch_statistics(queryset)
+
             # Paginate
             page = self.paginator.paginate_queryset(queryset, request)
             if page is not None:
                 serializer = RequisitionListSerializer(page, many=True)
-                return self.paginator.get_paginated_response(serializer.data)
-            
+                response = self.paginator.get_paginated_response(serializer.data)
+                response.data['statistics'] = statistics
+                return response
+
             serializer = RequisitionListSerializer(queryset, many=True)
-            return Response(serializer.data, status=STATUS.HTTP_200_OK)
+            return Response(
+                {'statistics': statistics, 'results': serializer.data},
+                status=STATUS.HTTP_200_OK,
+            )
             
         except Exception as e:
             message = flatten_error(e)
@@ -379,3 +389,4 @@ class RequisitionViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching summary. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
