@@ -89,10 +89,8 @@ from .views.asset_category_viewset import AssetCategoryViewset
 from .views.asset_subcategory_viewset import AssetSubCategoryViewset
 from .views.asset_field_requirement_viewset import AssetFieldRequirementViewSet
 from .views.asset_viewset import AssetViewSet
-# from .views.asset_meter_worklog_views import AssetMeterReadingViewSet,AssetWorkLogViewSet
 from .views.asset_meter_log_viewset import AssetMeterLogViewset
 from .views.asset_fuel_log_viewset import AssetFuelLogViewset
-from .views.asset_maintenance_plan_viewset import AssetMaintenancePlanViewSet
 from .views.asset_posting_viewset import AssetPostingViewSet
 from .utility_views.utility_views import AssetManagementUtilityViewset
 from .views.my_asset_request_viewset import MyAssetRequestViewset
@@ -101,6 +99,8 @@ from .views.asset_sub_category_approval_level_viewset import AssetSubCategoryApp
 from .views.asset_assignment_viewset import AssetAssignmentViewset
 from .views.asset_return_request_viewset import AssetReturnRequestViewset
 from .views.my_asset_return_request_viewset import MyAssetReturnRequestViewset
+from .views.asset_work_log_viewset import AssetWorkLogViewset
+from .views.asset_maintainance_plan_viewset import AssetMaintenancePlanViewset
 
 app_name='asset_management'
 
@@ -142,36 +142,14 @@ root_router.register(r"asset-sub-category-approval-level",AssetSubCategoryApprov
 root_router.register(r"asset-assignment",AssetAssignmentViewset,basename="asset-assignment")
 root_router.register(r"asset-meter-log",AssetMeterLogViewset,basename="asset_meter_log")
 root_router.register(r"asset-fuel-log",AssetFuelLogViewset,basename="asset_fuel_log")
+root_router.register(r"asset-work-log",AssetWorkLogViewset,basename="asset-work-log")
+root_router.register(r"asset-maintainance-plan",AssetMaintenancePlanViewset,basename="asset-maintainance-plan")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # NESTED UNDER /asset/{asset_pk}/
 # ─────────────────────────────────────────────────────────────────────────────
 asset_router = nested_routers.NestedDefaultRouter(root_router, r"asset", lookup="asset")
 
-# Meter readings
-# asset_router.register(
-#     r"meter-reading",
-#     AssetMeterReadingViewSet,
-#     basename="asset-meter-reading",
-# )
-# Worklog
-# asset_router.register(
-#     r"work-log", 
-#     AssetWorkLogViewSet, 
-#     basename="asset-work-log"
-# )
-
-# asset_router.register(
-#     r"fuel-log", 
-#     AssetFuelLogViewSet, 
-#     basename="asset-fuel-log"
-# )
-
-asset_router.register(
-    r"maintenance-plan",
-    AssetMaintenancePlanViewSet,
-    basename="asset-maintenance-plan"
-)
 
 asset_router.register(
     r"posting", 
