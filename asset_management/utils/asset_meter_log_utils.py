@@ -91,18 +91,6 @@ class AssetMeterLogUtils:
         except Exception:
             raise
 
-    def list_meter_readings_by_asset(self,asset_pk):
-        try:
-            qs = AssetMeterReading.objects.filter(asset__pk=asset_pk).order_by('-created_at')
-            paginator = Pagination()
-            page = paginator.paginate_queryset(qs, self.request)
-            serializer = AssetMeterReadingListSerializer(page,many=True)
-            data = paginator.get_paginated_response(serializer.data)
-            return data
-        
-        except Exception:
-            raise
-
     def get_meter_reading(self,pk):
         try:
             instance = SystemManager.validate_user_access(AssetMeterReading,pk,self.user_companies,{"asset__company__in": self.user_companies})
@@ -114,28 +102,6 @@ class AssetMeterLogUtils:
     def create_meter_reading(self):
         try:
             data = self.request.data.copy()
-
-            serializer = AssetMeterReadingCreateSerializer(data=data)
-            serializer.is_valid(raise_exception=True)
-            instance = serializer.save()
-            SystemManager._check_user_company_permission(self.user_companies,instance.asset.company.pk)
-
-            self.audit_logger.log_action(
-                request=self.request, action="CREATE", instance=instance
-            )
-            logger.info(
-                f"Meter reading created for asset with pk {data['asset']}"
-                f"| type={instance.meter_type} | value={instance.reading_value}"
-            )
-            return AssetMeterReadingDetailSerializer(instance).data
-        except Exception:
-            raise
-
-    @transaction.atomic
-    def create_meter_reading_by_asset(self,asset_pk):
-        try:
-            data = self.request.data.copy()
-            data['asset'] = asset_pk
 
             serializer = AssetMeterReadingCreateSerializer(data=data)
             serializer.is_valid(raise_exception=True)
