@@ -84,13 +84,13 @@ class RequisitionAdmin(admin.ModelAdmin):
             'fields': (
                 ('required_by_date', 'expected_delivery_date'),
                 ('created_at', 'last_updated_at'),
-                ('submitted_at', 'final_approval_at')
+                ('submitted_at', 'requisition_approval_date')
             )
         }),
         ('People', {
             'fields': (
                 ('requested_by', 'created_by'),
-                ('submitted_by', 'last_updated_by')
+                ('submitted_by', 'last_updated_by','requisition_approved_by')
             )
         }),
         ('Purchase Order', {
