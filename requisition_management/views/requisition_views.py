@@ -59,7 +59,7 @@ class RequisitionViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    @require_hrm_permission('requisition-list', 'view')
+    # @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-requisitions', permission_classes=[IsAuthenticated])
     def fetch_requisitions(self, request):
         """
@@ -343,7 +343,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @action(detail=True, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_model_history(self,request):
         try:
             requisition_model_history = get_model_class_history(Requisition)
