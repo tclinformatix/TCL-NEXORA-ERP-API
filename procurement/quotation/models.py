@@ -1,11 +1,18 @@
 import uuid
+from decimal import Decimal, ROUND_HALF_UP
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from ..purchase_order.models import RequisitionRaisedForPO, PurchaseOrder
+_THREE = Decimal('0.001')   # quantize target for 3 d.p. money fields
+_ZERO = Decimal('0')
+
+from ..terms_and_conditions.models import TermsandConditions
+from ..purchase_order.models import RequisitionRaisedForPO, PurchaseOrder, PurchaseOrderLineItems
+from requisition_management.models import RequisitionLineItem
 from supplier_management.models import Supplier
 from snapshot.models import EmployeeModelSnapshot
+from accounting.models import Currency
 
 
 class RFQStatus(models.TextChoices):
@@ -47,11 +54,15 @@ class RequestForQuotation(models.Model):
 
     deadline = models.DateField(null=False, blank=False)
     notes = models.TextField(null=True, blank=True)
+    item_required_delivery_date=models.DateField(null=True,blank=True)
+    terms_and_conditions=models.ForeignKey(TermsandConditions,null=True,blank=True,on_delete=models.PROTECT)
 
     status = models.CharField(
         null=False, blank=False, max_length=20,
         choices=RFQStatus.choices, default=RFQStatus.DRAFT
     )
+    
+    delivery_location=models.TextField()
 
     # Audit — creation
     created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
@@ -153,14 +164,367 @@ class SupplierQuotationStatus(models.TextChoices):
     CANCELLED='CANCELLED','Cancelled'
 
 class SupplierQuotation(models.Model):
-    rfq=models.ForeignKey(RequestForQuotation,null=False,blank=False,on_delete=models.PROTECT)
-    supplier=models.ForeignKey(Supplier,null=False,blank=False,on_delete=models.PROTECT)
-    
-    quotation_status=models.CharField(max_length=20,null=False,blank=False,choices=SupplierQuotationStatus.choices,default=SupplierQuotationStatus.PENDING)
-    
-    # Supplier end data
-    quotation_date=models.DateField(null=False,blank=False,auto_now_add=True)
-    validity_date=models.DateField(null=False,blank=False)
-    
-    
-    
+
+    # Primary Key
+    id = models.UUIDField(
+        null=False, blank=False, default=uuid.uuid4,
+        primary_key=True, editable=False
+    )
+
+    # Quotation Number — auto-generated on first save
+    # Format: {rfq_no}-SQ-{YYMMDD}-{serial}
+    quotation_no = models.CharField(null=False, blank=False, max_length=150, unique=True)
+
+    # Source RFQ and responding supplier
+    rfq = models.ForeignKey(
+        RequestForQuotation, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='supplier_quotations'
+    )
+    supplier = models.ForeignKey(
+        Supplier, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='quotations'
+    )
+
+    # Status
+    quotation_status = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=SupplierQuotationStatus.choices,
+        default=SupplierQuotationStatus.PENDING
+    )
+
+    # Supplier-provided dates
+    quotation_date = models.DateField(null=True, blank=True)   # date on supplier's quotation document
+    validity_date = models.DateField(null=True, blank=True)    # date until which quote is valid
+
+    # Currency & Exchange
+    quotation_currency = models.ForeignKey(
+        Currency, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='supplier_quotations'
+    )
+    exchange_rate = models.DecimalField(
+        max_digits=18, decimal_places=6, default=1,
+        null=True, blank=True,
+        help_text="Exchange rate from quotation currency to base currency"
+    )
+
+    # Delivery
+    proposed_delivery_date = models.DateField(null=True, blank=True)
+    delivery_terms = models.CharField(
+        null=True, blank=True, max_length=100,
+        help_text="e.g. FOB, CIF, DDP"
+    )
+
+    # Payment
+    payment_terms = models.CharField(null=True, blank=True, max_length=200)
+
+    # Financials — cached totals from line items
+    subtotal = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    value_added_tax_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text="VAT percentage (e.g. 15.000 for 15%)"
+    )
+    value_added_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    advance_income_tax_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text="AIT percentage (e.g. 5.000 for 5%)"
+    )
+    advance_income_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    discount_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    grand_total = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    # Terms & Notes
+    terms_and_conditions = models.ForeignKey(
+        TermsandConditions, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='supplier_quotations'
+    )
+    notes = models.TextField(null=True, blank=True)
+
+    # Submission tracking — set when status moves to SUBMITTED
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    submitted_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='submitted_supplier_quotations'
+    )
+
+    # Audit — creation
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='created_supplier_quotations'
+    )
+
+    # Audit — last update
+    last_updated_at = models.DateTimeField(null=False, blank=False, auto_now=True)
+    last_updated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='updated_supplier_quotations'
+    )
+
+    class Meta:
+        verbose_name = 'Supplier Quotation'
+        verbose_name_plural = 'Supplier Quotations'
+        ordering = ['-created_at', '-quotation_no']
+        unique_together = [['rfq', 'supplier']]
+        indexes = [
+            models.Index(fields=['quotation_no']),
+            models.Index(fields=['rfq', 'supplier']),
+            models.Index(fields=['quotation_status']),
+            models.Index(fields=['validity_date']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.quotation_no:
+            self.quotation_no = self._generate_quotation_no()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def _generate_quotation_no(self):
+        """Format: {rfq_no}-SQ-{YYMMDD}-{serial}"""
+        date_str = timezone.now().strftime('%y%m%d')
+        base = f'{self.rfq.rfq_no}-SQ-{date_str}'
+
+        last = (
+            SupplierQuotation.objects
+            .filter(quotation_no__startswith=f'{base}-')
+            .order_by('-created_at')
+            .first()
+        )
+        if last:
+            try:
+                serial = int(last.quotation_no.rsplit('-', 1)[-1]) + 1
+            except ValueError:
+                serial = 1
+        else:
+            serial = 1
+
+        return f'{base}-{serial}'
+
+    def _recalculate_totals(self):
+        """
+        Aggregate all line items into the header financial fields.
+        Uses .update() to avoid re-triggering save()/full_clean() and prevent recursion.
+        Called automatically from SupplierQuotationLineItems.save() and .delete().
+        """
+        subtotal = _ZERO
+        total_vat = _ZERO
+        total_ait = _ZERO
+        total_discount = _ZERO
+
+        for line in self.line_items.select_related(
+            'tagged_requisition_line', 'tagged_po_line'
+        ):
+            qty = line.source_quantity or _ZERO
+            base = (line.unit_price * qty).quantize(_THREE, rounding=ROUND_HALF_UP)
+            subtotal += base
+            total_vat += line.value_added_tax_amount
+            total_ait += line.advance_income_tax_amount
+            total_discount += line.discount_amount
+
+        grand_total = subtotal + total_vat - total_ait - total_discount
+
+        SupplierQuotation.objects.filter(pk=self.pk).update(
+            subtotal=subtotal,
+            value_added_tax_amount=total_vat,
+            advance_income_tax_amount=total_ait,
+            discount_amount=total_discount,
+            grand_total=grand_total,
+        )
+        # Keep in-memory state consistent for callers who hold this instance
+        self.subtotal = subtotal
+        self.value_added_tax_amount = total_vat
+        self.advance_income_tax_amount = total_ait
+        self.discount_amount = total_discount
+        self.grand_total = grand_total
+
+    def __str__(self):
+        return f"SQ: {self.quotation_no} | {self.supplier} | Status: {self.get_quotation_status_display()}"
+
+
+class SupplierQuotationLineItems(models.Model):
+
+    # Parent quotation
+    supplier_quotation = models.ForeignKey(
+        SupplierQuotation, null=False, blank=False,
+        on_delete=models.CASCADE,
+        related_name='line_items'
+    )
+
+    # Line ordering within a quotation
+    line_no = models.PositiveIntegerField(
+        null=False, blank=False, default=1,
+        help_text="Line number within the quotation (auto-managed)"
+    )
+
+    # Source line — exactly one must be set; mirrors the RFQ source branching.
+    # When RFQ.raised_requisition_for_po is set → use tagged_requisition_line
+    # When RFQ.po is set                        → use tagged_po_line
+    tagged_requisition_line = models.ForeignKey(
+        RequisitionLineItem, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='supplier_quotation_lines',
+        help_text="Set when the RFQ source is a Raised Requisition for PO"
+    )
+    tagged_po_line = models.ForeignKey(
+        PurchaseOrderLineItems, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='supplier_quotation_lines',
+        help_text="Set when the RFQ source is a Purchase Order"
+    )
+
+    # Supplier-supplied pricing
+    # Item / requisition_quantity / unit are read-only — fetched from the tagged source line.
+    unit_price = models.DecimalField(
+        max_digits=18, decimal_places=3, null=False, blank=False, default=0
+    )
+
+    # Per-line taxes — supplier specifies these; header totals aggregate them
+    value_added_tax_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text="VAT percentage (e.g. 15.000 for 15%)"
+    )
+    value_added_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    advance_income_tax_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text="AIT percentage (e.g. 5.000 for 5%)"
+    )
+    advance_income_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    discount_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    # Computed: (unit_price × qty) + vat_amount − ait_amount − discount_amount
+    line_total = models.DecimalField(
+        max_digits=18, decimal_places=3, null=False, blank=False, default=0
+    )
+
+    notes = models.TextField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Supplier Quotation Line Item'
+        verbose_name_plural = 'Supplier Quotation Line Items'
+        ordering = ['supplier_quotation', 'line_no']
+        unique_together = [['supplier_quotation', 'line_no']]
+        indexes = [
+            models.Index(fields=['supplier_quotation', 'line_no']),
+            models.Index(fields=['tagged_requisition_line']),
+            models.Index(fields=['tagged_po_line']),
+        ]
+
+    def clean(self):
+        errors = {}
+
+        has_req_line = bool(self.tagged_requisition_line_id)
+        has_po_line = bool(self.tagged_po_line_id)
+
+        if not has_req_line and not has_po_line:
+            msg = 'Either a Requisition line or a PO line must be tagged — both cannot be empty.'
+            errors['tagged_requisition_line'] = msg
+            errors['tagged_po_line'] = msg
+
+        if has_req_line and has_po_line:
+            msg = 'Only one source line can be tagged — set either Requisition line or PO line, not both.'
+            errors['tagged_requisition_line'] = msg
+            errors['tagged_po_line'] = msg
+
+        if errors:
+            raise ValidationError(errors)
+
+        # Validate the tagged line belongs to the correct chain reachable from this RFQ
+        if self.supplier_quotation_id:
+            rfq = self.supplier_quotation.rfq
+
+            if has_req_line:
+                if not rfq.raised_requisition_for_po_id:
+                    errors['tagged_requisition_line'] = (
+                        'A Requisition line can only be tagged when the RFQ source is a '
+                        'Raised Requisition for PO.'
+                    )
+                elif not rfq.raised_requisition_for_po.requisition_line_items.filter(
+                    pk=self.tagged_requisition_line_id
+                ).exists():
+                    errors['tagged_requisition_line'] = (
+                        'The tagged Requisition line does not belong to the Raised Requisition '
+                        'for PO linked to this RFQ.'
+                    )
+
+            if has_po_line:
+                if not rfq.po_id:
+                    errors['tagged_po_line'] = (
+                        'A PO line can only be tagged when the RFQ source is a Purchase Order.'
+                    )
+                elif self.tagged_po_line.purchase_order_id != rfq.po_id:
+                    errors['tagged_po_line'] = (
+                        'The tagged PO line does not belong to the Purchase Order linked to this RFQ.'
+                    )
+
+        if errors:
+            raise ValidationError(errors)
+
+    @property
+    def source_quantity(self):
+        """Return quantity from whichever source line is tagged."""
+        if self.tagged_requisition_line_id:
+            return self.tagged_requisition_line.requisition_quantity
+        if self.tagged_po_line_id:
+            return self.tagged_po_line.ordered_quantity
+        return _ZERO
+
+    def _compute_line_amounts(self):
+        """
+        Derive VAT amount, AIT amount, and line_total from stored percentages.
+        Must be called before save() so DB always holds consistent values.
+        base_amount = unit_price × source_quantity
+        """
+        qty = self.source_quantity or _ZERO
+        base = (self.unit_price * qty).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+        self.value_added_tax_amount = (
+            base * self.value_added_tax_percentage / Decimal('100')
+        ).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+        self.advance_income_tax_amount = (
+            base * self.advance_income_tax_percentage / Decimal('100')
+        ).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+        self.line_total = (
+            base
+            + self.value_added_tax_amount
+            - self.advance_income_tax_amount
+            - self.discount_amount
+        ).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+    def save(self, *args, **kwargs):
+        self._compute_line_amounts()
+        self.full_clean()
+        super().save(*args, **kwargs)
+        # Roll computed amounts up to the parent header
+        self.supplier_quotation._recalculate_totals()
+
+    def delete(self, *args, **kwargs):
+        sq = self.supplier_quotation
+        super().delete(*args, **kwargs)
+        sq._recalculate_totals()
+
+    def __str__(self):
+        sq_no = self.supplier_quotation.quotation_no if self.supplier_quotation_id else 'N/A'
+        if self.tagged_requisition_line_id:
+            item_name = getattr(self.tagged_requisition_line.requisition_item, 'name', 'N/A')
+        elif self.tagged_po_line_id:
+            item_name = getattr(self.tagged_po_line.item, 'name', 'N/A')
+        else:
+            item_name = 'N/A'
+        return f"Line {self.line_no}: {sq_no} | {item_name} — Unit Price: {self.unit_price}"
+
+

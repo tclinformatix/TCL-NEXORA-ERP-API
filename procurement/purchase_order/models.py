@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from ..terms_and_conditions.models import TermsandConditions
 from accounting.models import Currency
 from inventory_management.models import UnitOfMeasure,Item
 from requisition_management.models import Requisition, RequisitionLineItem
@@ -71,48 +72,6 @@ class RequisitionRaisedForPO(models.Model):
         req_no = self.requisition_no.requisition_no if self.requisition_no else 'N/A'
         return f"Requisition: {req_no} | Status: {self.get_status_display()}"
 
-
-class POTermsandConditions(models.Model):
-    terms_and_conditions = models.TextField(null=False, blank=False)
-    for_supplier = models.ManyToManyField(
-        Supplier, blank=True,
-        related_name='terms_and_conditions',
-        help_text="Suppliers this T&C applies to. Leave empty for a global T&C."
-    )
-    is_active = models.BooleanField(null=False, blank=False, default=True)
-
-    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
-    created_by = models.ForeignKey(
-        EmployeeModelSnapshot, null=False, blank=False,
-        on_delete=models.PROTECT,
-        related_name='created_po_terms'
-    )
-
-    updated_at = models.DateTimeField(null=True, blank=True)
-    updated_by = models.ForeignKey(
-        EmployeeModelSnapshot, null=True, blank=True,
-        on_delete=models.PROTECT,
-        related_name='updated_po_terms'
-    )
-
-    class Meta:
-        verbose_name = "PO Terms and Conditions"
-        verbose_name_plural = "PO Terms and Conditions"
-        ordering = ['-created_at']
-        indexes = [
-            models.Index(fields=['created_at']),
-            models.Index(fields=['is_active']),
-        ]
-
-    def __str__(self):
-        if self.pk and self.for_supplier.exists():
-            supplier_names = ', '.join(
-                self.for_supplier.values_list('supplier_name', flat=True)
-            )
-            return f"Terms and Condition {self.pk} | Suppliers: {supplier_names}"
-        return f"Terms and Condition {self.pk} | Global"
-
-
 class PurchaseOrderStatusChoices(models.TextChoices):
     DRAFT = 'DRAFT', 'Draft'
     PENDING_APPROVAL = 'PENDING_APPROVAL', 'Pending Approval'
@@ -153,7 +112,7 @@ class PurchaseOrder(models.Model):
         related_name='purchase_orders'
     )
     terms_and_conditions = models.ForeignKey(
-        POTermsandConditions, null=True, blank=True,
+        TermsandConditions, null=True, blank=True,
         on_delete=models.PROTECT,
         related_name='purchase_orders'
     )
