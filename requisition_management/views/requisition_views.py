@@ -383,3 +383,4 @@ class RequisitionViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching summary. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
