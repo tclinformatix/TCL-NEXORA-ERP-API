@@ -37,6 +37,8 @@ class RequisitionFilter:
         - required_by_from: Filter by required_by_date >= date
         - required_by_to: Filter by required_by_date <= date
         - raised_for_po: Filter by raised_for_purchase_order flag
+        - approval_date_from: Filter by requisition_approval_date >= date
+        - approval_date_to: Filter by requisition_approval_date <= date
 
     After apply_filters(), check self.fuzzy_search_applied to know whether
     the queryset carries a _relevance annotation suitable for ordering.
@@ -128,6 +130,25 @@ class RequisitionFilter:
             except ValueError:
                 logger.warning(f"Invalid required_by_to format: {self.params['required_by_to']}")
         
+        # Date range filters for requisition_approval_date
+        if self.params.get('approval_date_from'):
+            try:
+                approval_from = datetime.strptime(self.params['approval_date_from'], '%Y-%m-%d').date()
+                self.queryset = self.queryset.filter(
+                    requisition_approval_date__gte=make_aware(datetime.combine(approval_from, time.min))
+                )
+            except ValueError:
+                logger.warning(f"Invalid approval_date_from format: {self.params['approval_date_from']}")
+
+        if self.params.get('approval_date_to'):
+            try:
+                approval_to = datetime.strptime(self.params['approval_date_to'], '%Y-%m-%d').date()
+                self.queryset = self.queryset.filter(
+                    requisition_approval_date__lte=make_aware(datetime.combine(approval_to, time.max))
+                )
+            except ValueError:
+                logger.warning(f"Invalid approval_date_to format: {self.params['approval_date_to']}")
+
         # Purchase order flag filter
         if self.params.get('raised_for_po') is not None:
             raised_for_po = self.params['raised_for_po'].lower() in ('true', '1', 'yes')
