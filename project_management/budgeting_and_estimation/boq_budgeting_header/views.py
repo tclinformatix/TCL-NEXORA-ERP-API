@@ -57,10 +57,11 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             
             data = self.boq_budgeting_header_utils.fetch_boq_budgeting_headers(boq_budgeting_header_code,project_code, filters)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching boq budgeting headers", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching boq budgeting headers. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching boq budgeting headers"},
+                {'error': f"Unexpected error occurred while fetching boq budgeting headers. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -76,10 +77,11 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 {'error': str(e)},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except Exception:
-            logger.error(f"Error fetching boq budgeting header with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching boq budgeting header with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Error fetching boq budgeting header with ID: {pk}"},
+                {'error': f"Error fetching boq budgeting header with ID: {pk}. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -103,10 +105,11 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq budgeting header data. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while creating boq budgeting header", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while creating boq budgeting header. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while creating boq budgeting header"},
+                {'error': f"Unexpected error occurred while creating boq budgeting header. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -138,10 +141,11 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq budgeting header update request. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error updating boq budgeting header with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while updating boq budgeting header"},
+                {'error': f"Unexpected error occurred while updating boq budgeting header. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -171,10 +175,11 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq budgeting header submit request. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error updating boq budgeting header with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error updating boq budgeting header with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while submitting boq budgeting header"},
+                {'error': f"Unexpected error occurred while submitting boq budgeting header. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -210,10 +215,11 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq budgeting header resubmit request. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error resubmitting boq budgeting header with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error resubmitting boq budgeting header with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while resubmitting boq budgeting header"},
+                {'error': f"Unexpected error occurred while resubmitting boq budgeting header. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -242,7 +248,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error deleting BOQ Budgeting Header with ID: {pk}.\n{e}", exc_info=True)
+            logger.error(f"Error deleting BOQ Budgeting Header with ID: {pk}.\n{message}", exc_info=True)
             return Response(
                 {'error': f"Error deleting BOQ Budgeting Header. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -281,7 +287,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error changing status for boq budgeting header with ID: {pk}", exc_info=True)
+            logger.error(f"Error changing status for boq budgeting header with ID: {pk}. {message}", exc_info=True)
             return Response(
                 {'error': f"Error changing boq budgeting header status. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR

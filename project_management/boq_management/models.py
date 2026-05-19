@@ -133,6 +133,12 @@ class BOQHeaderLineItem(models.Model):
                     next_seq = 1
                 seq_part = str(next_seq).zfill(4)
                 # random_part = str(random.randint(1000, 9999))
-                self.code = f"BOQI-{prefix}-{date_part}-{seq_part}"
+                base_code = f"BOQI-{prefix}-{date_part}-{seq_part}"
+                candidate = base_code
+                suffix = 1
+                while BOQHeaderLineItem.objects.filter(code=candidate).exists():
+                    candidate = f"{base_code}-{suffix}"
+                    suffix += 1
+                self.code = candidate
 
         super().save(*args, **kwargs)
