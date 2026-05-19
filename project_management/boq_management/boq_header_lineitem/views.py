@@ -54,10 +54,11 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
 
             data = self.boq_header_line_items_utils.fetch_boq_header_line_items(boq_header_pk,boq_header_code,search)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching boq header line items", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching boq header line items. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching boq header line items"},
+                {'error': f"Unexpected error occurred while fetching boq header line items. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -78,10 +79,11 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
 
             data = self.boq_header_line_items_utils.fetch_company_boq_header_line_items(company_id,filters)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching company boq header line items", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching company boq header line items. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching company boq header line items"},
+                {'error': f"Unexpected error occurred while fetching company boq header line items. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -97,10 +99,11 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 {'error': str(e)},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except Exception:
-            logger.error(f"Error fetching boq header line item with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching boq header line item with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Error fetching boq header line item with ID: {pk}"},
+                {'error': f"Error fetching boq header line item with ID: {pk}. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -124,10 +127,11 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq header line item data. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while creating boq header line item", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while creating boq header line item. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while creating boq header line item"},
+                {'error': f"Unexpected error occurred while creating boq header line item. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -159,10 +163,11 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq header line item update request. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error updating boq header line item with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error updating boq header line item with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while updating boq header line item"},
+                {'error': f"Unexpected error occurred while updating boq header line item. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -191,7 +196,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error deleting boq header Line Item with ID: {pk}.\n{e}", exc_info=True)
+            logger.error(f"Error deleting boq header Line Item with ID: {pk}.\n{message}", exc_info=True)
             return Response(
                 {'error': f"Error deleting boq header Line Item. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR

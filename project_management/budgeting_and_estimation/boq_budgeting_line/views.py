@@ -60,9 +60,10 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
             data = self.boq_budgeting_line_utils.fetch_boq_budgeting_line(boq_budgeting_header,version,search)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
-            logger.error("Unexpected error while fetching boq budgeting line", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching boq budgeting line. {message}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while fetching boq budgeting line: {str(e)}"},
+                {'error': f"Unexpected error occurred while fetching boq budgeting line: {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -83,9 +84,10 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
             data = self.boq_budgeting_line_utils.fetch_company_boq_budgeting_line(company_id,filters)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
-            logger.error("Unexpected error while fetching company specific boq budgeting line", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching company specific boq budgeting line. {message}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while fetching company specific boq budgeting line: {str(e)}"},
+                {'error': f"Unexpected error occurred while fetching company specific boq budgeting line: {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -101,10 +103,11 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 {'error': str(e)},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except Exception:
-            logger.error(f"Error fetching boq budgeting line with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching boq budgeting line with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Error fetching boq budgeting line with ID: {pk}"},
+                {'error': f"Error fetching boq budgeting line with ID: {pk}. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -128,10 +131,11 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq budgeting line data. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while creating boq budgeting line", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while creating boq budgeting line. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while creating boq budgeting line"},
+                {'error': f"Unexpected error occurred while creating boq budgeting line. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -161,8 +165,9 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 {'Can Edit':False},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error updating boq budgeting line with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error updating boq budgeting line with ID: {pk}. {message}", exc_info=True)
             return Response(
                 {'Can Edit':False},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -196,10 +201,11 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq budgeting line update request. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error updating boq budgeting line with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error updating boq budgeting line with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while updating boq budgeting line"},
+                {'error': f"Unexpected error occurred while updating boq budgeting line. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -228,7 +234,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error deleting BOQ Budgeting Line with ID: {pk}.\n{e}", exc_info=True)
+            logger.error(f"Error deleting BOQ Budgeting Line with ID: {pk}.\n{message}", exc_info=True)
             return Response(
                 {'error': f"Error deleting BOQ Budgeting Line. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR

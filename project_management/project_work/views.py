@@ -60,9 +60,10 @@ class ProjectWorksViewSet(viewsets.ViewSet):
             data = self.project_work_utils.fetch_project_works(project_code, filters)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Unexpected error while fetching project works, {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching project works. {message}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while fetching project works, {str(e)}"},
+                {'error': f"Unexpected error occurred while fetching project works. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -79,9 +80,10 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            logger.error(f"Error fetching project work with ID: {pk}, {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Error fetching project work with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Error fetching project work with ID: {pk}, {str(e)}"},
+                {'error': f"Error fetching project work with ID: {pk}. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -106,9 +108,10 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error while creating project work, {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while creating project work. {message}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while creating project work, {str(e)}"},
+                {'error': f"Unexpected error occurred while creating project work. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -141,9 +144,10 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Error updating project work with ID: {pk}, {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Error updating project work with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while updating project work, {str(e)}"},
+                {'error': f"Unexpected error occurred while updating project work. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -177,7 +181,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error deleting project work with ID: {pk}.\n{e}", exc_info=True)
+            logger.error(f"Error deleting project work with ID: {pk}.\n{message}", exc_info=True)
             return Response(
                 {'error': f"Error deleting project work. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -216,7 +220,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error changing status for work with ID: {pk}", exc_info=True)
+            logger.error(f"Error changing status for work with ID: {pk}. {message}", exc_info=True)
             return Response(
                 {'error': f"Error changing work status. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR

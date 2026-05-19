@@ -57,8 +57,9 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
             
             data = self.boq_budget_version_utils.fetch_boq_budget_version(boq_budgeting_header,filters)
             return Response(data, status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching boq budget versions", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching boq budget versions. {message}", exc_info=True)
             return Response(
                 {'error': "Unexpected error occurred while fetching boq budget versions"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -76,10 +77,11 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 {'error': str(e)},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except Exception:
-            logger.error(f"Error fetching boq budget version with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching boq budget version with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Error fetching boq budget version with ID: {pk}"},
+                {'error': f"Error fetching boq budget version with ID: {pk}. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -103,10 +105,11 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq budget version data. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while creating boq budget version", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while creating boq budget version. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while creating boq budget version"},
+                {'error': f"Unexpected error occurred while creating boq budget version. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -138,10 +141,11 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
                 {'error': f"Error validating boq budget version update request. {msg}"},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error(f"Error updating boq budget version with ID: {pk}", exc_info=True)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error updating boq budget version with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while updating boq budget version"},
+                {'error': f"Unexpected error occurred while updating boq budget version. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -170,7 +174,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error deleting BOQ Budget Version with ID: {pk}.\n{e}", exc_info=True)
+            logger.error(f"Error deleting BOQ Budget Version with ID: {pk}.\n{message}", exc_info=True)
             return Response(
                 {'error': f"Error deleting BOQ Budget Version. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
