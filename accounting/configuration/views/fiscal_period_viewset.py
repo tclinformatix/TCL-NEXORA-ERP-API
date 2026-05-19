@@ -46,7 +46,7 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error in list fiscal periods: {message}", exc_info=True)
             return Response(
-                {"error": f"An unexpected error occurred{message}"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -63,7 +63,7 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.warning(f"Validation error in create fiscal period: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -84,7 +84,7 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error in create fiscal period: {message}", exc_info=True)
             return Response(
-                {"error": f"An unexpected error occurred.{message}"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -98,7 +98,7 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Validation error in update fiscal period: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -149,7 +149,7 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error in delete fiscal period: {message}", exc_info=True)
             return Response(
-                {"error": f"An unexpected error occurred.{message}"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -176,7 +176,7 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error in get fiscal period history: {message}", exc_info=True)
             return Response(
-                {"error": f"An unexpected error occurred.{message}"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -197,6 +197,6 @@ class FiscalPeriodViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error in get fiscal period model history: {message}", exc_info=True)
             return Response(
-                {"error": f"An unexpected error occurred.{message}"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

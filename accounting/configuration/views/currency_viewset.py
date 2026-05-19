@@ -64,7 +64,7 @@ class CurrencyViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.warning(f"Validation error in create currency: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -99,7 +99,7 @@ class CurrencyViewSet(BaseViewSet):
             message=flatten_error(e)
             logger.error(f"Validation error in update currency: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -196,7 +196,7 @@ class CurrencyViewSet(BaseViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in get currency model history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error in get currency model history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

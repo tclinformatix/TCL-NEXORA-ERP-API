@@ -74,24 +74,15 @@ class JournalViewset(viewsets.ViewSet):
                 updated_journal_data,status=status.HTTP_200_OK
             )
         except ValidationError as e:
-            if hasattr(e, "message_dict") and e.message_dict:
-                parts = []
-                for field, msgs in e.message_dict.items():
-                    joined = "; ".join(str(m) for m in msgs)
-                    parts.append(f"{field}: {joined}")
-                msg = " | ".join(parts)
-            elif hasattr(e, "messages"):
-                msg = " ".join(str(m) for m in e.messages)
-            else:
-                msg = str(e)
-            logger.error(f"Error updating journal: {msg}",exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Error updating journal: {message}",exc_info=True)
             return Response(
-                {'error':f"Error updating journal: {msg}."},
+                {'error':f"Error updating journal: {message}."},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error occurred! {str(e)}",exc_info=True)
+            logger.error(f"Unexpected error occurred! {message}",exc_info=True)
             return Response(
                 {'error':f"Unexpected error occurred while updating journal, {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -107,16 +98,16 @@ class JournalViewset(viewsets.ViewSet):
                 return Response({'error':f'Journal with {pk} was not deleted.'},status=status.HTTP_200_OK)
         except ProtectedError as e:
             message=flatten_error(e)
-            logger.error(f"Cannot delete journal {pk} - protected", exc_info=True)
+            logger.error(f"Cannot delete journal {pk} - protected. {message}", exc_info=True)
             return Response(
                 {'error':f"Can not delete journal as it is protected. Delete Entries associated with it first.{message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f'Error deleting journal with ID: {pk}: {str(e)}', exc_info=True)
+            logger.error(f'Error deleting journal with ID: {pk}: {message}', exc_info=True)
             return Response(
-                {'error':f'Error deleting journal with ID: {pk},{message}'},
+                {'error':f'Error deleting journal with ID: {pk}. {message}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         

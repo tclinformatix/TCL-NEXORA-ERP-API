@@ -80,15 +80,17 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             created_config = self.config_utils.create_config()
             return Response(created_config, status=status.HTTP_201_CREATED)
         except DjangoValidationError as e:
-            logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
+            message = flatten_error(e)
+            logger.warning(f"Django Validation error in create config: {message}")
             return Response(
-                {"error": f"Validation failed: {str(flatten_error(e))}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.warning(f"DRF Validation error in create config: {str(flatten_error(e))}")
+            message = flatten_error(e)
+            logger.warning(f"DRF Validation error in create config: {message}")
             return Response(
-                {"error": f"Validation failed: {str(flatten_error(e))}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -109,7 +111,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error while creating config: {message}", exc_info=True)
             return Response(
-                {'error': f"An unexpected error occurred: {str(flatten_error(e))}"},
+                {'error': f"An unexpected error occurred: {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -121,15 +123,17 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             updated_config = self.config_utils.update_config(pk=pk)
             return Response(updated_config, status=status.HTTP_200_OK)
         except DjangoValidationError as e:
-            logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
+            message = flatten_error(e)
+            logger.warning(f"Django Validation error in create config: {message}")
             return Response(
-                {"error": f"Validation failed: {str(flatten_error(e))}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"DRF Validation error in update config: {str(flatten_error(e))}")
+            message = flatten_error(e)
+            logger.error(f"DRF Validation error in update config: {message}")
             return Response(
-                {"error": f"Validation failed: {str(flatten_error(e))}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -143,14 +147,14 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Database error in update config: {message}", exc_info=True)
             return Response(
-                {"error": f"Database error occurred while updating configuration,{message}"},
+                {"error": f"Database error occurred while updating configuration. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Unexpected error in update config: {message}", exc_info=True)
             return Response(
-                {"error": f"An unexpected error occurred: {str(flatten_error(e))}"},
+                {"error": f"An unexpected error occurred: {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -165,15 +169,17 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.warning(f"Django Validation error in create config: {str(flatten_error(e))}")
+            message = flatten_error(e)
+            logger.warning(f"Django Validation error in create config: {message}")
             return Response(
-                {"error": f"Validation failed: {str(flatten_error(e))}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"DRF Validation error in delete config: {str(flatten_error(e))}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"DRF Validation error in delete config: {message}", exc_info=True)
             return Response(
-                {'error': str(flatten_error(e))},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
@@ -184,7 +190,8 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error in delete config: {str(flatten_error(e))}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in delete config: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -232,7 +239,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in get company accounting configuration model history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error in get company accounting configuration model history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
