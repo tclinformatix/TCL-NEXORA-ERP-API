@@ -128,8 +128,7 @@ class RequisitionUtils:
         company = self._get_user_company()
         locations = self._get_user_locations()
         return Requisition.objects.filter(
-            project__project_type__company=company,
-            project__project_location__in = locations
+            project__project_type__company=company
         ).select_related(
             'project', 'cost_center',
             'from_store', 'to_store',
