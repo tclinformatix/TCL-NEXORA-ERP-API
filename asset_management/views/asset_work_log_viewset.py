@@ -67,7 +67,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
     def delete_asset_work_log(self, request, pk=None):
         try:
             self._utils(request).delete_work_log(pk)
-            return Response(status=status.HTTP_204_NO_CONTENT)
+            return Response({"success":f"Asset Work Log with pk {pk} deleted successfully"},status=status.HTTP_200_OK)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:

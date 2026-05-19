@@ -6,6 +6,7 @@ class AssetMaintenancePlanDetailSerializer(serializers.ModelSerializer):
     asset_code     = serializers.CharField(source="asset.asset_code", read_only=True)
     next_due_date  = serializers.DateField(read_only=True)
     next_due_hours = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    status = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetMaintenancePlan
@@ -19,10 +20,14 @@ class AssetMaintenancePlanDetailSerializer(serializers.ModelSerializer):
             "active",
             "next_due_date",
             "next_due_hours",
+            "status",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_status(self,obj):
+        return obj.get_status_display()
 
 
 class AssetMaintenancePlanListSerializer(serializers.ModelSerializer):
@@ -58,6 +63,25 @@ class AssetMaintenancePlanCreateSerializer(serializers.ModelSerializer):
             "active",
         ]
 
+    def validate(self, attrs):
+        interval_days = attrs.get(
+            "interval_days",
+            getattr(self.instance, "interval_days", None)
+        )
+
+        interval_hours = attrs.get(
+            "interval_hours",
+            getattr(self.instance, "interval_hours", None)
+        )
+        if bool(interval_days) == bool(interval_hours):
+            raise serializers.ValidationError({
+                "interval": (
+                    "Provide either interval days or interval hours, "
+                    "but not both."
+                )
+            })
+        return attrs
+
 
 class AssetMaintenancePlanUpdateSerializer(serializers.ModelSerializer):
     class Meta:
@@ -70,3 +94,22 @@ class AssetMaintenancePlanUpdateSerializer(serializers.ModelSerializer):
             "last_service_hour_meter",
             "active",
         ]
+
+    def validate(self, attrs):
+        interval_days = attrs.get(
+            "interval_days",
+            getattr(self.instance, "interval_days", None)
+        )
+
+        interval_hours = attrs.get(
+            "interval_hours",
+            getattr(self.instance, "interval_hours", None)
+        )
+        if bool(interval_days) == bool(interval_hours):
+            raise serializers.ValidationError({
+                "interval": (
+                    "Provide either interval days or interval hours, "
+                    "but not both."
+                )
+            })
+        return attrs

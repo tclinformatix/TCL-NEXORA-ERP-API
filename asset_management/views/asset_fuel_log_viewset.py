@@ -67,7 +67,7 @@ class AssetFuelLogViewset(viewsets.ViewSet):
     def delete_asset_fuel_log(self, request, pk=None):
         try:
             self._utils(request).delete_fuel_log(pk)
-            return Response(status=status.HTTP_204_NO_CONTENT)
+            return Response({"success":f'Asset Fuel log with pk {pk} deleted'},status=status.HTTP_200_OK)
         except ValidationError as e:
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
