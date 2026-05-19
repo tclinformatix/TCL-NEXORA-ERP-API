@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetMaintenancePlan, Asset
+from ..models import AssetMaintenancePlan, Asset,AssetMaintenancePlanStatus
 from ..serializers.asset_maintainance_plan_serializer import (
     AssetMaintenancePlanDetailSerializer,
     AssetMaintenancePlanListSerializer,
@@ -39,6 +39,7 @@ class AssetMaintenancePlanUtils:
             information = {}
             company_id = self.request.query_params.get('company_id')
 
+            information['asset_maintainance_plan_status'] = dict(AssetMaintenancePlanStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
             if company_id:
                 information['assets'] = self._get_assets(company_id)
@@ -62,6 +63,7 @@ class AssetMaintenancePlanUtils:
 
             asset_id  = self.request.query_params.get('asset_id')
             active    = self.request.query_params.get('active')
+            status_   = self.request.query_params.get('status')
             search    = self.request.query_params.get('search')
 
             qs = AssetMaintenancePlan.objects.filter(asset__company__id=company_id).order_by('name')
@@ -70,11 +72,14 @@ class AssetMaintenancePlanUtils:
                 qs = qs.filter(asset__pk=asset_id)
             if active is not None:
                 qs = qs.filter(active=active.lower() == 'true')
+            if status_:
+                qs = qs.filter(status=status_)
             if search:
                 qs = qs.filter(
                     Q(name__icontains=search) |
                     Q(asset__name__icontains=search) |
-                    Q(asset__asset_code__icontains=search)
+                    Q(asset__asset_code__icontains=search)|
+                    Q(status__icontains=search)
                 )
 
             paginator = Pagination()
@@ -91,6 +96,7 @@ class AssetMaintenancePlanUtils:
                 AssetMaintenancePlan, pk, self.user_companies,
                 {"asset__company__in": self.user_companies}
             )
+            instance.refresh_status()
         except AssetMaintenancePlan.DoesNotExist:
             raise ValidationError(f"Maintenance Plan with id {pk} not found.")
         return AssetMaintenancePlanDetailSerializer(instance).data

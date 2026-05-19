@@ -10,6 +10,8 @@ from cost_center.models import CostCenter
 from accounting.models import Account, JournalEntry
 from supplier_management.models import Supplier
 from system_manager.utils.model_utils import ModelSettings
+from django.utils import timezone
+from decimal import Decimal
 
 class AssetCategoryType(models.TextChoices):
     HEAVY_EQUIPMENT       = "HEAVY_EQUIPMENT",       "Heavy Equipment"
@@ -171,6 +173,12 @@ class ReturnRequestStatus(models.TextChoices):
     PENDING          = 'PENDING',          'Pending'
     APPROVED         = 'APPROVED',         'Approved'
     REJECTED         = 'REJECTED',         'Rejected'
+
+class AssetMaintenancePlanStatus(models.TextChoices):
+    ON_TRACK = "ON_TRACK", "On Track"
+    DUE = "DUE", "Due"
+    OVERDUE = "OVERDUE", "Overdue"
+    INACTIVE = "INACTIVE", "Inactive"
     
 
 class AssetCategory(models.Model):
@@ -982,6 +990,7 @@ class AssetMaintenancePlan(models.Model):
     last_service_date       = models.DateField(null=True, blank=True)
     last_service_hour_meter = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
     active                  = models.BooleanField(default=True)
+    status = models.CharField(max_length=20,choices=AssetMaintenancePlanStatus.choices,default=AssetMaintenancePlanStatus.ON_TRACK)
 
     created_at    = models.DateTimeField(auto_now_add=True)
     updated_at    = models.DateTimeField(auto_now=True)
@@ -1005,6 +1014,63 @@ class AssetMaintenancePlan(models.Model):
         if self.last_service_hour_meter is not None and self.interval_hours:
             return self.last_service_hour_meter + self.interval_hours
         return None
+    
+
+    def get_status(self):
+
+        if not self.active:
+            return AssetMaintenancePlanStatus.INACTIVE
+
+        if self.interval_days:
+
+            if not self.next_due_date:
+                return AssetMaintenancePlanStatus.ON_TRACK
+
+            today = timezone.now().date()
+
+            if today > self.next_due_date:
+                return AssetMaintenancePlanStatus.OVERDUE
+
+            if today == self.next_due_date:
+                return AssetMaintenancePlanStatus.DUE
+
+            return AssetMaintenancePlanStatus.ON_TRACK
+
+
+        if self.interval_hours:
+
+            latest_reading = (
+                self.asset.meter_readings
+                .order_by("-reading_at")
+                .first()
+            )
+
+            if not latest_reading or self.next_due_hours is None:
+                return AssetMaintenancePlanStatus.ON_TRACK
+
+            current_meter = latest_reading.reading_value
+
+            if current_meter > self.next_due_hours:
+                return AssetMaintenancePlanStatus.OVERDUE
+
+            if current_meter == self.next_due_hours:
+                return AssetMaintenancePlanStatus.DUE
+
+            return AssetMaintenancePlanStatus.ON_TRACK
+
+        return AssetMaintenancePlanStatus.ON_TRACK
+    
+    def refresh_status(self, save=True):
+
+        new_status = self.get_status()
+
+        if self.status != new_status:
+            self.status = new_status
+
+            if save:
+                self.save(update_fields=["status", "updated_at"])
+
+        return self.status
     
     def can_delete(self):
         work_orders_count = self.work_orders.count()
