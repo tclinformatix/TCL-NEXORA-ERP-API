@@ -101,14 +101,14 @@ class RequisitionUtils:
         except Exception:
             raise
 
-    def _get_user_location(self):
+    def _get_user_locations(self):
         try:
-            location = self.user_access_service_utils.get_user_location()[0]
-            if not location:
-                raise ValidationError("User location not found.")
-            return location
+            locations = self.user_access_service_utils.get_user_location()[1]
+            if not locations:
+                raise ValidationError("User locations not found.")
+            return locations
         except LocationModelSnapshot.DoesNotExist:
-            raise ValidationError("Active location not found for user.")
+            raise ValidationError("Active locations not found for user.")
         except Exception:
             raise
 
@@ -126,10 +126,10 @@ class RequisitionUtils:
     def _get_base_queryset(self):
         """Get base queryset filtered by user's company"""
         company = self._get_user_company()
-        location = self._get_user_location()
+        locations = self._get_user_locations()
         return Requisition.objects.filter(
             project__project_type__company=company,
-            project__project_location = location
+            project__project_location__in = locations
         ).select_related(
             'project', 'cost_center',
             'from_store', 'to_store',
