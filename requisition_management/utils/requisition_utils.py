@@ -27,7 +27,7 @@ from snapshot.models import CompanyModelSnapShot
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 from project_management.models import Project
-from snapshot.serializers import EmployeeModelSnapshotListSerializer
+from snapshot.serializers import EmployeeModelSnapshotListSerializer,LocationModelSnapshot
 from django.utils.timezone import localtime,now
 
 NOTIFICATION_LINK_DICT = {
@@ -101,6 +101,17 @@ class RequisitionUtils:
         except Exception:
             raise
 
+    def _get_user_location(self):
+        try:
+            location = self.user_access_service_utils.get_user_location()[0]
+            if not location:
+                raise ValidationError("User location not found.")
+            return location
+        except LocationModelSnapshot.DoesNotExist:
+            raise ValidationError("Active location not found for user.")
+        except Exception:
+            raise
+
     def _get_employee_snapshot(self):
         """Get the current user's employee snapshot"""
         try:
@@ -115,8 +126,10 @@ class RequisitionUtils:
     def _get_base_queryset(self):
         """Get base queryset filtered by user's company"""
         company = self._get_user_company()
+        location = self._get_user_location()
         return Requisition.objects.filter(
-            project__project_type__company=company
+            project__project_type__company=company,
+            project__project_location = location
         ).select_related(
             'project', 'cost_center',
             'from_store', 'to_store',
