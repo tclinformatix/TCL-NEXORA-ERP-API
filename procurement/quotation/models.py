@@ -527,4 +527,175 @@ class SupplierQuotationLineItems(models.Model):
             item_name = 'N/A'
         return f"Line {self.line_no}: {sq_no} | {item_name} — Unit Price: {self.unit_price}"
 
+class QuotationComparisonStatus(models.TextChoices):
+    DRAFT = 'DRAFT', 'Draft'
+    PENDING_APPROVAL = 'PENDING_APPROVAL', 'Pending Approval'
+    APPROVED = 'APPROVED', 'Approved'
+    REJECTED = 'REJECTED', 'Rejected'
+    CANCELLED = 'CANCELLED', 'Cancelled'
+
+_CS_ACTIVE_STATUSES = {
+    QuotationComparisonStatus.DRAFT,
+    QuotationComparisonStatus.PENDING_APPROVAL,
+}
+
+
+class SupplierQuoatationComparison(models.Model):
+
+    # Primary Key
+    id = models.UUIDField(
+        null=False, blank=False, default=uuid.uuid4,
+        primary_key=True, editable=False
+    )
+
+    # Comparison number — auto-generated on first save
+    # Format: {rfq_no}-CS-{YYMMDD}-{serial}
+    comparison_no = models.CharField(null=False, blank=False, max_length=160, unique=True)
+
+    # The RFQ this comparison covers
+    rfq = models.ForeignKey(
+        RequestForQuotation, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='quotation_comparisons'
+    )
+
+    # Which submitted quotations are included in this comparison
+    # (may be a subset — e.g. disqualified suppliers excluded)
+    compared_quotations = models.ManyToManyField(
+        SupplierQuotation, blank=True,
+        related_name='included_in_comparisons'
+    )
+
+    # Recommendation — nullable until procurement officer finalises
+    recommended_quotation = models.ForeignKey(
+        SupplierQuotation, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='recommended_in_comparisons',
+        help_text="The quotation selected for awarding the PO"
+    )
+    recommendation_justification = models.TextField(null=True, blank=True)
+
+    # Status
+    comparison_status = models.CharField(
+        max_length=30, null=False, blank=False,
+        choices=QuotationComparisonStatus.choices,
+        default=QuotationComparisonStatus.DRAFT
+    )
+
+    # Approval tracking
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='approved_comparisons'
+    )
+
+    # Rejection tracking
+    rejected_at = models.DateTimeField(null=True, blank=True)
+    rejected_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='rejected_comparisons'
+    )
+    rejection_reason = models.TextField(null=True, blank=True)
+
+    # Audit — creation
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='created_comparisons'
+    )
+
+    # Audit — last update
+    last_updated_at = models.DateTimeField(null=False, blank=False, auto_now=True)
+    last_updated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='updated_comparisons'
+    )
+
+    class Meta:
+        verbose_name = 'Supplier Quotation Comparison'
+        verbose_name_plural = 'Supplier Quotation Comparisons'
+        ordering = ['-created_at', '-comparison_no']
+        indexes = [
+            models.Index(fields=['comparison_no']),
+            models.Index(fields=['rfq']),
+            models.Index(fields=['comparison_status']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def clean(self):
+        errors = {}
+
+        # Only one active (DRAFT or PENDING_APPROVAL) comparison per RFQ at a time.
+        # Rejected / Cancelled / Approved records are allowed to coexist so history is preserved.
+        if self.rfq_id and self.comparison_status in _CS_ACTIVE_STATUSES:
+            conflict_qs = SupplierQuoatationComparison.objects.filter(
+                rfq=self.rfq_id,
+                comparison_status__in=_CS_ACTIVE_STATUSES,
+            )
+            if self.pk:
+                conflict_qs = conflict_qs.exclude(pk=self.pk)
+            if conflict_qs.exists():
+                errors['rfq'] = (
+                    'An active comparison (Draft or Pending Approval) already exists for this RFQ. '
+                    'Cancel or approve it before creating a new one.'
+                )
+
+        # recommended_quotation must belong to the same RFQ
+        if self.recommended_quotation_id and self.rfq_id:
+            if self.recommended_quotation.rfq_id != self.rfq_id:
+                errors['recommended_quotation'] = (
+                    'The recommended quotation does not belong to the RFQ linked to this comparison.'
+                )
+
+        # A recommendation is required before the comparison can be approved
+        if self.comparison_status == QuotationComparisonStatus.APPROVED:
+            if not self.recommended_quotation_id:
+                errors['recommended_quotation'] = (
+                    'A recommended quotation must be set before approving the comparison.'
+                )
+
+        # Rejection reason required when rejecting
+        if self.comparison_status == QuotationComparisonStatus.REJECTED:
+            if not self.rejection_reason:
+                errors['rejection_reason'] = (
+                    'A rejection reason is required when rejecting the comparison.'
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self.comparison_no:
+            self.comparison_no = self._generate_comparison_no()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def _generate_comparison_no(self):
+        """Format: {rfq_no}-CS-{YYMMDD}-{serial}"""
+        date_str = timezone.now().strftime('%y%m%d')
+        base = f'{self.rfq.rfq_no}-CS-{date_str}'
+
+        last = (
+            SupplierQuoatationComparison.objects
+            .filter(comparison_no__startswith=f'{base}-')
+            .order_by('-created_at')
+            .first()
+        )
+        if last:
+            try:
+                serial = int(last.comparison_no.rsplit('-', 1)[-1]) + 1
+            except ValueError:
+                serial = 1
+        else:
+            serial = 1
+
+        return f'{base}-{serial}'
+
+    def __str__(self):
+        rfq_no = self.rfq.rfq_no if self.rfq_id else 'N/A'
+        return f"CS: {self.comparison_no} | RFQ: {rfq_no} | Status: {self.get_comparison_status_display()}"
 
