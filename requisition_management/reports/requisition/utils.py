@@ -95,6 +95,7 @@ class ExportRequisitionUtils:
                 **first_table_details,
                 **second_table_details,
                 **signatory_details,
+                'project_name':requisition.project.project_name,
                 'company_reference_id':requisition.project.project_type.company.reference_id,
                 'grand_total_unit_price':grand_total_unit_price,
                 'grand_total_price': grand_total_price,
@@ -110,6 +111,7 @@ class ExportRequisitionUtils:
             context = self._build_context(requisition_id)
 
             company_reference_id = context.get('company_reference_id')
+            project_name = context.get('project_name', '').replace(' ', '-')
             title = context.get('title', 'Requisition')
             sub_header = context.get('sub_header', '')
             info_data = context.get('table_data', {})
@@ -131,7 +133,7 @@ class ExportRequisitionUtils:
             )
 
             return pdf_util.generate_requisition_pdf(
-                file_name=f'Requisition_No_{requisition_id}',
+                file_name=f'{project_name}-Requisition-No-{requisition_id}',
                 info_data=info_data,
                 info_table_header=self.first_table_header_name,
                 column_names=column_names,
@@ -148,6 +150,7 @@ class ExportRequisitionUtils:
             context = self._build_context(requisition_id)
 
             title = context.get('title', 'Requisition')
+            project_name = context.get('project_name', '').replace(' ', '-')
             sub_header = context.get('sub_header', '')
             info_data = context.get('table_data', {})
             column_names = context.get('column_names', [])
@@ -167,6 +170,6 @@ class ExportRequisitionUtils:
                 line_items_table_header=self.second_table_header_name,
                 totals=totals,
             )
-            return util.generate_excel(file_name=f'Requisition_No_{requisition_id}')
+            return util.generate_excel(file_name=f'{project_name}-Requisition-No-{requisition_id}')
         except Exception:
             raise
