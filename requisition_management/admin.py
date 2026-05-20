@@ -264,11 +264,7 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
             )
         }),
         ('Budget Info', {
-            'fields': (
-                'total_consumed_quantity_on_requisition_date',
-                'remaining_quantity_on_requisition_date',
-                'available_quantity'
-            ),
+            'fields': ('remaining_quantity_on_requisition_date',),
             'classes': ('collapse',)
         }),
         ('Additional', {

@@ -34,9 +34,9 @@ class ExportRequisitionUtils:
                         'Remarks':item.requisition_remarks,
                         'Budget Quantity': item.boq_budgeting_line.planned_quantity if item.boq_budgeting_line else '',
                         'Requisition Budget Quantity': item.requisition_quantity,
-                        'Total Requisition Quantity (On Requisition Date)': '', # will be add later
-                        'Remaining Quantity of Budget (On Requisition Date)': item.remaining_quantity_on_requisition_date,
-                        'Available Quantity of Budget (On Current Date)':'', # will be fetched
+                        'Total Requisition Quantity\n(On Requisition Date)': '', # will be add later
+                        'Remaining Quantity of Budget\n(On Requisition Date)': item.remaining_quantity_on_requisition_date,
+                        'Available Quantity of Budget\n(On Current Date)':'', # will be fetched
                         'Unit Price': item.unit_price,
                         'Total Price': item.line_total
                     }
@@ -85,12 +85,10 @@ class ExportRequisitionUtils:
                         'action_at': a['action_at'],
                     }
                     for a in approvals
-                    if a['status'] == 'approved' and a['action_by_information']
+                    if a['status'] == 'Approved' and a['action_by_information']
                 ]
                 if approved:
                     signatory_details[sequence] = approved
-
-
             information = {
                 **header_details,
                 **first_table_details,

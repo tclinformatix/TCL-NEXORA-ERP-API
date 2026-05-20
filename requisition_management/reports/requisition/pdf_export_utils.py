@@ -140,17 +140,21 @@ class RequisitionPDFExportUtil:
             'SignatoryStatus',
             parent=self.styles['Normal'],
             fontSize=9,
-            textColor=colors.HexColor("#F7F3F3A7"),
+            textColor=colors.HexColor('#90EE90'),
             fontName='Helvetica-Bold',
             alignment=TA_CENTER,
-            leading=12
+            leading=9,
+            spaceAfter=0,
+            spaceBefore=0,
         )
         self.signatory_date_style = ParagraphStyle(
             'SignatoryDate',
             parent=self.styles['Normal'],
             fontSize=7,
             alignment=TA_CENTER,
-            leading=10
+            leading=8,
+            spaceAfter=0,
+            spaceBefore=0,
         )
         self.signatory_name_style = ParagraphStyle(
             'SignatoryName',
@@ -158,14 +162,18 @@ class RequisitionPDFExportUtil:
             fontSize=8,
             fontName='Helvetica-Bold',
             alignment=TA_CENTER,
-            leading=11
+            leading=9,
+            spaceAfter=0,
+            spaceBefore=0,
         )
         self.signatory_designation_style = ParagraphStyle(
             'SignatoryDesignation',
             parent=self.styles['Normal'],
             fontSize=7,
             alignment=TA_CENTER,
-            leading=10
+            leading=8,
+            spaceAfter=0,
+            spaceBefore=0,
         )
         self.signatory_remarks_style = ParagraphStyle(
             'SignatoryRemarks',
@@ -537,13 +545,11 @@ class RequisitionPDFExportUtil:
         box_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('TOPPADDING', (0, 0), (-1, -1), 2),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
-            ('LEFTPADDING', (0, 0), (-1, -1), 4),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 4),
-            # horizontal rule between date and name
-            ('LINEBELOW', (0, 1), (-1, 1), 0.75, colors.black),
-            ('BOX', (0, 0), (-1, -1), 0.5, colors.black),
+            ('TOPPADDING', (0, 0), (-1, -1), 1),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+            ('LEFTPADDING', (0, 0), (-1, -1), 3),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+            ('LINEBELOW', (0, 1), (-1, 1), 0.75, colors.black, 0, [2, 2]),
         ]))
         return box_table
 
@@ -562,19 +568,16 @@ class RequisitionPDFExportUtil:
             return []
 
         available_width = self._get_available_width()
-        max_per_row = 4
-        box_width = available_width / max_per_row
+        box_width = 1.6 * inch
+        max_per_row = max(1, int(available_width / box_width))
 
-        elements = [self._build_section_header_table('Signatory Approvals'), Spacer(1, 0.1 * inch)]
+        elements = [Spacer(1, 0.1 * inch)]
 
         for i in range(0, len(all_signatories), max_per_row):
             chunk = all_signatories[i:i + max_per_row]
             row_cells = [self._build_signatory_box(a, box_width) for a in chunk]
-            # pad incomplete last row
-            while len(row_cells) < max_per_row:
-                row_cells.append('')
 
-            row_table = Table([row_cells], colWidths=[box_width] * max_per_row)
+            row_table = Table([row_cells], colWidths=[box_width] * len(row_cells), hAlign='LEFT')
             row_table.setStyle(TableStyle([
                 ('VALIGN', (0, 0), (-1, -1), 'TOP'),
                 ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
