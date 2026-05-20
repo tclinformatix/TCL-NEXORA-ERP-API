@@ -17,7 +17,7 @@ from project_management.models import Project
 from project_management.serializers.project_serializers import ProjectListSerializer
 from cost_center.models import CostCenter
 from cost_center.serializers.cost_center_serializers import CostCenterListSerializer
-from snapshot.models import EmployeeModelSnapshot
+from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotListSerializer, EmployeeModelSnapshotListSerializer
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
@@ -98,7 +98,8 @@ class AssetWorkLogUtils:
 
     def _get_operators(self, company_id):
         try:
-            operators = EmployeeModelSnapshot.objects.filter(company__id=company_id).order_by('employee_full_name')
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            operators = EmployeeModelSnapshot.objects.filter(company_reference_id=company_id).order_by('employee_full_name')
             return EmployeeModelSnapshotListSerializer(operators, many=True).data
         except Exception:
             raise
