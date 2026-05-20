@@ -41,21 +41,24 @@ class AccountViewSet(viewsets.ViewSet):
             entity = self.account_utils.get_entities()
             return Response({'data':entity},status=status.HTTP_200_OK)
         except DRFValidationError as e:
-            logger.error(f"Validation error fetching entity: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error fetching entity: {message}", exc_info=True)
             return Response(
-                {"error": "Validation error occurred while fetching entity"},
+                {"error": f"Validation error occurred while fetching entity. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except DatabaseError as e:
-            logger.error(f"Database error fetching entity: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Database error fetching entity: {message}", exc_info=True)
             return Response(
-                {"error": "Database error occurred while fetching entity"},
+                {"error": f"Database error occurred while fetching entity. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         except Exception as e:
-            logger.error(f"Unexpected error fetching entity: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching entity: {message}", exc_info=True)
             return Response(
-                {"error": "An unexpected error occurred"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -147,15 +150,17 @@ class AccountViewSet(viewsets.ViewSet):
             created_account = self.account_utils.create_account(request)
             return Response(created_account, status=status.HTTP_201_CREATED)
         except DjangoValidationError as e:
-            logger.warning(f"Validation error in create account: {str(e)}")
+            message = flatten_error(e)
+            logger.warning(f"Validation error in create account: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.warning(f"Validation error in create account: {str(e)}")
+            message = flatten_error(e)
+            logger.warning(f"Validation error in create account: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -176,7 +181,7 @@ class AccountViewSet(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error while creating account: {message}", exc_info=True)
             return Response(
-                {'error': f"An unexpected error occurred: {str(e)}"},
+                {'error': f"An unexpected error occurred: {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -188,15 +193,17 @@ class AccountViewSet(viewsets.ViewSet):
             updated_account = self.account_utils.update_account(pk=pk,request=request)
             return Response(updated_account, status=status.HTTP_200_OK)
         except DjangoValidationError as e:
-            logger.error(f"Validation error in update account: {str(e)}")
+            message = flatten_error(e)
+            logger.error(f"Validation error in update account: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in update account: {str(e)}")
+            message = flatten_error(e)
+            logger.error(f"Validation error in update account: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -232,13 +239,15 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.error(f"Validation error in delete account: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in delete account: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in delete account: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in delete account: {message}", exc_info=True)
             return Response(
                 {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
@@ -269,13 +278,15 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.error(f"Validation error in get hierarchy: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get hierarchy: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_404_NOT_FOUND
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in get hierarchy: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get hierarchy: {message}", exc_info=True)
             return Response(
                 {'error': message},
                 status=status.HTTP_404_NOT_FOUND
@@ -299,13 +310,15 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.error(f"Validation error in get descendants: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get descendants: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_404_NOT_FOUND
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in get descendants: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get descendants: {message}", exc_info=True)
             return Response(
                 {'error': message},
                 status=status.HTTP_404_NOT_FOUND
@@ -349,13 +362,15 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.error(f"Validation error in get tree: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get tree: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in get tree: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get tree: {message}", exc_info=True)
             return Response(
                 {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
@@ -396,15 +411,17 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.error(f"Validation error in get detailed tree: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get detailed tree: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in get detailed tree: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get detailed tree: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
@@ -430,13 +447,15 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.error(f"Validation error in get mother COA: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get mother COA: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in get mother COA: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get mother COA: {message}", exc_info=True)
             return Response(
                 {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
@@ -478,13 +497,15 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_200_OK
             )
         except DjangoValidationError as e:
-            logger.error(f"Validation error in get entity COA: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get entity COA: {message}", exc_info=True)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error in get entity COA: {str(e)}", exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Validation error in get entity COA: {message}", exc_info=True)
             return Response(
                 {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
@@ -557,13 +578,15 @@ class AccountViewSet(viewsets.ViewSet):
             return Response(result, status=status.HTTP_201_CREATED)
         
         except DjangoValidationError as e:
-            logger.error(f"Validation error creating COA: {str(e)}")
+            message = flatten_error(e)
+            logger.error(f"Validation error creating COA: {message}")
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except DRFValidationError as e:
-            logger.error(f"Validation error creating COA: {str(e)}")
+            message = flatten_error(e)
+            logger.error(f"Validation error creating COA: {message}")
             return Response(
                 {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
@@ -637,11 +660,13 @@ class AccountViewSet(viewsets.ViewSet):
             return Response(result, status=status.HTTP_200_OK)
         
         except DjangoValidationError as e:
+            message = flatten_error(e)
             return Response(
-                {'error': str(e)},
+                {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
             ) 
         except DRFValidationError as e:
+            message = flatten_error(e)
             return Response(
                 {'error': message},
                 status=status.HTTP_400_BAD_REQUEST
@@ -740,7 +765,7 @@ class AccountViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in getting account model history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error in getting account model history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

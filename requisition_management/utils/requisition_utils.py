@@ -27,7 +27,8 @@ from snapshot.models import CompanyModelSnapShot
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 from project_management.models import Project
-from snapshot.serializers import EmployeeModelSnapshotListSerializer
+from snapshot.serializers import EmployeeModelSnapshotListSerializer,LocationModelSnapshot
+from django.utils.timezone import localtime,now
 
 NOTIFICATION_LINK_DICT = {
     'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
@@ -100,6 +101,17 @@ class RequisitionUtils:
         except Exception:
             raise
 
+    def _get_user_locations(self):
+        try:
+            locations = self.user_access_service_utils.get_user_location()[1]
+            if not locations:
+                raise ValidationError("User locations not found.")
+            return locations
+        except LocationModelSnapshot.DoesNotExist:
+            raise ValidationError("Active locations not found for user.")
+        except Exception:
+            raise
+
     def _get_employee_snapshot(self):
         """Get the current user's employee snapshot"""
         try:
@@ -114,6 +126,7 @@ class RequisitionUtils:
     def _get_base_queryset(self):
         """Get base queryset filtered by user's company"""
         company = self._get_user_company()
+        locations = self._get_user_locations()
         return Requisition.objects.filter(
             project__project_type__company=company
         ).select_related(
@@ -813,11 +826,15 @@ class RequisitionUtils:
     @transaction.atomic
     def post_approval_logic(task_object_id):
         """Set status to APPROVED and notify the submitter."""
+        final_approver = ERPSignatoryApproval.get_final_approver(requisition)
         requisition = Requisition.objects.select_related(
             'submitted_by', 'project__project_type__company'
         ).get(pk=task_object_id)
         requisition.requisition_status = 'APPROVED'
+        requisition.requisition_approved_by = final_approver.action_by
+        requisition.requisition_approval_date = localtime(now())
         requisition.save(update_fields=['requisition_status'])
+
 
         RequisitionUtils._notify_submitter(
             requisition,

@@ -61,7 +61,7 @@ class AssetFuelLogUtils:
 
     def _get_suppliers(self, company_id):
         try:
-            suppliers = Supplier.objects.filter(company__id=company_id).order_by('name')
+            suppliers = Supplier.objects.filter(company__id=company_id).order_by('supplier_name')
             return SupplierListSerializer(suppliers, many=True).data
         except Exception:
             raise
