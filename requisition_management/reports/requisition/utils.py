@@ -60,7 +60,8 @@ class ExportRequisitionUtils:
                     'requisition_by': f"{requisition.requested_by.employee_full_name} ({requisition.requested_by.employee_id})",
                     'requisition_no': requisition.requisition_no,
                     'requisition_date': requisition.required_by_date.strftime("%d %m %y") if requisition.required_by_date else '',
-                    'remarks': requisition.remarks
+                    'remarks': requisition.remarks,
+                    'status':requisition.requisition_status.capitalize()
                 }
             }
 

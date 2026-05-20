@@ -826,10 +826,10 @@ class RequisitionUtils:
     @transaction.atomic
     def post_approval_logic(task_object_id):
         """Set status to APPROVED and notify the submitter."""
-        final_approver = ERPSignatoryApproval.get_final_approver(requisition)
         requisition = Requisition.objects.select_related(
             'submitted_by', 'project__project_type__company'
         ).get(pk=task_object_id)
+        final_approver = ERPSignatoryApproval.get_final_approver(requisition)
         requisition.requisition_status = 'APPROVED'
         requisition.requisition_approved_by = final_approver.action_by
         requisition.requisition_approval_date = localtime(now())
