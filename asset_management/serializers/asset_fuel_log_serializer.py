@@ -3,6 +3,7 @@ from ..models import AssetFuelLog
 
 
 class AssetFuelLogDetailSerializer(serializers.ModelSerializer):
+    asset_name = serializers.CharField(source="asset.name",read_only=True)
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
     supplier_name = serializers.CharField(source="supplier.name", read_only=True)
     can_delete = serializers.SerializerMethodField()
@@ -11,6 +12,7 @@ class AssetFuelLogDetailSerializer(serializers.ModelSerializer):
         model = AssetFuelLog
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",
             "fuel_date",
             "fuel_type",
             "quantity",
@@ -29,6 +31,7 @@ class AssetFuelLogDetailSerializer(serializers.ModelSerializer):
 
 
 class AssetFuelLogListSerializer(serializers.ModelSerializer):
+    asset_name = serializers.CharField(source="asset.name",read_only=True)
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
     supplier_name = serializers.CharField(source="supplier.name", read_only=True)
     can_delete = serializers.SerializerMethodField()
@@ -37,6 +40,7 @@ class AssetFuelLogListSerializer(serializers.ModelSerializer):
         model = AssetFuelLog
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",
             "fuel_date",
             "fuel_type",
             "quantity",
