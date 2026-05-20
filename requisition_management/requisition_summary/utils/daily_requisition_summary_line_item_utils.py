@@ -1,0 +1,298 @@
+import logging
+from django.core.exceptions import ValidationError
+from django.db import transaction, DatabaseError
+from django.db.models import Q
+from django.utils.timezone import localtime
+from system_manager.utils.system_manager_utils import SystemManager
+from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from snapshot.models import CompanyModelSnapShot
+from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+
+from ..models import DailyRequisitionSummaryLineItem
+from ..serializer.daily_requisition_summary_line_item_serializer import (
+    DailyRequisitionSummaryLineItemListSerializer,
+    DailyRequisitionSummaryLineItemDetailSerializer,
+    DailyRequisitionSummaryLineItemCreateSerializer,
+    DailyRequisitionSummaryLineItemUpdateSerializer,
+    AddLineItemToTodaySummarySerializer,
+    AddMultipleLineItemsToTodaySummarySerializer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class DailyRequisitionSummaryLineItemUtils:
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+
+    def list_line_items(self):
+        try:
+            company_id = self.request.query_params.get('company_id')
+            
+            qs = DailyRequisitionSummaryLineItem.objects.filter(requisition_line__project_work__project__project_type__company__company_id=company_id)
+            header_id = self.request.query_params.get("summary_header_id")
+            header_type = self.request.query_params.get("header_type")
+            date_from = self.request.query_params.get("date_from")
+            date_to = self.request.query_params.get("date_to")
+            project_id = self.request.query_params.get("project_id")
+            search = self.request.query_params.get("search")
+
+            if header_id:
+                qs = qs.filter(summary_header__id=header_id)
+            if header_type:
+                qs = qs.filter(header_type=header_type)
+            if project_id:
+                qs = qs.filter(summary_header__project__id=project_id)
+            if date_from:
+                qs = qs.filter(summary_header__date__gte=date_from)
+            if date_to:
+                qs = qs.filter(summary_header__date__lte=date_to)
+            if search:
+                qs = qs.filter(
+                    Q(header_type__icontains=search)
+                    | Q(requisition_line__requisition__requisition_no__icontains=search)
+                    | Q(summary_header__project__project_name__icontains=search)
+                )
+
+            qs = qs.order_by("-summary_header__date", "header_type")
+            paginator = Pagination()
+            page = paginator.paginate_queryset(qs, self.request)
+            serializer = DailyRequisitionSummaryLineItemListSerializer(page, many=True)
+            return paginator.get_paginated_response(serializer.data)
+
+        except Exception:
+            raise
+
+    def get_line_item(self, pk):
+        try:
+            instance = SystemManager.validate_user_access(DailyRequisitionSummaryLineItem,pk,self.user_companies,{"requisition_line__project_work__project__project_type__company__in":self.user_companies})
+        except DailyRequisitionSummaryLineItem.DoesNotExist:
+            raise ValidationError(f"Summary line item with id {pk} not found.")
+        return DailyRequisitionSummaryLineItemDetailSerializer(instance).data
+
+    @transaction.atomic
+    def create_line_item(self):
+        try:
+            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
+            serializer = DailyRequisitionSummaryLineItemCreateSerializer(
+                data=self.request.data
+            )
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+
+            self.audit_logger.log_action(
+                request=self.request, action="CREATE", instance=instance
+            )
+            logger.info(
+                f"Summary line item created: pk={instance.pk} "
+                f"header_type={instance.header_type}"
+            )
+            return DailyRequisitionSummaryLineItemDetailSerializer(instance).data
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def update_line_item(self, pk):
+        try:
+            try:
+                instance = DailyRequisitionSummaryLineItem.objects.get(pk=pk)
+            except DailyRequisitionSummaryLineItem.DoesNotExist:
+                raise ValidationError(f"Summary line item with id {pk} not found.")
+            
+            SystemManager._check_user_company_permission(self.user_companies,instance.requisition_line.project_work.project.project_type.company.pk)
+            old_data = DailyRequisitionSummaryLineItemDetailSerializer(instance).data
+
+            serializer = DailyRequisitionSummaryLineItemUpdateSerializer(
+                instance, data=self.request.data, partial=True
+            )
+            serializer.is_valid(raise_exception=True)
+            updated = serializer.save()
+
+            changes = self.audit_logger._get_changes(
+                old_data=old_data,
+                new_data=DailyRequisitionSummaryLineItemDetailSerializer(updated).data,
+            )
+            self.audit_logger.log_action(
+                request=self.request, action="UPDATE", instance=updated, changes=changes
+            )
+            logger.info(f"Summary line item updated: pk={pk}")
+            return DailyRequisitionSummaryLineItemDetailSerializer(updated).data
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def delete_line_item(self, pk):
+        try:
+            try:
+                instance = DailyRequisitionSummaryLineItem.objects.get(pk=pk)
+            except DailyRequisitionSummaryLineItem.DoesNotExist:
+                raise ValidationError(f"Summary line item with id {pk} not found.")
+
+            SystemManager._check_user_company_permission(self.user_companies,instance.requisition_line.project_work.project.project_type.company.pk)
+            instance_data = DailyRequisitionSummaryLineItemDetailSerializer(instance).data
+            self.audit_logger.log_action(
+                request=self.request,
+                action="DELETE",
+                instance=instance,
+                changes=instance_data,
+            )
+            logger.info(f"Summary line item deleted: pk={pk}")
+            instance.delete()
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def add_to_today_summary(self):
+        try:
+            serializer = AddLineItemToTodaySummarySerializer(data=self.request.data)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+
+            self.audit_logger.log_action(
+                request=self.request, action="CREATE", instance=instance
+            )
+            logger.info(
+                f"Summary line item added to today's header: pk={instance.pk} "
+                f"header_type={instance.header_type} "
+                f"summary_header={instance.summary_header_id}"
+            )
+            return DailyRequisitionSummaryLineItemDetailSerializer(instance).data
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def add_multiple_to_today_summary(self):
+        try:
+            serializer = AddMultipleLineItemsToTodaySummarySerializer(
+                data=self.request.data
+            )
+            serializer.is_valid(raise_exception=True)
+            instances = serializer.save()
+
+            for instance in instances:
+                self.audit_logger.log_action(
+                    request=self.request, action="CREATE", instance=instance
+                )
+            logger.info(
+                f"{len(instances)} summary line items added to today's header "
+                f"header_type={self.request.data.get('header_type')}"
+            )
+            return DailyRequisitionSummaryLineItemDetailSerializer(
+                instances, many=True
+            ).data
+        except Exception:
+            raise
+
+    def get_line_item_history(self, pk):
+        try:
+            try:
+                instance = DailyRequisitionSummaryLineItem.objects.select_related(
+                    "summary_header", "requisition_line"
+                ).get(pk=pk)
+            except DailyRequisitionSummaryLineItem.DoesNotExist:
+                raise ValidationError(f"Summary line item with id {pk} not found.")
+
+            history_queryset = CRUDLog.objects.for_object(instance).order_by("-timestamp")
+
+            if not history_queryset.exists():
+                return {
+                    "line_item_id": str(pk),
+                    "header_type": instance.header_type,
+                    "total_changes": 0,
+                    "message": "No history available for this summary line item.",
+                    "history": [],
+                }
+
+            formatted_history = []
+
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or log_entry.get_action_display(),
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get("old", "N/A")
+                        new_value = change_data.get("new", "N/A")
+                        changes_made.append({
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value),
+                        })
+
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+
+                if log_entry.action == "CREATE":
+                    entry["summary"] = "Summary line item created"
+                elif log_entry.action == "DELETE":
+                    entry["summary"] = "Summary line item deleted"
+                elif log_entry.action == "UPDATE":
+                    if changes_made:
+                        changed_fields = [c["field"] for c in changes_made]
+                        entry["summary"] = (
+                            f"Updated {changed_fields[0]}"
+                            if len(changed_fields) == 1
+                            else f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                        )
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action="CREATE").first()
+            last_modification = history_queryset.exclude(action="CREATE").first()
+
+            response_data = {
+                "line_item_id": str(pk),
+                "header_type": instance.header_type,
+                "summary_header_id": instance.summary_header_id,
+                "requisition_line_id": instance.requisition_line_id,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history,
+            }
+
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+
+            logger.info(f"Retrieved {len(formatted_history)} history records for summary line item pk={pk}")
+            return response_data
+
+        except DailyRequisitionSummaryLineItem.DoesNotExist:
+            raise ValidationError(f"Summary line item with id {pk} not found.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching summary line item history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching summary line item history: {str(e)}", exc_info=True)
+            raise

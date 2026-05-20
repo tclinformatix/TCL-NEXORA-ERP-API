@@ -6,6 +6,7 @@ from .views.line_item_views import LineItemViewSet
 from .views.analytics_views import RequisitionAnalyticsViewSet
 from .utility_funcs.utility_views import RequisitionManagementUtilityViewset
 from .reports.requisition.views import RequisitionExportViewSet
+from .requisition_summary.views.daily_requisition_summary_line_item_viewset import DailyRequisitionSummaryLineItemViewset
 
 router = DefaultRouter()
 
@@ -15,6 +16,7 @@ router.register(r'requisitions-export',RequisitionExportViewSet,basename='requis
 router.register(r'line-items', LineItemViewSet, basename='line-item')
 router.register(r'analytics', RequisitionAnalyticsViewSet, basename='requisition-analytics')
 router.register(r'requisition-management-utils',viewset=RequisitionManagementUtilityViewset,basename='requisition-utils')
+router.register(r'daily-requisition-line-item',DailyRequisitionSummaryLineItemViewset,basename='daily-requisition-line-item')
 
 urlpatterns = [
     path('', include(router.urls)),
