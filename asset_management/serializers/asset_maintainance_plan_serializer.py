@@ -3,6 +3,7 @@ from ..models import AssetMaintenancePlan
 
 
 class AssetMaintenancePlanDetailSerializer(serializers.ModelSerializer):
+    asset_name      = serializers.CharField(source="asset.name",read_only=True)
     asset_code     = serializers.CharField(source="asset.asset_code", read_only=True)
     next_due_date  = serializers.DateField(read_only=True)
     next_due_hours = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
@@ -13,6 +14,7 @@ class AssetMaintenancePlanDetailSerializer(serializers.ModelSerializer):
         fields = [
             "id", "asset", "asset_code",
             "name",
+            "asset_name",
             "interval_days",
             "interval_hours",
             "last_service_date",
@@ -31,6 +33,7 @@ class AssetMaintenancePlanDetailSerializer(serializers.ModelSerializer):
 
 
 class AssetMaintenancePlanListSerializer(serializers.ModelSerializer):
+    asset_name     = serializers.CharField(source="asset.name",read_only=True)
     asset_code     = serializers.CharField(source="asset.asset_code", read_only=True)
     next_due_date  = serializers.DateField(read_only=True)
     next_due_hours = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
@@ -39,6 +42,7 @@ class AssetMaintenancePlanListSerializer(serializers.ModelSerializer):
         model = AssetMaintenancePlan
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",            
             "name",
             "interval_days",
             "interval_hours",

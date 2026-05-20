@@ -5,6 +5,7 @@ from ..models import AssetWorkLog
 
 class AssetWorkLogDetailSerializer(serializers.ModelSerializer):
     asset_code       = serializers.CharField(source="asset.asset_code", read_only=True)
+    asset_name       = serializers.CharField(source="asset.name",read_only=True)
     operator_name    = serializers.CharField(source="operator.employee_full_name", read_only=True, default=None)
     project_name     = serializers.CharField(source="project.project_name", read_only=True, default=None)
     cost_center_name = serializers.CharField(source="cost_center.cost_center_name", read_only=True, default=None)
@@ -13,6 +14,7 @@ class AssetWorkLogDetailSerializer(serializers.ModelSerializer):
         model = AssetWorkLog
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",
             "asset_meter_reading",
             "asset_fuel_reading",
             "work_date",
@@ -30,6 +32,7 @@ class AssetWorkLogDetailSerializer(serializers.ModelSerializer):
 
 class AssetWorkLogListSerializer(serializers.ModelSerializer):
     asset_code       = serializers.CharField(source="asset.asset_code", read_only=True)
+    asset_name       = serializers.CharField(source="asset.name",read_only=True)
     operator_name    = serializers.CharField(source="operator.employee_full_name", read_only=True, default=None)
     project_name     = serializers.CharField(source="project.project_name", read_only=True, default=None)
     cost_center_name = serializers.CharField(source="cost_center.cost_center_name", read_only=True, default=None)
@@ -38,6 +41,7 @@ class AssetWorkLogListSerializer(serializers.ModelSerializer):
         model = AssetWorkLog
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",
             "work_date",
             "start_time", "end_time",
             "run_hours",

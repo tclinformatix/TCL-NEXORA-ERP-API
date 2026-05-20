@@ -3,6 +3,7 @@ from ..models import AssetMeterReading
 
 
 class AssetMeterReadingDetailSerializer(serializers.ModelSerializer):
+    asset_name = serializers.CharField(source="asset.name",read_only=True)
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
     can_delete = serializers.SerializerMethodField()
 
@@ -10,6 +11,7 @@ class AssetMeterReadingDetailSerializer(serializers.ModelSerializer):
         model = AssetMeterReading
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",
             "meter_type",
             "reading_value",
             "reading_at",
@@ -23,6 +25,7 @@ class AssetMeterReadingDetailSerializer(serializers.ModelSerializer):
 
 
 class AssetMeterReadingListSerializer(serializers.ModelSerializer):
+    asset_name = serializers.CharField(source="asset.name",read_only=True)
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
     can_delete = serializers.SerializerMethodField()
 
@@ -30,6 +33,7 @@ class AssetMeterReadingListSerializer(serializers.ModelSerializer):
         model = AssetMeterReading
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",
             "meter_type",
             "reading_value",
             "reading_at",
