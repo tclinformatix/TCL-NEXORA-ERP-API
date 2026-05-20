@@ -10,6 +10,7 @@ from inventory_management.models import Item,UnitOfMeasure
 from cost_center.models import CostCenter
 from project_management.models import Project,ProjectWorks
 from snapshot.models import EmployeeModelSnapshot
+from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 
 # Create your models here.
 
@@ -301,6 +302,11 @@ class RequisitionLineItem(models.Model):
     )
     
     # Item Details
+    boq_budgeting_line = models.ForeignKey(
+        BOQBudgetingLine, null=True,blank=True,on_delete=models.PROTECT,
+        related_name='boq_budgeting_line'
+    )
+
     requisition_item = models.ForeignKey(
         Item, null=False, blank=False, on_delete=models.PROTECT,
         related_name='requisition_lines'

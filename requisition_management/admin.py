@@ -16,16 +16,16 @@ class RequisitionLineItemInline(admin.TabularInline):
     fields = (
         'line_no', 'requisition_item', 'requisition_item_type',
         'requisition_quantity', 'unit', 'unit_price', 'line_total',
-        'order_status', 'receive_status', 'project_work'
+        'order_status', 'receive_status', 'project_work','boq_budgeting_line'
     )
     
     readonly_fields = ('line_no', 'line_total')
     
-    raw_id_fields = ['requisition_item', 'unit', 'project_work']
+    raw_id_fields = ['requisition_item', 'unit', 'project_work','boq_budgeting_line']
     
     def get_queryset(self, request):
         return super().get_queryset(request).select_related(
-            'requisition_item', 'unit', 'project_work'
+            'requisition_item', 'unit', 'project_work','boq_budgeting_line'
         )
 
 
@@ -244,11 +244,11 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
     
     readonly_fields = ('id', 'line_total', 'created_at', 'updated_at')
     
-    raw_id_fields = ['requisition', 'requisition_item', 'unit', 'project_work']
+    raw_id_fields = ['requisition', 'requisition_item', 'unit', 'project_work','boq_budgeting_line']
     
     fieldsets = (
         ('Requisition', {
-            'fields': ('id', 'requisition', 'line_no', 'project_work')
+            'fields': ('id', 'requisition', 'line_no', 'project_work','boq_budgeting_line')
         }),
         ('Item Details', {
             'fields': (
@@ -304,5 +304,6 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
     
     def get_queryset(self, request):
         return super().get_queryset(request).select_related(
-            'requisition', 'requisition_item', 'unit', 'project_work'
+            'requisition', 'requisition_item', 'unit', 'project_work',
+            'boq_budgeting_line'
         )
