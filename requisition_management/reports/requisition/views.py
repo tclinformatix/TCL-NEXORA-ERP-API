@@ -38,3 +38,18 @@ class RequisitionExportViewSet(viewsets.ViewSet):
                 {'error': f"Error exporting requisition pdf. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=False, methods=['GET'], url_path='excel', permission_classes=[IsAuthenticated])
+    def export_requisition_pdf(self, request):
+        try:
+            requisition_pk = request.query_params.get('requisition_id')
+            if not requisition_pk:
+                raise ValidationError("Requisition ID is required")
+            return self.export_requisition_utils.generate_excel(requisition_pk)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error exporting requisition excel: {message}", exc_info=True)
+            return Response(
+                {'error': f"Error exporting requisition excel. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

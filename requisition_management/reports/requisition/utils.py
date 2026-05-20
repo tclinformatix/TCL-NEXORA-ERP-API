@@ -1,6 +1,7 @@
 from ...models import (Requisition,RequisitionLineItem)
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from .pdf_export_utils import RequisitionPDFExportUtil
+from .excel_export_utils import RequisitionExcelExportUtil
 from decimal import Decimal
 class ExportRequisitionUtils:
 
@@ -130,7 +131,7 @@ class ExportRequisitionUtils:
             )
 
             return pdf_util.generate_requisition_pdf(
-                file_name=f'requisition_{requisition_id}',
+                file_name=f'Requisition_No_{requisition_id}',
                 info_data=info_data,
                 info_table_header=self.first_table_header_name,
                 column_names=column_names,
@@ -139,5 +140,33 @@ class ExportRequisitionUtils:
                 signatory_data=signatory_data,
                 totals=totals,
             )
+        except Exception:
+            raise
+
+    def generate_excel(self, requisition_id):
+        try:
+            context = self._build_context(requisition_id)
+
+            title = context.get('title', 'Requisition')
+            sub_header = context.get('sub_header', '')
+            info_data = context.get('table_data', {})
+            column_names = context.get('column_names', [])
+            line_items = context.get('table_date', [])
+            totals = {
+                'Requisition Budget Quantity': context.get('grand_total_requisition_budget_quantity'),
+                'Unit Price': context.get('grand_total_unit_price'),
+                'Total Price': context.get('grand_total_price'),
+            }
+
+            util = RequisitionExcelExportUtil(title=title, sub_header=sub_header)
+            util.build(
+                info_data=info_data,
+                info_table_header=self.first_table_header_name,
+                column_names=column_names,
+                line_items=line_items,
+                line_items_table_header=self.second_table_header_name,
+                totals=totals,
+            )
+            return util.generate_excel(file_name=f'Requisition_No_{requisition_id}')
         except Exception:
             raise
