@@ -52,9 +52,10 @@ class ProjectTypeViewSet(viewsets.ViewSet):
             data = self.project_type_utils.fetch_project_types()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Unexpected error while fetching project types, {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching project types. {message}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while fetching project types, {str(e)}"},
+                {'error': f"Unexpected error occurred while fetching project types. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -71,9 +72,10 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_404_NOT_FOUND
             )
         except Exception as e:
-            logger.error(f"Error fetching project type with ID: {pk}, {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Error fetching project type with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Error fetching project type with ID: {pk}, {str(e)}"},
+                {'error': f"Error fetching project type with ID: {pk}. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -92,9 +94,10 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error while creating project type, {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while creating project type. {message}", exc_info=True)
             return Response(
-                {'error':f"Unexpected error occurred while creating project type, {str(e)}"},
+                {'error':f"Unexpected error occurred while creating project type. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -127,9 +130,10 @@ class ProjectTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Error updating project type with ID: {pk}, {str(e)}", exc_info=True)
+            message=flatten_error(e)
+            logger.error(f"Error updating project type with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Unexpected error occurred while updating project type, {str(e)}"},
+                {'error': f"Unexpected error occurred while updating project type. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -163,7 +167,7 @@ class ProjectTypeViewSet(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error deleting project type with ID: {pk}.\n{e}", exc_info=True)
+            logger.error(f"Error deleting project type with ID: {pk}.\n{message}", exc_info=True)
             return Response(
                 {'error': f"Error deleting project type. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR

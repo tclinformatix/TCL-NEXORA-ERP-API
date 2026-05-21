@@ -3,31 +3,44 @@ from ..models import AssetMeterReading
 
 
 class AssetMeterReadingDetailSerializer(serializers.ModelSerializer):
+    asset_name = serializers.CharField(source="asset.name",read_only=True)
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetMeterReading
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",
             "meter_type",
             "reading_value",
             "reading_at",
             "source_note",
+            "can_delete"
         ]
         read_only_fields = ["id", "reading_at"]
 
+    def get_can_delete(self,obj):
+        return obj.can_delete()[0]
+
 
 class AssetMeterReadingListSerializer(serializers.ModelSerializer):
+    asset_name = serializers.CharField(source="asset.name",read_only=True)
     asset_code = serializers.CharField(source="asset.asset_code", read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = AssetMeterReading
         fields = [
             "id", "asset", "asset_code",
+            "asset_name",
             "meter_type",
             "reading_value",
             "reading_at",
+            'can_delete'
         ]
+    def get_can_delete(self,obj):
+        return obj.can_delete()[0]
 
 
 class AssetMeterReadingCreateSerializer(serializers.ModelSerializer):

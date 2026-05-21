@@ -12,6 +12,7 @@ from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 import logging
 from ..utils.accounting_movement_utils import AccountingMovementUtils
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +48,11 @@ class AccountingMovementViewSet(viewsets.ViewSet):
         try:
             accounts = self.accounting_movement_utils.fetch_all_accounts_list()
             return Response({'data':accounts},status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching subsidiary entities", exc_info=True)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching subsidiary entities. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching subsidiary entities"},
+                {'error': f"Unexpected error occurred while fetching subsidiary entities. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -68,10 +70,11 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 {'error': msg},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while fetching accounting movement", exc_info=True)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching accounting movement. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching accounting movement"},
+                {'error': f"Unexpected error occurred while fetching accounting movement. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -89,10 +92,11 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 {'error': msg},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while fetching account journal lines", exc_info=True)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching account journal lines. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching account journal lines"},
+                {'error': f"Unexpected error occurred while fetching account journal lines. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -110,9 +114,10 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 {'error': msg},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
-        except Exception:
-            logger.error("Unexpected error while fetching account journal entry", exc_info=True)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching account journal entry. {message}", exc_info=True)
             return Response(
-                {'error': "Unexpected error occurred while fetching account journal entry"},
+                {'error': f"Unexpected error occurred while fetching account journal entry. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )

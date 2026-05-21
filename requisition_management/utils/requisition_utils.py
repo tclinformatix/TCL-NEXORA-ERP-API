@@ -26,6 +26,9 @@ from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
+from project_management.models import Project
+from snapshot.serializers import EmployeeModelSnapshotListSerializer,LocationModelSnapshot
+from django.utils.timezone import localtime,now
 
 NOTIFICATION_LINK_DICT = {
     'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
@@ -52,10 +55,38 @@ class RequisitionUtils:
     def utility_informations(self):
         try:
             informations={}
+            company_id = self.request.query_params.get('company_id')
+
+            informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
+            informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
             informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                informations['projects'] = self._get_projects(company_id)
+                informations['employees'] = self._get_employees(company_id)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            data = []
+            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            for project in projects:
+                data.append({
+                    'project_code':project.project_code,
+                    'project_name':project.project_name
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_employees(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).order_by('-employee_id')
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
+        except Exception:
             raise
         
     def _get_user_company(self):
@@ -67,6 +98,17 @@ class RequisitionUtils:
             return company
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
+
+    def _get_user_locations(self):
+        try:
+            locations = self.user_access_service_utils.get_user_location()[1]
+            if not locations:
+                raise ValidationError("User locations not found.")
+            return locations
+        except LocationModelSnapshot.DoesNotExist:
+            raise ValidationError("Active locations not found for user.")
         except Exception:
             raise
 
@@ -84,6 +126,7 @@ class RequisitionUtils:
     def _get_base_queryset(self):
         """Get base queryset filtered by user's company"""
         company = self._get_user_company()
+        locations = self._get_user_locations()
         return Requisition.objects.filter(
             project__project_type__company=company
         ).select_related(
@@ -524,6 +567,130 @@ class RequisitionUtils:
             logger.error(f"Error fetching requisition history: {str(e)}", exc_info=True)
             raise
 
+    def get_fetch_statistics(self, queryset):
+        """
+        Compute statistics for a filtered requisition queryset.
+        Called before pagination so stats cover all matched records.
+        """
+        from django.db.models import Sum, Count, Q
+        from django.utils import timezone
+
+        today = timezone.now().date()
+
+        # Build a clean, annotation-free queryset scoped to the same records.
+        # The incoming queryset may carry select_related, prefetch_related, and
+        # fuzzy-search annotations (_req_no_sim, _relevance, etc.) that bleed
+        # into GROUP BY clauses and cause Django to treat `total_amount` as an
+        # aggregate when running values().annotate() or aggregate() on it.
+        # Filtering by PK via a subquery preserves the same record set without
+        # any of that extra queryset state.
+        clean_qs = Requisition.objects.filter(pk__in=queryset.values('pk'))
+
+        # Amounts are computed by summing line_items__line_total (same source
+        # as Requisition.calculate_total_amount). Referencing total_amount
+        # directly triggers "is an aggregate" in this queryset context.
+        # Traversing to line_items creates a LEFT JOIN, so Count needs
+        # distinct=True to avoid row duplication from multi-line requisitions.
+        totals = clean_qs.aggregate(
+            total_count=Count('id', distinct=True),
+            total_amount=Sum('line_items__line_total'),
+            raised_for_po_count=Count(
+                'id',
+                filter=Q(raised_for_purchase_order=True),
+                distinct=True,
+            ),
+            raised_for_po_amount=Sum(
+                'line_items__line_total',
+                filter=Q(raised_for_purchase_order=True),
+            ),
+            not_raised_for_po_count=Count(
+                'id',
+                filter=Q(raised_for_purchase_order=False),
+                distinct=True,
+            ),
+            not_raised_for_po_amount=Sum(
+                'line_items__line_total',
+                filter=Q(raised_for_purchase_order=False),
+            ),
+            overdue_count=Count(
+                'id',
+                filter=Q(
+                    requisition_status__in=['SUBMITTED', 'APPROVED'],
+                    required_by_date__lt=today,
+                ),
+                distinct=True,
+            ),
+        )
+
+        # Status breakdown — single GROUP BY query
+        status_rows = {
+            row['requisition_status']: row
+            for row in clean_qs.values('requisition_status').annotate(
+                count=Count('id', distinct=True),
+                amount=Sum('line_items__line_total'),
+            )
+        }
+        status_breakdown = {
+            key: {
+                'label': label,
+                'count': status_rows.get(key, {}).get('count', 0) or 0,
+                'total_amount': float(status_rows.get(key, {}).get('amount') or 0),
+            }
+            for key, label in Requisition.REQUISITION_STATUS
+        }
+
+        # Priority breakdown — single GROUP BY query
+        priority_rows = {
+            row['priority']: row
+            for row in clean_qs.values('priority').annotate(
+                count=Count('id', distinct=True),
+                amount=Sum('line_items__line_total'),
+            )
+        }
+        priority_breakdown = {
+            key: {
+                'label': label,
+                'count': priority_rows.get(key, {}).get('count', 0) or 0,
+                'total_amount': float(priority_rows.get(key, {}).get('amount') or 0),
+            }
+            for key, label in Requisition.PRIORITY_CHOICES
+        }
+
+        # Project breakdown — ordered by amount descending
+        project_breakdown = [
+            {
+                'project_code': row['project__project_code'],
+                'project_name': row['project__project_name'],
+                'count': row['count'],
+                'total_amount': float(row['amount'] or 0),
+            }
+            for row in clean_qs.values(
+                'project__project_code', 'project__project_name'
+            ).annotate(
+                count=Count('id', distinct=True),
+                amount=Sum('line_items__line_total'),
+            ).order_by('-amount')
+        ]
+
+        return {
+            'total_count': totals['total_count'] or 0,
+            'total_amount': float(totals['total_amount'] or 0),
+            'status_breakdown': status_breakdown,
+            'priority_breakdown': priority_breakdown,
+            'po_stats': {
+                'raised_for_po': {
+                    'count': totals['raised_for_po_count'] or 0,
+                    'total_amount': float(totals['raised_for_po_amount'] or 0),
+                },
+                'not_raised_for_po': {
+                    'count': totals['not_raised_for_po_count'] or 0,
+                    'total_amount': float(totals['not_raised_for_po_amount'] or 0),
+                },
+            },
+            'project_breakdown': project_breakdown,
+            'overdue_count': totals['overdue_count'] or 0,
+        }
+
     def get_requisitions_summary(self, project_code=None):
         """
         Get summary statistics for requisitions.
@@ -659,11 +826,15 @@ class RequisitionUtils:
     @transaction.atomic
     def post_approval_logic(task_object_id):
         """Set status to APPROVED and notify the submitter."""
+        final_approver = ERPSignatoryApproval.get_final_approver(requisition)
         requisition = Requisition.objects.select_related(
             'submitted_by', 'project__project_type__company'
         ).get(pk=task_object_id)
         requisition.requisition_status = 'APPROVED'
+        requisition.requisition_approved_by = final_approver.action_by
+        requisition.requisition_approval_date = localtime(now())
         requisition.save(update_fields=['requisition_status'])
+
 
         RequisitionUtils._notify_submitter(
             requisition,

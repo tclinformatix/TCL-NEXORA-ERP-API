@@ -14,7 +14,7 @@ from requisition_management.models import Requisition
 from requisition_management.utils.requisition_utils import RequisitionUtils
 from requisition_management.serializers.requisition_serializers import RequisitionListSerializer
 from requisition_management.pagination import CustomPageNumberPagination
-
+from audit.utils import get_model_class_history
 import logging
 
 logger = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ class RequisitionViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    @require_hrm_permission('requisition-list', 'view')
+    # @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-requisitions', permission_classes=[IsAuthenticated])
     def fetch_requisitions(self, request):
         """
@@ -80,6 +80,8 @@ class RequisitionViewSet(viewsets.ViewSet):
             - required_by_from: Filter by required_by_date >= date
             - required_by_to: Filter by required_by_date <= date
             - raised_for_po: Filter by raised_for_purchase_order (true/false)
+            - approval_date_from: Filter by requisition_approval_date >= date (YYYY-MM-DD)
+            - approval_date_to: Filter by requisition_approval_date <= date (YYYY-MM-DD)
             - page: Page number
             - page_size: Items per page (max 100)
         """
@@ -100,20 +102,28 @@ class RequisitionViewSet(viewsets.ViewSet):
                 'required_by_from': request.query_params.get('required_by_from'),
                 'required_by_to': request.query_params.get('required_by_to'),
                 'raised_for_po': request.query_params.get('raised_for_po'),
+                'approval_date_from': request.query_params.get('approval_date_from'),
+                'approval_date_to': request.query_params.get('approval_date_to'),
             }
             # Remove None values
             params = {k: v for k, v in params.items() if v is not None}
             
             queryset = self.requisition_utils.fetch_requisitions(params)
-            
+            statistics = self.requisition_utils.get_fetch_statistics(queryset)
+
             # Paginate
             page = self.paginator.paginate_queryset(queryset, request)
             if page is not None:
                 serializer = RequisitionListSerializer(page, many=True)
-                return self.paginator.get_paginated_response(serializer.data)
-            
+                response = self.paginator.get_paginated_response(serializer.data)
+                response.data['statistics'] = statistics
+                return response
+
             serializer = RequisitionListSerializer(queryset, many=True)
-            return Response(serializer.data, status=STATUS.HTTP_200_OK)
+            return Response(
+                {'statistics': statistics, 'results': serializer.data},
+                status=STATUS.HTTP_200_OK,
+            )
             
         except Exception as e:
             message = flatten_error(e)
@@ -342,6 +352,26 @@ class RequisitionViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching history. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_requisition_model_history(self,request):
+        try:
+            requisition_model_history = get_model_class_history(Requisition)
+            return Response(requisition_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting Requisition model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Requisition model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting Requisition model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     # @require_hrm_permission('requisition', 'view')
     @action(detail=False, methods=['GET'], url_path='get-summary', permission_classes=[IsAuthenticated])
@@ -359,3 +389,4 @@ class RequisitionViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching summary. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    

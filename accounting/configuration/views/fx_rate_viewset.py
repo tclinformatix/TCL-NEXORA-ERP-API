@@ -80,7 +80,7 @@ class FxRateViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.warning(f"Validation error in create FxRate: {message}")
             return Response(
-                {"error": f"Validation failedL {str(e)}"},
+                {"error": f"Validation failedL {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -115,7 +115,7 @@ class FxRateViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Validation error in update FxRate: {message}")
             return Response(
-                {"error": f"Validation failed: {str(e)}"},
+                {"error": f"Validation failed: {message}"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         except IntegrityError as e:
@@ -213,7 +213,7 @@ class FxRateViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in get fx rate model history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error in get fx rate model history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

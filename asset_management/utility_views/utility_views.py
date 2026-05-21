@@ -11,6 +11,9 @@ from ..utils.asset_assignment_utils import AssetAssignmentUtils
 from ..utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
 from ..utils.asset_meter_log_utils import AssetMeterLogUtils
 from ..utils.asset_fuel_log_utils import AssetFuelLogUtils
+from ..utils.asset_work_log_utils import AssetWorkLogUtils
+from ..utils.asset_maintainance_plan_utils import AssetMaintenancePlanUtils
+from system_manager.error_flattener import flatten_error
 import logging
 
 logger=logging.getLogger(__name__)
@@ -52,14 +55,23 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
     def asset_fuel_log_utils(self):
         return AssetFuelLogUtils(self.request)
     
+    @property
+    def asset_work_log_utils(self):
+        return AssetWorkLogUtils(self.request)
+    
+    @property
+    def asset_maintainance_plan_utils(self):
+        return AssetMaintenancePlanUtils(self.request)
+
     @action(detail=False,methods=['GET'],url_path='category/utils',permission_classes=[IsAuthenticated])
     def get_asset_category_utility_informations(self,request):
         try:
             informations=self.asset_category_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset category utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset category utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset category utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset category utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     @action(detail=False,methods=['GET'],url_path='sub-category/utils',permission_classes=[IsAuthenticated])
     def get_asset_sub_category_utility_informations(self,request):
@@ -67,8 +79,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_sub_category_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset sub-category utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset sub-category utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset sub-category utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset sub-category utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     @action(detail=False,methods=['GET'],url_path='asset/utils',permission_classes=[IsAuthenticated])
     def get_asset_utility_informations(self,request):
@@ -76,8 +89,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     @action(detail=False,methods=['GET'],url_path='my-asset-request/utils',permission_classes=[IsAuthenticated])
     def get_my_asset_request_utility_informations(self,request):
@@ -85,8 +99,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_request_utils.utility_informations_my_asset_request()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset request utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset request utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset request utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset request utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     @action(detail=False,methods=['GET'],url_path='asset-request/utils',permission_classes=[IsAuthenticated])
     def get_asset_request_utility_informations(self,request):
@@ -94,8 +109,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_request_utils.utility_informations_asset_request()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset request utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset request utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset request utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset request utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     
     @action(detail=False,methods=['GET'],url_path='asset-sub-category-approval-level/utils',permission_classes=[IsAuthenticated])
@@ -104,8 +120,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_sub_category_approval_level_utils.utils()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset sub category approval level utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset sub category approval level utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset sub category approval level utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset sub category approval level utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     @action(detail=False,methods=['GET'],url_path='asset-assignment/utils',permission_classes=[IsAuthenticated])
     def get_asset_assignment_utility_informations(self,request):
@@ -113,8 +130,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_assignment_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset assignment utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset assignment utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset assignment utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset assignment utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
     @action(detail=False,methods=['GET'],url_path='my-asset-return-request/utils',permission_classes=[IsAuthenticated])
     def get_my_asset_return_request_utility_informations(self,request):
@@ -122,8 +140,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_return_request_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching my asset return request utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset return request utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            message=flatten_error(e)
+            logger.error(f"Error fetching my asset return request utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset return request utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=False,methods=['GET'],url_path='asset-return-request/utils',permission_classes=[IsAuthenticated])
     def get_asset_return_request_utility_informations(self,request):
@@ -131,8 +150,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_return_request_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset return request utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset return request utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset return request utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset return request utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=False,methods=['GET'],url_path='asset-meter-log/utils',permission_classes=[IsAuthenticated])
     def get_asset_meter_log_utility_informations(self,request):
@@ -140,8 +160,9 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_meter_log_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset meter log utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset meter log utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset meter log utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset meter log utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=False,methods=['GET'],url_path='asset-fuel-log/utils',permission_classes=[IsAuthenticated])
     def get_asset_fuel_log_utility_informations(self,request):
@@ -149,5 +170,26 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             informations=self.asset_fuel_log_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching asset fuel log utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while fetching asset fuel log utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset fuel log utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset fuel log utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='asset-work-log/utils',permission_classes=[IsAuthenticated])
+    def get_asset_work_log_utility_informations(self,request):
+        try:
+            informations=self.asset_work_log_utils.utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset work log utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset work log utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='asset-maintainance-plan/utils',permission_classes=[IsAuthenticated])
+    def get_asset_maintainance_plan_utility_informations(self,request):
+        try:
+            informations=self.asset_maintainance_plan_utils.utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching asset maintainance plan utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching asset maintainance plan utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)

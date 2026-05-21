@@ -1,13 +1,30 @@
 from django.db.models import Q, FloatField, Value
 from django.db.models.functions import Greatest, Coalesce
 from django.contrib.postgres.search import TrigramWordSimilarity
+from django.utils.dateparse import parse_datetime, parse_date
 from datetime import datetime, timedelta, time
 from django.utils import timezone
 from django.utils.timezone import make_aware
+from django.utils.dateparse import parse_datetime
 
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_to_date(value):
+    """
+    Accept either a plain date string (YYYY-MM-DD) or a full ISO 8601
+    datetime string (e.g. 2026-05-18T15:54:00.000+06:00) and return
+    a date object.  Raises ValueError if neither format is recognised.
+    """
+    dt = parse_datetime(value)
+    if dt is not None:
+        return dt.date()
+    d = parse_date(value)
+    if d is not None:
+        return d
+    raise ValueError(f"Unrecognised date format: {value!r}")
 
 # ── Fuzzy search configuration ────────────────────────────────────────────────
 # Minimum trigram similarity score (0.0–1.0) used only in single-token mode.
@@ -37,6 +54,8 @@ class RequisitionFilter:
         - required_by_from: Filter by required_by_date >= date
         - required_by_to: Filter by required_by_date <= date
         - raised_for_po: Filter by raised_for_purchase_order flag
+        - approval_date_from: Filter by requisition_approval_date >= date
+        - approval_date_to: Filter by requisition_approval_date <= date
 
     After apply_filters(), check self.fuzzy_search_applied to know whether
     the queryset carries a _relevance annotation suitable for ordering.
@@ -128,6 +147,29 @@ class RequisitionFilter:
             except ValueError:
                 logger.warning(f"Invalid required_by_to format: {self.params['required_by_to']}")
         
+        # Date range filters for requisition_approval_date
+        if self.params.get('approval_date_from'):
+            try:
+                parsed = parse_datetime(self.params['approval_date_from'])
+                if parsed is None:
+                    raise ValueError
+                self.queryset = self.queryset.filter(
+                    requisition_approval_date__gte=make_aware(datetime.combine(parsed.date(), time.min))
+                )
+            except ValueError:
+                logger.warning(f"Invalid approval_date_from format: {self.params['approval_date_from']}")
+
+        if self.params.get('approval_date_to'):
+            try:
+                parsed = parse_datetime(self.params['approval_date_to'])
+                if parsed is None:
+                    raise ValueError
+                self.queryset = self.queryset.filter(
+                    requisition_approval_date__lte=make_aware(datetime.combine(parsed.date(), time.max))
+                )
+            except ValueError:
+                logger.warning(f"Invalid approval_date_to format: {self.params['approval_date_to']}")
+
         # Purchase order flag filter
         if self.params.get('raised_for_po') is not None:
             raised_for_po = self.params['raised_for_po'].lower() in ('true', '1', 'yes')
