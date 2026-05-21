@@ -163,7 +163,8 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
         fields = [
             'requisition', 'requisition_item', 'requisition_item_type',
             'project_work', 'requisition_quantity', 'unit',
-            'unit_price', 'requisition_remarks', 'specification'
+            'unit_price', 'requisition_remarks', 'specification',
+            'boq_budgeting_line'
         ]
 
     def validate_requisition(self, value):
@@ -220,7 +221,8 @@ class LineItemUpdateSerializer(serializers.ModelSerializer):
         fields = [
             'requisition_item_type', 'project_work',
             'requisition_quantity', 'unit', 'unit_price',
-            'requisition_remarks', 'specification'
+            'requisition_remarks', 'specification',
+            'boq_budgeting_line'
         ]
 
     def validate(self, attrs):
