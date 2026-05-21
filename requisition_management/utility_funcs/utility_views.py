@@ -312,7 +312,8 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 
                 boq_qs = BOQBudgetingLine.objects.filter(
-                    boq_budgeting_header__boq_header_line__id=boq_header_line_item
+                    boq_budgeting_header__boq_header_line__id=boq_header_line_item,
+                    boq_budgeting_header__status__in=['submitted','approved']
                 ).select_related(
                     'boq_item',
                     'boq_item__sub_category',
