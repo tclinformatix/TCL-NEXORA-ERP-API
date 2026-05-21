@@ -1,6 +1,12 @@
-from openai import OpenAI
-from ..models import (DailyRequisitionSummaryHeader)
+import json
+import logging
 import os
+
+from openai import OpenAI
+from ..models import DailyRequisitionSummaryHeader
+
+logger = logging.getLogger(__name__)
+
 
 class RequisitionAISummarizer:
 
@@ -10,72 +16,106 @@ class RequisitionAISummarizer:
 
     @property
     def get_model_name(self):
-        return os.environ.get('model_name','qwen2.5:7b')
-    
-    def _get_projects(self,date):
-        try:
-            context = set()
-            requisition_summary_header = DailyRequisitionSummaryHeader.objects.select_related('project').filter(date=date)
-            for header in requisition_summary_header:
-                project = header.project
-                context.add(f"{project.project_name}-{project.project_code}")
-            return list(context)
-        except Exception:
-            raise
-    
-    def _prepare_context(self,date):
+        return os.environ.get('model_name', 'qwen2.5:7b')
+
+    def _prepare_context(self, date):
         try:
             context = {}
-            requisition_summary_header = DailyRequisitionSummaryHeader.objects.select_related('project').filter(date=date)
-            print(requisition_summary_header)
-            for header in requisition_summary_header:
-                header_items = header.summary_header.select_related('requisition_line','requisition_line__requisition').all()
-                project = header.project
-                project_information = [{
-                    'requisition_no':header.requisition_line.requisition.requisition_no,
-                    'remarks':header.requisition_line.requisition_remarks,
-                    'amount':header.amount
-
-                } for header in header_items
-                ]
-                context[f"{project.project_name}-{project.project_code}"] = project_information
+            headers = DailyRequisitionSummaryHeader.objects.select_related('project').filter(date=date)
+            for header in headers:
+                line_items = header.summary_header.select_related(
+                    'requisition_line',
+                    'requisition_line__requisition',
+                ).all()
+                project_key = f"{header.project.project_name}-{header.project.project_code}"
+                context[project_key] = {
+                    "header_id": header.pk,
+                    "items": [
+                        {
+                            "requisition_no": item.requisition_line.requisition.requisition_no,
+                            "header_type": item.get_header_type_display(),
+                            "remarks": item.requisition_line.requisition_remarks or "",
+                            "amount": str(item.amount),
+                        }
+                        for item in line_items
+                    ],
+                    "total_amount": str(header.total_requisition_amount),
+                    "total_paid": str(header.alread_paid_amount),
+                    "total_due": str(header.total_requisition_due_amount),
+                }
             return context
         except Exception:
             raise
 
     def _get_system_prompt(self):
-        SYSTEM_PROMPT = """
+        return """You are a financial requisition summarizer for a construction ERP system.
 
-You are a requisition summarizer. One project can have multiple requisitions.
-You need to summarize them in one line. You will be given all the requisition data as a 
-json object with the following format.
+Your job: given one project's requisition data for a single day, produce a single concise summary line suitable for a daily report.
+
+Rules:
+- Summarize each line item's remarks into a short phrase capturing the key item and its amount.
+- Join multiple items with ' + '.
+- Include the amount in parentheses after each item, e.g. "Octane bill for KUET Car (9,000)".
+- If a remark has a mathematical breakdown, sum it up and show the total.
+- Group items of the same category together when it makes sense.
+- Do NOT include preamble, explanation, or project name in the output — only the summary line itself.
+- Do NOT use bullet points or line breaks — output must be a single line of text.
+- Keep it concise but complete — every distinct expense item must appear.
+
+Input format (JSON):
 {
-    'project_name-project_code':[
+    "items": [
         {
-            'requisition_no':'XXXXXX',
-            'remarks':'XXXXXXXXXXX',
-            'amount':'XXX'
+            "requisition_no": "REQ-001",
+            "header_type": "Overhead",
+            "remarks": "Office supplies: Aerosol 420/- + Tissue/Water/Freshener 1265/- + Consultant Office 1010/-",
+            "amount": "2695.00"
         },
-        .....
-    
-    ]
-
+        ...
+    ],
+    "total_amount": "XXXXX",
+    "total_paid": "XXXXX",
+    "total_due": "XXXXX"
 }
 
-For this project there can be X number os requisitions. Each requisition remarks are written in
-plain, non-structured sentence with some containing detailed mathematical breakdown. For example,
-a remark can be 'Administrative Expenses Office Supplies: 1. Arresol purchase for office: 420/- 2.
-Tissue, Water, Airfreshner for Office Car(PM): 1265/-3. Consultant Office:1,010/-'. For this remarks the
-total Amount is given as 2695.
+Example output:
+Office Supplies (2,695) + Octane bill for KUET Car (9,000) + Consultant house rent Feb'26 (30,000)"""
 
+    def generate_and_save_summaries(self, date):
+        context = self._prepare_context(date)
+        if not context:
+            logger.warning(f"No requisition summary headers found for date: {date}")
+            return
 
+        system_prompt = self._get_system_prompt()
 
-"""
+        for project_key, data in context.items():
+            header_id = data["header_id"]
+            if not data["items"]:
+                logger.info(f"No line items for header {header_id}, skipping.")
+                continue
 
-    def test_message(self):
-        message = "Hello, Llama! This is my first ever message to you! Hi!"
-        response = self.openai.chat.completions.create(model="llama3.2", messages=[{"role":"user", "content":message}])
-        result = response.choices[0].message.content
-        return {'result':result}
+            user_message = json.dumps({
+                "items": data["items"],
+                "total_amount": data["total_amount"],
+                "total_paid": data["total_paid"],
+                "total_due": data["total_due"],
+            }, indent=2)
 
-    
+            try:
+                response = self.openai.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_message},
+                    ],
+                    temperature=0.3,
+                )
+                summary = response.choices[0].message.content.strip()
+
+                DailyRequisitionSummaryHeader.objects.filter(pk=header_id).update(particulars=summary)
+                logger.info(f"Saved AI summary for header {header_id} (project: {project_key})")
+
+            except Exception as e:
+                logger.error(f"AI generation failed for header {header_id}: {e}", exc_info=True)
+                raise
