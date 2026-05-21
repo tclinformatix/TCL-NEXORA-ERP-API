@@ -67,11 +67,6 @@ class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerialize
 
 
 class AddLineItemToTodaySummarySerializer(serializers.Serializer):
-    """
-    Pass header_type and requisition_line_id.
-    Finds or creates today's DailyRequisitionSummaryHeader for the line's project,
-    then creates the DailyRequisitionSummaryLineItem under it.
-    """
 
     header_type = serializers.ChoiceField(choices=DailyRequisitionSummaryLineItem._meta.get_field("header_type").choices)
     requisition_line = serializers.PrimaryKeyRelatedField(queryset=RequisitionLineItem.objects.all())
@@ -108,11 +103,6 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
 
 
 class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
-    """
-    Pass a single header_type and a list of requisition_line PKs.
-    All lines must belong to the same project (via project_work → project).
-    Finds or creates today's header for that project, then bulk-creates line items.
-    """
 
     header_type = serializers.ChoiceField(
         choices=DailyRequisitionSummaryLineItem._meta.get_field("header_type").choices

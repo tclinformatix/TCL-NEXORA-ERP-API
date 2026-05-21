@@ -19,20 +19,6 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
 
     def _utils(self, request):
         return DailyRequisitionSummaryLineItemUtils(request)
-    
-    def _ai_utils(self,request):
-        return AISummarizer(request)
-    
-    @action(detail=False, methods=["GET"], url_path="ai", permission_classes=[IsAuthenticated])
-    def test_ai(self, request):
-        try:
-            data = self._ai_utils(request).test_message()
-            return Response(data, status=status.HTTP_200_OK)
-        except ValidationError as e:
-            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Error in test ai: {flatten_error(e)}", exc_info=True)
-            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_line_items(self, request):
