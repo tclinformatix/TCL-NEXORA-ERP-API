@@ -620,9 +620,32 @@ class RequisitionUtils:
                 ),
                 distinct=True,
             ),
+            overdue_amount=Sum(           # ← add this
+                'line_items__line_total',
+                filter=Q(
+                    requisition_status__in=['SUBMITTED', 'APPROVED'],
+                    required_by_date__lt=today,
+                ),
+            ),
         )
 
         # Status breakdown — single GROUP BY query
+        overdue_project_breakdown = [
+            {
+                'project_code': row['project__project_code'],
+                'project_name': row['project__project_name'],
+                'count': row['count'],
+                'total_amount': float(row['amount'] or 0),
+            }
+            for row in clean_qs.filter(
+                requisition_status__in=['SUBMITTED', 'APPROVED'],
+                required_by_date__lt=today,
+            ).values('project__project_code', 'project__project_name').annotate(
+                count=Count('id', distinct=True),
+                amount=Sum('line_items__line_total'),
+            ).order_by('-count')
+        ]
+
         status_rows = {
             row['requisition_status']: row
             for row in clean_qs.values('requisition_status').annotate(
@@ -688,7 +711,11 @@ class RequisitionUtils:
                 },
             },
             'project_breakdown': project_breakdown,
-            'overdue_count': totals['overdue_count'] or 0,
+            'overdue_stats': {
+                'count': totals['overdue_count'] or 0,
+                'total_amount': float(totals['overdue_amount'] or 0),
+                'project_breakdown': overdue_project_breakdown,
+            }
         }
 
     def get_requisitions_summary(self, project_code=None):
