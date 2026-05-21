@@ -16,7 +16,7 @@ class RequisitionAISummarizer:
 
     @property
     def get_model_name(self):
-        return os.environ.get('model_name', 'qwen2.5:7b')
+        return os.environ.get('model_name', 'llama3.2:3b')
 
     def _prepare_context(self, date):
         try:
@@ -55,8 +55,11 @@ Your job: given one project's requisition data for a single day, produce a singl
 Rules:
 - Summarize each line item's remarks into a short phrase capturing the key item, dates, purpose and its amount.
 - Join multiple items with ' + '.
-- Include the amount in parentheses after each item, e.g. "Octane bill for KUET Car (9,000)".
-- If a remark has a mathematical breakdown, sum it up and show the total.
+- Prefix the summary with the header_type, e.g. "BOQ Item:" or "Non-BOQ Item:".
+- Strip internal identifiers from remarks before summarizing: remove BOQ reference numbers (e.g. "BOQ NO: BOQIJSR.R-2411-00001 Reference: 1:"), "previous req no" references, and similar codes. These must NOT appear in output.
+- Amount formatting rule — choose based on what the remark contains:
+    a) If the remark contains any mathematical expression involving operators (*, /, +, -, @, or combinations), extract and preserve the calculation inline: "Description <expression> = (<result>)". Example: "Cement unload 800 bags @ 7 tk/bag = (5,600)", "Rod 2T * 80,000 = (1,60,000)", "Labour (10 * 500) + (5 * 300) = (6,500)".
+    b) If the remark has no mathematical expression, put the amount in parentheses: "Description (amount)". Example: "Shahparan bridge toll up/down (120)".
 - Group items of the same category together when it makes sense.
 - Do NOT include preamble, explanation, or project name in the output — only the summary line itself.
 - Do NOT use bullet points or line breaks — output must be a single line of text.
@@ -75,7 +78,7 @@ Input format (JSON):
             "requisition_no": "260315-12409",
             "header_type": "BOQ",
             "remarks": "BOQ NO: BOQIJSR.R-2411-00001 Reference: 1: House rent for Consultant Accommodation for the Month of Feb-2026(02nos*15,000/-=30,000/-)",
-            "amount": "9000.00"
+            "amount": "30000.00"
         },
         ...
     ],
@@ -84,8 +87,8 @@ Input format (JSON):
     "total_due": "XXXXX"
 }
 
-Example outputs:
-BOQ Item: Consultant house rent (Feb'26-30000) + Octane bill for KUET Car (9000)
+Example output:
+BOQ Item: Consultant house rent Feb'26 02nos * 15,000 = 30,000 + Octane bill for KUET Car (9,000) + Ball pen 12 pcs * 4.58 = (54.96) + Cement unload 800 bags @ 7 tk/bag = (5,600) + Shahparan bridge toll up/down (120)
 
 
 """
