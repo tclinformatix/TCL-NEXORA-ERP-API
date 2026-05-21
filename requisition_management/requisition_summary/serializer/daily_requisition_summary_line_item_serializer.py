@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.utils import timezone
 from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader
 from requisition_management.models import RequisitionLineItem
-
+from decimal import Decimal
 
 class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer):
     class Meta:
@@ -46,10 +46,20 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
             "requisition_line",
             "amount",
             "paid",
-            "due",
             "approved_amount",
             "remarks",
         ]
+
+    def validate(self, attrs):
+        amount = attrs.get("amount", Decimal('0.00'))
+        paid = attrs.get("paid", Decimal('0.00'))
+
+        attrs["due"] = (
+            amount - paid
+        )
+        if attrs['due'] < Decimal('0.00'):
+            raise serializers.ValidationError("Due amount cannot be negative")
+        return attrs
 
 
 class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerializer):
@@ -60,10 +70,20 @@ class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerialize
             "requisition_line",
             "amount",
             "paid",
-            "due",
             "approved_amount",
             "remarks",
         ]
+
+    def validate(self, attrs):
+        amount = attrs.get("amount", Decimal('0.00'))
+        paid = attrs.get("paid", Decimal('0.00'))
+
+        attrs["due"] = (
+            amount - paid
+        )
+        if attrs['due'] < Decimal('0.00'):
+            raise serializers.ValidationError("Due amount cannot be negative")
+        return attrs
 
 
 class AddLineItemToTodaySummarySerializer(serializers.Serializer):

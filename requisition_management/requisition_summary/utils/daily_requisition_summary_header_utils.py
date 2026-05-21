@@ -1,0 +1,248 @@
+import logging
+from django.core.exceptions import ValidationError
+from django.db import transaction, DatabaseError
+from django.db.models import Q
+from django.utils.timezone import localtime
+from system_manager.utils.system_manager_utils import SystemManager
+from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+
+from ..models import DailyRequisitionSummaryHeader
+from ..serializer.daily_requisition_summary_header_serializer import (
+    DailyRequisitionSummaryHeaderListSerializer,
+    DailyRequisitionSummaryHeaderDetailSerializer,
+    DailyRequisitionSummaryHeaderCreateSerializer,
+    DailyRequisitionSummaryHeaderUpdateSerializer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class DailyRequisitionSummaryHeaderUtils:
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+        self.user_company, self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+    def list_headers(self):
+        try:
+            company_id = self.request.query_params.get("company_id")
+            if not company_id:
+                raise ValidationError("Company ID is required")
+
+            qs = DailyRequisitionSummaryHeader.objects.filter(
+                project__project_type__company__company_id=company_id
+            )
+
+            project_id = self.request.query_params.get("project_id")
+            date_from = self.request.query_params.get("date_from")
+            date_to = self.request.query_params.get("date_to")
+            search = self.request.query_params.get("search")
+
+            if project_id:
+                qs = qs.filter(project__id=project_id)
+            if date_from:
+                qs = qs.filter(date__gte=date_from)
+            if date_to:
+                qs = qs.filter(date__lte=date_to)
+            if search:
+                qs = qs.filter(
+                    Q(particulars__icontains=search)
+                    | Q(remarks__icontains=search)
+                    | Q(project__project_name__icontains=search)
+                    | Q(project__project_code__icontains=search)
+                )
+
+            qs = qs.order_by("-date", "project")
+            paginator = Pagination()
+            page = paginator.paginate_queryset(qs, self.request)
+            serializer = DailyRequisitionSummaryHeaderListSerializer(page, many=True)
+            return paginator.get_paginated_response(serializer.data)
+
+        except Exception:
+            raise
+
+    def get_header(self, pk):
+        try:
+            instance = SystemManager.validate_user_access(DailyRequisitionSummaryHeader,pk,self.user_companies,{"project__project_type__company__in": self.user_companies})
+        except DailyRequisitionSummaryHeader.DoesNotExist:
+            raise ValidationError(f"Daily requisition summary header with id {pk} not found.")
+        return DailyRequisitionSummaryHeaderDetailSerializer(instance).data
+
+    @transaction.atomic
+    def create_header(self):
+        try:
+            SystemManager._check_user_company_permission(self.user_companies, self.user_company.pk)
+            serializer = DailyRequisitionSummaryHeaderCreateSerializer(data=self.request.data)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+
+            self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
+            logger.info(
+                f"Daily requisition summary header created: pk={instance.pk} "
+                f"date={instance.date} project={instance.project_id}"
+            )
+            return DailyRequisitionSummaryHeaderDetailSerializer(instance).data
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def update_header(self, pk):
+        try:
+            try:
+                instance = DailyRequisitionSummaryHeader.objects.get(pk=pk)
+            except DailyRequisitionSummaryHeader.DoesNotExist:
+                raise ValidationError(f"Daily requisition summary header with id {pk} not found.")
+
+            SystemManager._check_user_company_permission(
+                self.user_companies,
+                instance.project.project_type.company.pk,
+            )
+            old_data = DailyRequisitionSummaryHeaderDetailSerializer(instance).data
+
+            serializer = DailyRequisitionSummaryHeaderUpdateSerializer(
+                instance, data=self.request.data, partial=True
+            )
+            serializer.is_valid(raise_exception=True)
+            updated = serializer.save()
+
+            changes = self.audit_logger._get_changes(
+                old_data=old_data,
+                new_data=DailyRequisitionSummaryHeaderDetailSerializer(updated).data,
+            )
+            self.audit_logger.log_action(
+                request=self.request, action="UPDATE", instance=updated, changes=changes
+            )
+            logger.info(f"Daily requisition summary header updated: pk={pk}")
+            return DailyRequisitionSummaryHeaderDetailSerializer(updated).data
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def delete_header(self, pk):
+        try:
+            try:
+                instance = DailyRequisitionSummaryHeader.objects.get(pk=pk)
+            except DailyRequisitionSummaryHeader.DoesNotExist:
+                raise ValidationError(f"Daily requisition summary header with id {pk} not found.")
+
+            SystemManager._check_user_company_permission(
+                self.user_companies,
+                instance.project.project_type.company.pk,
+            )
+            instance_data = DailyRequisitionSummaryHeaderDetailSerializer(instance).data
+            self.audit_logger.log_action(
+                request=self.request, action="DELETE", instance=instance, changes=instance_data
+            )
+            logger.info(f"Daily requisition summary header deleted: pk={pk}")
+            instance.delete()
+        except Exception:
+            raise
+
+    def get_header_history(self, pk):
+        try:
+            try:
+                instance = DailyRequisitionSummaryHeader.objects.select_related("project").get(pk=pk)
+            except DailyRequisitionSummaryHeader.DoesNotExist:
+                raise ValidationError(f"Daily requisition summary header with id {pk} not found.")
+
+            history_queryset = CRUDLog.objects.for_object(instance).order_by("-timestamp")
+
+            if not history_queryset.exists():
+                return {
+                    "header_id": str(pk),
+                    "date": str(instance.date),
+                    "total_changes": 0,
+                    "message": "No history available for this summary header.",
+                    "history": [],
+                }
+
+            formatted_history = []
+
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or log_entry.get_action_display(),
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get("old", "N/A")
+                        new_value = change_data.get("new", "N/A")
+                        changes_made.append({
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value),
+                        })
+
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+
+                if log_entry.action == "CREATE":
+                    entry["summary"] = "Summary header created"
+                elif log_entry.action == "DELETE":
+                    entry["summary"] = "Summary header deleted"
+                elif log_entry.action == "UPDATE":
+                    if changes_made:
+                        changed_fields = [c["field"] for c in changes_made]
+                        entry["summary"] = (
+                            f"Updated {changed_fields[0]}"
+                            if len(changed_fields) == 1
+                            else f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                        )
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action="CREATE").first()
+            last_modification = history_queryset.exclude(action="CREATE").first()
+
+            response_data = {
+                "header_id": str(pk),
+                "date": str(instance.date),
+                "project_id": instance.project_id,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history,
+            }
+
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+
+            logger.info(f"Retrieved {len(formatted_history)} history records for summary header pk={pk}")
+            return response_data
+
+        except DailyRequisitionSummaryHeader.DoesNotExist:
+            raise ValidationError(f"Daily requisition summary header with id {pk} not found.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching summary header history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching summary header history: {str(e)}", exc_info=True)
+            raise
