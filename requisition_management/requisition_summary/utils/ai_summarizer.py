@@ -53,7 +53,7 @@ class RequisitionAISummarizer:
 Your job: given one project's requisition data for a single day, produce a single concise summary line suitable for a daily report.
 
 Rules:
-- Summarize each line item's remarks into a short phrase capturing the key item and its amount.
+- Summarize each line item's remarks into a short phrase capturing the key item, dates, purpose and its amount.
 - Join multiple items with ' + '.
 - Include the amount in parentheses after each item, e.g. "Octane bill for KUET Car (9,000)".
 - If a remark has a mathematical breakdown, sum it up and show the total.
@@ -66,10 +66,16 @@ Input format (JSON):
 {
     "items": [
         {
-            "requisition_no": "REQ-001",
-            "header_type": "Overhead",
-            "remarks": "Office supplies: Aerosol 420/- + Tissue/Water/Freshener 1265/- + Consultant Office 1010/-",
-            "amount": "2695.00"
+            "requisition_no": "260315-12410",
+            "header_type": "BOQ",
+            "remarks": "BOQ NO: BOQIJSR.R-2411-00004 Reference: 4: Octane bill for KUET Car(11-0190), 5,000/- (Date: 08-03-25) & 4,000/- (Date: 11-03-26)",
+            "amount": "9000.00"
+        },
+        {
+            "requisition_no": "260315-12409",
+            "header_type": "BOQ",
+            "remarks": "BOQ NO: BOQIJSR.R-2411-00001 Reference: 1: House rent for Consultant Accommodation for the Month of Feb-2026(02nos*15,000/-=30,000/-)",
+            "amount": "9000.00"
         },
         ...
     ],
@@ -78,8 +84,11 @@ Input format (JSON):
     "total_due": "XXXXX"
 }
 
-Example output:
-Office Supplies (2,695) + Octane bill for KUET Car (9,000) + Consultant house rent Feb'26 (30,000)"""
+Example outputs:
+BOQ Item: Consultant house rent (Feb'26-30000) + Octane bill for KUET Car (9000)
+
+
+"""
 
     def generate_and_save_summaries(self, date):
         context = self._prepare_context(date)
