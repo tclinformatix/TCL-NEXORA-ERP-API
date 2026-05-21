@@ -18,6 +18,7 @@ from requisition_management.serializers.requisition_serializers import (
 from requisition_management.filters import RequisitionFilter
 from requisition_management.pagination import CustomPageNumberPagination
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
+from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
@@ -56,6 +57,7 @@ class RequisitionUtils:
         try:
             informations={}
             company_id = self.request.query_params.get('company_id')
+            project_id = self.request.query_params.get('project_code')
 
             informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
             informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
@@ -63,6 +65,8 @@ class RequisitionUtils:
             if company_id:
                 informations['projects'] = self._get_projects(company_id)
                 informations['employees'] = self._get_employees(company_id)
+                if project_id:
+                    informations['budgeting_lines'] = self._get_boq_budgeting_line_items(company_id,project_id)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
@@ -77,6 +81,23 @@ class RequisitionUtils:
                     'project_code':project.project_code,
                     'project_name':project.project_name
                 })
+            return data
+        except Exception:
+            raise
+
+    def _get_boq_budgeting_line_items(self,company_id,project_id):
+        try:
+            data = []
+            budgeing_line_items = BOQBudgetingLine.objects.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__id=company_id,
+                                                                  boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_id).order_by('-created_at')
+            for item in budgeing_line_items:
+                data.append(
+                    {
+                        'id':item.id,
+                        'boq_item_type':item.boq_item_type,
+                        'boq_item':item.boq_item.name
+                    }
+                )
             return data
         except Exception:
             raise
