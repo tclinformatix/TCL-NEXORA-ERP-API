@@ -10,7 +10,6 @@ from audit.utils import get_model_class_history
 from system_manager.error_flattener import flatten_error
 from ..models import DailyRequisitionSummaryLineItem
 from ..utils.daily_requisition_summary_line_item_utils import DailyRequisitionSummaryLineItemUtils
-from ..utils.ai_summarizer import AISummarizer
 
 logger = logging.getLogger(__name__)
 

@@ -91,18 +91,5 @@ class DailyRequisitionSummaryHeaderUpdateSerializer(serializers.ModelSerializer)
         model = DailyRequisitionSummaryHeader
         fields = [
             "particulars",
-            "total_requisition_amount",
-            "alread_paid_amount",
             "remarks",
         ]
-
-    def validate(self, attrs):
-        total_requisition_amount = attrs.get("total_requisition_amount", Decimal('0.00'))
-        already_paid_amount = attrs.get("alread_paid_amount", Decimal('0.00'))
-
-        attrs["total_requisition_due_amount"] = (
-            total_requisition_amount - already_paid_amount
-        )
-        if attrs["total_requisition_due_amount"] < Decimal('0.00'):
-            raise serializers.ValidationError("Due amount cannot be negative")
-        return attrs

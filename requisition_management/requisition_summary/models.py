@@ -16,11 +16,11 @@ class DailyRequisitionSummaryHeader(models.Model):
 
     date = models.DateField()
     project = models.ForeignKey(Project,on_delete=models.PROTECT)
-    particulars = models.TextField() # AI generated summary
+    particulars = models.TextField(null=True,blank=True) # AI generated summary
     total_requisition_amount =  models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     alread_paid_amount =  models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     total_requisition_due_amount =  models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
-    remarks = models.TextField()
+    remarks = models.TextField(null=True,blank=True)
 
     class Meta:
         indexes = [

@@ -1,17 +1,17 @@
 import logging
+from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.utils.timezone import localtime
 from system_manager.utils.system_manager_utils import SystemManager
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
-from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
-from ..models import DailyRequisitionSummaryLineItem
+from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader
 from ..serializer.daily_requisition_summary_line_item_serializer import (
     DailyRequisitionSummaryLineItemListSerializer,
     DailyRequisitionSummaryLineItemDetailSerializer,
@@ -35,6 +35,16 @@ class DailyRequisitionSummaryLineItemUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
+    def _recalculate_header_totals(self, header: DailyRequisitionSummaryHeader):
+        agg = DailyRequisitionSummaryLineItem.objects.filter(summary_header=header).aggregate(
+            total_amount=Sum("amount"),
+            total_paid=Sum("paid"),
+            total_due=Sum("due"),
+        )
+        header.total_requisition_amount = agg["total_amount"] or Decimal("0.00")
+        header.alread_paid_amount = agg["total_paid"] or Decimal("0.00")
+        header.total_requisition_due_amount = agg["total_due"] or Decimal("0.00")
+        header.save(update_fields=["total_requisition_amount", "alread_paid_amount", "total_requisition_due_amount"])
 
     def list_line_items(self):
         try:
@@ -90,6 +100,7 @@ class DailyRequisitionSummaryLineItemUtils:
             )
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            self._recalculate_header_totals(instance.summary_header)
 
             self.audit_logger.log_action(
                 request=self.request, action="CREATE", instance=instance
@@ -118,6 +129,7 @@ class DailyRequisitionSummaryLineItemUtils:
             )
             serializer.is_valid(raise_exception=True)
             updated = serializer.save()
+            self._recalculate_header_totals(updated.summary_header)
 
             changes = self.audit_logger._get_changes(
                 old_data=old_data,
@@ -140,6 +152,7 @@ class DailyRequisitionSummaryLineItemUtils:
                 raise ValidationError(f"Summary line item with id {pk} not found.")
 
             SystemManager._check_user_company_permission(self.user_companies,instance.requisition_line.project_work.project.project_type.company.pk)
+            header = instance.summary_header
             instance_data = DailyRequisitionSummaryLineItemDetailSerializer(instance).data
             self.audit_logger.log_action(
                 request=self.request,
@@ -149,6 +162,7 @@ class DailyRequisitionSummaryLineItemUtils:
             )
             logger.info(f"Summary line item deleted: pk={pk}")
             instance.delete()
+            self._recalculate_header_totals(header)
         except Exception:
             raise
 
@@ -158,6 +172,7 @@ class DailyRequisitionSummaryLineItemUtils:
             serializer = AddLineItemToTodaySummarySerializer(data=self.request.data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            self._recalculate_header_totals(instance.summary_header)
 
             self.audit_logger.log_action(
                 request=self.request, action="CREATE", instance=instance
@@ -179,6 +194,9 @@ class DailyRequisitionSummaryLineItemUtils:
             )
             serializer.is_valid(raise_exception=True)
             instances = serializer.save()
+
+            if instances:
+                self._recalculate_header_totals(instances[0].summary_header)
 
             for instance in instances:
                 self.audit_logger.log_action(

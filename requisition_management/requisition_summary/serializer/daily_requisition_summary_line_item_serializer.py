@@ -75,12 +75,11 @@ class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerialize
         ]
 
     def validate(self, attrs):
-        amount = attrs.get("amount", Decimal('0.00'))
-        paid = attrs.get("paid", Decimal('0.00'))
+        instance = self.instance
+        amount = attrs.get("amount", instance.amount if instance else Decimal('0.00'))
+        paid = attrs.get("paid", instance.paid if instance else Decimal('0.00'))
 
-        attrs["due"] = (
-            amount - paid
-        )
+        attrs["due"] = amount - paid
         if attrs['due'] < Decimal('0.00'):
             raise serializers.ValidationError("Due amount cannot be negative")
         return attrs

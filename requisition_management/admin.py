@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import Requisition, RequisitionLineItem
+from .requisition_summary.models import DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem
 
 
 class RequisitionLineItemInline(admin.TabularInline):
@@ -302,4 +303,77 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
         return super().get_queryset(request).select_related(
             'requisition', 'requisition_item', 'unit', 'project_work',
             'boq_budgeting_line'
+        )
+
+
+class DailyRequisitionSummaryLineItemInline(admin.TabularInline):
+    model = DailyRequisitionSummaryLineItem
+    extra = 0
+    readonly_fields = ("due",)
+    fields = ("header_type", "requisition_line", "amount", "paid", "due", "approved_amount", "remarks")
+    raw_id_fields = ("requisition_line",)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("requisition_line")
+
+
+@admin.register(DailyRequisitionSummaryHeader)
+class DailyRequisitionSummaryHeaderAdmin(admin.ModelAdmin):
+    list_display = (
+        "id", "date", "project",
+        "formatted_total", "formatted_paid", "formatted_due",
+    )
+    list_filter = ("date", "project")
+    search_fields = ("project__project_name", "project__project_code", "particulars", "remarks")
+    readonly_fields = ("total_requisition_amount", "alread_paid_amount", "total_requisition_due_amount")
+    ordering = ("-date", "project")
+    date_hierarchy = "date"
+    raw_id_fields = ("project",)
+    inlines = [DailyRequisitionSummaryLineItemInline]
+
+    def formatted_total(self, obj):
+        return format_html("<strong>৳{}</strong>", f"{float(obj.total_requisition_amount):,.2f}")
+    formatted_total.short_description = "Total Amount"
+    formatted_total.admin_order_field = "total_requisition_amount"
+
+    def formatted_paid(self, obj):
+        return format_html('<span style="color:#28a745;">৳{}</span>', f"{float(obj.alread_paid_amount):,.2f}")
+    formatted_paid.short_description = "Paid"
+    formatted_paid.admin_order_field = "alread_paid_amount"
+
+    def formatted_due(self, obj):
+        color = "#dc3545" if obj.total_requisition_due_amount > 0 else "#28a745"
+        return format_html('<span style="color:{};">৳{}</span>', color, f"{float(obj.total_requisition_due_amount):,.2f}")
+    formatted_due.short_description = "Due"
+    formatted_due.admin_order_field = "total_requisition_due_amount"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("project")
+
+
+@admin.register(DailyRequisitionSummaryLineItem)
+class DailyRequisitionSummaryLineItemAdmin(admin.ModelAdmin):
+    list_display = (
+        "id", "header_link", "header_type", "requisition_line",
+        "amount", "paid", "due", "approved_amount",
+    )
+    list_filter = ("header_type", "summary_header__date", "summary_header__project")
+    search_fields = (
+        "requisition_line__line_no",
+        "summary_header__project__project_name",
+        "remarks",
+    )
+    readonly_fields = ("due",)
+    ordering = ("-summary_header__date", "header_type")
+    raw_id_fields = ("summary_header", "requisition_line")
+
+    def header_link(self, obj):
+        url = reverse("admin:requisition_summary_dailyrequisitionsummaryheader_change", args=[obj.summary_header_id])
+        return format_html('<a href="{}">{}</a>', url, obj.summary_header)
+    header_link.short_description = "Summary Header"
+    header_link.admin_order_field = "summary_header"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related(
+            "summary_header__project", "requisition_line"
         )

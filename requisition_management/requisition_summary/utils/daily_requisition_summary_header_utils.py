@@ -17,6 +17,7 @@ from ..serializer.daily_requisition_summary_header_serializer import (
     DailyRequisitionSummaryHeaderCreateSerializer,
     DailyRequisitionSummaryHeaderUpdateSerializer,
 )
+from ..tasks.summary_task import summarize_requisition
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,17 @@ class DailyRequisitionSummaryHeaderUtils:
             )
             logger.info(f"Daily requisition summary header deleted: pk={pk}")
             instance.delete()
+        except Exception:
+            raise
+
+    def summarize_daily_requisition(self):
+        try:
+            date = self.request.data.get('date')
+            if not date:
+                raise ValidationError("Date is required.")
+            summarize_requisition.delay(date)
+            logger.info(f"Summary for daily requisition summary header for date: {date} is being generated.")
+            return {"message": f"Summary generation queued for date: {date}"}
         except Exception:
             raise
 
