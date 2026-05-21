@@ -103,11 +103,7 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
 
         header, _ = DailyRequisitionSummaryHeader.objects.get_or_create(
             date=today,
-            project=project,
-            defaults={
-                "particulars": "",
-                "remarks": "",
-            },
+            project=project
         )
 
         line_item = DailyRequisitionSummaryLineItem.objects.create(
@@ -157,11 +153,7 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
 
         header, _ = DailyRequisitionSummaryHeader.objects.get_or_create(
             date=today,
-            project=project,
-            defaults={
-                "particulars": "",
-                "remarks": "",
-            },
+            project=project
         )
 
         created = DailyRequisitionSummaryLineItem.objects.bulk_create([
