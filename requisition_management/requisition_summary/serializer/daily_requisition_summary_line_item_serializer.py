@@ -1,0 +1,178 @@
+from rest_framework import serializers
+from django.utils import timezone
+from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader
+from requisition_management.models import RequisitionLineItem
+from decimal import Decimal
+
+class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DailyRequisitionSummaryLineItem
+        fields = [
+            "id",
+            "summary_header",
+            "header_type",
+            "requisition_line",
+            "amount",
+            "paid",
+            "due",
+            "approved_amount",
+            "remarks",
+        ]
+
+
+class DailyRequisitionSummaryLineItemDetailSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DailyRequisitionSummaryLineItem
+        fields = [
+            "id",
+            "summary_header",
+            "header_type",
+            "requisition_line",
+            "amount",
+            "paid",
+            "due",
+            "approved_amount",
+            "remarks",
+        ]
+        depth = 1
+
+
+class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DailyRequisitionSummaryLineItem
+        fields = [
+            "summary_header",
+            "header_type",
+            "requisition_line",
+            "amount",
+            "paid",
+            "approved_amount",
+            "remarks",
+        ]
+
+    def validate(self, attrs):
+        amount = attrs.get("amount", Decimal('0.00'))
+        paid = attrs.get("paid", Decimal('0.00'))
+
+        attrs["due"] = (
+            amount - paid
+        )
+        if attrs['due'] < Decimal('0.00'):
+            raise serializers.ValidationError("Due amount cannot be negative")
+        return attrs
+
+
+class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DailyRequisitionSummaryLineItem
+        fields = [
+            "header_type",
+            "requisition_line",
+            "amount",
+            "paid",
+            "approved_amount",
+            "remarks",
+        ]
+
+    def validate(self, attrs):
+        instance = self.instance
+        amount = attrs.get("amount", instance.amount if instance else Decimal('0.00'))
+        paid = attrs.get("paid", instance.paid if instance else Decimal('0.00'))
+
+        attrs["due"] = amount - paid
+        if attrs['due'] < Decimal('0.00'):
+            raise serializers.ValidationError("Due amount cannot be negative")
+        return attrs
+
+
+class AddLineItemToTodaySummarySerializer(serializers.Serializer):
+
+    header_type = serializers.ChoiceField(choices=DailyRequisitionSummaryLineItem._meta.get_field("header_type").choices)
+    requisition_line = serializers.PrimaryKeyRelatedField(queryset=RequisitionLineItem.objects.all())
+
+    def validate_requisition_line(self, line):
+        if not line.project_work or not line.project_work.project:
+            raise serializers.ValidationError("Requisition line must have a project work with an associated project.")
+        return line
+
+    def create(self, validated_data):
+        requisition_line: RequisitionLineItem = validated_data["requisition_line"]
+        header_type = validated_data["header_type"]
+        project = requisition_line.project_work.project
+        today = timezone.localdate()
+
+        header, _ = DailyRequisitionSummaryHeader.objects.get_or_create(
+            date=today,
+            project=project,
+            defaults={
+                "particulars": "",
+                "remarks": "",
+            },
+        )
+
+        line_item = DailyRequisitionSummaryLineItem.objects.create(
+            summary_header=header,
+            header_type=header_type,
+            requisition_line=requisition_line,
+        )
+        return line_item
+
+    def to_representation(self, instance):
+        return DailyRequisitionSummaryLineItemDetailSerializer(instance).data
+
+
+class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
+
+    header_type = serializers.ChoiceField(
+        choices=DailyRequisitionSummaryLineItem._meta.get_field("header_type").choices
+    )
+    requisition_lines = serializers.PrimaryKeyRelatedField(
+        queryset=RequisitionLineItem.objects.all(),
+        many=True,
+    )
+
+    def validate_requisition_lines(self, lines):
+        if not lines:
+            raise serializers.ValidationError("At least one requisition line is required.")
+
+        for line in lines:
+            if not line.project_work or not line.project_work.project:
+                raise serializers.ValidationError(
+                    f"Requisition line {line.pk} must have a project work with an associated project."
+                )
+
+        projects = {line.project_work.project_id for line in lines}
+        if len(projects) > 1:
+            raise serializers.ValidationError(
+                "All requisition lines must belong to the same project."
+            )
+
+        return lines
+
+    def create(self, validated_data):
+        lines = validated_data["requisition_lines"]
+        header_type = validated_data["header_type"]
+        project = lines[0].project_work.project
+        today = timezone.localdate()
+
+        header, _ = DailyRequisitionSummaryHeader.objects.get_or_create(
+            date=today,
+            project=project,
+            defaults={
+                "particulars": "",
+                "remarks": "",
+            },
+        )
+
+        created = DailyRequisitionSummaryLineItem.objects.bulk_create([
+            DailyRequisitionSummaryLineItem(
+                summary_header=header,
+                header_type=header_type,
+                requisition_line=line,
+            )
+            for line in lines
+        ])
+        return created
+
+    def to_representation(self, instance):
+        return DailyRequisitionSummaryLineItemDetailSerializer(instance, many=True).data

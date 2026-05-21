@@ -3,28 +3,29 @@ from reportlab.lib.pagesizes import A4, landscape, letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from io import BytesIO
 from system_manager.export.pdf.pdf_header_footer.pdf_header_footer_utils import HeaderFooterCanvas
-import os,requests
-from io import BytesIO
+import os, requests
 from reportlab.platypus import Image
 from sync_consumer.utils import HRMServiceClient
 from django.core.exceptions import ValidationError
 from django.conf import settings
 from django.http import HttpResponse
+from django.utils.timezone import localtime
 
 
-class PDFExportUtil:
+class RequisitionPDFExportUtil:
     def __init__(
         self,
         request,
         title='Report',
         sub_header=None,
         page_size='A4',
+        company_reference_id = '',
         is_landscape=False,
-        header_bg_color=colors.seagreen,
-        header_text_color=colors.white,
+        header_bg_color=colors.HexColor('#D3D3D3'),
+        header_text_color=colors.black,
         alternate_row_colors=True,
         alternate_color_1=colors.white,
         alternate_color_2=colors.HexColor('#F2F2F2'),
@@ -54,6 +55,7 @@ class PDFExportUtil:
         self.right_margin = right_margin
         self.top_margin = top_margin
         self.bottom_margin = bottom_margin
+        self.company_reference_id = company_reference_id
         self.hrm_service_client = HRMServiceClient()
 
         base_size = A4 if page_size == 'A4' else letter
@@ -93,11 +95,92 @@ class PDFExportUtil:
         self.header_cell_style = ParagraphStyle(
             'HeaderCellStyle',
             parent=self.styles['Normal'],
-            fontSize=9,
+            fontSize=7,
             alignment=TA_CENTER,
             textColor=self.header_text_color,
             wordWrap='CJK',
-            leading=11
+            leading=9
+        )
+        self.total_cell_style = ParagraphStyle(
+            'TotalCell',
+            parent=self.styles['Normal'],
+            fontSize=8,
+            fontName='Helvetica-Bold',
+            alignment=TA_CENTER,
+            wordWrap='CJK',
+            leading=10
+        )
+        self.section_header_style = ParagraphStyle(
+            'SectionHeader',
+            parent=self.styles['Normal'],
+            fontSize=9,
+            textColor=colors.black,
+            fontName='Helvetica-Bold',
+            leading=12,
+            wordWrap='CJK'
+        )
+        self.info_key_style = ParagraphStyle(
+            'InfoKey',
+            parent=self.styles['Normal'],
+            fontSize=8,
+            fontName='Helvetica-Bold',
+            alignment=TA_LEFT,
+            wordWrap='CJK',
+            leading=10
+        )
+        self.info_value_style = ParagraphStyle(
+            'InfoValue',
+            parent=self.styles['Normal'],
+            fontSize=8,
+            alignment=TA_LEFT,
+            wordWrap='CJK',
+            leading=10
+        )
+        self.signatory_status_style = ParagraphStyle(
+            'SignatoryStatus',
+            parent=self.styles['Normal'],
+            fontSize=9,
+            textColor=colors.HexColor('#90EE90'),
+            fontName='Helvetica-Bold',
+            alignment=TA_CENTER,
+            leading=9,
+            spaceAfter=0,
+            spaceBefore=0,
+        )
+        self.signatory_date_style = ParagraphStyle(
+            'SignatoryDate',
+            parent=self.styles['Normal'],
+            fontSize=7,
+            alignment=TA_CENTER,
+            leading=8,
+            spaceAfter=0,
+            spaceBefore=0,
+        )
+        self.signatory_name_style = ParagraphStyle(
+            'SignatoryName',
+            parent=self.styles['Normal'],
+            fontSize=8,
+            fontName='Helvetica-Bold',
+            alignment=TA_CENTER,
+            leading=9,
+            spaceAfter=0,
+            spaceBefore=0,
+        )
+        self.signatory_designation_style = ParagraphStyle(
+            'SignatoryDesignation',
+            parent=self.styles['Normal'],
+            fontSize=7,
+            alignment=TA_CENTER,
+            leading=8,
+            spaceAfter=0,
+            spaceBefore=0,
+        )
+        self.signatory_remarks_style = ParagraphStyle(
+            'SignatoryRemarks',
+            parent=self.styles['Normal'],
+            fontSize=7,
+            alignment=TA_CENTER,
+            leading=10
         )
 
     def _get_available_width(self):
@@ -120,10 +203,7 @@ class PDFExportUtil:
             return ''
         
     def _get_company_logo(self, width=50, height=50):
-        company_reference_id = self.request.query_params.get('company_reference_id')
-        if not company_reference_id:
-            raise ValidationError("Company Reference Id is required")
-        
+        company_reference_id = self.company_reference_id
         api_endpoint = f'sync_provider/companies/image/?company_reference_id={company_reference_id}'
         response = self.hrm_service_client.get(api_endpoint)
         
@@ -199,7 +279,7 @@ class PDFExportUtil:
             ('TOPPADDING', (0, 1), (-1, -1), 1),
             ('LEFTPADDING', (0, 0), (-1, -1), 1),
             ('RIGHTPADDING', (0, 0), (-1, -1), 1),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
+            ('GRID', (0, 0), (-1, -1), 0.25, colors.HexColor('#bfbfbf')),
         ]
 
         data_rows_end = num_rows - 1 if has_total else num_rows
@@ -342,5 +422,205 @@ class PDFExportUtil:
             buffer.getvalue(),
             content_type='application/pdf'
         )
+        response['Content-Disposition'] = f'inline; filename="{file_name}.pdf"'
+        return response
+
+    # ── Requisition-specific build helpers ──────────────────────────────────
+
+    def _build_section_header_table(self, text):
+        available_width = self._get_available_width()
+        header_table = Table(
+            [[Paragraph(text, self.section_header_style)]],
+            colWidths=[available_width]
+        )
+        header_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#D3D3D3')),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ]))
+        return header_table
+
+    def _build_info_table_element(self, info_data, header_name):
+        if not info_data:
+            return []
+
+        elements = [self._build_section_header_table(header_name), Spacer(1, 0.05 * inch)]
+
+        available_width = self._get_available_width()
+        col_w = available_width / 4
+        items = list(info_data.items())
+        table_data = []
+
+        for i in range(0, len(items), 2):
+            key1, val1 = items[i]
+            key1_label = key1.replace('_', ' ').title() + ':'
+            if i + 1 < len(items):
+                key2, val2 = items[i + 1]
+                key2_label = key2.replace('_', ' ').title() + ':'
+            else:
+                key2_label, val2 = '', ''
+
+            table_data.append([
+                Paragraph(key1_label, self.info_key_style),
+                Paragraph(str(val1) if val1 is not None else '', self.info_value_style),
+                Paragraph(key2_label, self.info_key_style),
+                Paragraph(str(val2) if val2 is not None else '', self.info_value_style),
+            ])
+
+        table = Table(table_data, colWidths=[col_w] * 4)
+        table.setStyle(TableStyle([
+            ('ALIGN', (0, 0), (0, -1), 'RIGHT'),
+            ('ALIGN', (2, 0), (2, -1), 'RIGHT'),
+            ('ALIGN', (1, 0), (1, -1), 'LEFT'),
+            ('ALIGN', (3, 0), (3, -1), 'LEFT'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CCCCCC')),
+            ('TOPPADDING', (0, 0), (-1, -1), 3),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+            ('LEFTPADDING', (0, 0), (-1, -1), 5),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 5),
+        ]))
+
+        elements.append(table)
+        elements.append(Spacer(1, 0.15 * inch))
+        return elements
+
+    def _build_line_items_table_element(self, column_names, line_items, header_name, totals=None):
+        if not column_names or not line_items:
+            return []
+
+        elements = [self._build_section_header_table(header_name), Spacer(1, 0.05 * inch)]
+
+        available_width = self._get_available_width()
+        header_row = [self._wrap_cell(h, self.header_cell_style) for h in column_names]
+        table_data = [header_row]
+
+        for item in line_items:
+            for _, data in item.items():
+                table_data.append([self._wrap_cell(v) for v in data.values()])
+
+        if totals:
+            total_row = [self._wrap_cell('', self.total_cell_style) for _ in column_names]
+            total_row[0] = self._wrap_cell('Total', self.total_cell_style)
+            for col_name, value in totals.items():
+                if col_name in column_names:
+                    total_row[column_names.index(col_name)] = self._wrap_cell(str(value), self.total_cell_style)
+            table_data.append(total_row)
+
+        col_widths = [available_width / len(column_names)] * len(column_names)
+        table = Table(table_data, colWidths=col_widths, repeatRows=1)
+        self._apply_table_style(table, len(table_data), bool(totals), self.alternate_row_colors, None, column_names)
+
+        elements.append(table)
+        elements.append(Spacer(1, 0.2 * inch))
+        return elements
+
+    def _build_signatory_box(self, approver, box_width):
+        action_at = approver.get('action_at', '')
+        if action_at and hasattr(action_at, 'strftime'):
+            try:
+                action_at = localtime(action_at).strftime('%m/%d/%Y %I:%M:%S %p')
+            except Exception:
+                action_at = str(action_at)
+        else:
+            action_at = str(action_at) if action_at else ''
+
+        full_name = approver.get('full_name', '')
+        designation = approver.get('designation_title', '')
+        comments = approver.get('comments') or ''
+
+        inner_width = box_width - 0.12 * inch
+        box_data = [
+            [Paragraph('Approved', self.signatory_status_style)],
+            [Paragraph(action_at, self.signatory_date_style)],
+            [Paragraph(full_name, self.signatory_name_style)],
+            [Paragraph(designation, self.signatory_designation_style)],
+        ]
+        if comments:
+            box_data.append([Paragraph(f'Remarks: {comments}', self.signatory_remarks_style)])
+
+        box_table = Table(box_data, colWidths=[inner_width])
+        box_table.setStyle(TableStyle([
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('TOPPADDING', (0, 0), (-1, -1), 1),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+            ('LEFTPADDING', (0, 0), (-1, -1), 3),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+            ('LINEBELOW', (0, 1), (-1, 1), 0.75, colors.black, 0, [2, 2]),
+        ]))
+        return box_table
+
+    def _build_signatory_element(self, signatory_data):
+        if not signatory_data:
+            return []
+
+        # highest sequence number = highest layer; sort descending
+        sorted_sequences = sorted(signatory_data.keys(), reverse=True)
+        all_signatories = [
+            approver
+            for seq in sorted_sequences
+            for approver in signatory_data[seq]
+        ]
+        if not all_signatories:
+            return []
+
+        available_width = self._get_available_width()
+        box_width = 1.6 * inch
+        max_per_row = max(1, int(available_width / box_width))
+
+        elements = [Spacer(1, 0.1 * inch)]
+
+        for i in range(0, len(all_signatories), max_per_row):
+            chunk = all_signatories[i:i + max_per_row]
+            row_cells = [self._build_signatory_box(a, box_width) for a in chunk]
+
+            row_table = Table([row_cells], colWidths=[box_width] * len(row_cells), hAlign='LEFT')
+            row_table.setStyle(TableStyle([
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 2),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 2),
+            ]))
+            elements.append(row_table)
+            elements.append(Spacer(1, 0.1 * inch))
+
+        return elements
+
+    def build_requisition_pdf(self, buffer, info_data, info_table_header,
+                               column_names, line_items, line_items_table_header,
+                               signatory_data, totals=None):
+        elements = []
+        elements.extend(self._build_header_element())
+        elements.extend(self._build_info_table_element(info_data, info_table_header))
+        elements.extend(self._build_line_items_table_element(column_names, line_items, line_items_table_header, totals=totals))
+        elements.extend(self._build_signatory_element(signatory_data))
+
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=self.page_size,
+            leftMargin=self.left_margin,
+            rightMargin=self.right_margin,
+            topMargin=self.top_margin,
+            bottomMargin=self.bottom_margin
+        )
+        doc.build(
+            elements,
+            canvasmaker=lambda *args, **kwargs: HeaderFooterCanvas(*args, request=self.request, **kwargs)
+        )
+        return buffer
+
+    def generate_requisition_pdf(self, file_name, info_data, info_table_header,
+                                  column_names, line_items, line_items_table_header,
+                                  signatory_data, totals=None):
+        buffer = BytesIO()
+        self.build_requisition_pdf(
+            buffer, info_data, info_table_header,
+            column_names, line_items, line_items_table_header, signatory_data, totals=totals
+        )
+        buffer.seek(0)
+        response = HttpResponse(buffer.getvalue(), content_type='application/pdf')
         response['Content-Disposition'] = f'inline; filename="{file_name}.pdf"'
         return response

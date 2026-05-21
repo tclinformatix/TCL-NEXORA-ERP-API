@@ -1,25 +1,175 @@
 from ...models import (Requisition,RequisitionLineItem)
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from .pdf_export_utils import RequisitionPDFExportUtil
+from .excel_export_utils import RequisitionExcelExportUtil
+from decimal import Decimal
 class ExportRequisitionUtils:
 
 
     def __init__(self,request):
         self.request = request
         self.title = 'Materials/Fund Requisition'
+        self.first_table_header_name = 'Requisition Information'
+        self.second_table_header_name = 'Requisition Details'
+        self.erp_signatory_approval_util = ERPSignatoryApprovalUtils(self.request)
 
     def _build_context(self,requisition_id):
         try:
-            
-            information = {}
-            requisition = Requisition.objects.select_related('project').get(id=requisition_id)
-            requisition_line_items = RequisitionLineItem.objects.filter(requisition=requisition).order_by('-created_at')
+            requisition = Requisition.objects.select_related('project','project__project_type__company',
+                                                             'from_store','to_store','requested_by').get(id=requisition_id)
+            requisition_line_items = RequisitionLineItem.objects.select_related('project_work','requisition_item',
+                                                                                'boq_budgeting_line__boq_budgeting_header__boq_header_line').filter(requisition=requisition).order_by('-created_at')
+            signatory_approval_details = self.erp_signatory_approval_util.get_signatory_details(self.request,requisition,all_false=True)
+
+            main_data = []
+            grand_total_unit_price = Decimal('0.00')
+            grand_total_price = Decimal('0.00')
+            grand_total_requisition_budget_quantity = Decimal('0.00')
+            for idx,item in enumerate(requisition_line_items,start=1):
+                main_data.append({
+                    f'{idx}':{
+                        'S/L':idx,
+                        'Project Work No': item.project_work.project_work_id,
+                        'BOQ Item':item.boq_budgeting_line.boq_budgeting_header.boq_header_line.item_name if item.boq_budgeting_line else '',
+                        'Item': item.requisition_item.name.capitalize(),
+                        'Remarks':item.requisition_remarks,
+                        'Budget Quantity': item.boq_budgeting_line.planned_quantity if item.boq_budgeting_line else '',
+                        'Requisition Budget Quantity': item.requisition_quantity,
+                        'Total Requisition Quantity\n(On Requisition Date)': '', # will be add later
+                        'Remaining Quantity of Budget\n(On Requisition Date)': item.remaining_quantity_on_requisition_date,
+                        'Available Quantity of Budget\n(On Current Date)':'', # will be fetched
+                        'Unit Price': item.unit_price,
+                        'Total Price': item.line_total
+                    }
+                })
+                grand_total_unit_price += item.unit_price
+                grand_total_price += item.line_total
+                grand_total_requisition_budget_quantity += item.requisition_quantity
+
 
             header_details = {
-                'title':""
+                "title":requisition.project.project_type.company.company_name,
+                "sub_header":self.title, 
             }
 
+            first_table_details = {
+                'table_header':self.first_table_header_name,
+                'table_data':{
+                    'project_name': requisition.project.project_name.capitalize(),
+                    'requisition_from': requisition.from_store.name.capitalize(),
+                    'requisition_to': requisition.to_store.name.capitalize(),
+                    'requisition_by': f"{requisition.requested_by.employee_full_name} ({requisition.requested_by.employee_id})",
+                    'requisition_no': requisition.requisition_no,
+                    'requisition_date': requisition.required_by_date.strftime("%d %m %y") if requisition.required_by_date else '',
+                    'remarks': requisition.remarks,
+                    'status':requisition.requisition_status.capitalize()
+                }
+            }
 
+            second_table_details = {
+                'table_header': self.second_table_header_name,
+                'column_names': ['S/L','Project Work No.','BOQ Item','Item','Remarks','Budget Quantity','Requisition Budget Quantity',
+                                 'Total Requisition Quantity (On Requisition Date)','Remaining Quantity of Budget (On Requisition Date)',
+                                 'Available Quantity of Budget (On Current Date)','Unit Price','Total Price'],
+                'table_date': main_data
+            }
 
+            signatory_details = {}
+            for sequence, approvals in signatory_approval_details.items():
+                approved = [
+                    {
+                        'id': a['action_by_information'].get('id'),
+                        'full_name': a['action_by_information'].get('full_name'),
+                        'department_name': a['action_by_information'].get('department_name'),
+                        'designation_title': a['action_by_information'].get('designation_title'),
+                        'comments': a['sequence_approver_informtion'].get('comments'),
+                        'action_at': a['action_at'],
+                    }
+                    for a in approvals
+                    if a['status'] == 'Approved' and a['action_by_information']
+                ]
+                if approved:
+                    signatory_details[sequence] = approved
+            information = {
+                **header_details,
+                **first_table_details,
+                **second_table_details,
+                **signatory_details,
+                'project_name':requisition.project.project_name,
+                'company_reference_id':requisition.project.project_type.company.reference_id,
+                'grand_total_unit_price':grand_total_unit_price,
+                'grand_total_price': grand_total_price,
+                'grand_total_requisition_budget_quantity':grand_total_requisition_budget_quantity
+            }
+        
+            return information
         except Exception:
             raise
-        
+
+    def generate_pdf(self, requisition_id):
+        try:
+            context = self._build_context(requisition_id)
+
+            company_reference_id = context.get('company_reference_id')
+            project_name = context.get('project_name', '').replace(' ', '-')
+            title = context.get('title', 'Requisition')
+            sub_header = context.get('sub_header', '')
+            info_data = context.get('table_data', {})
+            column_names = context.get('column_names', [])
+            line_items = context.get('table_date', [])
+            signatory_data = {k: v for k, v in context.items() if isinstance(k, int)}
+            totals = {
+                'Requisition Budget Quantity': context.get('grand_total_requisition_budget_quantity'),
+                'Unit Price': context.get('grand_total_unit_price'),
+                'Total Price': context.get('grand_total_price'),
+            }
+
+            pdf_util = RequisitionPDFExportUtil(
+                request=self.request,
+                title=title,
+                sub_header=sub_header,
+                is_landscape=True,
+                company_reference_id=company_reference_id
+            )
+
+            return pdf_util.generate_requisition_pdf(
+                file_name=f'{project_name}-Requisition-No-{requisition_id}',
+                info_data=info_data,
+                info_table_header=self.first_table_header_name,
+                column_names=column_names,
+                line_items=line_items,
+                line_items_table_header=self.second_table_header_name,
+                signatory_data=signatory_data,
+                totals=totals,
+            )
+        except Exception:
+            raise
+
+    def generate_excel(self, requisition_id):
+        try:
+            context = self._build_context(requisition_id)
+
+            title = context.get('title', 'Requisition')
+            project_name = context.get('project_name', '').replace(' ', '-')
+            sub_header = context.get('sub_header', '')
+            info_data = context.get('table_data', {})
+            column_names = context.get('column_names', [])
+            line_items = context.get('table_date', [])
+            totals = {
+                'Requisition Budget Quantity': context.get('grand_total_requisition_budget_quantity'),
+                'Unit Price': context.get('grand_total_unit_price'),
+                'Total Price': context.get('grand_total_price'),
+            }
+
+            util = RequisitionExcelExportUtil(title=title, sub_header=sub_header)
+            util.build(
+                info_data=info_data,
+                info_table_header=self.first_table_header_name,
+                column_names=column_names,
+                line_items=line_items,
+                line_items_table_header=self.second_table_header_name,
+                totals=totals,
+            )
+            return util.generate_excel(file_name=f'{project_name}-Requisition-No-{requisition_id}')
+        except Exception:
+            raise
