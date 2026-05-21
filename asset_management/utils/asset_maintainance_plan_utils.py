@@ -84,6 +84,14 @@ class AssetMaintenancePlanUtils:
 
             paginator = Pagination()
             page = paginator.paginate_queryset(qs, self.request)
+            changed = []
+            for instance in page:
+                old = instance.status
+                instance.refresh_status(save=False)
+                if instance.status != old:
+                    changed.append(instance)
+            if changed:
+                AssetMaintenancePlan.objects.bulk_update(changed, ["status", "updated_at"])
             serializer = AssetMaintenancePlanListSerializer(page, many=True)
             return paginator.get_paginated_response(serializer.data)
 
