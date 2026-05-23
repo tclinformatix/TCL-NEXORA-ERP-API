@@ -61,7 +61,8 @@ class DailyRequisitionSummaryHeaderUtils:
                 raise ValidationError("Company ID is required")
 
             qs = DailyRequisitionSummaryHeader.objects.filter(
-                project__project_type__company__id=company_id
+                project__project_type__company__id=company_id,
+                is_summarized = True
             )
 
             project_id = self.request.query_params.get("project_id")
@@ -186,6 +187,8 @@ class DailyRequisitionSummaryHeaderUtils:
                 raise ValidationError("Date is required.")
             if cache.get(SUMMARIZING_CACHE_KEY.format(date=date)):
                 raise ValidationError(f"Summarization for {date} is already in progress. Please wait until it completes.")
+            DailyRequisitionSummaryHeader.objects.filter(date=date).update(is_summarized=False)
+            logger.info(f"Summarized status set to false")
             cache.set(SUMMARIZING_CACHE_KEY.format(date=date), True, timeout=SUMMARIZING_CACHE_TTL)
             task = summarize_requisition.delay(date)
             logger.info(f"Summary for daily requisition summary header for date: {date} is being generated.")
