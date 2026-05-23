@@ -1,0 +1,537 @@
+import logging
+from django.core.exceptions import ValidationError
+from django.db import transaction, DatabaseError
+
+from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from authentication.user_handler import UserHandler
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from requisition_management.models import Requisition, RequisitionLineItem
+from procurement.purchase_order.models import RequisitionRaisedForPO
+from procurement.purchase_order.serializers.requisition_raised_for_po_serializers import (
+    RequisitionRaisedForPODetailSerializer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class RequisitionRaisedForPOUtils:
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_handler = UserHandler(request=self.request)
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+    def utility_informations(self):
+        try:
+            informations = {}
+            informations['companies'] = CompanyModelSnapshotListSerializer(
+                self.user_companies, many=True
+            ).data
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
+            raise
+
+    def _get_user_company(self):
+        try:
+            company = self.user_access_service_utils.get_user_company()[0]
+            if not company:
+                raise ValidationError("User company not found.")
+            return company
+        except CompanyModelSnapShot.DoesNotExist:
+            raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
+
+    def _get_employee_snapshot(self):
+        try:
+            user_data = self.user_handler.prepare_user_data(user=self.request.user)
+            employee = EmployeeModelSnapshot.objects.get(employee_id=user_data['user_id'])
+            if not employee:
+                raise ValidationError("Employee snapshot not found for user.")
+            return employee
+        except Exception:
+            raise
+
+    def _get_base_queryset(self):
+        company = self._get_user_company()
+        return RequisitionRaisedForPO.objects.filter(
+            requisition_no__project__project_type__company=company
+        ).select_related(
+            'requisition_no',
+            'requisition_no__project',
+            'created_by',
+            'last_updated_by',
+        ).prefetch_related('requisition_line_items')
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # READ
+    # ──────────────────────────────────────────────────────────────────────────
+
+    def fetch_raised_for_po(self, params=None):
+        """
+        Fetch RequisitionRaisedForPO records with optional filters.
+
+        Params:
+            status        – comma-separated status values
+            requisition   – Requisition UUID
+            date_from / date_to – created_at range (YYYY-MM-DD)
+
+        Returns:
+            QuerySet ordered by -created_at
+        """
+        try:
+            queryset = self._get_base_queryset()
+
+            if params:
+                if params.get('status'):
+                    statuses = [s.strip().upper() for s in params['status'].split(',')]
+                    queryset = queryset.filter(status__in=statuses)
+
+                if params.get('requisition'):
+                    queryset = queryset.filter(requisition_no__id=params['requisition'])
+
+                if params.get('date_from'):
+                    try:
+                        from datetime import datetime, time as dt_time
+                        from django.utils.timezone import make_aware
+                        date_from = datetime.strptime(params['date_from'], '%Y-%m-%d').date()
+                        queryset = queryset.filter(
+                            created_at__gte=make_aware(datetime.combine(date_from, dt_time.min))
+                        )
+                    except ValueError:
+                        logger.warning(f"Invalid date_from: {params['date_from']}")
+
+                if params.get('date_to'):
+                    try:
+                        from datetime import datetime, time as dt_time
+                        from django.utils.timezone import make_aware
+                        date_to = datetime.strptime(params['date_to'], '%Y-%m-%d').date()
+                        queryset = queryset.filter(
+                            created_at__lte=make_aware(datetime.combine(date_to, dt_time.max))
+                        )
+                    except ValueError:
+                        logger.warning(f"Invalid date_to: {params['date_to']}")
+
+            return queryset.order_by('-created_at')
+
+        except Exception as e:
+            logger.error(f"Error fetching raised-for-po records: {str(e)}", exc_info=True)
+            raise
+
+    def get_raised_for_po_detail(self, pk):
+        """Return detailed data for a single RequisitionRaisedForPO record."""
+        try:
+            instance = self._get_base_queryset().get(pk=pk)
+            return RequisitionRaisedForPODetailSerializer(
+                instance, context={'request': self.request}
+            ).data
+        except RequisitionRaisedForPO.DoesNotExist:
+            raise ValidationError(f"Record with ID {pk} not found.")
+        except Exception as e:
+            logger.error(f"Error fetching raised-for-po detail: {str(e)}", exc_info=True)
+            raise
+
+    def get_fetch_statistics(self, queryset):
+        """Compute summary counts for a filtered queryset."""
+        from django.db.models import Count
+        clean_qs = RequisitionRaisedForPO.objects.filter(pk__in=queryset.values('pk'))
+        totals = clean_qs.aggregate(total_count=Count('id', distinct=True))
+        status_rows = {
+            row['status']: row
+            for row in clean_qs.values('status').annotate(count=Count('id', distinct=True))
+        }
+        status_breakdown = {
+            key: {
+                'label': label,
+                'count': status_rows.get(key, {}).get('count', 0) or 0,
+            }
+            for key, label in RequisitionRaisedForPO.RAISED_FOR_PO_STATUS
+        }
+        return {
+            'total_count': totals['total_count'] or 0,
+            'status_breakdown': status_breakdown,
+        }
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # CREATE
+    # ──────────────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def raise_for_po(self, payload):
+        """
+        Raise a requisition (or selected line items) for PO.
+
+        Payload:
+            requisition_id  – UUID of the Requisition (required)
+            raise_entire    – bool; if True all line items are included (default True)
+            line_item_ids   – list of RequisitionLineItem UUIDs (required when raise_entire=False)
+            remarks         – optional string
+
+        Business rules:
+            • Requisition must be APPROVED.
+            • If raise_entire=False, all supplied IDs must belong to that requisition.
+            • Requisition.raised_for_purchase_order is set to True.
+            • Created record defaults to PENDING status.
+
+        Returns:
+            dict: Serialized RequisitionRaisedForPO detail data
+        """
+        try:
+            requisition_id = payload.get('requisition_id')
+            if not requisition_id:
+                raise ValidationError("requisition_id is required.")
+
+            raise_entire = payload.get('raise_entire', True)
+            # Normalise: accept boolean or string 'true'/'false'
+            if isinstance(raise_entire, str):
+                raise_entire = raise_entire.lower() not in ('false', '0', 'no')
+
+            line_item_ids = payload.get('line_item_ids') or []
+            remarks = payload.get('remarks', '')
+
+            company = self._get_user_company()
+
+            try:
+                requisition = Requisition.objects.select_related(
+                    'project__project_type__company'
+                ).prefetch_related('line_items').get(id=requisition_id)
+            except Requisition.DoesNotExist:
+                raise ValidationError(f"Requisition with ID {requisition_id} not found.")
+
+            if requisition.project.project_type.company != company:
+                raise ValidationError("Requisition does not belong to your company.")
+
+            if requisition.requisition_status != 'APPROVED':
+                raise ValidationError(
+                    f"Only APPROVED requisitions can be raised for PO. "
+                    f"Current status: {requisition.get_requisition_status_display()}"
+                )
+
+            # Resolve which line items to include
+            if raise_entire:
+                line_items = list(requisition.line_items.all())
+                if not line_items:
+                    raise ValidationError("Requisition has no line items to raise for PO.")
+            else:
+                if not line_item_ids:
+                    raise ValidationError(
+                        "line_item_ids is required when raise_entire is False."
+                    )
+                line_items = list(
+                    RequisitionLineItem.objects.filter(
+                        id__in=line_item_ids,
+                        requisition=requisition,
+                    )
+                )
+                found_ids = {str(li.id) for li in line_items}
+                missing = [str(lid) for lid in line_item_ids if str(lid) not in found_ids]
+                if missing:
+                    raise ValidationError(
+                        f"The following line item IDs do not belong to this requisition: {missing}"
+                    )
+
+            employee = self._get_employee_snapshot()
+
+            instance = RequisitionRaisedForPO.objects.create(
+                requisition_no=requisition,
+                status='PENDING',
+                remarks=remarks,
+                created_by=employee,
+            )
+            instance.requisition_line_items.set(line_items)
+
+            # Tag the parent requisition
+            if not requisition.raised_for_purchase_order:
+                Requisition.objects.filter(pk=requisition.pk).update(
+                    raised_for_purchase_order=True
+                )
+
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=instance,
+            )
+
+            logger.info(
+                f"RequisitionRaisedForPO (id={instance.pk}) created for "
+                f"requisition {requisition.requisition_no}"
+            )
+
+            return RequisitionRaisedForPODetailSerializer(
+                instance, context={'request': self.request}
+            ).data
+
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error raising for PO: {str(e)}", exc_info=True)
+            raise
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # UPDATE
+    # ──────────────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def update_raised_for_po(self, instance, payload):
+        """
+        Update remarks and/or the M2M line item selection of a PENDING record.
+
+        Payload:
+            remarks        – optional string
+            line_item_ids  – list of UUIDs; replaces the current M2M selection
+
+        Returns:
+            tuple: (success: bool, message: str, data: dict | None)
+        """
+        try:
+            if instance.status != 'PENDING':
+                return (
+                    False,
+                    f"Only PENDING records can be edited. "
+                    f"Current status: {instance.get_status_display()}",
+                    None,
+                )
+
+            previous_data = RequisitionRaisedForPODetailSerializer(
+                instance, context={'request': self.request}
+            ).data
+
+            employee = self._get_employee_snapshot()
+
+            if 'remarks' in payload:
+                instance.remarks = payload['remarks']
+
+            line_item_ids = payload.get('line_item_ids')
+            if line_item_ids is not None:
+                requisition = instance.requisition_no
+                line_items = list(
+                    RequisitionLineItem.objects.filter(
+                        id__in=line_item_ids,
+                        requisition=requisition,
+                    )
+                )
+                found_ids = {str(li.id) for li in line_items}
+                missing = [str(lid) for lid in line_item_ids if str(lid) not in found_ids]
+                if missing:
+                    raise ValidationError(
+                        f"The following line item IDs do not belong to this requisition: {missing}"
+                    )
+                instance.requisition_line_items.set(line_items)
+
+            instance.last_updated_by = employee
+            instance.save(update_fields=['remarks', 'last_updated_by'])
+
+            changed_data = RequisitionRaisedForPODetailSerializer(
+                instance, context={'request': self.request}
+            ).data
+            changes = self.audit_logger._get_changes(
+                new_data=changed_data, old_data=previous_data
+            )
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=instance,
+                changes=changes,
+            )
+
+            logger.info(f"RequisitionRaisedForPO (id={instance.pk}) updated")
+
+            return (
+                True,
+                "Record updated successfully.",
+                changed_data,
+            )
+
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error updating raised-for-po: {str(e)}", exc_info=True)
+            raise
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # DELETE
+    # ──────────────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def delete_raised_for_po(self, instance):
+        """
+        Delete a PENDING record and untag the parent requisition when no other
+        raise records remain for it.
+
+        Returns:
+            tuple: (success: bool, message: str)
+        """
+        try:
+            if instance.status != 'PENDING':
+                return (
+                    False,
+                    f"Only PENDING records can be deleted. "
+                    f"Current status: {instance.get_status_display()}",
+                )
+
+            requisition = instance.requisition_no
+            instance_id = instance.pk
+
+            self.audit_logger.log_action(
+                request=self.request,
+                action='DELETE',
+                instance=instance,
+            )
+
+            instance.delete()
+
+            # Remove the PO flag from the requisition if no raise records remain
+            remaining = RequisitionRaisedForPO.objects.filter(
+                requisition_no=requisition
+            ).exists()
+            if not remaining and requisition.raised_for_purchase_order:
+                Requisition.objects.filter(pk=requisition.pk).update(
+                    raised_for_purchase_order=False
+                )
+
+            logger.info(
+                f"RequisitionRaisedForPO (id={instance_id}) deleted for "
+                f"requisition {requisition.requisition_no}"
+            )
+
+            return True, "Record deleted successfully."
+
+        except Exception as e:
+            logger.error(f"Error deleting raised-for-po: {str(e)}", exc_info=True)
+            raise
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # STATUS HISTORY / AUDIT
+    # ──────────────────────────────────────────────────────────────────────────
+
+    def get_status_history(self, pk):
+        """
+        Return the full audit history and a dedicated status_timeline for a record.
+
+        The status_timeline isolates every status-field change so callers can
+        backtrack the exact PENDING → RFQ → PO_CREATED → … progression with
+        timestamps and the actor who triggered each transition.
+
+        Returns:
+            dict with keys:
+                id, current_status, total_events,
+                status_timeline, history,
+                created_at, created_by,
+                last_modified_at, last_modified_by  (when applicable)
+        """
+        try:
+            instance = RequisitionRaisedForPO.objects.get(pk=pk)
+        except RequisitionRaisedForPO.DoesNotExist:
+            raise ValidationError(f"Record with ID {pk} not found.")
+
+        try:
+            history_qs = CRUDLog.objects.for_object(instance).order_by('-timestamp')
+
+            if not history_qs.exists():
+                return {
+                    'id': pk,
+                    'current_status': instance.get_status_display(),
+                    'total_events': 0,
+                    'message': 'No history available for this record.',
+                    'status_timeline': [],
+                    'history': [],
+                }
+
+            formatted_history = []
+            status_timeline = []
+
+            for log_entry in history_qs:
+                entry = {
+                    'id': str(log_entry.id),
+                    'timestamp': log_entry.timestamp.isoformat(),
+                    'action': log_entry.action,
+                    'action_type': log_entry.get_action_display(),
+                    'performed_by': log_entry.user_display_name,
+                    'user_type': log_entry.get_user_type_display_verbose(),
+                    'description': log_entry.operation or log_entry.get_action_display(),
+                    'ip_address': log_entry.ip_address or 'Unknown',
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get('old', 'N/A')
+                        new_value = change_data.get('new', 'N/A')
+                        changes_made.append({
+                            'field': field_name,
+                            'field_name': _format_field_name(field_name),
+                            'old_value': str(old_value),
+                            'new_value': str(new_value),
+                            'display': _format_change_display(field_name, old_value, new_value),
+                        })
+                        if field_name == 'status':
+                            status_timeline.append({
+                                'timestamp': log_entry.timestamp.isoformat(),
+                                'changed_by': log_entry.user_display_name,
+                                'from_status': str(old_value),
+                                'to_status': str(new_value),
+                                'ip_address': log_entry.ip_address or 'Unknown',
+                            })
+
+                entry['changes_made'] = changes_made
+                entry['changes_count'] = len(changes_made)
+
+                if log_entry.action == 'CREATE':
+                    entry['summary'] = 'Record raised for PO (PENDING)'
+                elif log_entry.action == 'DELETE':
+                    entry['summary'] = 'Record deleted'
+                elif log_entry.action == 'UPDATE':
+                    status_change = next(
+                        (c for c in changes_made if c['field'] == 'status'), None
+                    )
+                    if status_change:
+                        entry['summary'] = (
+                            f"Status changed: {status_change['old_value']} "
+                            f"→ {status_change['new_value']}"
+                        )
+                    elif changes_made:
+                        entry['summary'] = f"Updated {len(changes_made)} field(s)"
+                    else:
+                        entry['summary'] = 'Updated (no field changes recorded)'
+                else:
+                    entry['summary'] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_qs.filter(action='CREATE').first()
+            last_mod = history_qs.exclude(action='CREATE').first()
+
+            response = {
+                'id': pk,
+                'current_status': instance.get_status_display(),
+                'total_events': history_qs.count(),
+                'status_timeline': status_timeline,
+                'history': formatted_history,
+            }
+
+            if creation_log:
+                response['created_at'] = creation_log.timestamp.isoformat()
+                response['created_by'] = creation_log.user_display_name
+
+            if last_mod:
+                response['last_modified_at'] = last_mod.timestamp.isoformat()
+                response['last_modified_by'] = last_mod.user_display_name
+
+            return response
+
+        except DatabaseError as e:
+            logger.error(f"Database error fetching status history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Error fetching status history: {str(e)}", exc_info=True)
+            raise

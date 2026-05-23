@@ -1,3 +1,5 @@
 from django.contrib import admin
+from django.views.decorators.csrf import csrf_exempt
 
-# Register your models here.
+# Pull in all purchase_order admin registrations
+import procurement.purchase_order.admin
