@@ -168,9 +168,7 @@ class DailyRequisitionSummaryLineItemUtils:
                     "header_types": header_types_list,
                 })
 
-            paginator = Pagination()
-            page = paginator.paginate_queryset(result, self.request)
-            return paginator.get_paginated_response(page)
+            return result
 
         except Exception:
             raise

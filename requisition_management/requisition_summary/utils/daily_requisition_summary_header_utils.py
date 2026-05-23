@@ -100,14 +100,13 @@ class DailyRequisitionSummaryHeaderUtils:
             )
 
             qs = qs.order_by("-date", "project")
-            paginator = Pagination()
-            page = paginator.paginate_queryset(qs, self.request)
-            serializer = DailyRequisitionSummaryHeaderListSerializer(page, many=True)
-            response = paginator.get_paginated_response(serializer.data)
-            response["grand_total_requisition_amount"] = totals["grand_total_requisition_amount"] or 0
-            response["grand_already_paid_amount"] = totals["grand_already_paid_amount"] or 0
-            response["grand_total_requisition_due_amount"] = totals["grand_total_requisition_due_amount"] or 0
-            return response
+            serializer = DailyRequisitionSummaryHeaderListSerializer(qs, many=True)
+            return {
+                "results": serializer.data,
+                "grand_total_requisition_amount": totals["grand_total_requisition_amount"] or 0,
+                "grand_already_paid_amount": totals["grand_already_paid_amount"] or 0,
+                "grand_total_requisition_due_amount": totals["grand_total_requisition_due_amount"] or 0,
+            }
 
         except Exception:
             raise
