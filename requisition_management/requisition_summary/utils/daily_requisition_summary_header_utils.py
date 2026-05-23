@@ -7,7 +7,6 @@ from system_manager.utils.system_manager_utils import SystemManager
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
-from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.utils import timezone
@@ -100,14 +99,13 @@ class DailyRequisitionSummaryHeaderUtils:
             )
 
             qs = qs.order_by("-date", "project")
-            paginator = Pagination()
-            page = paginator.paginate_queryset(qs, self.request)
-            serializer = DailyRequisitionSummaryHeaderListSerializer(page, many=True)
-            response = paginator.get_paginated_response(serializer.data)
-            response["grand_total_requisition_amount"] = totals["grand_total_requisition_amount"] or 0
-            response["grand_already_paid_amount"] = totals["grand_already_paid_amount"] or 0
-            response["grand_total_requisition_due_amount"] = totals["grand_total_requisition_due_amount"] or 0
-            return response
+            serializer = DailyRequisitionSummaryHeaderListSerializer(qs, many=True)
+            return {
+                "results": serializer.data,
+                "grand_total_requisition_amount": totals["grand_total_requisition_amount"] or 0,
+                "grand_already_paid_amount": totals["grand_already_paid_amount"] or 0,
+                "grand_total_requisition_due_amount": totals["grand_total_requisition_due_amount"] or 0,
+            }
 
         except Exception:
             raise
