@@ -21,6 +21,7 @@ class DailyRequisitionSummaryHeader(models.Model):
     alread_paid_amount =  models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     total_requisition_due_amount =  models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     remarks = models.TextField(null=True,blank=True)
+    is_summarized = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
