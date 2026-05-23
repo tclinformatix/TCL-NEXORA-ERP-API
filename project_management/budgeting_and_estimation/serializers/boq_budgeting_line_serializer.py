@@ -137,10 +137,21 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         boq_budgeting_header = attrs.get('boq_budgeting_header')
         version_id = attrs.get('version_id')
+        boq_item = attrs.get('boq_item')
+
         if boq_budgeting_header != version_id.budget_header:
             raise serializers.ValidationError("BOQ Budgeting Header does not match with its version number")
         if boq_budgeting_header.status != 'draft':
             raise serializers.ValidationError("BOQ Budgeting Header not in Draft Status. Cannot not add now.")
+
+        if boq_item and BOQBudgetingLine.objects.filter(
+            boq_budgeting_header=boq_budgeting_header,
+            boq_item=boq_item,
+        ).exists():
+            raise serializers.ValidationError({
+                'boq_item': 'This item already exists in the BOQ budgeting header.'
+            })
+
         return attrs
 
 ############################## BOQBudgetingLine Update Serializer ###############################
@@ -193,6 +204,17 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
         from django.contrib.contenttypes.models import ContentType
 
         instance = getattr(self, 'instance', None)
+
+        boq_item = attrs.get('boq_item')
+        if boq_item and instance:
+            duplicate_exists = BOQBudgetingLine.objects.filter(
+                boq_budgeting_header=instance.boq_budgeting_header,
+                boq_item=boq_item,
+            ).exclude(pk=instance.pk).exists()
+            if duplicate_exists:
+                raise serializers.ValidationError({
+                    'boq_item': 'This item already exists in the BOQ budgeting header.'
+                })
 
         version = attrs.get('version_id') or (instance.version_id if instance else None)
         header = instance.boq_budgeting_header if instance else attrs.get('boq_budgeting_header')
