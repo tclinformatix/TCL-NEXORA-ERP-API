@@ -6,7 +6,7 @@ from project_management.models import Project
 
 class RequisitionSummaryHeader(models.TextChoices):
 
-    DISEL = "DISEL", "Disel"
+    DISEL = "FUEL", "Fuel"
     SUB_CONTRACTOR_FOODING = "SUB_CONTRACTOR_FOODING", "Sub Contractor Fooding"
     BOQ_ITEM = "BOQ_ITEM", "BOQ Item"
     STAFF_MESS_FOODING = "STAFF_MESS_FOODING", "Staff Mess Fooding"
