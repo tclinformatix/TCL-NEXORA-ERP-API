@@ -23,6 +23,7 @@ from ..serializer.daily_requisition_summary_line_item_serializer import (
 )
 from ...models import Requisition,RequisitionLineItem
 from project_management.models import Project
+from snapshot.models import EmployeeModelSnapshot
 logger = logging.getLogger(__name__)
 
 
@@ -181,6 +182,9 @@ class DailyRequisitionSummaryLineItemUtils:
             raise ValidationError(f"Summary line item with id {pk} not found.")
         return DailyRequisitionSummaryLineItemDetailSerializer(instance).data
 
+    def _get_employee_snapshot(self):
+        return EmployeeModelSnapshot.objects.filter(employee_id=self.request.user.username).first()
+
     @transaction.atomic
     def create_line_item(self):
         try:
@@ -189,7 +193,7 @@ class DailyRequisitionSummaryLineItemUtils:
                 data=self.request.data
             )
             serializer.is_valid(raise_exception=True)
-            instance = serializer.save()
+            instance = serializer.save(added_by=self._get_employee_snapshot())
             self._recalculate_header_totals(instance.summary_header)
 
             self.audit_logger.log_action(
@@ -261,7 +265,7 @@ class DailyRequisitionSummaryLineItemUtils:
         try:
             serializer = AddLineItemToTodaySummarySerializer(data=self.request.data)
             serializer.is_valid(raise_exception=True)
-            instance = serializer.save()
+            instance = serializer.save(added_by=self._get_employee_snapshot())
             self._recalculate_header_totals(instance.summary_header)
 
             self.audit_logger.log_action(
@@ -283,7 +287,7 @@ class DailyRequisitionSummaryLineItemUtils:
                 data=self.request.data
             )
             serializer.is_valid(raise_exception=True)
-            instances = serializer.save()
+            instances = serializer.save(added_by=self._get_employee_snapshot())
 
             if instances:
                 self._recalculate_header_totals(instances[0].summary_header)

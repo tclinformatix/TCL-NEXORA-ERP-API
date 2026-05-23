@@ -3,6 +3,7 @@ from ..models import (RequisitionLineItem)
 from system_manager.utils.model_utils import ModelSettings
 from django.core.validators import MinValueValidator
 from project_management.models import Project
+from snapshot.models import EmployeeModelSnapshot
 
 class RequisitionSummaryHeader(models.TextChoices):
 
@@ -46,6 +47,7 @@ class DailyRequisitionSummaryLineItem(models.Model):
     due = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     approved_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     remarks = models.TextField(null=True,blank=True)
+    added_by = models.ForeignKey(EmployeeModelSnapshot,null=True,blank=True,on_delete=models.PROTECT)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
