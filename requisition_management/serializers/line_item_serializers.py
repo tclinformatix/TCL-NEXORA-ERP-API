@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.db.models import Max
 from requisition_management.models import RequisitionLineItem, Requisition
+from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 from decimal import Decimal
 
 
@@ -186,11 +187,18 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
         if value < 0:
             raise serializers.ValidationError("Unit price cannot be negative.")
         return value
+    
+    def validate_boq_budgeting_line(self,value):
+        if not value:
+            raise serializers.ValidationError("BOQ Budgeting Line is required")
+        return value
 
     def validate(self, attrs):
         """Cross-field validation"""
         requisition = attrs.get('requisition')
         project_work = attrs.get('project_work')
+        boq_budgeting_line = attrs.get('boq_budgeting_line')
+        requisition_item = attrs.get('requisition_item')
 
         # Validate project_work belongs to same project as requisition
         if project_work and requisition:
@@ -198,6 +206,10 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     'project_work': 'Project work must belong to the same project as the requisition.'
                 })
+        
+        if requisition_item and boq_budgeting_line and boq_budgeting_line.boq_item != requisition_item:
+            raise serializers.ValidationError("BOQ Budgeting Item and Requisition Item must be same")
+        
 
         return attrs
 
@@ -309,7 +321,17 @@ class LineItemBulkCreateSerializer(serializers.Serializer):
                         item_errors['unit_price'] = "Unit price cannot be negative."
                 except:
                     item_errors['unit_price'] = "Invalid unit price value."
-            
+
+            # Validate boq_budgeting_line item matches requisition_item
+            if 'boq_budgeting_line' in item and item['boq_budgeting_line'] and 'requisition_item' in item:
+                try:
+                    boq_line = BOQBudgetingLine.objects.get(id=item['boq_budgeting_line'])
+                    req_item_id = item['requisition_item']
+                    if str(boq_line.boq_item_id) != str(req_item_id):
+                        item_errors['boq_budgeting_line'] = "BOQ Budgeting Item and Requisition Item must be same."
+                except BOQBudgetingLine.DoesNotExist:
+                    item_errors['boq_budgeting_line'] = "BOQ Budgeting Line not found."
+
             if item_errors:
                 errors.append({f"item_{idx}": item_errors})
         

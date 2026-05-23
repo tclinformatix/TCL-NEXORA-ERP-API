@@ -60,6 +60,15 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching requisition management utility informations: {str(e)}",exc_info=True)
             return Response({'error':f"Error while requisition management utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='lines/informations/utils',permission_classes=[IsAuthenticated])
+    def get_requisition_lines_informations(self,request):
+        try:
+            informations=self.requisition_line_item_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching requisition management line item utility informations: {str(e)}",exc_info=True)
+            return Response({'error':f"Error while requisition management line item utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @action(detail=False,methods=['GET'],url_path='requisition-item-types',permission_classes=[IsAuthenticated])
     def fetch_requisition_item_type(self,request):

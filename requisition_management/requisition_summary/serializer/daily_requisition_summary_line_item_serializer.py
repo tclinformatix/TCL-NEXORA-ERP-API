@@ -41,7 +41,6 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
     class Meta:
         model = DailyRequisitionSummaryLineItem
         fields = [
-            "summary_header",
             "header_type",
             "requisition_line",
             "amount",
@@ -50,22 +49,48 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
             "remarks",
         ]
 
+    def validate_requisition_line(self, line):
+        if not line.project_work or not line.project_work.project:
+            raise serializers.ValidationError(
+                "Requisition line must have a project work with an associated project."
+            )
+        today = timezone.localdate()
+        if DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line=line,
+        ).exists():
+            raise serializers.ValidationError(
+                f"Requisition line {line.pk} is already added for today ({today})."
+            )
+        return line
+
     def validate(self, attrs):
         amount = attrs.get("amount", Decimal('0.00'))
         paid = attrs.get("paid", Decimal('0.00'))
-
-        attrs["due"] = (
-            amount - paid
-        )
-        if attrs['due'] < Decimal('0.00'):
-            raise serializers.ValidationError("Due amount cannot be negative")
+        attrs["due"] = amount - paid
+        if attrs["due"] < Decimal('0.00'):
+            raise serializers.ValidationError("Due amount cannot be negative.")
         return attrs
+
+    def create(self, validated_data):
+        requisition_line = validated_data["requisition_line"]
+        project = requisition_line.project_work.project
+        today = timezone.localdate()
+        header, _ = DailyRequisitionSummaryHeader.objects.get_or_create(
+            date=today,
+            project=project,
+        )
+        return DailyRequisitionSummaryLineItem.objects.create(
+            summary_header=header,
+            **validated_data,
+        )
 
 
 class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = DailyRequisitionSummaryLineItem
         fields = [
+            "summary_header",
             "header_type",
             "requisition_line",
             "amount",
@@ -93,6 +118,17 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
     def validate_requisition_line(self, line):
         if not line.project_work or not line.project_work.project:
             raise serializers.ValidationError("Requisition line must have a project work with an associated project.")
+
+        today = timezone.localdate()
+        already_exists = DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line=line,
+        ).exists()
+        if already_exists:
+            raise serializers.ValidationError(
+                f"Requisition line {line.pk} is already added for today ({today})."
+            )
+
         return line
 
     def create(self, validated_data):
@@ -141,6 +177,17 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
         if len(projects) > 1:
             raise serializers.ValidationError(
                 "All requisition lines must belong to the same project."
+            )
+
+        today = timezone.localdate()
+        line_ids = [line.pk for line in lines]
+        already_added = DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line_id__in=line_ids,
+        ).values_list("requisition_line_id", flat=True)
+        if already_added:
+            raise serializers.ValidationError(
+                f"The following requisition lines are already added for today ({today}): {list(already_added)}."
             )
 
         return lines
