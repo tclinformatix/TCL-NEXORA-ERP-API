@@ -8,10 +8,10 @@ from system_manager.utils.system_manager_utils import SystemManager
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
-from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
-from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader
+from django.utils import timezone
+from system_manager.utils.pagination_utils import Pagination
+from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader, RequisitionSummaryHeader
 from ..serializer.daily_requisition_summary_line_item_serializer import (
     DailyRequisitionSummaryLineItemListSerializer,
     DailyRequisitionSummaryLineItemDetailSerializer,
@@ -46,17 +46,32 @@ class DailyRequisitionSummaryLineItemUtils:
         header.total_requisition_due_amount = agg["total_due"] or Decimal("0.00")
         header.save(update_fields=["total_requisition_amount", "alread_paid_amount", "total_requisition_due_amount"])
 
+    HEADER_TYPE_ORDER = [
+        RequisitionSummaryHeader.DISEL,
+        RequisitionSummaryHeader.SUB_CONTRACTOR_FOODING,
+        RequisitionSummaryHeader.BOQ_ITEM,
+        RequisitionSummaryHeader.STAFF_MESS_FOODING,
+        RequisitionSummaryHeader.OVERHEAD,
+    ]
+
     def list_line_items(self):
         try:
             company_id = self.request.query_params.get('company_id')
-            
-            qs = DailyRequisitionSummaryLineItem.objects.filter(requisition_line__project_work__project__project_type__company__company_id=company_id)
+            if not company_id:
+                return ValidationError('Company ID is required')
+
+            qs = DailyRequisitionSummaryLineItem.objects.filter(
+                requisition_line__project_work__project__project_type__company__id=company_id
+            ).select_related('summary_header__project', 'requisition_line')
+
             header_id = self.request.query_params.get("summary_header_id")
             header_type = self.request.query_params.get("header_type")
-            date_from = self.request.query_params.get("date_from")
-            date_to = self.request.query_params.get("date_to")
+            date = self.request.query_params.get("date")
             project_id = self.request.query_params.get("project_id")
             search = self.request.query_params.get("search")
+
+            if not date:
+                date = timezone.localdate()
 
             if header_id:
                 qs = qs.filter(summary_header__id=header_id)
@@ -64,10 +79,8 @@ class DailyRequisitionSummaryLineItemUtils:
                 qs = qs.filter(header_type=header_type)
             if project_id:
                 qs = qs.filter(summary_header__project__id=project_id)
-            if date_from:
-                qs = qs.filter(summary_header__date__gte=date_from)
-            if date_to:
-                qs = qs.filter(summary_header__date__lte=date_to)
+            if date:
+                qs = qs.filter(summary_header__date=date)
             if search:
                 qs = qs.filter(
                     Q(header_type__icontains=search)
@@ -75,11 +88,46 @@ class DailyRequisitionSummaryLineItemUtils:
                     | Q(summary_header__project__project_name__icontains=search)
                 )
 
-            qs = qs.order_by("-summary_header__date", "header_type")
+            qs = qs.order_by("summary_header__project__project_name")
+
+            projects: dict = {}
+            for item in qs:
+                project = item.summary_header.project
+                project_key = str(project.pk)
+                if project_key not in projects:
+                    projects[project_key] = {
+                        "project_id": project_key,
+                        "project_name": project.project_name,
+                        "header_types": {},
+                    }
+                bucket = projects[project_key]["header_types"]
+                if item.header_type not in bucket:
+                    bucket[item.header_type] = []
+                bucket[item.header_type].append(item)
+
+            header_type_labels = dict(RequisitionSummaryHeader.choices)
+            result = []
+            for project_data in projects.values():
+                bucket = project_data["header_types"]
+                ordered_types = [ht for ht in self.HEADER_TYPE_ORDER if ht in bucket]
+                remaining = [ht for ht in bucket if ht not in self.HEADER_TYPE_ORDER]
+                header_types_list = [
+                    {
+                        "header_type": ht,
+                        "header_type_display": header_type_labels.get(ht, ht),
+                        "line_items": DailyRequisitionSummaryLineItemListSerializer(bucket[ht], many=True).data,
+                    }
+                    for ht in ordered_types + remaining
+                ]
+                result.append({
+                    "project_id": project_data["project_id"],
+                    "project_name": project_data["project_name"],
+                    "header_types": header_types_list,
+                })
+
             paginator = Pagination()
-            page = paginator.paginate_queryset(qs, self.request)
-            serializer = DailyRequisitionSummaryLineItemListSerializer(page, many=True)
-            return paginator.get_paginated_response(serializer.data)
+            page = paginator.paginate_queryset(result, self.request)
+            return paginator.get_paginated_response(page)
 
         except Exception:
             raise
