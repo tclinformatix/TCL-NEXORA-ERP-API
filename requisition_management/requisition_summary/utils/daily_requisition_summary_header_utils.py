@@ -1,7 +1,7 @@
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.utils.timezone import localtime
 from system_manager.utils.system_manager_utils import SystemManager
 from audit.mixins import AuditLogMixin
@@ -9,7 +9,8 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.utils import timezone
 from ..models import DailyRequisitionSummaryHeader
 from ..serializer.daily_requisition_summary_header_serializer import (
     DailyRequisitionSummaryHeaderListSerializer,
@@ -17,8 +18,8 @@ from ..serializer.daily_requisition_summary_header_serializer import (
     DailyRequisitionSummaryHeaderCreateSerializer,
     DailyRequisitionSummaryHeaderUpdateSerializer,
 )
-from ..tasks.summary_task import summarize_requisition
-
+from django.core.cache import cache
+from ..tasks.summary_task import summarize_requisition, SUMMARIZING_CACHE_KEY, SUMMARIZING_CACHE_TTL
 logger = logging.getLogger(__name__)
 
 
@@ -32,6 +33,26 @@ class DailyRequisitionSummaryHeaderUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+    
+    def utility_informations(self):
+        try:
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
+
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                informations['dates'] = self._get_dates(company_id)
+
+            return informations
+        except Exception:
+            raise
+
+    def _get_dates(self,company_id):
+        try:
+            summary_header_dates = list(DailyRequisitionSummaryHeader.objects.filter(project__project_type__company__id=company_id).values('date'))
+            return summary_header_dates
+        except Exception:
+            raise
 
     def list_headers(self):
         try:
@@ -40,20 +61,20 @@ class DailyRequisitionSummaryHeaderUtils:
                 raise ValidationError("Company ID is required")
 
             qs = DailyRequisitionSummaryHeader.objects.filter(
-                project__project_type__company__company_id=company_id
+                project__project_type__company__id=company_id
             )
 
             project_id = self.request.query_params.get("project_id")
-            date_from = self.request.query_params.get("date_from")
-            date_to = self.request.query_params.get("date_to")
+            date = self.request.query_params.get("date")
             search = self.request.query_params.get("search")
+
+            if not date:
+                date = timezone.localdate()
 
             if project_id:
                 qs = qs.filter(project__id=project_id)
-            if date_from:
-                qs = qs.filter(date__gte=date_from)
-            if date_to:
-                qs = qs.filter(date__lte=date_to)
+            if date:
+                qs = qs.filter(date=date)
             if search:
                 qs = qs.filter(
                     Q(particulars__icontains=search)
@@ -62,11 +83,21 @@ class DailyRequisitionSummaryHeaderUtils:
                     | Q(project__project_code__icontains=search)
                 )
 
+            totals = qs.aggregate(
+                grand_total_requisition_amount=Sum("total_requisition_amount"),
+                grand_already_paid_amount=Sum("alread_paid_amount"),
+                grand_total_requisition_due_amount=Sum("total_requisition_due_amount"),
+            )
+
             qs = qs.order_by("-date", "project")
             paginator = Pagination()
             page = paginator.paginate_queryset(qs, self.request)
             serializer = DailyRequisitionSummaryHeaderListSerializer(page, many=True)
-            return paginator.get_paginated_response(serializer.data)
+            response = paginator.get_paginated_response(serializer.data)
+            response["grand_total_requisition_amount"] = totals["grand_total_requisition_amount"] or 0
+            response["grand_already_paid_amount"] = totals["grand_already_paid_amount"] or 0
+            response["grand_total_requisition_due_amount"] = totals["grand_total_requisition_due_amount"] or 0
+            return response
 
         except Exception:
             raise
@@ -153,9 +184,24 @@ class DailyRequisitionSummaryHeaderUtils:
             date = self.request.data.get('date')
             if not date:
                 raise ValidationError("Date is required.")
-            summarize_requisition.delay(date)
+            if cache.get(SUMMARIZING_CACHE_KEY.format(date=date)):
+                raise ValidationError(f"Summarization for {date} is already in progress. Please wait until it completes.")
+            cache.set(SUMMARIZING_CACHE_KEY.format(date=date), True, timeout=SUMMARIZING_CACHE_TTL)
+            task = summarize_requisition.delay(date)
             logger.info(f"Summary for daily requisition summary header for date: {date} is being generated.")
-            return {"message": f"Summary generation queued for date: {date}"}
+            return {"task_id": task.id, "status": "PENDING", "message": f"Summary generation queued for date: {date}"}
+        except Exception:
+            raise
+
+    def get_summarize_status(self):
+        try:
+            date = self.request.query_params.get('date')
+            if not date:
+                raise ValidationError("date is required.")
+            is_generating = cache.get(SUMMARIZING_CACHE_KEY.format(date=date), default=False)
+            if is_generating:
+                return {"date": date, "status": "PENDING"}
+            return {"date": date, "status": "SUCCESS"}
         except Exception:
             raise
 

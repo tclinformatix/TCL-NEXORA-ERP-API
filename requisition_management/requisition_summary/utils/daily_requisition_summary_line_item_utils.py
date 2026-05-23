@@ -12,6 +12,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from django.utils import timezone
 from system_manager.utils.pagination_utils import Pagination
 from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader, RequisitionSummaryHeader
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializer.daily_requisition_summary_line_item_serializer import (
     DailyRequisitionSummaryLineItemListSerializer,
     DailyRequisitionSummaryLineItemDetailSerializer,
@@ -20,7 +21,8 @@ from ..serializer.daily_requisition_summary_line_item_serializer import (
     AddLineItemToTodaySummarySerializer,
     AddMultipleLineItemsToTodaySummarySerializer,
 )
-
+from ...models import Requisition,RequisitionLineItem
+from project_management.models import Project
 logger = logging.getLogger(__name__)
 
 
@@ -53,6 +55,46 @@ class DailyRequisitionSummaryLineItemUtils:
         RequisitionSummaryHeader.STAFF_MESS_FOODING,
         RequisitionSummaryHeader.OVERHEAD,
     ]
+
+    def utility_informations(self):
+        try:
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
+            project_id = self.request.query_params.get('project_code')
+            requisition_id = self.request.query_params.get('requisition_id')
+
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            informations['header_type'] = dict(RequisitionSummaryHeader.choices)
+            if company_id:
+                informations['projects'] = self._get_project(company_id)
+                if project_id:
+                    informations['requisitions'] = self._get_requisitions(project_id)
+                    if requisition_id:
+                        informations['requisition_lines'] = self._get_requisition_lines(requisition_id)
+            return informations
+        except Exception:
+            raise
+
+    def _get_project(self,company_id):
+        try:
+            projects = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
+            return projects
+        except Exception:
+            raise
+
+    def _get_requisitions(self,project_id):
+        try:
+            requisitions = list(Requisition.objects.filter(project__project_code=project_id).values('requisition_no','id'))
+            return requisitions
+        except Exception:
+            raise
+
+    def _get_requisition_lines(self,requistion_id):
+        try:
+            lines = list(RequisitionLineItem.objects.filter(requisition__id=requistion_id).values('line_no','id'))
+            return lines
+        except Exception:
+            raise
 
     def list_line_items(self):
         try:

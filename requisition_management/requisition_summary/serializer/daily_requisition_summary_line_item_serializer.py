@@ -33,6 +33,8 @@ class DailyRequisitionSummaryLineItemDetailSerializer(serializers.ModelSerialize
             "due",
             "approved_amount",
             "remarks",
+            "created_at",
+            "updated_at"
         ]
         depth = 1
 
