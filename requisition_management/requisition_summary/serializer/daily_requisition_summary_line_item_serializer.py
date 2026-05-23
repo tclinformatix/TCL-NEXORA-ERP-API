@@ -45,7 +45,6 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
         fields = [
             "header_type",
             "requisition_line",
-            "amount",
             "paid",
             "approved_amount",
             "remarks",
@@ -67,7 +66,8 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
         return line
 
     def validate(self, attrs):
-        amount = attrs.get("amount", Decimal('0.00'))
+        requisition_line = attrs.get("requisition_line")
+        amount = requisition_line.line_total or Decimal('0.00')
         paid = attrs.get("paid", Decimal('0.00'))
         attrs["due"] = amount - paid
         if attrs["due"] < Decimal('0.00'):
@@ -95,7 +95,6 @@ class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerialize
             "summary_header",
             "header_type",
             "requisition_line",
-            "amount",
             "paid",
             "approved_amount",
             "remarks",
@@ -103,7 +102,7 @@ class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerialize
 
     def validate(self, attrs):
         instance = self.instance
-        amount = attrs.get("amount", instance.amount if instance else Decimal('0.00'))
+        amount = instance.requisition_line.line_total or Decimal('0.00')
         paid = attrs.get("paid", instance.paid if instance else Decimal('0.00'))
 
         attrs["due"] = amount - paid
@@ -137,6 +136,7 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
         requisition_line: RequisitionLineItem = validated_data["requisition_line"]
         header_type = validated_data["header_type"]
         added_by = validated_data.get("added_by")
+        amount = requisition_line.line_total
         project = requisition_line.project_work.project
         today = timezone.localdate()
 
@@ -150,6 +150,7 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
             header_type=header_type,
             requisition_line=requisition_line,
             added_by=added_by,
+            amount = amount
         )
         return line_item
 
@@ -200,6 +201,7 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
         lines = validated_data["requisition_lines"]
         header_type = validated_data["header_type"]
         added_by = validated_data.get("added_by")
+        amount = lines[0].line_total
         project = lines[0].project_work.project
         today = timezone.localdate()
 
@@ -214,6 +216,7 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
                 header_type=header_type,
                 requisition_line=line,
                 added_by=added_by,
+                amount=amount
             )
             for line in lines
         ])
