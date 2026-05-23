@@ -224,7 +224,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             )
     
     @require_hrm_permission('budget-management', 'delete')
-    @action(detail=True, methods=['PATCH','PUT'], url_path='delete-boq-budgeting-header', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['DELETE'], url_path='delete-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def delete_boq_budgeting_header(self, request, pk):
         """Delete a boq budgeting header"""
         try:

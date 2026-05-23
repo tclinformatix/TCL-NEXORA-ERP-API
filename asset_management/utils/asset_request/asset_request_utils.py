@@ -466,6 +466,11 @@ class AssetRequestUtils:
         request.status = AssetRequestStatus.REJECTED
         request.save(update_fields=['status', 'updated_at'])
 
+        asset_assignment = AssetAssignment.objects.filter(request=request).first()
+        if asset_assignment.status == AssetAssignmentStatus.ASSIGNED:
+            raise ValidationError("Cannot reject now, as asset already assigned.")
+
+
         AssetRequestUtils._notify_requester(
             request,
             "Asset Request Rejected",
