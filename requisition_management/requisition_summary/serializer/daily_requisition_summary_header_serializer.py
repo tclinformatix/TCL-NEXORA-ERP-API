@@ -48,6 +48,8 @@ class DailyRequisitionSummaryHeaderDetailSerializer(serializers.ModelSerializer)
             "total_requisition_due_amount",
             "remarks",
             "line_items",
+            "created_at",
+            "updated_at"
         ]
 
 

@@ -19,16 +19,6 @@ class DailyRequisitionSummaryHeaderViewset(viewsets.ViewSet):
     def _utils(self, request):
         return DailyRequisitionSummaryHeaderUtils(request)
     
-    @action(detail=False, methods=["POST"], url_path="ai", permission_classes=[IsAuthenticated])
-    def ai(self, request):
-        try:
-            data = self._utils(request).summarize_daily_requisition()
-            return Response(data, status=status.HTTP_200_OK)
-        except ValidationError as e:
-            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Error in ai generation: {flatten_error(e)}", exc_info=True)
-            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_headers(self, request):
@@ -86,6 +76,28 @@ class DailyRequisitionSummaryHeaderViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error deleting summary header pk={pk}: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=["POST"], url_path="summarize", permission_classes=[IsAuthenticated])
+    def summarize_daily_requisition(self, request):
+        try:
+            data = self._utils(request).summarize_daily_requisition()
+            return Response(data, status=status.HTTP_202_ACCEPTED)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error queuing summarization: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=["GET"], url_path="summarize-status", permission_classes=[IsAuthenticated])
+    def get_summarize_status(self, request):
+        try:
+            data = self._utils(request).get_summarize_status()
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching summarize status: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=["GET"], url_path="history", permission_classes=[IsAuthenticated])
