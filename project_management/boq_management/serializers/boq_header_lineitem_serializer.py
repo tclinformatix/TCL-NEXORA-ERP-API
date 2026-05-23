@@ -72,9 +72,9 @@ class BOQHeaderLineItemsCreateSerializer(serializers.ModelSerializer):
         read_only_fields = ['code']
     
     def validate_item_name(self,value):
-        if not value or not value.strip():
+        if not value:
             raise serializers.ValidationError("Item name is required")
-        return value.strip()
+        return value
     
     def validate_description(self, value):
         """Validate description"""
@@ -132,11 +132,10 @@ class BOQHeaderLineItemsUpdateSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['code']
 
-    def validate_item_name(self, value):
-        """Validate item name"""
-        if not value or not value.strip():
-            raise serializers.ValidationError("Item name cannot be empty.")
-        return value.strip()
+    def validate_item_name(self,value):
+        if not value:
+            raise serializers.ValidationError("Item name is required")
+        return value
     
     def validate_description(self, value):
         """Validate description"""
