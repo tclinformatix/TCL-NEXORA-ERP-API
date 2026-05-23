@@ -20,6 +20,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
     item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
     order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
     receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
+    can_add_to_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionLineItem
@@ -38,8 +39,18 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'order_status', 'order_status_display',
             'receive_status', 'receive_status_display',
             'requisition_remarks', 'specification',
-            'created_at', 'updated_at'
+            'created_at', 'updated_at',
+            'can_add_to_summary'
         ]
+
+    def get_can_add_to_summary(self,obj):
+        today = timezone.localdate()
+        if DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line=obj,
+        ).exists():
+            return False
+        return True
 
 
 class LineItemDetailSerializer(serializers.ModelSerializer):
