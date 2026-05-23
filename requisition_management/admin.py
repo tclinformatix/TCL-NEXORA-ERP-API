@@ -310,11 +310,11 @@ class DailyRequisitionSummaryLineItemInline(admin.TabularInline):
     model = DailyRequisitionSummaryLineItem
     extra = 0
     readonly_fields = ("due",)
-    fields = ("header_type", "requisition_line", "amount", "paid", "due", "approved_amount", "remarks")
-    raw_id_fields = ("requisition_line",)
+    fields = ("header_type", "requisition_line", "amount", "paid", "due", "approved_amount", "remarks", "added_by")
+    raw_id_fields = ("requisition_line", "added_by")
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("requisition_line")
+        return super().get_queryset(request).select_related("requisition_line", "added_by")
 
 
 @admin.register(DailyRequisitionSummaryHeader)
@@ -322,6 +322,7 @@ class DailyRequisitionSummaryHeaderAdmin(admin.ModelAdmin):
     list_display = (
         "id", "date", "project",
         "formatted_total", "formatted_paid", "formatted_due",
+        "created_at","updated_at",
     )
     list_filter = ("date", "project")
     search_fields = ("project__project_name", "project__project_code", "particulars", "remarks")
@@ -355,17 +356,20 @@ class DailyRequisitionSummaryHeaderAdmin(admin.ModelAdmin):
 class DailyRequisitionSummaryLineItemAdmin(admin.ModelAdmin):
     list_display = (
         "id", "header_link", "header_type", "requisition_line",
-        "amount", "paid", "due", "approved_amount",
+        "amount", "paid", "due", "approved_amount", "added_by",
+        "created_at","updated_at"
     )
     list_filter = ("header_type", "summary_header__date", "summary_header__project")
     search_fields = (
         "requisition_line__line_no",
         "summary_header__project__project_name",
         "remarks",
+        "added_by__employee_full_name",
+        "added_by__employee_id",
     )
     readonly_fields = ("due",)
     ordering = ("-summary_header__date", "header_type")
-    raw_id_fields = ("summary_header", "requisition_line")
+    raw_id_fields = ("summary_header", "requisition_line", "added_by")
 
     def header_link(self, obj):
         url = reverse("admin:requisition_summary_dailyrequisitionsummaryheader_change", args=[obj.summary_header_id])
@@ -375,5 +379,5 @@ class DailyRequisitionSummaryLineItemAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related(
-            "summary_header__project", "requisition_line"
+            "summary_header__project", "requisition_line", "added_by"
         )

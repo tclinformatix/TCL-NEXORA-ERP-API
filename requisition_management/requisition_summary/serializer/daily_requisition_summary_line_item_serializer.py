@@ -136,6 +136,7 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
     def create(self, validated_data):
         requisition_line: RequisitionLineItem = validated_data["requisition_line"]
         header_type = validated_data["header_type"]
+        added_by = validated_data.get("added_by")
         project = requisition_line.project_work.project
         today = timezone.localdate()
 
@@ -148,6 +149,7 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
             summary_header=header,
             header_type=header_type,
             requisition_line=requisition_line,
+            added_by=added_by,
         )
         return line_item
 
@@ -197,6 +199,7 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
     def create(self, validated_data):
         lines = validated_data["requisition_lines"]
         header_type = validated_data["header_type"]
+        added_by = validated_data.get("added_by")
         project = lines[0].project_work.project
         today = timezone.localdate()
 
@@ -210,6 +213,7 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
                 summary_header=header,
                 header_type=header_type,
                 requisition_line=line,
+                added_by=added_by,
             )
             for line in lines
         ])
