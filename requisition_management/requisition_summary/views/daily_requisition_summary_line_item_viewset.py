@@ -77,28 +77,6 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
             logger.error(f"Error deleting summary line item pk={pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @action(detail=False, methods=["POST"], url_path="add-to-today", permission_classes=[IsAuthenticated])
-    def add_to_today_summary(self, request):
-        try:
-            data = self._utils(request).add_to_today_summary()
-            return Response(data, status=status.HTTP_201_CREATED)
-        except ValidationError as e:
-            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Error adding line item to today's summary: {flatten_error(e)}", exc_info=True)
-            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-    @action(detail=False, methods=["POST"], url_path="add-multiple-to-today", permission_classes=[IsAuthenticated])
-    def add_multiple_to_today_summary(self, request):
-        try:
-            data = self._utils(request).add_multiple_to_today_summary()
-            return Response(data, status=status.HTTP_201_CREATED)
-        except ValidationError as e:
-            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Error adding multiple line items to today's summary: {flatten_error(e)}", exc_info=True)
-            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
     @action(detail=True, methods=["GET"], url_path="history", permission_classes=[IsAuthenticated])
     def get_line_item_history(self, request, pk=None):
         try:

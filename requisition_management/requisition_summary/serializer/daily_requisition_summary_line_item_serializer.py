@@ -59,6 +59,19 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
         )
         if attrs['due'] < Decimal('0.00'):
             raise serializers.ValidationError("Due amount cannot be negative")
+
+        summary_header = attrs.get("summary_header")
+        requisition_line = attrs.get("requisition_line")
+        if summary_header and requisition_line:
+            already_exists = DailyRequisitionSummaryLineItem.objects.filter(
+                summary_header__date=summary_header.date,
+                requisition_line=requisition_line,
+            ).exists()
+            if already_exists:
+                raise serializers.ValidationError(
+                    f"Requisition line {requisition_line.pk} is already added for date {summary_header.date}."
+                )
+
         return attrs
 
 
@@ -93,6 +106,17 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
     def validate_requisition_line(self, line):
         if not line.project_work or not line.project_work.project:
             raise serializers.ValidationError("Requisition line must have a project work with an associated project.")
+
+        today = timezone.localdate()
+        already_exists = DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line=line,
+        ).exists()
+        if already_exists:
+            raise serializers.ValidationError(
+                f"Requisition line {line.pk} is already added for today ({today})."
+            )
+
         return line
 
     def create(self, validated_data):
@@ -141,6 +165,17 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
         if len(projects) > 1:
             raise serializers.ValidationError(
                 "All requisition lines must belong to the same project."
+            )
+
+        today = timezone.localdate()
+        line_ids = [line.pk for line in lines]
+        already_added = DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line_id__in=line_ids,
+        ).values_list("requisition_line_id", flat=True)
+        if already_added:
+            raise serializers.ValidationError(
+                f"The following requisition lines are already added for today ({today}): {list(already_added)}."
             )
 
         return lines
