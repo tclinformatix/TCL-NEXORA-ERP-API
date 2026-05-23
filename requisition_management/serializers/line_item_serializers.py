@@ -233,6 +233,9 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
         if requisition_item and boq_budgeting_line and boq_budgeting_line.boq_item != requisition_item:
             raise serializers.ValidationError("BOQ Budgeting Item and Requisition Item must be same")
         
+        if RequisitionLineItem.objects.filter(requisition=requisition,requisition_item=requisition_item).exists():
+            raise serializers.ValidationError("Item already exists in this requisition.")
+        
 
         return attrs
 
