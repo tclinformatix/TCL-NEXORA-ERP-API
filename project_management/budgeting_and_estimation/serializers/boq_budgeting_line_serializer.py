@@ -102,6 +102,11 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("BOQBudgeting Item is required")
         return value
+    
+    def validate_boq_item_type(self,value):
+        if not value:
+            raise serializers.ValidationError("BOQBudgeting Item Type is required")
+        return value
 
     def validate_planned_quantity(self,value):
         if not value:
@@ -143,13 +148,19 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQBudgetingLine
         fields = [
-            'boq_item','planned_quantity','unit','planned_rate','planned_cost','version_id'
+            'boq_item','planned_quantity','unit','planned_rate','planned_cost','version_id',
+            'boq_item_type'
         ]
     
     def validate_boq_item(self,value):
         """Validate BOQ item"""
         if not value:
             raise serializers.ValidationError("BOQBudgeting Item is required")
+        return value
+    
+    def validate_boq_item_type(self,value):
+        if not value:
+            raise serializers.ValidationError("BOQBudgeting Item Type is required")
         return value
 
     def validate_planned_quantity(self,value):
