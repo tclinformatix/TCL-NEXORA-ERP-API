@@ -40,7 +40,7 @@ class RequisitionExportViewSet(viewsets.ViewSet):
             )
         
     @action(detail=False, methods=['GET'], url_path='excel', permission_classes=[IsAuthenticated])
-    def export_requisition_pdf(self, request):
+    def export_requisition_excel(self, request):
         try:
             requisition_pk = request.query_params.get('requisition_id')
             if not requisition_pk:

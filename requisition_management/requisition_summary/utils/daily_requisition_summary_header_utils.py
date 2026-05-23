@@ -19,6 +19,7 @@ from ..serializer.daily_requisition_summary_header_serializer import (
     DailyRequisitionSummaryHeaderUpdateSerializer,
 )
 from django.core.cache import cache
+from project_management.models import Project
 from ..tasks.summary_task import summarize_requisition, SUMMARIZING_CACHE_KEY, SUMMARIZING_CACHE_TTL
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ class DailyRequisitionSummaryHeaderUtils:
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 informations['dates'] = self._get_dates(company_id)
+                informations['project'] = self._get_project(company_id)
 
             return informations
         except Exception:
@@ -51,6 +53,13 @@ class DailyRequisitionSummaryHeaderUtils:
         try:
             summary_header_dates = list(DailyRequisitionSummaryHeader.objects.filter(project__project_type__company__id=company_id).values('date'))
             return summary_header_dates
+        except Exception:
+            raise
+
+    def _get_project(self,company_id):
+        try:
+            projects = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
+            return projects
         except Exception:
             raise
 
