@@ -81,7 +81,7 @@ class DailyRequisitionSummaryHeaderUtils:
                 date = timezone.localdate()
 
             if project_id:
-                qs = qs.filter(project__id=project_id)
+                qs = qs.filter(project__project_code=project_id)
             if date:
                 qs = qs.filter(date=date)
             if search:

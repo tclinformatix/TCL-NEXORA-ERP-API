@@ -120,7 +120,7 @@ class DailyRequisitionSummaryLineItemUtils:
             if header_type:
                 qs = qs.filter(header_type=header_type)
             if project_id:
-                qs = qs.filter(summary_header__project__id=project_id)
+                qs = qs.filter(summary_header__project__project_code=project_id)
             if date:
                 qs = qs.filter(summary_header__date=date)
             if search:
