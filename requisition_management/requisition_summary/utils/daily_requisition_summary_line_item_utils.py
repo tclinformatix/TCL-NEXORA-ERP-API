@@ -144,30 +144,54 @@ class DailyRequisitionSummaryLineItemUtils:
                     }
                 bucket = projects[project_key]["header_types"]
                 if item.header_type not in bucket:
-                    bucket[item.header_type] = []
-                bucket[item.header_type].append(item)
+                    bucket[item.header_type] = {
+                        "items": [],
+                        "total_amount": Decimal("0.00"),
+                        "total_paid": Decimal("0.00"),
+                        "total_due": Decimal("0.00"),
+                        "total_approved_amount": Decimal("0.00"),
+                    }
+                bucket[item.header_type]["items"].append(item)
+                bucket[item.header_type]["total_amount"] += item.amount or Decimal("0.00")
+                bucket[item.header_type]["total_paid"] += item.paid or Decimal("0.00")
+                bucket[item.header_type]["total_due"] += item.due or Decimal("0.00")
+                bucket[item.header_type]["total_approved_amount"] += item.approved_amount or Decimal("0.00")
 
             header_type_labels = dict(RequisitionSummaryHeader.choices)
+            grand_total = {
+                "total_amount": Decimal("0.00"),
+                "total_paid": Decimal("0.00"),
+                "total_due": Decimal("0.00"),
+                "total_approved_amount": Decimal("0.00"),
+            }
             result = []
             for project_data in projects.values():
                 bucket = project_data["header_types"]
                 ordered_types = [ht for ht in self.HEADER_TYPE_ORDER if ht in bucket]
                 remaining = [ht for ht in bucket if ht not in self.HEADER_TYPE_ORDER]
-                header_types_list = [
-                    {
+                header_types_list = []
+                for ht in ordered_types + remaining:
+                    ht_data = bucket[ht]
+                    header_types_list.append({
                         "header_type": ht,
                         "header_type_display": header_type_labels.get(ht, ht),
-                        "line_items": DailyRequisitionSummaryLineItemListSerializer(bucket[ht], many=True).data,
-                    }
-                    for ht in ordered_types + remaining
-                ]
+                        "line_items": DailyRequisitionSummaryLineItemListSerializer(ht_data["items"], many=True).data,
+                        "total_amount": ht_data["total_amount"],
+                        "total_paid": ht_data["total_paid"],
+                        "total_due": ht_data["total_due"],
+                        "total_approved_amount": ht_data["total_approved_amount"],
+                    })
+                    grand_total["total_amount"] += ht_data["total_amount"]
+                    grand_total["total_paid"] += ht_data["total_paid"]
+                    grand_total["total_due"] += ht_data["total_due"]
+                    grand_total["total_approved_amount"] += ht_data["total_approved_amount"]
                 result.append({
                     "project_id": project_data["project_id"],
                     "project_name": project_data["project_name"],
                     "header_types": header_types_list,
                 })
 
-            return result
+            return {"data": result, "grand_total": grand_total}
 
         except Exception:
             raise
