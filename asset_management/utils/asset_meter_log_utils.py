@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetMeterReading,MeterType,Asset
+from ..models import AssetMeterReading,MeterType,Asset,AssetFieldRequirement,AssetField,FieldRequirementLevel
 from ..serializers.asset_meter_log_serializer import (
     AssetMeterReadingDetailSerializer,
     AssetMeterReadingListSerializer,
@@ -51,8 +51,21 @@ class AssetMeterLogUtils:
 
     def _get_asset(self,company_id):
         try:
-            asset = Asset.objects.filter(company__id=company_id).order_by('-created_at')
-            return AssetListSerializer(asset,many=True).data
+            meter_log_required = AssetFieldRequirement.objects.filter(
+                field_name=AssetField.REQUIRES_METER_LOG,
+                requirement=FieldRequirementLevel.REQUIRED,
+            ).values_list('category_id', 'sub_category_id')
+
+            category_ids    = {cat for cat, _ in meter_log_required if cat}
+            sub_category_ids = {sub for _, sub in meter_log_required if sub}
+
+            asset = Asset.objects.filter(
+                company__id=company_id
+            ).filter(
+                Q(category_id__in=category_ids) | Q(sub_category_id__in=sub_category_ids)
+            ).order_by('-created_at')
+
+            return AssetListSerializer(asset, many=True).data
         except Exception:
             raise
 

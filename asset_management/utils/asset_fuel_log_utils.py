@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetFuelLog, FuelTypes, FuelUnits, Asset
+from ..models import AssetFuelLog, FuelTypes, FuelUnits, Asset, AssetFieldRequirement,AssetField,FieldRequirementLevel
 from ..serializers.asset_fuel_log_serializer import (
     AssetFuelLogDetailSerializer,
     AssetFuelLogListSerializer,
@@ -52,9 +52,22 @@ class AssetFuelLogUtils:
         except Exception:
             raise
 
-    def _get_asset(self, company_id):
+    def _get_asset(self,company_id):
         try:
-            asset = Asset.objects.filter(company__id=company_id).order_by('-created_at')
+            fuel_log_required = AssetFieldRequirement.objects.filter(
+                field_name=AssetField.REQUIRES_FUEL_LOG,
+                requirement=FieldRequirementLevel.REQUIRED,
+            ).values_list('category_id', 'sub_category_id')
+
+            category_ids    = {cat for cat, _ in fuel_log_required if cat}
+            sub_category_ids = {sub for _, sub in fuel_log_required if sub}
+
+            asset = Asset.objects.filter(
+                company__id=company_id
+            ).filter(
+                Q(category_id__in=category_ids) | Q(sub_category_id__in=sub_category_ids)
+            ).order_by('-created_at')
+
             return AssetListSerializer(asset, many=True).data
         except Exception:
             raise
