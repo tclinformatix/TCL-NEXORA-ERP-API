@@ -5,6 +5,7 @@ from requisition_management.models import RequisitionLineItem
 from decimal import Decimal
 
 class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer):
+    requistion_no = serializers.CharField(source='requisition_line.requisition.requisition_no')
     class Meta:
         model = DailyRequisitionSummaryLineItem
         fields = [
@@ -12,6 +13,7 @@ class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer)
             "summary_header",
             "header_type",
             "requisition_line",
+            "requistion_no",
             "amount",
             "paid",
             "due",
@@ -21,6 +23,7 @@ class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer)
 
 
 class DailyRequisitionSummaryLineItemDetailSerializer(serializers.ModelSerializer):
+    requistion_no = serializers.CharField(source='requisition_line.requisition.requisition_no')
     class Meta:
         model = DailyRequisitionSummaryLineItem
         fields = [
@@ -28,6 +31,7 @@ class DailyRequisitionSummaryLineItemDetailSerializer(serializers.ModelSerialize
             "summary_header",
             "header_type",
             "requisition_line",
+            "requistion_no",
             "amount",
             "paid",
             "due",
