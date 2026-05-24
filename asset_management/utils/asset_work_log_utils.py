@@ -75,7 +75,7 @@ class AssetWorkLogUtils:
         except Exception:
             raise
 
-    def _get_asset(self,company_id):
+    def _get_assets(self,company_id):
         try:
             work_log_required = AssetFieldRequirement.objects.filter(
                 field_name=AssetField.REQUIRES_WORK_LOG,
