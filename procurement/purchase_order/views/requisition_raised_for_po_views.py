@@ -68,9 +68,6 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # LIST
-    # ──────────────────────────────────────────────────────────────────────────
 
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch_raised_for_po(self, request):
@@ -115,10 +112,6 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # DETAIL
-    # ──────────────────────────────────────────────────────────────────────────
-
     @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         """Get full detail of a specific RequisitionRaisedForPO record."""
@@ -135,10 +128,6 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching record. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
-
-    # ──────────────────────────────────────────────────────────────────────────
-    # CREATE — RAISE FOR PO
-    # ──────────────────────────────────────────────────────────────────────────
 
     @action(detail=False, methods=['POST'], url_path='raise-for-po', permission_classes=[IsAuthenticated])
     def raise_for_po(self, request):
@@ -178,10 +167,6 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # UPDATE
-    # ──────────────────────────────────────────────────────────────────────────
-
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_raised_for_po(self, request, pk=None):
         """
@@ -219,10 +204,6 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # DELETE
-    # ──────────────────────────────────────────────────────────────────────────
-
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_raised_for_po(self, request, pk=None):
         """
@@ -257,10 +238,6 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting record. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
-
-    # ──────────────────────────────────────────────────────────────────────────
-    # STATUS HISTORY / AUDIT
-    # ──────────────────────────────────────────────────────────────────────────
 
     @action(detail=True, methods=['GET'], url_path='status-history', permission_classes=[IsAuthenticated])
     def get_status_history(self, request, pk=None):

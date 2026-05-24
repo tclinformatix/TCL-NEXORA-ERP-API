@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import path,reverse
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 
 from procurement.purchase_order.models import RequisitionRaisedForPO
 from requisition_management.models import RequisitionLineItem
@@ -18,6 +18,10 @@ STATUS_COLOUR = {
 
 @admin.register(RequisitionRaisedForPO)
 class RequisitionRaisedForPOAdmin(admin.ModelAdmin):
+
+    change_form_template = (
+        'admin/procurement/purchase_order/requisitionraisedforpo/change_form.html'
+    )
 
     class Media:
         js = ('admin/js/requisition_line_items_filter.js',)
@@ -138,24 +142,37 @@ class RequisitionRaisedForPOAdmin(admin.ModelAdmin):
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         """
-        Add page  → empty queryset; JS populates after requisition is selected.
-        Change page → queryset scoped to the record's requisition.
+        Scope the requisition_line_items queryset to the selected requisition so
+        that Django's form validation accepts the choices the user made via AJAX.
+
+        On POST (add or change submit): read requisition_no from POST data.
+        On GET (change page):           read from the existing instance.
+        On GET (add page):              empty queryset; JS fills the widget.
         """
         if db_field.name == 'requisition_line_items':
-            object_id = request.resolver_match.kwargs.get('object_id')
-            if object_id:
-                try:
-                    instance = RequisitionRaisedForPO.objects.get(pk=object_id)
-                    kwargs['queryset'] = (
-                        RequisitionLineItem.objects
-                        .filter(requisition=instance.requisition_no)
-                        .select_related('requisition_item', 'unit')
-                        .order_by('line_no')
-                    )
-                except RequisitionRaisedForPO.DoesNotExist:
-                    kwargs['queryset'] = RequisitionLineItem.objects.none()
+            requisition_id = None
+
+            if request.method == 'POST':
+                requisition_id = request.POST.get('requisition_no', '').strip() or None
+            else:
+                object_id = request.resolver_match.kwargs.get('object_id')
+                if object_id:
+                    try:
+                        instance = RequisitionRaisedForPO.objects.get(pk=object_id)
+                        requisition_id = instance.requisition_no_id
+                    except RequisitionRaisedForPO.DoesNotExist:
+                        pass
+
+            if requisition_id:
+                kwargs['queryset'] = (
+                    RequisitionLineItem.objects
+                    .filter(requisition_id=requisition_id)
+                    .select_related('requisition_item', 'unit')
+                    .order_by('line_no')
+                )
             else:
                 kwargs['queryset'] = RequisitionLineItem.objects.none()
+
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
     # ── Custom display columns ─────────────────────────────────────────────────
@@ -228,20 +245,23 @@ class RequisitionRaisedForPOAdmin(admin.ModelAdmin):
         items = obj.requisition_line_items.select_related('requisition_item', 'unit').all()
         if not items.exists():
             return 'No line items selected.'
-        rows = ''.join(
-            format_html(
-                '<tr>'
-                '<td style="padding:4px 12px 4px 0;">{}</td>'
-                '<td style="padding:4px 12px 4px 0;">{}</td>'
-                '<td style="padding:4px 12px 4px 0;text-align:right;">{}</td>'
-                '<td style="padding:4px 0;text-align:right;">{}</td>'
-                '</tr>',
-                li.line_no,
-                li.requisition_item.name if li.requisition_item else '—',
-                li.requisition_quantity,
-                li.get_order_status_display(),
-            )
-            for li in items
+        rows = format_html_join(
+            '',
+            '<tr>'
+            '<td style="padding:4px 12px 4px 0;">{}</td>'
+            '<td style="padding:4px 12px 4px 0;">{}</td>'
+            '<td style="padding:4px 12px 4px 0;text-align:right;">{}</td>'
+            '<td style="padding:4px 0;text-align:right;">{}</td>'
+            '</tr>',
+            (
+                (
+                    li.line_no,
+                    li.requisition_item.name if li.requisition_item else '—',
+                    li.requisition_quantity,
+                    li.get_order_status_display(),
+                )
+                for li in items
+            ),
         )
         return format_html(
             '<table style="border-collapse:collapse;font-size:13px;">'

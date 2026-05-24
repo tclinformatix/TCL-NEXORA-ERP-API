@@ -1,18 +1,20 @@
 (function ($) {
     'use strict';
 
-    // ── Derive the AJAX endpoint from the current page URL ───────────────────
-    // /admin/.../requisitionraisedforpo/add/        → .../requisitionraisedforpo/
-    // /admin/.../requisitionraisedforpo/<pk>/change/ → .../requisitionraisedforpo/
+    // ── Resolve AJAX endpoint URL ─────────────────────────────────────────────
+    // Primary: read the URL injected by change_form.html via the data-url span.
+    // Fallback: derive from current page URL (add / change patterns).
     function getAjaxUrl() {
+        var el = document.getElementById('line-items-ajax-url');
+        if (el && el.dataset && el.dataset.url) {
+            return el.dataset.url;
+        }
         var path = window.location.pathname;
         var base = path.replace(/\/(add|[^\/]+\/change)\/$/, '/');
         return base + 'get-requisition-line-items/';
     }
 
     // ── Repopulate the "Available" (left) side of filter_horizontal ──────────
-    // Also syncs Django's SelectBox internal cache so the widget stays
-    // consistent when the user searches / filters inside the dual-select.
     function populateAvailableItems(items) {
         var fromId = 'id_requisition_line_items_from';
         var toId   = 'id_requisition_line_items_to';
@@ -30,7 +32,7 @@
             chosenIds[$(this).val()] = true;
         });
 
-        // 1. Rebuild the DOM select
+        // Rebuild the DOM select
         $from.empty();
         $.each(items || [], function (_, item) {
             if (!chosenIds[item.id]) {
@@ -38,8 +40,7 @@
             }
         });
 
-        // 2. Sync Django's SelectBox cache so filter_horizontal doesn't
-        //    overwrite our options the next time it redraws (e.g. on search).
+        // Sync Django's SelectBox cache so filter_horizontal stays consistent
         if (window.SelectBox) {
             SelectBox.cache[fromId] = [];
             $from.find('option').each(function () {
@@ -89,16 +90,26 @@
 
         console.log('[LineItems] Initialised. Current value:', $input.val());
 
-        // Primary path: Django 5.x dismissRelatedObjectLookupPopup fires a
-        // jQuery change event on the input — this handler catches it.
+        // Primary: change event fired by Django's popup dismissal (all versions)
         $input.on('change', function () {
             var val = $(this).val().trim();
             console.log('[LineItems] Change event. Value:', val);
             fetchLineItems(val);
         });
 
-        // Fallback: intercept legacy dismiss name used in older Django versions
-        // (those do NOT always fire a change event, so we hook explicitly).
+        // Intercept dismissRelatedObjectLookupPopup (Django 2.x – 5.x)
+        var _origNew = window.dismissRelatedObjectLookupPopup;
+        if (typeof _origNew === 'function') {
+            window.dismissRelatedObjectLookupPopup = function (win, chosenId) {
+                _origNew.call(this, win, chosenId);
+                if (win.name === 'id_requisition_no') {
+                    console.log('[LineItems] dismissRelatedObjectLookupPopup. ID:', chosenId);
+                    fetchLineItems(String(chosenId));
+                }
+            };
+        }
+
+        // Intercept legacy dismissRelatedLookupPopup (older Django versions)
         var _origLegacy = window.dismissRelatedLookupPopup;
         if (typeof _origLegacy === 'function') {
             window.dismissRelatedLookupPopup = function (win, chosenId) {

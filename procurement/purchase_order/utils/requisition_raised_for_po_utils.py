@@ -162,10 +162,6 @@ class RequisitionRaisedForPOUtils:
             'status_breakdown': status_breakdown,
         }
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # CREATE
-    # ──────────────────────────────────────────────────────────────────────────
-
     @transaction.atomic
     def raise_for_po(self, payload):
         """

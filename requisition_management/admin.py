@@ -12,14 +12,18 @@ class RequisitionLineItemInline(admin.TabularInline):
     model = RequisitionLineItem
     extra = 0
     min_num = 0
-    
+
     fields = (
-        'line_no', 'requisition_item', 'requisition_item_type',
+        'line_no', 'display_id', 'requisition_item', 'requisition_item_type',
         'requisition_quantity', 'unit', 'unit_price', 'line_total',
         'order_status', 'receive_status', 'project_work'
     )
-    
-    readonly_fields = ('line_no', 'line_total')
+
+    readonly_fields = ('display_id', 'line_no', 'line_total')
+
+    def display_id(self, obj):
+        return obj.id
+    display_id.short_description = 'ID'
     
     raw_id_fields = ['requisition_item', 'unit', 'project_work']
     
@@ -223,7 +227,7 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
     """Admin for RequisitionLineItem - standalone management"""
     
     list_display = (
-        'id_short', 'requisition_link', 'line_no', 'item_name',
+        'id', 'requisition_link', 'line_no', 'item_name',
         'requisition_item_type', 'requisition_quantity', 'unit',
         'unit_price', 'line_total', 'order_status', 'receive_status'
     )
@@ -235,6 +239,7 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
     )
     
     search_fields = (
+        'id',
         'requisition__requisition_no',
         'requisition_item__name', 'requisition_item__sku',
         'requisition_remarks'
@@ -265,9 +270,8 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
         }),
         ('Budget Info', {
             'fields': (
-                'total_consumed_quantity_on_requisition_date',
+                'total_committed_quantity_on_requisition_date',
                 'remaining_quantity_on_requisition_date',
-                'available_quantity'
             ),
             'classes': ('collapse',)
         }),
