@@ -56,7 +56,7 @@ class AssetFuelLogUtils:
         try:
             fuel_log_required = AssetFieldRequirement.objects.filter(
                 field_name=AssetField.REQUIRES_FUEL_LOG,
-                requirement=FieldRequirementLevel.REQUIRED,
+                requirement__in=[FieldRequirementLevel.REQUIRED,FieldRequirementLevel.OPTIONAL]
             ).values_list('category_id', 'sub_category_id')
 
             category_ids    = {cat for cat, _ in fuel_log_required if cat}
