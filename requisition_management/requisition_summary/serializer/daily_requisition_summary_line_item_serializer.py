@@ -63,6 +63,10 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
             raise serializers.ValidationError(
                 "Requisition line must have a project work with an associated project."
             )
+        if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+            raise serializers.ValidationError(
+                f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
+            )
         today = timezone.localdate()
         if DailyRequisitionSummaryLineItem.objects.filter(
             summary_header__date=today,
@@ -128,6 +132,11 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
         if not line.project_work or not line.project_work.project:
             raise serializers.ValidationError("Requisition line must have a project work with an associated project.")
 
+        if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+            raise serializers.ValidationError(
+                f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
+            )
+
         today = timezone.localdate()
         already_exists = DailyRequisitionSummaryLineItem.objects.filter(
             summary_header__date=today,
@@ -184,6 +193,10 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
             if not line.project_work or not line.project_work.project:
                 raise serializers.ValidationError(
                     f"Requisition line {line.pk} must have a project work with an associated project."
+                )
+            if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+                raise serializers.ValidationError(
+                    f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
                 )
 
         projects = {line.project_work.project_id for line in lines}
