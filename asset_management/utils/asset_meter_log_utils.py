@@ -92,7 +92,7 @@ class AssetMeterLogUtils:
                 qs = qs.filter(reading_at__date__lte=date_to)
             if search:
                 qs = qs.filter(
-                    Q(asset__name__icontains=search)|
+                    Q(asset__asset_code__icontains=search)|
                     Q(meter_type__icontains=search))
 
             paginator = Pagination()
