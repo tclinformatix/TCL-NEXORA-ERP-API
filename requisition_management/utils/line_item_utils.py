@@ -20,6 +20,7 @@ from requisition_management.filters import RequisitionLineItemFilter
 from inventory_management.models import Item, UnitOfMeasure
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from ..requisition_summary.models import RequisitionSummaryHeader
 
 import logging
 
@@ -60,6 +61,15 @@ class LineItemUtils:
             'requisition_item__sub_category__category',
             'unit', 'project_work'
         )
+    
+    def utility_informations(self):
+        try:
+            information = {}
+            information['header_type'] = dict(RequisitionSummaryHeader.choices)
+
+            return information
+        except Exception:
+            raise
 
     def fetch_line_items(self, requisition_id=None, params=None):
         """

@@ -1,8 +1,10 @@
 from rest_framework import serializers
 from django.db.models import Max
 from requisition_management.models import RequisitionLineItem, Requisition
+from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 from decimal import Decimal
-
+from django.utils import timezone
+from ..requisition_summary.models import DailyRequisitionSummaryLineItem
 
 class LineItemListSerializer(serializers.ModelSerializer):
     """Serializer for listing line items"""
@@ -18,6 +20,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
     item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
     order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
     receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
+    can_add_to_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionLineItem
@@ -36,8 +39,18 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'order_status', 'order_status_display',
             'receive_status', 'receive_status_display',
             'requisition_remarks', 'specification',
-            'created_at', 'updated_at'
+            'created_at', 'updated_at',
+            'can_add_to_summary'
         ]
+
+    def get_can_add_to_summary(self,obj):
+        today = timezone.localdate()
+        if DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line=obj,
+        ).exists():
+            return False
+        return True
 
 
 class LineItemDetailSerializer(serializers.ModelSerializer):
@@ -78,6 +91,7 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
     projected_remaining_on_approval = serializers.SerializerMethodField()
     remaining_quantity_on_budget = serializers.SerializerMethodField()
     budget_info = serializers.SerializerMethodField()
+    can_add_to_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionLineItem
@@ -114,7 +128,8 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
             # Budget info
             'budget_info',
             # Timestamps
-            'created_at', 'updated_at'
+            'created_at', 'updated_at',
+            'can_add_to_summary'
         ]
 
     def get_pending_order_quantity(self, obj):
@@ -153,6 +168,15 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
     def get_budget_info(self, obj):
         """Full budget info dict from context if available."""
         return self.context.get('budget_info', {}).get(str(obj.id), None)
+    
+    def get_can_add_to_summary(self,obj):
+        today = timezone.localdate()
+        if DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line=obj,
+        ).exists():
+            return False
+        return True
 
 
 class LineItemCreateSerializer(serializers.ModelSerializer):
@@ -163,7 +187,8 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
         fields = [
             'requisition', 'requisition_item', 'requisition_item_type',
             'project_work', 'requisition_quantity', 'unit',
-            'unit_price', 'requisition_remarks', 'specification'
+            'unit_price', 'requisition_remarks', 'specification',
+            'boq_budgeting_line'
         ]
 
     def validate_requisition(self, value):
@@ -185,11 +210,18 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
         if value < 0:
             raise serializers.ValidationError("Unit price cannot be negative.")
         return value
+    
+    def validate_boq_budgeting_line(self,value):
+        if not value:
+            raise serializers.ValidationError("BOQ Budgeting Line is required")
+        return value
 
     def validate(self, attrs):
         """Cross-field validation"""
         requisition = attrs.get('requisition')
         project_work = attrs.get('project_work')
+        boq_budgeting_line = attrs.get('boq_budgeting_line')
+        requisition_item = attrs.get('requisition_item')
 
         # Validate project_work belongs to same project as requisition
         if project_work and requisition:
@@ -197,6 +229,13 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     'project_work': 'Project work must belong to the same project as the requisition.'
                 })
+        
+        if requisition_item and boq_budgeting_line and boq_budgeting_line.boq_item != requisition_item:
+            raise serializers.ValidationError("BOQ Budgeting Item and Requisition Item must be same")
+        
+        if RequisitionLineItem.objects.filter(requisition=requisition,requisition_item=requisition_item).exists():
+            raise serializers.ValidationError("Item already exists in this requisition.")
+        
 
         return attrs
 
@@ -220,7 +259,8 @@ class LineItemUpdateSerializer(serializers.ModelSerializer):
         fields = [
             'requisition_item_type', 'project_work',
             'requisition_quantity', 'unit', 'unit_price',
-            'requisition_remarks', 'specification'
+            'requisition_remarks', 'specification',
+            'boq_budgeting_line'
         ]
 
     def validate(self, attrs):
@@ -307,7 +347,17 @@ class LineItemBulkCreateSerializer(serializers.Serializer):
                         item_errors['unit_price'] = "Unit price cannot be negative."
                 except:
                     item_errors['unit_price'] = "Invalid unit price value."
-            
+
+            # Validate boq_budgeting_line item matches requisition_item
+            if 'boq_budgeting_line' in item and item['boq_budgeting_line'] and 'requisition_item' in item:
+                try:
+                    boq_line = BOQBudgetingLine.objects.get(id=item['boq_budgeting_line'])
+                    req_item_id = item['requisition_item']
+                    if str(boq_line.boq_item_id) != str(req_item_id):
+                        item_errors['boq_budgeting_line'] = "BOQ Budgeting Item and Requisition Item must be same."
+                except BOQBudgetingLine.DoesNotExist:
+                    item_errors['boq_budgeting_line'] = "BOQ Budgeting Line not found."
+
             if item_errors:
                 errors.append({f"item_{idx}": item_errors})
         

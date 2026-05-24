@@ -26,6 +26,9 @@ from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
+from project_management.models import Project
+from snapshot.serializers import EmployeeModelSnapshotListSerializer,LocationModelSnapshot
+from django.utils.timezone import localtime,now
 
 NOTIFICATION_LINK_DICT = {
     'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
@@ -52,10 +55,38 @@ class RequisitionUtils:
     def utility_informations(self):
         try:
             informations={}
+            company_id = self.request.query_params.get('company_id')
+
+            informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
+            informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
             informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                informations['projects'] = self._get_projects(company_id)
+                informations['employees'] = self._get_employees(company_id)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
+            raise
+
+    def _get_projects(self,company_id):
+        try:
+            data = []
+            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            for project in projects:
+                data.append({
+                    'project_code':project.project_code,
+                    'project_name':project.project_name
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_employees(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).order_by('-employee_id')
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
+        except Exception:
             raise
         
     def _get_user_company(self):
@@ -67,6 +98,17 @@ class RequisitionUtils:
             return company
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
+        except Exception:
+            raise
+
+    def _get_user_locations(self):
+        try:
+            locations = self.user_access_service_utils.get_user_location()[1]
+            if not locations:
+                raise ValidationError("User locations not found.")
+            return locations
+        except LocationModelSnapshot.DoesNotExist:
+            raise ValidationError("Active locations not found for user.")
         except Exception:
             raise
 
@@ -84,6 +126,7 @@ class RequisitionUtils:
     def _get_base_queryset(self):
         """Get base queryset filtered by user's company"""
         company = self._get_user_company()
+        locations = self._get_user_locations()
         return Requisition.objects.filter(
             project__project_type__company=company
         ).select_related(
@@ -577,9 +620,32 @@ class RequisitionUtils:
                 ),
                 distinct=True,
             ),
+            overdue_amount=Sum(           # ← add this
+                'line_items__line_total',
+                filter=Q(
+                    requisition_status__in=['SUBMITTED', 'APPROVED'],
+                    required_by_date__lt=today,
+                ),
+            ),
         )
 
         # Status breakdown — single GROUP BY query
+        overdue_project_breakdown = [
+            {
+                'project_code': row['project__project_code'],
+                'project_name': row['project__project_name'],
+                'count': row['count'],
+                'total_amount': float(row['amount'] or 0),
+            }
+            for row in clean_qs.filter(
+                requisition_status__in=['SUBMITTED', 'APPROVED'],
+                required_by_date__lt=today,
+            ).values('project__project_code', 'project__project_name').annotate(
+                count=Count('id', distinct=True),
+                amount=Sum('line_items__line_total'),
+            ).order_by('-count')
+        ]
+
         status_rows = {
             row['requisition_status']: row
             for row in clean_qs.values('requisition_status').annotate(
@@ -645,7 +711,11 @@ class RequisitionUtils:
                 },
             },
             'project_breakdown': project_breakdown,
-            'overdue_count': totals['overdue_count'] or 0,
+            'overdue_stats': {
+                'count': totals['overdue_count'] or 0,
+                'total_amount': float(totals['overdue_amount'] or 0),
+                'project_breakdown': overdue_project_breakdown,
+            }
         }
 
     def get_requisitions_summary(self, project_code=None):
@@ -786,8 +856,12 @@ class RequisitionUtils:
         requisition = Requisition.objects.select_related(
             'submitted_by', 'project__project_type__company'
         ).get(pk=task_object_id)
+        final_approver = ERPSignatoryApproval.get_final_approver(requisition)
         requisition.requisition_status = 'APPROVED'
+        requisition.requisition_approved_by = final_approver.action_by
+        requisition.requisition_approval_date = localtime(now())
         requisition.save(update_fields=['requisition_status'])
+
 
         RequisitionUtils._notify_submitter(
             requisition,

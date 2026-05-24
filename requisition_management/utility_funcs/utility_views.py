@@ -13,6 +13,9 @@ from ..utils.analytics_utils import RequisitionAnalyticsUtils
 from ..serializers.requisition_serializers import RequisitionListSerializer
 from ..serializers.line_item_serializers import LineItemListSerializer
 from ..pagination import CustomPageNumberPagination
+from ..requisition_summary.utils.daily_requisition_summary_header_utils import DailyRequisitionSummaryHeaderUtils
+from ..requisition_summary.utils.daily_requisition_summary_line_item_utils import DailyRequisitionSummaryLineItemUtils
+from system_manager.error_flattener import flatten_error
 
 logger=logging.getLogger(__name__)
 
@@ -36,6 +39,7 @@ def _item_to_dict(item):
         'is_consumable': item.is_consumable,
         'is_service': item.is_service,
         'is_tool': item.is_tool,
+        'boq_budgeting_line_id':''
     }
 
 class RequisitionManagementUtilityViewset(viewsets.ViewSet):
@@ -50,6 +54,14 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
     @property
     def requisition_analytics_utils(self):
         return RequisitionAnalyticsUtils(self.request)
+    
+    @property
+    def summary_line_utils(self):
+        return DailyRequisitionSummaryLineItemUtils(self.request)
+    
+    @property
+    def summary_header_utils(self):
+        return DailyRequisitionSummaryHeaderUtils(self.request)
         
     @action(detail=False,methods=['GET'],url_path='informations/utils',permission_classes=[IsAuthenticated])
     def get_requisition_informations(self,request):
@@ -57,8 +69,35 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             informations=self.requisition_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Error fetching requisition management utility informations: {str(e)}",exc_info=True)
-            return Response({'error':f"Error while requisition management utility informations: {str(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            logger.error(f"Error fetching requisition management utility informations: {flatten_error(e)}",exc_info=True)
+            return Response({'error':f"Error while requisition management utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='lines/informations/utils',permission_classes=[IsAuthenticated])
+    def get_requisition_lines_informations(self,request):
+        try:
+            informations=self.requisition_line_item_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching requisition management line item utility informations: {flatten_error(e)}",exc_info=True)
+            return Response({'error':f"Error while requisition management line item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='summary-lines/informations/utils',permission_classes=[IsAuthenticated])
+    def get_summary_lines_informations(self,request):
+        try:
+            informations=self.summary_line_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching summary line item utility informations: {flatten_error(e)}",exc_info=True)
+            return Response({'error':f"Error while summary line item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='summary-header/informations/utils',permission_classes=[IsAuthenticated])
+    def get_summary_header_informations(self,request):
+        try:
+            informations=self.summary_header_utils.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching summary header item utility informations: {flatten_error(e)}",exc_info=True)
+            return Response({'error':f"Error while summary header item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @action(detail=False,methods=['GET'],url_path='requisition-item-types',permission_classes=[IsAuthenticated])
     def fetch_requisition_item_type(self,request):
@@ -67,9 +106,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             data = [{'value': value, 'label': label} for value, label in RequisitionLineItem.ITEM_TYPE]
             return Response(data, status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f'Error fetching requisition item types: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching requisition item types: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching requisition item types. {str(e)}'},
+                {'error': f'Error fetching requisition item types. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -100,9 +139,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             return Response(data, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f'Error fetching cost centers: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching cost centers: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching cost centers. {str(e)}'},
+                {'error': f'Error fetching cost centers. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -136,9 +175,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             return Response(list(queryset), status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f'Error fetching project works: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching project works: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching project works. {str(e)}'},
+                {'error': f'Error fetching project works. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
     
@@ -150,9 +189,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             try:
                 project_work=ProjectWorks.objects.get(project_work_id=project_work_id)
             except ProjectWorks.DoesNotExist as e:
-                logger.error(f'Error fetching project works: {str(e)}', exc_info=True)
+                logger.error(f'Error fetching project works: {flatten_error(e)}', exc_info=True)
                 return Response(
-                    {'error': f'Can not find project works with id {project_work_id}. {str(e)}'},
+                    {'error': f'Can not find project works with id {project_work_id}. {flatten_error(e)}'},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
             queryset=BOQHeader.objects.filter(project_work=project_work).values(
@@ -160,9 +199,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             )
             return Response(list(queryset),status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f'Error fetching BOQ Headers: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching BOQ Headers: {flatten_error(e)}', exc_info=True)
             return Response(
-                    {'error': f'Error fetching BOQ Headers. {str(e)}'},
+                    {'error': f'Error fetching BOQ Headers. {flatten_error(e)}'},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
     
@@ -174,9 +213,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             try:
                 boq_header=BOQHeader.objects.get(id=boq_header_id)
             except BOQHeader.DoesNotExist as e:
-                logger.error(f'Error fetching BOQ Header: {str(e)}', exc_info=True)
+                logger.error(f'Error fetching BOQ Header: {flatten_error(e)}', exc_info=True)
                 return Response(
-                    {'error': f'Can not find BOQ Header with id {boq_header_id}. {str(e)}'},
+                    {'error': f'Can not find BOQ Header with id {boq_header_id}. {flatten_error(e)}'},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
             queryset=BOQHeaderLineItem.objects.filter(boq_header=boq_header).values(
@@ -184,9 +223,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             )
             return Response(list(queryset),status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f'Error fetching BOQ Line Items: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching BOQ Line Items: {flatten_error(e)}', exc_info=True)
             return Response(
-                    {'error': f'Error fetching BOQ Line Items. {str(e)}'},
+                    {'error': f'Error fetching BOQ Line Items. {flatten_error(e)}'},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
 
@@ -205,9 +244,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             )
             return Response(projects, status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f'Error fetching projects: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching projects: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching projects. {str(e)}'},
+                {'error': f'Error fetching projects. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -230,9 +269,43 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             )
             return Response(employees, status=status.HTTP_200_OK)
         except Exception as e:
-            logger.error(f'Error fetching employees: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching employees: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching employees. {str(e)}'},
+                {'error': f'Error fetching employees. {flatten_error(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        
+    @action(detail=False, methods=['GET'], url_path='budgeting-headers', permission_classes=[IsAuthenticated])
+    def fetch_budgeting_headers(self, request):
+        try:
+            from project_management.budgeting_and_estimation.models import BOQBudgetingHeader
+
+            boq_line_pk=request.query_params.get('boq_line_pk')
+            qs = list(BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_line_pk).order_by('-created_at').values(
+                'id','title','status'
+            ))
+            return qs
+
+        except Exception as e:
+            logger.error(f'Error fetching budgeting headers: {flatten_error(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching budgeting headers. {flatten_error(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        
+    @action(detail=False, methods=['GET'], url_path='budgeting-header-items', permission_classes=[IsAuthenticated])
+    def fetch_budgeting_header_items(self, request):
+        try:
+            from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+            budgeting_header_pk = request.query_params.get('budgeting_header_pk')
+            qs = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__pk=budgeting_header_pk).order_by('-created_at').values(
+                'id','version_id','boq_item'
+            ))
+            return qs
+        except Exception as e:
+            logger.error(f'Error fetching budgeting header items: {flatten_error(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error fetching budgeting header items. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -277,7 +350,8 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 
                 boq_qs = BOQBudgetingLine.objects.filter(
-                    boq_budgeting_header__boq_header_line__id=boq_header_line_item
+                    boq_budgeting_header__boq_header_line__id=boq_header_line_item,
+                    boq_budgeting_header__status__in=['submitted','approved']
                 ).select_related(
                     'boq_item',
                     'boq_item__sub_category',
@@ -305,6 +379,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     d['boq_planned_quantity'] = float(line.planned_quantity)
                     d['boq_planned_rate'] = float(line.planned_rate)
                     d['boq_item_type'] = line.boq_item_type
+                    d['boq_budgeting_line_id'] = line.id
                     try:
                         d['budget_stats'] = self.requisition_line_item_utils.get_line_item_budget_values(budget_line=line)
                     except Exception:
@@ -337,9 +412,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 )
 
         except Exception as e:
-            logger.error(f'Error fetching items by type: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching items by type: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching items. {str(e)}'},
+                {'error': f'Error fetching items. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
     
@@ -380,9 +455,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             return Response(breakdown, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f'Error fetching commitment breakdown: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching commitment breakdown: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching commitment breakdown. {str(e)}'},
+                {'error': f'Error fetching commitment breakdown. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -442,11 +517,11 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             return paginator.get_paginated_response(result)
 
         except ValidationError as e:
-            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.error(f'Error fetching requisitions by params: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching requisitions by params: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching requisitions by params. {str(e)}'},
+                {'error': f'Error fetching requisitions by params. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -494,9 +569,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             return Response({'budget_stats': stats}, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f'Error fetching budget stats for item: {str(e)}', exc_info=True)
+            logger.error(f'Error fetching budget stats for item: {flatten_error(e)}', exc_info=True)
             return Response(
-                {'error': f'Error fetching budget stats. {str(e)}'},
+                {'error': f'Error fetching budget stats. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 

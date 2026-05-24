@@ -3,6 +3,7 @@ from snapshot.models import EmployeeModelSnapshot
 from inventory_management.models import Item,UnitOfMeasure
 from project_management.boq_management.models import BOQHeaderLineItem
 import uuid
+from system_manager.utils.model_utils import ModelSettings
 
 class BOQBudgetingHeader(models.Model):
     
@@ -121,14 +122,14 @@ class BOQBudgetingLine(models.Model):
     
     boq_item_type=models.CharField(null=True,blank=True,max_length=20,choices=BOQ_ITEM_TYPE) #it should be mandatory in frontend
     boq_item=models.ForeignKey(Item,null=False,blank=False,on_delete=models.PROTECT)
-    planned_quantity=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
+    planned_quantity=models.DecimalField(null=False,blank=False,decimal_places=ModelSettings.DECIMAL_PLACES,max_digits=ModelSettings.DECIMAL_MAX_DIGIT)
     unit=models.ForeignKey(UnitOfMeasure,null=False,on_delete=models.PROTECT)
-    planned_rate=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
+    planned_rate=models.DecimalField(null=False,blank=False,decimal_places=ModelSettings.DECIMAL_PLACES,max_digits=ModelSettings.DECIMAL_MAX_DIGIT)
     
     # TODO: planned_cost Auto calculation and auto update on change
-    planned_cost=models.DecimalField(null=False,blank=False,decimal_places=2,max_digits=16)
+    planned_cost=models.DecimalField(null=False,blank=False,decimal_places=ModelSettings.DECIMAL_PLACES,max_digits=ModelSettings.DECIMAL_MAX_DIGIT)
     
-    consumption=models.DecimalField(null=False,blank=False,decimal_places=4,max_digits=16)
+    consumption=models.DecimalField(null=False,blank=False,decimal_places=ModelSettings.DECIMAL_PLACES,max_digits=ModelSettings.DECIMAL_MAX_DIGIT)
     created_at = models.DateTimeField(null=False,blank=False,auto_now_add=True)
     
     class Meta:

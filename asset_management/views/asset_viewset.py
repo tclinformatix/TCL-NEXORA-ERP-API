@@ -10,6 +10,7 @@ from ..utils.asset_utils import AssetUtils
 from django.db import DatabaseError
 from audit.utils import get_model_class_history
 from ..models import Asset
+from ..utils.asset_meter_log_utils import AssetMeterLogUtils
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,9 @@ class AssetViewSet(viewsets.ViewSet):
 
     def _utils(self, request):
         return AssetUtils(request)
+    
+    def _asset_meter_log_utils(self,request):
+        return AssetMeterLogUtils(request)
     
     # GET /asset-management/asset/{company_pk}/list/
     @action(detail=False, methods=["GET"], url_path=r"(?P<company_pk>[^/.]+)/list", permission_classes=[IsAuthenticated])

@@ -3,9 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetFieldRequirement,AssetCategory,AssetSubCategory
-from ..serializers.asset_field_requirement_serializer import (AssetFieldRequirementCreateSerializer,AssetFieldRequirementUpdateSerializer,
-                                                              AssetFieldRequirementDetailsSerializer)
+from ..models import AssetFieldRequirement,AssetField,AssetSubCategory
 from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from django.db import DatabaseError
@@ -52,6 +50,7 @@ class AssetFieldRequirementUtils:
         Returns all field requirements for the user's company.
         Optional query params: category, sub_category
         """
+        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementDetailsSerializer
         company = self._get_user_company()
         # Fetch from both scope paths, deduplicated
         cat_qs  = AssetFieldRequirement.objects.filter(category__company=company)
@@ -68,6 +67,7 @@ class AssetFieldRequirementUtils:
         return AssetFieldRequirementDetailsSerializer(qs, many=True).data
 
     def get_requirement(self, pk):
+        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementDetailsSerializer
         company = self._get_user_company()
         try:
             instance = AssetFieldRequirement.objects.select_related(
@@ -85,6 +85,7 @@ class AssetFieldRequirementUtils:
         return AssetFieldRequirementDetailsSerializer(instance).data
     
     def create_category_requirement(self,category_pk):
+        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementCreateSerializer,AssetFieldRequirementDetailsSerializer
         with transaction.atomic():
 
             data = self.request.data.copy()
@@ -108,6 +109,7 @@ class AssetFieldRequirementUtils:
             return AssetFieldRequirementDetailsSerializer(instance).data
     
     def create_sub_category_requirement(self,sub_category_pk):
+        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementCreateSerializer,AssetFieldRequirementDetailsSerializer
         with transaction.atomic():
 
             data = self.request.data.copy()
@@ -134,6 +136,7 @@ class AssetFieldRequirementUtils:
             return AssetFieldRequirementDetailsSerializer(instance).data
     
     def update_requirement(self, pk, category_pk=None, sub_category_pk=None):
+        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementDetailsSerializer,AssetFieldRequirementUpdateSerializer
         with transaction.atomic():
             try:
                 lookup = {"pk": pk}
@@ -177,6 +180,7 @@ class AssetFieldRequirementUtils:
 
         Returns list of created/updated requirement objects.
         """
+        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementCreateSerializer
         with transaction.atomic():
             company     = self._get_user_company()
             data        = self.request.data
@@ -225,6 +229,7 @@ class AssetFieldRequirementUtils:
             return results
     
     def delete_requirement(self, pk, category_pk=None, sub_category_pk=None):
+        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementDetailsSerializer
         with transaction.atomic():
             try:
                 lookup = {"pk": pk}
@@ -395,3 +400,68 @@ class AssetFieldRequirementUtils:
         except Exception as e:
             logger.error(f"Unexpected error fetching Asset Field Requirement history: {str(e)}", exc_info=True)
             raise
+
+    @staticmethod
+    def _validate_work_log_dependencies(field_name, requirement, category, sub_category, exclude_id=None):
+        from ..models import FieldRequirementLevel
+        if field_name != AssetField.REQUIRES_WORK_LOG:
+            return
+
+        if requirement != FieldRequirementLevel.REQUIRED:
+            raise ValidationError({
+                "requirement": "Work log must always be set to REQUIRED."
+            })
+
+        peers = {AssetField.REQUIRES_FUEL_LOG: None, AssetField.REQUIRES_METER_LOG: None}
+
+        for peer in peers:
+            if sub_category:
+                qs = AssetFieldRequirement.objects.filter(
+                    sub_category=sub_category,
+                    field_name=peer,
+                )
+                if exclude_id:
+                    qs = qs.exclude(pk=exclude_id)
+                instance = qs.first()
+
+                if instance is None:
+                    # fall back to parent category
+                    instance = AssetFieldRequirement.objects.filter(
+                        category=sub_category.category,
+                        sub_category__isnull=True,
+                        field_name=peer,
+                    ).first()
+            elif category:
+                qs = AssetFieldRequirement.objects.filter(
+                    category=category,
+                    sub_category__isnull=True,
+                    field_name=peer,
+                )
+                if exclude_id:
+                    qs = qs.exclude(pk=exclude_id)
+                instance = qs.first()
+            else:
+                instance = None
+
+            peers[peer] = instance
+
+        label = lambda peer: peer.label if hasattr(peer, 'label') else str(peer)
+
+        missing = [label(p) for p, inst in peers.items() if inst is None]
+        not_required = [
+            label(p) for p, inst in peers.items()
+            if inst is not None and inst.requirement != FieldRequirementLevel.REQUIRED
+        ]
+
+        errors = []
+        if missing:
+            errors.append(
+                f"Work log requires the following to also be configured: {', '.join(missing)}."
+            )
+        if not_required:
+            errors.append(
+                f"The following must be set to REQUIRED before enabling work log: {', '.join(not_required)}."
+            )
+
+        if errors:
+            raise ValidationError({"field_name": " ".join(errors)})

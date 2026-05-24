@@ -15,6 +15,7 @@ from ...serializers.asset_request.asset_request_serializer import (AssetRequestL
 from ...serializers.asset_assignment_serializer import (
     AssetAssignmentCreateSerializer,
     AssetAssignmentDetailsSerializer,
+    AssetAssignmentCreateSerializerFromDetailPage
 )
 from sync_consumer.utils import HRMServiceClient
 from audit.mixins import AuditLogMixin
@@ -89,6 +90,7 @@ class AssetRequestUtils:
             informations = {}
             company_id = self.request.query_params.get('company_id')
             category_id = self.request.query_params.get('category_id')
+            sub_category_id = self.request.query_params.get('sub_category_id')
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['status'] = dict(AssetRequestStatus.choices) 
 
@@ -102,15 +104,20 @@ class AssetRequestUtils:
                 if category_id:
                     informations['sub_categories'] = self._get_sub_categories(company_id,category_id) 
 
+                    if sub_category_id:
+                        informations['assets'] = self._get_available_assets_for_assign(company_id,sub_category_id)
+
             return informations
 
         except Exception as e:
             logger.error(f"Error getting Utility Informations for Asset Request Utils: {str(e)}",exc_info=True)
             raise
 
-    def _get_available_assets_for_assign(self, company_id):
+    def _get_available_assets_for_assign(self, company_id,sub_category_id=None):
         try:
             assets = Asset.objects.filter(company__id=company_id,status__in=[AssetStatus.ACTIVE, AssetStatus.IDLE]).order_by('-created_at')
+            if sub_category_id:
+                assets = assets.filter(sub_category__id=sub_category_id)
             return [
                 {'asset_pk': a.pk, 'asset_code': a.asset_code, 'asset_name': a.name}
                 for a in assets
@@ -303,6 +310,9 @@ class AssetRequestUtils:
                 instance = AssetRequest.objects.select_related('company').get(id=pk)
             except AssetRequest.DoesNotExist:
                 raise ValidationError(f"Asset request with id {pk} not found.")
+            
+            if instance.status != AssetRequestStatus.DRAFT:
+                raise ValidationError(f"Cannot be deleted, not in draft status. Current status: {instance.get_status_display()}")
             SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
 
             ERPSignatoryApproval.objects.filter(task_object_id=instance.pk).delete()
@@ -406,6 +416,16 @@ class AssetRequestUtils:
             request.status,
             request.status.lower()  
         )
+    
+    @staticmethod
+    def get_subcategory_custodians(asset_request: AssetRequest):
+        subcategory = asset_request.sub_category
+        assets = Asset.objects.filter(sub_category=subcategory)
+        custodians = set()
+        for asset in assets:
+            if asset.custodian:
+                custodians.add(asset.custodian)
+        return list(custodians)
 
     @transaction.atomic
     @staticmethod
@@ -425,17 +445,19 @@ class AssetRequestUtils:
             defaults={'status': AssetAssignmentStatus.WAITING_FOR_STOCK}
         )
 
-        # hrm_server = HRMServiceClient()
-        # responsibles = 
+        # Nottify all sub category asset custodians
+        custodians = AssetRequestUtils.get_subcategory_custodians(request)
+        hrm_server = HRMServiceClient()
+        responsibles = None
 
-        # for responsible in responsibles:
-        #     hrm_server.post('sync_provider/send-notification/', {
-        #         'employee_id': responsible.employee.employee_id,
-        #         'company_id':  responsible.employee.company_reference_id,
-        #         'link':        f"asset-management/asset-request/{request.pk}/",
-        #         'title':       "Asset Request Ready for Allocation",
-        #         'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation.",
-        #     })
+        for responsible in custodians:
+            hrm_server.post('sync_provider/send-notification/', {
+                'employee_id': responsible.employee_id,
+                'company_id':  responsible.company_reference_id,
+                'link':        f"asset-management/all-asset-requests/79?company=9dbef4fc-f248-4a40-bfe6-a1454436b893",
+                'title':       "Asset Request Ready for Allocation",
+                'description': f"Approved asset request for {request.sub_category.name} is awaiting allocation for the subcategory {request.sub_category.name}.",
+            })
 
     @transaction.atomic
     @staticmethod
@@ -443,6 +465,11 @@ class AssetRequestUtils:
         request = AssetRequest.objects.select_related('sub_category', 'requester').get(pk=task_object_id)
         request.status = AssetRequestStatus.REJECTED
         request.save(update_fields=['status', 'updated_at'])
+
+        asset_assignment = AssetAssignment.objects.filter(request=request).first()
+        if asset_assignment.status in [AssetAssignmentStatus.ASSIGNED, AssetAssignmentStatus.REMOVED]:
+            raise ValidationError(f"Cannot reject now, as asset already {asset_assignment.get_status_display()}.")
+
 
         AssetRequestUtils._notify_requester(
             request,
@@ -456,7 +483,7 @@ class AssetRequestUtils:
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': asset_request.requester.employee_id,
             'company_id':  asset_request.requester.company_reference_id,
-            'link':        f"asset-management/asset-request/{asset_request.pk}/",
+            'link':        f"asset-management/my-asset-requests/{asset_request.pk}?company={asset_request.company.pk}",
             'title':       title,
             'description': description,
         })
@@ -488,14 +515,14 @@ class AssetRequestUtils:
 
             data = self.request.data.copy()
             data['request'] = asset_request_pk
-            serializer = AssetAssignmentCreateSerializer(data=data)
+            serializer = AssetAssignmentCreateSerializerFromDetailPage(data=data)
             serializer.is_valid(raise_exception=True)
 
             vdata = serializer.validated_data
             asset = vdata['asset']
 
             assignment.asset       = asset
-            assignment.operator    = vdata['operator']
+            assignment.operator    =  asset_request.requester
             assignment.assigned_to = vdata.get('assigned_to')
             assignment.location    = vdata.get('location')
             assignment.project     = vdata.get('project')

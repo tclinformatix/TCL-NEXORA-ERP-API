@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'procurement',
     
     'requisition_management',
+    'requisition_management.requisition_summary',
     
     'supplier_management',
     

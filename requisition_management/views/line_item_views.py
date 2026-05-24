@@ -14,7 +14,8 @@ from requisition_management.models import Requisition, RequisitionLineItem
 from requisition_management.utils.line_item_utils import LineItemUtils
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer, LineItemDetailSerializer
 from requisition_management.pagination import CustomPageNumberPagination
-
+from audit.utils import get_model_class_history
+from ..requisition_summary.utils.daily_requisition_summary_line_item_utils import DailyRequisitionSummaryLineItemUtils
 import logging
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,10 @@ class LineItemViewSet(viewsets.ViewSet):
     @property
     def line_item_utils(self):
         return LineItemUtils(self.request)
+    
+    @property
+    def _summary_utils(self):
+        return DailyRequisitionSummaryLineItemUtils(self.request)
     
     @property
     def paginator(self):
@@ -410,6 +415,26 @@ class LineItemViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching history. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=True, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_requisition_line_item_model_history(self,request):
+        try:
+            requisition_line_item_model_history = get_model_class_history(RequisitionLineItem)
+            return Response(requisition_line_item_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting Requisition line item model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Requisition line item model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting Requisition line item model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     # @require_hrm_permission('requisition', 'view')
     @action(detail=False, methods=['GET'], url_path='available-items', permission_classes=[IsAuthenticated])
@@ -433,3 +458,25 @@ class LineItemViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching available items. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=False, methods=["POST"], url_path="add-to-today", permission_classes=[IsAuthenticated])
+    def add_to_today_summary(self, request):
+        try:
+            data = self._summary_utils.add_to_today_summary()
+            return Response(data, status=STATUS.HTTP_201_CREATED)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error adding line item to today's summary: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=["POST"], url_path="add-multiple-to-today", permission_classes=[IsAuthenticated])
+    def add_multiple_to_today_summary(self, request):
+        try:
+            data = self._summary_utils.add_multiple_to_today_summary()
+            return Response(data, status=STATUS.HTTP_201_CREATED)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error adding multiple line items to today's summary: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

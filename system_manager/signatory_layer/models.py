@@ -10,8 +10,8 @@ from django.db import transaction
 NOTIFICATION_APPROVAL_LINK_DICT = {
     'Voucher':              'accounting/voucher-details/{id}/',
     'BOQ Budget Version':   'project-management/budget-management/budget-items/{id}?company_id={company_id}',
-    'Asset Request':        'asset-management/asset-request/{id}/',
-    'Asset Return Request': 'asset-management/asset-return-request/{id}/',
+    'Asset Request':        'asset-management/all-asset-requests/{id}?company={company_id}',
+    'Asset Return Request': 'asset-management/all-asset-return-requests/{id}?company={company_id}',
     'Requisition':          'requisition-management/requisitions/{id}?company_id={company_id}',
 }
 
@@ -697,6 +697,24 @@ class ERPSignatoryApproval(models.Model):
             task_content_type=self.task_content_type,
             task_object_id=self.task_object_id
         ).order_by('-sequence').first()
+
+    @staticmethod
+    def get_final_approver(task):
+        content_type = ContentType.objects.get_for_model(task)
+        last_sequence = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk)
+        ).order_by('-sequence').values_list('sequence', flat=True).first()
+
+        if last_sequence is None:
+            return None
+
+        return ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            sequence=last_sequence,
+            status='Approved'
+        ).select_related('action_by').order_by('-action_at').first()
 
     @classmethod
     @transaction.atomic

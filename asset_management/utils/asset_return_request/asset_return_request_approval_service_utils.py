@@ -94,6 +94,5 @@ class AssetRequestApprovalService:
 
     @staticmethod
     def _get_project_managers(asset_request: AssetRequest):
-        # Fetch from HRMServiceClient or project model — return list[EmployeeModelSnapshot]
-        # Implement based on how project managers are stored/fetched in this project
-        raise NotImplementedError
+        project_manager = [asset_request.project.manager] if asset_request.project else []
+        return project_manager

@@ -5,7 +5,7 @@ from .utils import generate_boq_header_code
 from project_management.models import Project, ProjectWorks,WorkBreakdown
 from inventory_management.models import UnitOfMeasure
 from django.utils.timezone import now
-import random
+from system_manager.utils.model_utils import ModelSettings
 
 
 class BOQHeader(models.Model):
@@ -97,10 +97,10 @@ class BOQHeaderLineItem(models.Model):
     unit=models.ForeignKey(UnitOfMeasure,null=False,blank=False,on_delete=models.PROTECT)
     item_name = models.CharField(max_length=200,null=True,blank=True)
     
-    quantity=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
-    rate=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
+    quantity=models.DecimalField(null=False,blank=False,max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES)
+    rate=models.DecimalField(null=False,blank=False,max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES)
     
-    estimated_cost=models.DecimalField(null=False,blank=False,max_digits=16,decimal_places=4)
+    estimated_cost=models.DecimalField(null=False,blank=False,max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES)
 
     created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
@@ -133,6 +133,12 @@ class BOQHeaderLineItem(models.Model):
                     next_seq = 1
                 seq_part = str(next_seq).zfill(4)
                 # random_part = str(random.randint(1000, 9999))
-                self.code = f"BOQI-{prefix}-{date_part}-{seq_part}"
+                base_code = f"BOQI-{prefix}-{date_part}-{seq_part}"
+                candidate = base_code
+                suffix = 1
+                while BOQHeaderLineItem.objects.filter(code=candidate).exists():
+                    candidate = f"{base_code}-{suffix}"
+                    suffix += 1
+                self.code = candidate
 
         super().save(*args, **kwargs)

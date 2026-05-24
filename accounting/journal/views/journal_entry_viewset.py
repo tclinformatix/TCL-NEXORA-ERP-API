@@ -57,7 +57,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Error getting next doc no for journal.",exc_info=True)
+            logger.error(f"Error getting next doc no for journal. {message}",exc_info=True)
             return Response(
                 {'error':f"Error getting next doc no with journal {journal},{message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
@@ -70,8 +70,9 @@ class JournalEntryViewset(viewsets.ViewSet):
             data = self.journal_entry_utils.get_journal_entries()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Unexpected error while fetching journal entries: {str(e)}", exc_info=True)
-            return Response({'error': f"Unexpected error occurred while fetching journal entries: {str(e)}"},
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching journal entries. {message}", exc_info=True)
+            return Response({'error': f"Unexpected error occurred while fetching journal entries. {message}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @require_hrm_permission('voucher-management', 'view')
@@ -82,8 +83,9 @@ class JournalEntryViewset(viewsets.ViewSet):
             data = self.journal_entry_utils.get_journal_entry(pk)
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
-            logger.error(f"Unexpected error while fetching journal entry with pk {pk}: {str(e)}", exc_info=True)
-            return Response({'error': f"Unexpected error occurred while fetching journal entry with pk {pk}: {str(e)}"},
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching journal entry with pk {pk}. {message}", exc_info=True)
+            return Response({'error': f"Unexpected error occurred while fetching journal entry with pk {pk}. {message}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @require_hrm_permission('voucher-management', 'create')
@@ -164,12 +166,12 @@ class JournalEntryViewset(viewsets.ViewSet):
         
         except ValidationError as e:
             message = flatten_error(e)
-            logger.error("Error validating Journal Entry create request")
+            logger.error(f"Error validating Journal Entry create request. {message}")
             return Response({'error': f"Error validating Journal Entry create request. {message}"},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             message=flatten_error(e)
-            logger.error("Unexpected error while creating journal entry", exc_info=True)
+            logger.error(f"Unexpected error while creating journal entry. {message}", exc_info=True)
             return Response({'error': f"Unexpected error occurred while creating journal entry,{message}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
@@ -208,7 +210,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error updating journal entry with ID: {pk}", exc_info=True)
+            logger.error(f"Error updating journal entry with ID: {pk}. {message}", exc_info=True)
             return Response(
                 {'error': f"Error updating journal entry: {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -237,7 +239,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Unexpected error in getting journal entry history: {message}", exc_info=True)
             return Response(
-                {"error": f"An unexpected error occurred {message}"},
+                {"error": f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -256,7 +258,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in getting journal entry model history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error in getting journal entry model history: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -269,7 +271,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             return self.journal_entry_utils.export_journal_entry(pk)
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Unexpected error in exporting journal entry: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error in exporting journal entry: {message}", exc_info=True)
             return Response(
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -301,9 +303,10 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Unexpected error occured while fetching journal lines. {flatten_error(e)}",exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Unexpected error occured while fetching journal lines. {message}",exc_info=True)
             return Response(
-                {'error':f"Unexpected error occured while fetching journal lines. {flatten_error(e)}"},
+                {'error':f"Unexpected error occured while fetching journal lines. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
@@ -419,7 +422,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error updating journal line with ID: {pk}", exc_info=True)
+            logger.error(f"Error updating journal line with ID: {pk}. {message}", exc_info=True)
             return Response(
                 {'error': f"Error updating journal line: {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
@@ -456,9 +459,9 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error deleting journal line with ID: {pk}", exc_info=True)
+            logger.error(f"Error deleting journal line with ID: {pk}. {message}", exc_info=True)
             return Response(
-                {'error': f"Error deleting journal line: {message}"},
+                {'error': f"Error deleting journal line. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
@@ -482,9 +485,10 @@ class JournalEntryViewset(viewsets.ViewSet):
                {'error':f"Error submitting journal entry. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Error submitting journal. {flatten_error(e)}",exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Error submitting journal. {message}",exc_info=True)
             return Response(
-                {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error':f"Error submitting journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
     @require_hrm_permission('voucher-management', 'view')
@@ -507,9 +511,10 @@ class JournalEntryViewset(viewsets.ViewSet):
                {'error':f"Error varifying if journal entry can be resubmitted. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Error varifying if journal entry can be resubmitted. {flatten_error(e)}",exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Error varifying if journal entry can be resubmitted. {message}",exc_info=True)
             return Response(
-                {'error':f"Error varifying if journal entry can be resubmitted. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error':f"Error varifying if journal entry can be resubmitted. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
     @require_hrm_permission('voucher-management', 'resubmit')
@@ -532,9 +537,10 @@ class JournalEntryViewset(viewsets.ViewSet):
                {'error':f"Error resubmitting journal entry. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
-            logger.error(f"Error resubmitting journal. {flatten_error(e)}",exc_info=True)
+            message = flatten_error(e)
+            logger.error(f"Error resubmitting journal. {message}",exc_info=True)
             return Response(
-                {'error':f"Error resubmitting journal. {flatten_error(e)}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+                {'error':f"Error resubmitting journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
     @require_hrm_permission('voucher-management', 'update')
@@ -562,7 +568,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Error reversing Journal with ID: {pk}.\n{e}",exc_info=True)
+            logger.error(f"Error reversing Journal with ID: {pk}.\n{message}",exc_info=True)
             return Response(
                 {'error':f"Error reversing journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
@@ -592,7 +598,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         except Exception as e:
             message=flatten_error(e)
-            logger.error(f"Error archiving Journal with ID: {pk}.\n{e}",exc_info=True)
+            logger.error(f"Error archiving Journal with ID: {pk}.\n{message}",exc_info=True)
             return Response(
                 {'error':f"Error archiving journal. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )

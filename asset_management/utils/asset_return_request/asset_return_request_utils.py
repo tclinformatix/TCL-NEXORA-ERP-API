@@ -52,22 +52,27 @@ class AssetReturnRequestUtils:
             informations = {}
             company_id = self.request.query_params.get('company_id')
             category_id = self.request.query_params.get('category_id')
+            sub_category_id = self.request.query_params.get('sub_category_id')
             
             if company_id:
                 informations['categories'] = self._get_asset_categories(company_id)
-                informations['assignments'] = self._get_assignments(company_id)
                 if category_id:
                     informations['sub_categories'] = self._get_asset_sub_categories(company_id,category_id)
+                    if sub_category_id:
+                        informations['assignments'] = self._get_assignments(company_id,category_id,sub_category_id)
             informations['status'] = dict(ReturnRequestStatus.choices)
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             return informations
         except Exception:
             raise
 
-    def _get_assignments(self,company_id):
+    def _get_assignments(self,company_id,categroy_id,sub_category_id):
         try:
             employee_id = self.request.user.employee_id
-            assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id)
+            assignment = AssetAssignment.objects.filter(asset__company__id=company_id,operator__employee_id=employee_id,
+                                                        status=AssetAssignmentStatus.ASSIGNED,
+                                                        asset__category__id=categroy_id,
+                                                        asset__sub_category__id=sub_category_id)
             return AssetAssignmentListSerializer(assignment,many=True).data
         except Exception:
             raise
@@ -310,7 +315,7 @@ class AssetReturnRequestUtils:
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': requester.employee_id,
             'company_id':  requester.company_reference_id,
-            'link':        f"asset-management/asset-return-request/{return_request.pk}/",
+            'link':        f"asset-management/my-asset-requests/{return_request.pk}?company={return_request.assignment.asset.company.pk}",
             'title':       title,
             'description': description,
         })
