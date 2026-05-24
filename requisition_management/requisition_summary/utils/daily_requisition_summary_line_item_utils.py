@@ -62,6 +62,7 @@ class DailyRequisitionSummaryLineItemUtils:
             company_id = self.request.query_params.get('company_id')
             project_id = self.request.query_params.get('project_code')
             requisition_id = self.request.query_params.get('requisition_id')
+            requisition_line_id = self.request.query_params.get('requisition_line_id')
 
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             informations['header_type'] = dict(RequisitionSummaryHeader.choices)
@@ -91,8 +92,18 @@ class DailyRequisitionSummaryLineItemUtils:
 
     def _get_requisition_lines(self,requistion_id):
         try:
-            lines = list(RequisitionLineItem.objects.filter(requisition__id=requistion_id).values('line_no','id'))
-            return lines
+            data = []
+            lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requistion_id)
+            for item in lines:
+                data.append({
+                    'id':item.id,
+                    'line_no':item.line_no,
+                    'requisition_item':item.requisition_item.name,
+                    'requisition_item_type':item.get_requisition_item_type_display(),
+                    'amount':item.line_total
+                })
+            return data
+            
         except Exception:
             raise
 
