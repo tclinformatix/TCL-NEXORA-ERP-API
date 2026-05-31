@@ -1,14 +1,82 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+
+# ── Existing ──────────────────────────────────────────────────────────────────
 from procurement.purchase_order.views.requisition_raised_for_po_views import (
     RequisitionRaisedForPOViewSet,
 )
 
+# ── Purchase Order ────────────────────────────────────────────────────────────
+from procurement.purchase_order.views.purchase_order_views import PurchaseOrderViewSet
+from procurement.purchase_order.views.purchase_order_line_item_views import (
+    PurchaseOrderLineItemViewSet,
+)
+
+# ── RFQ ───────────────────────────────────────────────────────────────────────
+from procurement.rfq.views.rfq_views import RFQViewSet
+from procurement.rfq.views.rfq_line_item_views import RFQLineItemViewSet
+from procurement.rfq.views.supplier_quotation_views import SupplierQuotationViewSet
+from procurement.rfq.views.supplier_quotation_line_item_views import (
+    SupplierQuotationLineItemViewSet,
+)
+from procurement.rfq.views.quotation_comparison_views import QuotationComparisonViewSet
+
+# ── Transaction Log ───────────────────────────────────────────────────────────
+from procurement.transaction_log.views.transaction_log_views import TransactionLogViewSet
+
 router = DefaultRouter()
+
+# Existing
 router.register(
     r'purchase-order/raised-for-po',
     RequisitionRaisedForPOViewSet,
     basename='raised-for-po',
+)
+
+# Purchase Order management
+router.register(
+    r'purchase-order/purchase-orders',
+    PurchaseOrderViewSet,
+    basename='purchase-order',
+)
+router.register(
+    r'purchase-order/line-items',
+    PurchaseOrderLineItemViewSet,
+    basename='po-line-item',
+)
+
+# RFQ management
+router.register(
+    r'rfq/rfqs',
+    RFQViewSet,
+    basename='rfq',
+)
+router.register(
+    r'rfq/rfq-line-items',
+    RFQLineItemViewSet,
+    basename='rfq-line-item',
+)
+router.register(
+    r'rfq/supplier-quotations',
+    SupplierQuotationViewSet,
+    basename='supplier-quotation',
+)
+router.register(
+    r'rfq/supplier-quotation-line-items',
+    SupplierQuotationLineItemViewSet,
+    basename='sq-line-item',
+)
+router.register(
+    r'rfq/comparisons',
+    QuotationComparisonViewSet,
+    basename='quotation-comparison',
+)
+
+# Transaction log
+router.register(
+    r'transaction-log',
+    TransactionLogViewSet,
+    basename='transaction-log',
 )
 
 urlpatterns = [

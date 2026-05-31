@@ -14,6 +14,8 @@ from procurement.purchase_order.models import RequisitionRaisedForPO
 from procurement.purchase_order.serializers.requisition_raised_for_po_serializers import (
     RequisitionRaisedForPODetailSerializer,
 )
+from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
+from procurement.transaction_log.models import TransactionType
 
 logger = logging.getLogger(__name__)
 
@@ -256,6 +258,22 @@ class RequisitionRaisedForPOUtils:
                 request=self.request,
                 action='CREATE',
                 instance=instance,
+            )
+
+            TransactionLogUtils.log(
+                transaction_type=TransactionType.RAISED_FOR_PO,
+                description=(
+                    f'Requisition {requisition.requisition_no} raised for PO '
+                    f'({"all lines" if raise_entire else f"{len(line_items)} line(s)"}).'
+                ),
+                request=self.request,
+                raised_for_po=instance,
+                metadata={
+                    'requisition_id': str(requisition.id),
+                    'requisition_no': requisition.requisition_no,
+                    'line_items_count': len(line_items),
+                },
+                performed_by=employee,
             )
 
             logger.info(
