@@ -1,6 +1,5 @@
 import uuid
 from django.db import models
-from django.core.exceptions import ValidationError
 from ..terms_and_conditions.models import TermsandConditions
 from accounting.models import Currency
 from inventory_management.models import UnitOfMeasure,Item
@@ -106,19 +105,9 @@ class PurchaseOrder(models.Model):
         related_name='purchase_orders'
     )
 
-    # Source RFQ — set when this PO was generated from a CS (Flow 2) or linked to an RFQ (Flow 3)
-    # String ref used to avoid circular import (quotation.models imports from this module)
-    source_rfq = models.ForeignKey(
-        'procurement.RequestForQuotation', null=True, blank=True,
-        on_delete=models.PROTECT,
-        related_name='generated_purchase_orders',
-        help_text="RFQ this PO was generated from (via CS approval)"
-    )
-
     # Supplier & Terms
-    # null=True: supplier may be assigned after RFQ/CS process (Flow 3); enforced before approval
     supplier = models.ForeignKey(
-        Supplier, null=True, blank=True,
+        Supplier, null=False, blank=False,
         on_delete=models.PROTECT,
         related_name='purchase_orders'
     )
@@ -232,29 +221,6 @@ class PurchaseOrder(models.Model):
             models.Index(fields=['expected_delivery_date']),
         ]
 
-    def clean(self):
-        """
-        Business-layer validations:
-        - Supplier is required once the PO reaches PENDING_APPROVAL (before approval).
-        - Direct POs (no source_rfq) must always have a supplier.
-        """
-        errors = {}
-
-        if self.status == PurchaseOrderStatusChoices.PENDING_APPROVAL:
-            if not self.supplier_id:
-                errors['supplier'] = (
-                    'A supplier must be assigned before submitting the Purchase Order for approval.'
-                )
-
-        # Direct POs (not coming from an RFQ/CS) must always specify a supplier
-        if not self.source_rfq_id and not self.supplier_id:
-            errors['supplier'] = (
-                'Supplier is required for a Purchase Order that is not generated from an RFQ/CS.'
-            )
-
-        if errors:
-            raise ValidationError(errors)
-
     def save(self, *args, **kwargs):
         if self._state.adding and not self.po_no:
             self.po_no = self._generate_po_no()
@@ -313,7 +279,7 @@ class PurchaseOrder(models.Model):
         return f'{po_prefix}{date_str}-{serial}'
 
     def __str__(self):
-        supplier_name = self.supplier.supplier_name if self.supplier_id else 'No Supplier Assigned'
+        supplier_name = self.supplier.supplier_name if self.supplier else 'N/A'
         return f"PO: {self.po_no} | Supplier: {supplier_name} | Status: {self.get_status_display()}"
 
 
@@ -338,14 +304,6 @@ class PurchaseOrderLineItems(models.Model):
         on_delete=models.SET_NULL,
         related_name='purchase_order_line_items',
         help_text="Requisition line item this PO line was raised from"
-    )
-
-    # Traceability: which CS line award generated this PO line (set for CS-path POs)
-    source_comparison_award = models.ForeignKey(
-        'procurement.ComparisonLineAward', null=True, blank=True,
-        on_delete=models.PROTECT,
-        related_name='generated_po_lines',
-        help_text="ComparisonLineAward that originated this PO line (CS-generated POs only)"
     )
 
     # Item
