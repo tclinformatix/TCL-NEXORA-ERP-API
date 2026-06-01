@@ -142,7 +142,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
         cs, error = self._get_comparison(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.award_line(cs, request.data)
+        return self.utils.award_line(pk, request.data)
 
     # ── Award All to Supplier ─────────────────────────────────────────────────
 
@@ -154,13 +154,13 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
         CS must be DRAFT. Uses that supplier's quotation lines.
 
         Body:
-            supplier_id  (uuid, required)
-            award_notes  (string, optional)
+            supplier_quotation_id  (uuid, required)
+            award_notes            (string, optional)
         """
         cs, error = self._get_comparison(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.award_all_to_supplier(cs, request.data)
+        return self.utils.award_all_to_supplier(pk, request.data)
 
     # ── Submit ────────────────────────────────────────────────────────────────
 
@@ -201,7 +201,8 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
         cs, error = self._get_comparison(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.reject_comparison(cs, request.data)
+        rejection_reason = request.data.get('rejection_reason', '')
+        return self.utils.reject_comparison(cs, rejection_reason)
 
     # ── Re-draft ──────────────────────────────────────────────────────────────
 

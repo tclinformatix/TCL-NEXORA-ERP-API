@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Max
@@ -28,7 +28,7 @@ class PurchaseOrderLineItemUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -57,7 +57,7 @@ class PurchaseOrderLineItemUtils:
         ).aggregate(max_line=Max('line_no'))
         return (result['max_line'] or 0) + 1
 
-    # â”€â”€ Fetch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Fetch ─────────────────────────────────────────────────────────────────
 
     def fetch_line_items(self, po_id):
         po, error = self._get_po(po_id)
@@ -80,7 +80,7 @@ class PurchaseOrderLineItemUtils:
             'data': serializer.data,
         }, status=STATUS.HTTP_200_OK)
 
-    # â”€â”€ Create â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Create ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def create_line_item(self, po_id, payload):
@@ -155,7 +155,7 @@ class PurchaseOrderLineItemUtils:
             logger.error('create_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Update â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Update ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def update_line_item(self, pk, payload):
@@ -209,7 +209,7 @@ class PurchaseOrderLineItemUtils:
             logger.error('update_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Delete ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def delete_line_item(self, pk):
@@ -244,6 +244,7 @@ class PurchaseOrderLineItemUtils:
         except Exception as e:
             logger.error('delete_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
 
 
 

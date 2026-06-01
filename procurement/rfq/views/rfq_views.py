@@ -218,7 +218,6 @@ class RFQViewSet(viewsets.ViewSet):
     def utility_information(self, request):
         """Return reference data needed to create/update an RFQ."""
         try:
-            data = self.utils.utility_informations()
-            return Response(data, status=STATUS.HTTP_200_OK)
+            return self.utils.utility_informations()
         except Exception as e:
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

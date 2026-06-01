@@ -113,8 +113,8 @@ def _resolve_default_currency(company_snapshot=None):
     except Exception:
         pass
 
-    # Fallback: first active currency
-    currency = Currency.objects.filter(is_active=True).first()
+    # Fallback: first available currency
+    currency = Currency.objects.first()
     if currency:
         return currency, currency, Decimal('1')
 
@@ -135,7 +135,7 @@ class PurchaseOrderUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -738,8 +738,8 @@ class PurchaseOrderUtils:
                 history.append({
                     'timestamp': log.timestamp.isoformat(),
                     'action': log.action,
-                    'changed_by': getattr(log.performed_by, 'employee_full_name', None),
-                    'changes': log.changes_made,
+                    'changed_by': getattr(log, 'user_display_name', None),
+                    'changes': getattr(log, 'changes', None),
                 })
 
             transaction_logs = ProcurementTransactionLog.objects.filter(

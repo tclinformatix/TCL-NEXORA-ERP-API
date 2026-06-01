@@ -1,4 +1,5 @@
-﻿import logging
+import logging
+from decimal import Decimal
 from django.db import transaction
 from django.db.models import Max
 
@@ -26,7 +27,7 @@ class SupplierQuotationLineItemUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -53,7 +54,7 @@ class SupplierQuotationLineItemUtils:
         result = SupplierQuotationLineItems.objects.filter(supplier_quotation=sq).aggregate(max_line=Max('line_no'))
         return (result['max_line'] or 0) + 1
 
-    # â”€â”€ Fetch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Fetch ─────────────────────────────────────────────────────────────────────
 
     def fetch_line_items(self, sq_id):
         sq, error = self._get_quotation(sq_id)
@@ -72,7 +73,7 @@ class SupplierQuotationLineItemUtils:
             'data': serializer.data,
         }, status=STATUS.HTTP_200_OK)
 
-    # â”€â”€ Create â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Create ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def create_line_item(self, sq_id, payload):
@@ -120,10 +121,10 @@ class SupplierQuotationLineItemUtils:
                 supplier_quotation=sq,
                 line_no=line_no,
                 rfq_line_item=rfq_line_item,
-                unit_price=payload.get('unit_price', 0),
-                value_added_tax_percentage=payload.get('value_added_tax_percentage', 0),
-                advance_income_tax_percentage=payload.get('advance_income_tax_percentage', 0),
-                discount_amount=payload.get('discount_amount', 0),
+                unit_price=Decimal(str(payload.get('unit_price', 0))),
+                value_added_tax_percentage=Decimal(str(payload.get('value_added_tax_percentage', 0))),
+                advance_income_tax_percentage=Decimal(str(payload.get('advance_income_tax_percentage', 0))),
+                discount_amount=Decimal(str(payload.get('discount_amount', 0))),
                 notes=payload.get('notes', ''),
             )
             # save() calls _derive_source_from_rfq_line(), _compute_line_amounts(), _recalculate_totals()
@@ -146,7 +147,7 @@ class SupplierQuotationLineItemUtils:
             logger.error('create_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Update â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Update ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def update_line_item(self, pk, payload):
@@ -169,10 +170,12 @@ class SupplierQuotationLineItemUtils:
                 'discount': str(line_item.discount_amount),
             }
 
-            for field in ('unit_price', 'value_added_tax_percentage',
-                          'advance_income_tax_percentage', 'discount_amount', 'notes'):
+            decimal_fields = {'unit_price', 'value_added_tax_percentage',
+                             'advance_income_tax_percentage', 'discount_amount'}
+            for field in list(decimal_fields) + ['notes']:
                 if field in payload:
-                    setattr(line_item, field, payload[field])
+                    val = Decimal(str(payload[field])) if field in decimal_fields else payload[field]
+                    setattr(line_item, field, val)
 
             # save() recomputes amounts and recalculates SQ totals
             line_item.save()
@@ -194,7 +197,7 @@ class SupplierQuotationLineItemUtils:
             logger.error('update_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Delete ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def delete_line_item(self, pk):
@@ -240,6 +243,7 @@ class SupplierQuotationLineItemUtils:
 
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
 
 
 

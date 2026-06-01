@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from django.db import transaction
 from django.utils import timezone
 
@@ -29,7 +29,7 @@ class SupplierQuotationUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -46,7 +46,7 @@ class SupplierQuotationUtils:
         except SupplierQuotation.DoesNotExist:
             return None, 'Supplier Quotation not found.'
 
-    # â”€â”€ Fetch & Detail â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Fetch & Detail ────────────────────────────────────────────────────────────
 
     def fetch_quotations(self, params):
         """Return filtered queryset of SupplierQuotations."""
@@ -70,11 +70,11 @@ class SupplierQuotationUtils:
     def get_quotation_detail(self, pk):
         return self._get_quotation(pk)
 
-    # â”€â”€ Mark Viewed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Mark Viewed ───────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def mark_viewed(self, instance):
-        """Transition PENDING â†’ VIEWED."""
+        """Transition PENDING → VIEWED."""
         if instance.quotation_status != SupplierQuotationStatus.PENDING:
             return Response({
                 'error': f'Only PENDING quotations can be marked as viewed. Current status: {instance.get_quotation_status_display()}.'
@@ -89,12 +89,12 @@ class SupplierQuotationUtils:
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Submit â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Submit ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def submit_quotation(self, instance):
         """
-        Transition PENDING/VIEWED â†’ SUBMITTED.
+        Transition PENDING/VIEWED → SUBMITTED.
 
         Preconditions:
         - RFQ must be PUBLISHED.
@@ -189,7 +189,7 @@ class SupplierQuotationUtils:
             logger.error('submit_quotation failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Cancel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Cancel ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def cancel_quotation(self, instance):
@@ -241,6 +241,7 @@ class SupplierQuotationUtils:
 
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
 
 
 

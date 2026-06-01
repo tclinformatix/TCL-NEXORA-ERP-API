@@ -44,7 +44,7 @@ class RFQUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -191,13 +191,14 @@ class RFQUtils:
             if auto_populate_lines:
                 req_lines = raised_for_po.requisition_line_items.all()
                 for idx, req_line in enumerate(req_lines, start=1):
+                    from decimal import Decimal as _D, ROUND_HALF_UP as _RHU
+                    qty = _D(str(req_line.requisition_quantity)).quantize(_D('0.001'), rounding=_RHU)
                     RFQLineItem.objects.create(
                         rfq=rfq,
                         line_no=idx,
                         tagged_requisition_line=req_line,
-                        quantity=req_line.requisition_quantity,
+                        quantity=qty,
                         description=getattr(req_line, 'specification', None) or '',
-                        # RFQLineItem.save() calls full_clean()
                     )
 
             # Create SupplierQuotation (PENDING) for each selected supplier
@@ -342,11 +343,13 @@ class RFQUtils:
             if auto_populate_lines:
                 po_lines = po.line_items.all()
                 for idx, po_line in enumerate(po_lines, start=1):
+                    from decimal import Decimal as _D, ROUND_HALF_UP as _RHU
+                    qty = _D(str(po_line.ordered_quantity)).quantize(_D('0.001'), rounding=_RHU)
                     RFQLineItem.objects.create(
                         rfq=rfq,
                         line_no=idx,
                         tagged_po_line=po_line,
-                        quantity=po_line.ordered_quantity,
+                        quantity=qty,
                         description=po_line.description or '',
                     )
 
@@ -638,14 +641,31 @@ class RFQUtils:
     def get_rfq_status_history(self, pk):
         """Return CRUDLog history + TransactionLog entries for an RFQ."""
         try:
-            from audit.mixins import AuditLogMixin
+            from audit.models import CRUDLog
+            from django.contrib.contenttypes.models import ContentType
+            from procurement.quotation.models import RequestForQuotation as RFQModel
+            from procurement.transaction_log.models import ProcurementTransactionLog
+            from procurement.transaction_log.serializers.transaction_log_serializers import TransactionLogSerializer
+
             rfq, error = self.get_rfq_detail(pk)
             if error:
                 return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
 
-            history = AuditLogMixin().get_object_history(rfq)
-            from procurement.transaction_log.models import ProcurementTransactionLog
-            from procurement.transaction_log.serializers.transaction_log_serializers import TransactionLogSerializer
+            ct = ContentType.objects.get_for_model(RFQModel)
+            crud_logs = CRUDLog.objects.filter(
+                content_type=ct, object_id=str(pk)
+            ).order_by('timestamp')
+
+            history = [
+                {
+                    'timestamp': log.timestamp.isoformat(),
+                    'action': log.action,
+                    'changed_by': getattr(log, 'user_display_name', None),
+                    'changes': getattr(log, 'changes', None),
+                }
+                for log in crud_logs
+            ]
+
             tx_logs = ProcurementTransactionLog.objects.filter(rfq=rfq).order_by('performed_at')
             tx_serializer = TransactionLogSerializer(tx_logs, many=True)
 

@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
@@ -49,7 +49,7 @@ class QuotationComparisonUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -74,7 +74,7 @@ class QuotationComparisonUtils:
         company, _ = self.user_access_service_utils.get_user_company()
         return company
 
-    # â”€â”€ Fetch & Detail â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Fetch & Detail ────────────────────────────────────────────────────────────
 
     def fetch_comparisons(self, params):
         qs = SupplierQuotationComparison.objects.select_related(
@@ -97,7 +97,7 @@ class QuotationComparisonUtils:
 
     def build_comparison_grid(self, comparison):
         """
-        Build the per-line Ã— per-supplier comparison grid for a CS.
+        Build the per-line × per-supplier comparison grid for a CS.
 
         Returns a dict:
         {
@@ -124,7 +124,7 @@ class QuotationComparisonUtils:
             'tagged_po_line__item',
         )
 
-        # Build lookup: rfq_line_item_id â†’ {supplier_id â†’ SQ line info}
+        # Build lookup: rfq_line_item_id → {supplier_id → SQ line info}
         from procurement.quotation.models import SupplierQuotationLineItems
         sq_lines = SupplierQuotationLineItems.objects.filter(
             rfq_line_item__rfq=rfq,
@@ -144,7 +144,7 @@ class QuotationComparisonUtils:
                 'discount': str(sq_line.discount_amount),
             }
 
-        # Build award lookup: rfq_line_item_id â†’ award info
+        # Build award lookup: rfq_line_item_id → award info
         award_lookup = {}
         for award in comparison.line_awards.all():
             if award.awarded_quotation_line_id:
@@ -194,7 +194,7 @@ class QuotationComparisonUtils:
             ]
         }
 
-    # â”€â”€ Create â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Create ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def create_comparison(self, payload):
@@ -315,7 +315,7 @@ class QuotationComparisonUtils:
             logger.error('create_comparison failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Award Line â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Award Line ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def award_line(self, comparison_id, payload):
@@ -479,11 +479,11 @@ class QuotationComparisonUtils:
             logger.error('award_all_to_supplier failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Submit â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Submit ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def submit_comparison(self, instance):
-        """Transition CS from DRAFT â†’ PENDING_APPROVAL. Requires â‰¥1 awarded line."""
+        """Transition CS from DRAFT → PENDING_APPROVAL. Requires ≥1 awarded line."""
         employee = self._get_employee_snapshot()
 
         if instance.comparison_status != QuotationComparisonStatus.DRAFT:
@@ -524,12 +524,12 @@ class QuotationComparisonUtils:
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Approve (with multi-PO generation) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Approve (with multi-PO generation) ───────────────────────────────────────
 
     @transaction.atomic
     def approve_comparison(self, instance):
         """
-        Approve CS (PENDING_APPROVAL â†’ APPROVED) and trigger multi-PO generation.
+        Approve CS (PENDING_APPROVAL → APPROVED) and trigger multi-PO generation.
 
         All ComparisonLineAwards must have a non-null awarded_quotation_line.
         POs are generated grouped by supplier:
@@ -633,7 +633,7 @@ class QuotationComparisonUtils:
         generated_pos = []
 
         if rfq.po_id:
-            # â”€â”€ Flow 3: RFQ raised from existing PO â”€â”€
+            # ── Flow 3: RFQ raised from existing PO ──
             # There should be exactly one PO (rfq.po); assign supplier and update line awards.
             # If multiple suppliers (split award), assign the supplier who won the most lines,
             # or handle by creating separate POs for each supplier group.
@@ -641,7 +641,7 @@ class QuotationComparisonUtils:
 
             for supplier, supplier_awards in supplier_to_awards.items():
                 if len(supplier_to_awards) == 1:
-                    # Single supplier â†’ assign to existing PO
+                    # Single supplier → assign to existing PO
                     existing_po.supplier = supplier
                     existing_po.source_rfq = rfq
                     existing_po.last_updated_by = employee
@@ -673,7 +673,7 @@ class QuotationComparisonUtils:
                     # Multiple suppliers in a Flow 3 scenario:
                     # Assign the existing PO to the first supplier, create new POs for others.
                     if not generated_pos:
-                        # First supplier group â†’ update existing PO
+                        # First supplier group → update existing PO
                         existing_po.supplier = supplier
                         existing_po.source_rfq = rfq
                         existing_po.last_updated_by = employee
@@ -693,7 +693,7 @@ class QuotationComparisonUtils:
                         )
                         generated_pos.append(existing_po)
                     else:
-                        # Additional supplier groups â†’ create new POs
+                        # Additional supplier groups → create new POs
                         new_po = self._create_po_from_awards(
                             raised_for_po=existing_po.requisition,
                             supplier=supplier,
@@ -705,7 +705,7 @@ class QuotationComparisonUtils:
                         generated_pos.append(new_po)
 
         else:
-            # â”€â”€ Flow 2: RFQ raised from RequisitionRaisedForPO â”€â”€
+            # ── Flow 2: RFQ raised from RequisitionRaisedForPO ──
             raised_for_po = rfq.raised_requisition_for_po
             for supplier, supplier_awards in supplier_to_awards.items():
                 new_po = self._create_po_from_awards(
@@ -718,7 +718,7 @@ class QuotationComparisonUtils:
                 )
                 generated_pos.append(new_po)
 
-            # Update raised_for_po status â†’ PO_CREATED
+            # Update raised_for_po status → PO_CREATED
             if generated_pos:
                 raised_for_po.status = 'PO_CREATED'
                 raised_for_po.last_updated_by = employee
@@ -730,7 +730,7 @@ class QuotationComparisonUtils:
         """Create a new PurchaseOrder (DRAFT) from a supplier's group of CS line awards."""
         from procurement.purchase_order.utils.purchase_order_utils import _resolve_default_currency
 
-        purchase_currency, exchange_currency = _resolve_default_currency(employee)
+        purchase_currency, exchange_currency, _ = _resolve_default_currency(employee)
 
         po = PurchaseOrder(
             requisition=raised_for_po,
@@ -808,11 +808,11 @@ class QuotationComparisonUtils:
 
         return po
 
-    # â”€â”€ Reject â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Reject ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def reject_comparison(self, instance, rejection_reason):
-        """Transition CS PENDING_APPROVAL â†’ REJECTED."""
+        """Transition CS PENDING_APPROVAL → REJECTED."""
         employee = self._get_employee_snapshot()
 
         if instance.comparison_status != QuotationComparisonStatus.PENDING_APPROVAL:
@@ -849,7 +849,7 @@ class QuotationComparisonUtils:
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Re-draft â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Re-draft ──────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def redraft_comparison(self, instance):
@@ -878,7 +878,7 @@ class QuotationComparisonUtils:
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Cancel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Cancel ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def cancel_comparison(self, instance):
@@ -913,6 +913,8 @@ class QuotationComparisonUtils:
 
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+
 
 
 
