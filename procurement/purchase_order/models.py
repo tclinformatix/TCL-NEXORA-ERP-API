@@ -76,6 +76,7 @@ class RequisitionRaisedForPO(models.Model):
 class PurchaseOrderStatusChoices(models.TextChoices):
     DRAFT = 'DRAFT', 'Draft'
     PENDING_APPROVAL = 'PENDING_APPROVAL', 'Pending Approval'
+    REJECTED = 'REJECTED', 'Rejected'
     APPROVED = 'APPROVED', 'Approved'
     SENT_TO_VENDOR = 'SENT_TO_VENDOR', 'Sent To Vendor'
     PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED', 'Partially Received'

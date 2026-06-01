@@ -35,9 +35,9 @@ class TopSheetExcelExportUtil:
     HEADER_FILL  = PatternFill(fill_type='solid', fgColor='FFFFFF')
     ALT_FILL     = PatternFill(fill_type='solid', fgColor='F2F2F2')
     TOTAL_FILL   = PatternFill(fill_type='solid', fgColor='FFFFFF')
-    YELLOW_FILL  = PatternFill(fill_type='solid', fgColor='FFFF00')
-    GREEN_FILL   = PatternFill(fill_type='solid', fgColor='8abf52')
-    RED_FILL     = PatternFill(fill_type='solid', fgColor='FF0000')
+    YELLOW_FILL  = PatternFill(fill_type='solid', fgColor='FFEE8C')
+    GREEN_FILL   = PatternFill(fill_type='solid', fgColor='BFE3B4')
+    RED_FILL     = PatternFill(fill_type='solid', fgColor='F47174')
 
     NUMBER_FORMAT = '#,##0'
 

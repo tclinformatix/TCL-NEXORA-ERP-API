@@ -13,6 +13,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Asset Request':        'asset-management/all-asset-requests/{id}?company={company_id}',
     'Asset Return Request': 'asset-management/all-asset-return-requests/{id}?company={company_id}',
     'Requisition':          'requisition-management/requisitions/{id}?company_id={company_id}',
+    'Purchase Order':       'procurement/purchase-orders/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):
