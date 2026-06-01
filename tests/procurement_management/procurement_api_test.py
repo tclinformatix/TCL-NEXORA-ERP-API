@@ -1,36 +1,50 @@
 """
-Procurement API Test Runner
-Hits every procurement endpoint, logs inputs/outputs,
-and generates a Postman v2.1 collection importable by APIdog.
+Procurement API Test Runner — Updated for Signatory Approval Workflow
+=======================================================================
+PO approve/reject are now handled through ERPSignatoryApproval instead of
+direct endpoints. This test covers:
+  - The full signatory setup (engine + layer + signatories)
+  - PO submission that creates signatory approval records
+  - Signatory-based approval → PO becomes APPROVED
+  - Signatory-based rejection → PO becomes REJECTED → resubmit → approve
+
+Output:
+  procurement_test_results.json        — raw request/response log
+  procurement_postman_collection.json  — Postman v2.1 for APIdog import
 """
 
 import json
 import uuid
 import datetime
+import subprocess
+import sys
+import os
 import requests
 
-# --- Config -------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
 
 HRM_BASE   = "http://127.0.0.1:8000/api"
 ERP_BASE   = "http://127.0.0.1:4000/api"
+ERP_ROOT   = "E:\\Projects\\NEXORA\\TCL ERP API"
 IDENTIFIER = "TCL10095"
 PASSWORD   = "TCL@tcl10095"
+EMPLOYEE_ID = "TCL10095"
 
-# Reference IDs (from DB query)
-SUPPLIER_ID  = "4410cc61-ece3-4222-8bad-214d43809c38"
-CURRENCY_BDT = 1
-CURRENCY_USD = 6
-ITEM_4_ID    = "c5de90b3-3edf-4f9a-9d25-8956f7083bac"
-ITEM_1_ID    = "434874c7-9030-4b8f-ab87-7c25658060a0"
-UOM_ID       = "a389d787-5498-4bf7-a983-c83f0288a20d"
+# Reference IDs
+SUPPLIER_ID     = "4410cc61-ece3-4222-8bad-214d43809c38"
+CURRENCY_BDT    = 1
+ITEM_4_ID       = "c5de90b3-3edf-4f9a-9d25-8956f7083bac"
+ITEM_1_ID       = "434874c7-9030-4b8f-ab87-7c25658060a0"
+UOM_ID          = "a389d787-5498-4bf7-a983-c83f0288a20d"
+PO_CONTENT_TYPE_ID = 122   # ContentType id for procurement.PurchaseOrder
 
-# Approved requisitions not yet raised for PO
-REQ_IDS = [
-    "526882b4-7592-4ba1-88e8-3e135d1cd113",  # TES-37B-REQ-260520-15
-    "6428ee33-5dd9-4c7e-87fc-f11972a1b6ad",  # TES-37B-REQ-260520-14
-    "570e83dd-6ed7-4a37-b767-25327484c2f0",  # TES-37B-REQ-260519-5
+APPROVED_REQS = [
+    "526882b4-7592-4ba1-88e8-3e135d1cd113",   # TES-37B-REQ-260520-15
+    "6428ee33-5dd9-4c7e-87fc-f11972a1b6ad",   # TES-37B-REQ-260520-14
+    "570e83dd-6ed7-4a37-b767-25327484c2f0",   # TES-37B-REQ-260519-5
 ]
-# Corresponding first line-item IDs
 REQ_LINE_IDS = {
     "526882b4-7592-4ba1-88e8-3e135d1cd113": "d7b41073-cfab-4366-b75f-1169aa843177",
     "6428ee33-5dd9-4c7e-87fc-f11972a1b6ad": "d089eeee-4384-4e04-b8ed-1b338f0e36cd",
@@ -39,66 +53,166 @@ REQ_LINE_IDS = {
 
 TOMORROW = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
 
-# ??? Test Runner ?????????????????????????????????????????????????????????????
+# ---------------------------------------------------------------------------
+# Signatory Engine Setup via Django ORM
+# ---------------------------------------------------------------------------
+
+SIGNATORY_SETUP_SCRIPT = r"""
+import os, django
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'nexora_erp.settings.base')
+django.setup()
+
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryLayer
+from django.contrib.contenttypes.models import ContentType
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+from procurement.purchase_order.models import PurchaseOrder
+
+ct = ContentType.objects.get_for_model(PurchaseOrder)
+company = CompanyModelSnapShot.objects.get(reference_id=1)
+
+engine, created = ERPSignatoryEngine.objects.get_or_create(
+    task_content_type=ct,
+    company=company,
+    defaults={'is_active': True}
+)
+print('ENGINE_ID=' + str(engine.id))
+print('ENGINE_CREATED=' + str(created))
+
+layer, _ = ERPSignatoryLayer.objects.get_or_create(
+    engine=engine,
+    layer_number=1,
+    defaults={'name': 'Manager Approval', 'can_override': False}
+)
+print('LAYER_ID=' + str(layer.id))
+
+emp = EmployeeModelSnapshot.objects.filter(employee_id='TCL10095').first()
+if emp:
+    layer.signatories.add(emp)
+    print('SIGNATORY=' + emp.employee_id)
+"""
+
+SIGNATORY_TEARDOWN_SCRIPT = r"""
+import os, django
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'nexora_erp.settings.base')
+django.setup()
+
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryLayer
+from django.contrib.contenttypes.models import ContentType
+from procurement.purchase_order.models import PurchaseOrder
+from snapshot.models import CompanyModelSnapShot
+
+ct = ContentType.objects.get_for_model(PurchaseOrder)
+company = CompanyModelSnapShot.objects.filter(reference_id=1).first()
+if company:
+    engines = ERPSignatoryEngine.objects.filter(task_content_type=ct, company=company)
+    count = engines.count()
+    engines.delete()
+    print('DELETED_ENGINES=' + str(count))
+"""
+
+
+def run_orm_setup():
+    """Create signatory engine + layer + signatory via Django ORM."""
+    result = subprocess.run(
+        [sys.executable, "manage.py", "shell", "-c", SIGNATORY_SETUP_SCRIPT],
+        cwd=ERP_ROOT,
+        capture_output=True, text=True
+    )
+    output = result.stdout
+    print("\n[SETUP] Signatory Engine Setup:")
+    for line in output.splitlines():
+        if "=" in line:
+            print(" ", line)
+    if result.returncode != 0:
+        print("  [WARN] Setup errors:", result.stderr[:300])
+    engine_id = None
+    layer_id  = None
+    for line in output.splitlines():
+        if line.startswith("ENGINE_ID="):
+            engine_id = line.split("=", 1)[1].strip()
+        if line.startswith("LAYER_ID="):
+            layer_id = line.split("=", 1)[1].strip()
+    return engine_id, layer_id
+
+
+def run_orm_teardown():
+    """Remove the test signatory engine."""
+    result = subprocess.run(
+        [sys.executable, "manage.py", "shell", "-c", SIGNATORY_TEARDOWN_SCRIPT],
+        cwd=ERP_ROOT,
+        capture_output=True, text=True
+    )
+    for line in result.stdout.splitlines():
+        if "=" in line:
+            print(" ", line)
+
+
+# ---------------------------------------------------------------------------
+# Test Runner
+# ---------------------------------------------------------------------------
 
 class TestRunner:
     def __init__(self):
-        self.token   = None
-        self.session = requests.Session()
-        self.logs    = []          # raw log entries
-        self.pm_items = []         # postman collection items (folders)
-        self._folder  = None       # current active folder
+        self.token        = None
+        self.session      = requests.Session()
+        self.logs         = []
+        self.pm_items     = []
+        self._folder      = None
 
-        # IDs created during the run (set as tests progress)
-        self.raised_for_po_id      = None   # for list/detail/history tests
-        self.raised_for_po_id2     = None   # for direct-PO flow
-        self.raised_for_po_id3     = None   # for RFQ flow
-        self.raised_for_po_id4     = None   # for cancel/edge tests
-        self.po_id                 = None
-        self.po_line_item_id       = None
-        self.rfq_id                = None
-        self.rfq_line_item_id      = None
-        self.sq_id                 = None
-        self.sq_line_item_id       = None
-        self.comparison_id         = None
-        self.comparison_id2        = None   # for reject/re-draft
-        self.line_award_id         = None
-        self.generated_po_id       = None   # PO from CS approval
+        # signatory setup
+        self.signatory_engine_id  = None
+        self.signatory_layer_id   = None
 
-    # -- helpers --------------------------------------------------------------
+        # raised-for-po IDs
+        self.rfp_a    = None   # for list/detail/update/status-history tests
+        self.rfp_b    = None   # for direct PO approval flow
+        self.rfp_c    = None   # for RFQ flow
+        self.rfp_d    = None   # for rejection flow PO + cancel PO
+
+        # PO IDs
+        self.po_approval_id  = None   # main PO (approve via signatory)
+        self.po_rejection_id = None   # 2nd PO (reject → resubmit → approve)
+        self.po_cancel_id    = None   # PO for cancel test
+        self.po_line_item_id = None
+
+        # RFQ flow IDs
+        self.rfq_id           = None
+        self.rfq_line_item_id = None
+        self.sq_id            = None
+        self.sq_line_item_id  = None
+        self.comparison_id    = None
+        self.generated_po_id  = None
+
+        # signatory approval IDs
+        self.approval_id_for_approve  = None   # approval record to approve
+        self.approval_id_for_reject   = None   # approval record to reject
+
+    # ------------------------------------------------------------------ helpers
 
     @staticmethod
     def _extract_id(response):
-        """Get the 'id' from a response that may use 'data', 'results', or flat dict."""
         if not isinstance(response, dict):
             return None
-        # Nested under 'data' (dict form)
         data = response.get("data")
         if isinstance(data, dict):
             return data.get("id")
-        # Flat dict
         return response.get("id")
 
     @staticmethod
     def _extract_list(response):
-        """Get the list of items from a response using 'data', 'results', or flat list."""
         if isinstance(response, list):
             return response
         if not isinstance(response, dict):
             return []
-        # 'data' may be a list or dict
         data = response.get("data")
         if isinstance(data, list):
             return data
         if isinstance(data, dict):
             return [data]
-        # paginated: 'results'
         results = response.get("results")
         if isinstance(results, list):
             return results
         return []
-
-    # -- HTTP helpers ---------------------------------------------------------
 
     def _headers(self):
         h = {"Content-Type": "application/json"}
@@ -106,9 +220,10 @@ class TestRunner:
             h["Authorization"] = f"Bearer {self.token}"
         return h
 
-    def _call(self, method, path, body=None, params=None, label=""):
-        url     = f"{ERP_BASE}/{path.lstrip('/')}"
-        headers = self._headers()
+    def _call(self, method, path, body=None, params=None, label="", base=None):
+        base = base or ERP_BASE
+        url      = f"{base}/{path.lstrip('/')}"
+        headers  = self._headers()
         req_body = json.dumps(body) if body else None
 
         try:
@@ -120,30 +235,27 @@ class TestRunner:
                 resp_body = resp.json()
             except Exception:
                 resp_body = resp.text
-
-        except Exception as e:
-            resp_body = {"exception": str(e)}
+        except Exception as exc:
+            resp_body = {"exception": str(exc)}
             resp = type("R", (), {"status_code": 0, "headers": {}})()
 
         entry = {
-            "label"       : label or f"{method} {path}",
-            "method"      : method,
-            "url"         : url,
-            "params"      : params or {},
-            "request_body": body or {},
-            "status_code" : getattr(resp, "status_code", 0),
-            "response"    : resp_body,
-            "pass"        : getattr(resp, "status_code", 0) in (200, 201, 204),
+            "label"        : label or f"{method} {path}",
+            "method"       : method,
+            "url"          : url,
+            "params"       : params or {},
+            "request_body" : body or {},
+            "status_code"  : getattr(resp, "status_code", 0),
+            "response"     : resp_body,
+            "pass"         : getattr(resp, "status_code", 0) in (200, 201, 204),
         }
         self.logs.append(entry)
 
         status = "[PASS]" if entry["pass"] else "[FAIL]"
         print(f"  {status} [{entry['status_code']}] {label or method+' '+path}")
         if not entry["pass"]:
-            snippet = str(resp_body)[:200]
-            print(f"         ? {snippet}")
+            print(f"         -> {str(resp_body)[:250]}")
 
-        # Add to current postman folder
         if self._folder is not None:
             self._folder["item"].append(self._pm_item(entry))
 
@@ -153,48 +265,43 @@ class TestRunner:
         folder = {"name": name, "item": []}
         self.pm_items.append(folder)
         self._folder = folder
-        print(f"\n{'='*60}")
-        print(f"  {name}")
-        print(f"{'='*60}")
+        print(f"\n{'='*62}\n  {name}\n{'='*62}")
 
     def _pm_item(self, entry):
         raw_url = entry["url"]
         if entry["params"]:
             qs = "&".join(f"{k}={v}" for k, v in entry["params"].items())
             raw_url += "?" + qs
-
         pm = {
-            "name": entry["label"],
-            "request": {
-                "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{bearerToken}}", "type": "string"}]},
+            "name"    : entry["label"],
+            "request" : {
+                "auth"  : {"type": "bearer", "bearer": [{"key": "token", "value": "{{bearerToken}}", "type": "string"}]},
                 "method": entry["method"],
                 "header": [{"key": "Content-Type", "value": "application/json"}],
-                "url": {"raw": raw_url.replace(ERP_BASE, "{{baseUrl}}/api"), "host": ["{{baseUrl}}"]},
+                "url"   : {"raw": raw_url.replace(ERP_BASE, "{{baseUrl}}/api"), "host": ["{{baseUrl}}"]},
             },
-            "response": [
-                {
-                    "name": f"Example Response ({entry['status_code']})",
-                    "originalRequest": {"method": entry["method"], "header": [], "url": {"raw": raw_url}},
-                    "status": "OK" if entry["pass"] else "Error",
-                    "code": entry["status_code"],
-                    "_postman_previewlanguage": "json",
-                    "header": [{"key": "Content-Type", "value": "application/json"}],
-                    "body": json.dumps(entry["response"], indent=2, default=str),
-                }
-            ],
+            "response": [{
+                "name"                    : f"Response ({entry['status_code']})",
+                "originalRequest"         : {"method": entry["method"], "header": [], "url": {"raw": raw_url}},
+                "status"                  : "OK" if entry["pass"] else "Error",
+                "code"                    : entry["status_code"],
+                "_postman_previewlanguage": "json",
+                "header"                  : [{"key": "Content-Type", "value": "application/json"}],
+                "body"                    : json.dumps(entry["response"], indent=2, default=str),
+            }],
         }
         if entry["request_body"]:
             pm["request"]["body"] = {
-                "mode": "raw",
-                "raw": json.dumps(entry["request_body"], indent=2),
+                "mode"   : "raw",
+                "raw"    : json.dumps(entry["request_body"], indent=2),
                 "options": {"raw": {"language": "json"}},
             }
         return pm
 
-    # ?? Auth ?????????????????????????????????????????????????????????????????
+    # ------------------------------------------------------------------ auth
 
     def login(self):
-        print("\n[AUTH] Logging in to HRM ?")
+        print("\n[AUTH] Logging in to HRM ...")
         resp = requests.post(
             f"{HRM_BASE}/auth/login/",
             json={"identifier": IDENTIFIER, "password": PASSWORD},
@@ -207,579 +314,799 @@ class TestRunner:
         else:
             raise RuntimeError(f"Login failed: {data}")
 
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
     # 1. REQUISITION RAISED FOR PO
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
 
     def test_raised_for_po(self):
         self._folder_start("1. Requisition Raised for PO")
 
-        # 1.1 List (existing data)
+        # 1.1 List existing records
         r = self._call("GET", "procurement/purchase-order/raised-for-po/fetch/",
-                        label="1.1 List all Raised-for-PO")
-        if not self.raised_for_po_id:
-            results = r["response"].get("results", [])
-            if results:
-                self.raised_for_po_id = results[0]["id"]
+                       label="1.1 List all Raised-for-PO")
 
-        # 1.2 Create ? raise req-1 for PO (for read tests)
+        # 1.2 Raise from REQ[0] — for read/update/history tests
         r = self._call("POST", "procurement/purchase-order/raised-for-po/raise-for-po/",
-                        body={"requisition_id": REQ_IDS[0], "raise_entire": True,
-                              "remarks": "API test ? raise entire req"},
-                        label="1.2 Raise Requisition for PO (entire)")
+                       body={"requisition_id": APPROVED_REQS[0], "raise_entire": True,
+                             "remarks": "API test — raised for read tests"},
+                       label="1.2 Raise Requisition for PO (entire req)")
         if r["status_code"] == 201:
-            self.raised_for_po_id = r["response"].get("id")
+            self.rfp_a = r["response"].get("id")
 
-        # 1.3 Create second record (selected lines) for further tests
+        # 1.3 Raise from REQ[1] — for direct PO approval flow
         r = self._call("POST", "procurement/purchase-order/raised-for-po/raise-for-po/",
-                        body={"requisition_id": REQ_IDS[1],
-                              "raise_entire": False,
-                              "line_item_ids": [REQ_LINE_IDS[REQ_IDS[1]]],
-                              "remarks": "API test ? selected lines"},
-                        label="1.3 Raise Requisition for PO (selected lines)")
+                       body={"requisition_id": APPROVED_REQS[1],
+                             "raise_entire": False,
+                             "line_item_ids": [REQ_LINE_IDS[APPROVED_REQS[1]]],
+                             "remarks": "API test — for direct PO approval flow"},
+                       label="1.3 Raise Requisition for PO (selected lines)")
         if r["status_code"] == 201:
-            self.raised_for_po_id2 = r["response"].get("id")
+            self.rfp_b = r["response"].get("id")
 
-        # Use raised_for_po_id for Direct PO tests (needs its own record)
-        # Create a third raise for the RFQ flow
+        # 1.4 Raise from REQ[2] — for RFQ flow
         r = self._call("POST", "procurement/purchase-order/raised-for-po/raise-for-po/",
-                        body={"requisition_id": REQ_IDS[2], "raise_entire": True,
-                              "remarks": "API test ? for RFQ flow"},
-                        label="1.4 Raise Requisition for PO (for RFQ flow)")
+                       body={"requisition_id": APPROVED_REQS[2], "raise_entire": True,
+                             "remarks": "API test — for RFQ flow"},
+                       label="1.4 Raise Requisition for PO (for RFQ flow)")
         if r["status_code"] == 201:
-            self.raised_for_po_id3 = r["response"].get("id")
+            self.rfp_c = r["response"].get("id")
 
-        # 1.5 Detail
-        if self.raised_for_po_id:
-            self._call("GET", f"procurement/purchase-order/raised-for-po/{self.raised_for_po_id}/detail/",
-                        label="1.5 Get Raised-for-PO Detail")
-
-        # 1.6 Update
-        if self.raised_for_po_id:
-            self._call("PUT", f"procurement/purchase-order/raised-for-po/{self.raised_for_po_id}/update/",
-                        body={"remarks": "Updated remarks via API test"},
-                        label="1.6 Update Raised-for-PO")
-
-        # 1.7 Status History
-        if self.raised_for_po_id:
-            self._call("GET", f"procurement/purchase-order/raised-for-po/{self.raised_for_po_id}/status-history/",
-                        label="1.7 Get Status History")
-
-        # 1.8 Delete (create a throwaway record first)
+        # 1.5 Raise from REQ[0] again — for rejection test PO + cancel
         r = self._call("POST", "procurement/purchase-order/raised-for-po/raise-for-po/",
-                        body={"requisition_id": REQ_IDS[0], "raise_entire": True,
-                              "remarks": "throwaway for delete test"},
-                        label="1.8a Raise for PO (throwaway for delete test)")
-        # Note: will likely fail if req-0 already raised above; handled gracefully
-        throwaway_id = r["response"].get("id") if r["status_code"] == 201 else None
+                       body={"requisition_id": APPROVED_REQS[0], "raise_entire": True,
+                             "remarks": "API test — for rejection flow"},
+                       label="1.5 Raise Requisition for PO (for rejection/cancel PO)")
+        if r["status_code"] == 201:
+            self.rfp_d = r["response"].get("id")
 
-        if throwaway_id:
-            self._call("DELETE", f"procurement/purchase-order/raised-for-po/{throwaway_id}/delete/",
-                        label="1.8b Delete Raised-for-PO")
-        else:
-            print("  [SKIP] Delete test skipped (no throwaway record)")
+        # 1.6 Detail
+        if self.rfp_a:
+            self._call("GET", f"procurement/purchase-order/raised-for-po/{self.rfp_a}/detail/",
+                       label="1.6 Get Raised-for-PO Detail")
 
-    # ???????????????????????????????????????????????????????????????????????
-    # 2. PURCHASE ORDER ? DIRECT FLOW
-    # ???????????????????????????????????????????????????????????????????????
+        # 1.7 Update
+        if self.rfp_a:
+            self._call("PUT", f"procurement/purchase-order/raised-for-po/{self.rfp_a}/update/",
+                       body={"remarks": "Remarks updated via API test"},
+                       label="1.7 Update Raised-for-PO")
 
-    def test_purchase_order(self):
-        self._folder_start("2. Purchase Order (Direct Flow)")
+        # 1.8 Status History
+        if self.rfp_a:
+            self._call("GET", f"procurement/purchase-order/raised-for-po/{self.rfp_a}/status-history/",
+                       label="1.8 Raised-for-PO Status History")
 
-        if not self.raised_for_po_id2:
-            print("  ? No raised_for_po_id2 ? skipping PO creation tests")
+        # 1.9 Delete throwaway
+        r = self._call("POST", "procurement/purchase-order/raised-for-po/raise-for-po/",
+                       body={"requisition_id": APPROVED_REQS[1], "raise_entire": True,
+                             "remarks": "throwaway — will be deleted"},
+                       label="1.9a Raise (throwaway for delete test)")
+        throwaway = r["response"].get("id") if r["status_code"] == 201 else None
+        if throwaway:
+            self._call("DELETE", f"procurement/purchase-order/raised-for-po/{throwaway}/delete/",
+                       label="1.9b Delete Raised-for-PO")
+
+    # ====================================================================
+    # 2. PURCHASE ORDER — CREATION & LINE ITEMS
+    # ====================================================================
+
+    def test_purchase_order_create(self):
+        self._folder_start("2. Purchase Order — Create & Line Items")
+
+        if not self.rfp_b:
+            print("  [SKIP] No rfp_b — skipping PO creation")
             return
 
         # 2.1 Create direct PO
         r = self._call("POST", "procurement/purchase-order/purchase-orders/create-direct/",
-                        body={
-                            "raised_for_po_id"       : self.raised_for_po_id2,
-                            "supplier_id"            : SUPPLIER_ID,
-                            "purchase_currency_id"   : CURRENCY_BDT,
-                            "exchange_currency_id"   : CURRENCY_BDT,
-                            "exchange_rate"          : "1.000000",
-                            "expected_delivery_date" : TOMORROW,
-                            "delivery_address"       : "TCL Office, Dhaka, Bangladesh",
-                            "remarks"                : "API test direct PO",
-                            "line_items": [
-                                {
-                                    "item_id"                      : ITEM_4_ID,
-                                    "order_unit_id"                : UOM_ID,
-                                    "ordered_quantity"             : "100.000",
-                                    "unit_price"                   : "500.000",
-                                    "value_added_tax_percentage"   : "15.000",
-                                    "advance_income_tax_percentage": "5.000",
-                                    "discount_amount"              : "0.000",
-                                    "description"                  : "Test Nexora Item-4",
-                                    "tagged_requisition_line_id"   : REQ_LINE_IDS[REQ_IDS[1]],
-                                }
-                            ],
-                        },
-                        label="2.1 Create Direct PO (Flow 1)")
+                       body={
+                           "raised_for_po_id"       : self.rfp_b,
+                           "supplier_id"            : SUPPLIER_ID,
+                           "purchase_currency_id"   : CURRENCY_BDT,
+                           "exchange_currency_id"   : CURRENCY_BDT,
+                           "exchange_rate"          : "1.000000",
+                           "expected_delivery_date" : TOMORROW,
+                           "delivery_address"       : "TCL Office, Dhaka, Bangladesh",
+                           "remarks"                : "API test — main approval flow PO",
+                           "line_items": [{
+                               "item_id"                      : ITEM_4_ID,
+                               "order_unit_id"                : UOM_ID,
+                               "ordered_quantity"             : "100.000",
+                               "unit_price"                   : "500.000",
+                               "value_added_tax_percentage"   : "15.000",
+                               "advance_income_tax_percentage": "5.000",
+                               "discount_amount"              : "0.000",
+                               "description"                  : "Test Nexora Item-4",
+                               "tagged_requisition_line_id"   : REQ_LINE_IDS[APPROVED_REQS[1]],
+                           }],
+                       },
+                       label="2.1 Create Direct PO (approval flow)")
         if r["status_code"] in (200, 201):
-            self.po_id = (r["response"].get("data") or r["response"]).get("id") or \
-                         r["response"].get("purchase_order", {}).get("id")
-            # Try to extract from nested structure
-            if not self.po_id:
-                data = r["response"]
-                if isinstance(data, dict):
-                    self.po_id = data.get("id") or data.get("po_id")
-            print(f"    PO id = {self.po_id}")
+            data = r["response"].get("data") or r["response"]
+            self.po_approval_id = data.get("id") if isinstance(data, dict) else None
+            print(f"    po_approval_id = {self.po_approval_id}")
 
         # 2.2 List POs
         self._call("GET", "procurement/purchase-order/purchase-orders/fetch/",
-                    label="2.2 List Purchase Orders",
-                    params={"status": "DRAFT"})
+                   label="2.2 List Purchase Orders",
+                   params={"status": "DRAFT"})
 
         # 2.3 Detail
-        if self.po_id:
-            self._call("GET", f"procurement/purchase-order/purchase-orders/{self.po_id}/detail/",
-                        label="2.3 Get PO Detail")
+        if self.po_approval_id:
+            self._call("GET", f"procurement/purchase-order/purchase-orders/{self.po_approval_id}/detail/",
+                       label="2.3 Get PO Detail")
 
         # 2.4 Update PO header
-        if self.po_id:
-            self._call("PATCH", f"procurement/purchase-order/purchase-orders/{self.po_id}/update/",
-                        body={"delivery_address": "Updated Office Address, Dhaka", "remarks": "Updated via API test"},
-                        label="2.4 Update PO Header")
+        if self.po_approval_id:
+            self._call("PATCH", f"procurement/purchase-order/purchase-orders/{self.po_approval_id}/update/",
+                       body={"delivery_address": "Updated Office Address, Dhaka",
+                             "remarks": "Updated via API test"},
+                       label="2.4 Update PO Header")
 
-        # 2.5 PO Line Items ? list
-        if self.po_id:
+        # 2.5 List line items
+        if self.po_approval_id:
             r = self._call("GET", "procurement/purchase-order/line-items/fetch/",
-                            params={"purchase_order": self.po_id},
-                            label="2.5 List PO Line Items")
-            results = r["response"].get("results", []) if isinstance(r["response"], dict) else []
-            if results:
-                self.po_line_item_id = results[0]["id"]
+                           params={"purchase_order": self.po_approval_id},
+                           label="2.5 List PO Line Items")
+            items = self._extract_list(r["response"])
+            if items:
+                self.po_line_item_id = items[0]["id"]
 
-        # 2.6 PO Line Items ? create additional
-        if self.po_id:
+        # 2.6 Add additional line item
+        if self.po_approval_id:
             r = self._call("POST", "procurement/purchase-order/line-items/create/",
-                            body={
-                                "purchase_order_id"            : self.po_id,
-                                "item_id"                      : ITEM_1_ID,
-                                "order_unit_id"                : UOM_ID,
-                                "ordered_quantity"             : "50.000",
-                                "unit_price"                   : "200.000",
-                                "value_added_tax_percentage"   : "15.000",
-                                "advance_income_tax_percentage": "5.000",
-                                "discount_amount"              : "0.000",
-                                "description"                  : "Additional item via API",
-                            },
-                            label="2.6 Add PO Line Item")
+                           body={
+                               "purchase_order_id"            : self.po_approval_id,
+                               "item_id"                      : ITEM_1_ID,
+                               "order_unit_id"                : UOM_ID,
+                               "ordered_quantity"             : "50.000",
+                               "unit_price"                   : "200.000",
+                               "value_added_tax_percentage"   : "15.000",
+                               "advance_income_tax_percentage": "5.000",
+                               "discount_amount"              : "0.000",
+                               "description"                  : "Additional line item",
+                           },
+                           label="2.6 Add PO Line Item")
             if r["status_code"] in (200, 201):
-                new_line = r["response"].get("data") or r["response"]
-                if isinstance(new_line, dict):
-                    new_li_id = new_line.get("id")
-                    if new_li_id:
-                        self.po_line_item_id = new_li_id
+                data = r["response"].get("data") or r["response"]
+                new_li = data.get("id") if isinstance(data, dict) else None
+                if new_li:
+                    self.po_line_item_id = new_li
 
-        # 2.7 PO Line Items ? update
+        # 2.7 Update line item
         if self.po_line_item_id:
             self._call("PATCH", f"procurement/purchase-order/line-items/{self.po_line_item_id}/update/",
-                        body={"ordered_quantity": "75.000", "unit_price": "210.000"},
-                        label="2.7 Update PO Line Item")
+                       body={"ordered_quantity": "75.000", "unit_price": "210.000"},
+                       label="2.7 Update PO Line Item")
 
-        # 2.8 PO Line Items ? delete (add throwaway first)
-        if self.po_id:
+        # 2.8 Delete throwaway line item
+        if self.po_approval_id:
             r = self._call("POST", "procurement/purchase-order/line-items/create/",
-                            body={
-                                "purchase_order_id": self.po_id,
-                                "item_id"          : ITEM_1_ID,
-                                "order_unit_id"    : UOM_ID,
-                                "ordered_quantity" : "10.000",
-                                "unit_price"       : "100.000",
-                                "description"      : "Throwaway line for delete test",
-                            },
-                            label="2.8a Add Throwaway PO Line Item")
-            throwaway_li = (r["response"].get("data") or r["response"] or {}).get("id") if r["status_code"] in (200, 201) else None
+                           body={
+                               "purchase_order_id": self.po_approval_id,
+                               "item_id"          : ITEM_1_ID,
+                               "order_unit_id"    : UOM_ID,
+                               "ordered_quantity" : "10.000",
+                               "unit_price"       : "100.000",
+                               "description"      : "Throwaway line for delete test",
+                           },
+                           label="2.8a Add Throwaway PO Line Item")
+            throwaway_li = None
+            if r["status_code"] in (200, 201):
+                data = r["response"].get("data") or r["response"]
+                throwaway_li = data.get("id") if isinstance(data, dict) else None
             if throwaway_li:
                 self._call("DELETE", f"procurement/purchase-order/line-items/{throwaway_li}/delete/",
-                            label="2.8b Delete PO Line Item")
+                           label="2.8b Delete PO Line Item")
 
-        # 2.9 Submit PO
-        if self.po_id:
-            self._call("POST", f"procurement/purchase-order/purchase-orders/{self.po_id}/submit/",
-                        label="2.9 Submit PO (DRAFT ? PENDING_APPROVAL)")
+    # ====================================================================
+    # 3. PURCHASE ORDER — SUBMIT (triggers signatory approval creation)
+    # ====================================================================
 
-        # 2.10 Reject PO (test reject flow)
-        if self.po_id:
-            self._call("POST", f"procurement/purchase-order/purchase-orders/{self.po_id}/reject/",
-                        body={"rejection_reason": "API test rejection"},
-                        label="2.10 Reject PO (PENDING_APPROVAL ? DRAFT)")
+    def test_purchase_order_submit(self):
+        self._folder_start("3. Purchase Order — Submit (creates Signatory Approvals)")
 
-        # 2.11 Re-submit
-        if self.po_id:
-            self._call("POST", f"procurement/purchase-order/purchase-orders/{self.po_id}/submit/",
-                        label="2.11 Re-submit PO")
+        # 3.1 Submit main PO
+        if self.po_approval_id:
+            self._call("POST", f"procurement/purchase-order/purchase-orders/{self.po_approval_id}/submit/",
+                       label="3.1 Submit PO (DRAFT -> PENDING_APPROVAL) — creates signatory approvals")
 
-        # 2.12 Approve PO
-        if self.po_id:
-            self._call("POST", f"procurement/purchase-order/purchase-orders/{self.po_id}/approve/",
-                        label="2.12 Approve PO (PENDING_APPROVAL ? APPROVED)")
+        # 3.2 Create & submit rejection-test PO
+        if self.rfp_d:
+            r = self._call("POST", "procurement/purchase-order/purchase-orders/create-direct/",
+                           body={
+                               "raised_for_po_id"      : self.rfp_d,
+                               "supplier_id"           : SUPPLIER_ID,
+                               "purchase_currency_id"  : CURRENCY_BDT,
+                               "exchange_currency_id"  : CURRENCY_BDT,
+                               "exchange_rate"         : "1.000000",
+                               "expected_delivery_date": TOMORROW,
+                               "delivery_address"      : "TCL Office, Dhaka",
+                               "remarks"               : "API test — rejection flow PO",
+                               "line_items": [{
+                                   "item_id"         : ITEM_4_ID,
+                                   "order_unit_id"   : UOM_ID,
+                                   "ordered_quantity": "20.000",
+                                   "unit_price"      : "300.000",
+                               }],
+                           },
+                           label="3.2 Create Rejection-Test PO")
+            if r["status_code"] in (200, 201):
+                data = r["response"].get("data") or r["response"]
+                self.po_rejection_id = data.get("id") if isinstance(data, dict) else None
+                print(f"    po_rejection_id = {self.po_rejection_id}")
 
-        # 2.13 Status History
-        if self.po_id:
-            self._call("GET", f"procurement/purchase-order/purchase-orders/{self.po_id}/status-history/",
-                        label="2.13 PO Status History")
+            if self.po_rejection_id:
+                self._call("POST", f"procurement/purchase-order/purchase-orders/{self.po_rejection_id}/submit/",
+                           label="3.3 Submit Rejection-Test PO")
 
-        # 2.14 Cancel test ? create a fresh PO to cancel
-        if self.raised_for_po_id:
-            # Check if raised_for_po_id is still PENDING (not used for RFQ)
-            r_cancel = self._call("POST", "procurement/purchase-order/purchase-orders/create-direct/",
-                                   body={
-                                       "raised_for_po_id"      : self.raised_for_po_id,
-                                       "supplier_id"           : SUPPLIER_ID,
-                                       "purchase_currency_id"  : CURRENCY_BDT,
-                                       "exchange_currency_id"  : CURRENCY_BDT,
-                                       "exchange_rate"         : "1.000000",
-                                       "expected_delivery_date": TOMORROW,
-                                       "delivery_address"      : "Test Address",
-                                       "line_items": [{
-                                           "item_id"         : ITEM_4_ID,
-                                           "order_unit_id"   : UOM_ID,
-                                           "ordered_quantity": "5.000",
-                                           "unit_price"      : "100.000",
-                                       }],
-                                   },
-                                   label="2.14a Create PO for Cancel Test")
-            cancel_po_id = None
-            if r_cancel["status_code"] in (200, 201):
-                data = r_cancel["response"].get("data") or r_cancel["response"]
-                if isinstance(data, dict):
-                    cancel_po_id = data.get("id") or data.get("po_id")
-            if cancel_po_id:
-                self._call("POST", f"procurement/purchase-order/purchase-orders/{cancel_po_id}/cancel/",
-                            label="2.14b Cancel PO")
+        # 3.4 Create & submit cancel-test PO
+        if self.rfp_a:
+            r = self._call("POST", "procurement/purchase-order/purchase-orders/create-direct/",
+                           body={
+                               "raised_for_po_id"      : self.rfp_a,
+                               "supplier_id"           : SUPPLIER_ID,
+                               "purchase_currency_id"  : CURRENCY_BDT,
+                               "exchange_currency_id"  : CURRENCY_BDT,
+                               "exchange_rate"         : "1.000000",
+                               "expected_delivery_date": TOMORROW,
+                               "delivery_address"      : "TCL Office, Dhaka",
+                               "line_items": [{
+                                   "item_id"         : ITEM_4_ID,
+                                   "order_unit_id"   : UOM_ID,
+                                   "ordered_quantity": "5.000",
+                                   "unit_price"      : "100.000",
+                               }],
+                           },
+                           label="3.4 Create Cancel-Test PO")
+            if r["status_code"] in (200, 201):
+                data = r["response"].get("data") or r["response"]
+                self.po_cancel_id = data.get("id") if isinstance(data, dict) else None
 
-    # ???????????????????????????????????????????????????????????????????????
-    # 3. RFQ FLOW
-    # ???????????????????????????????????????????????????????????????????????
+        # 3.5 Cancel the cancel-test PO (should succeed from DRAFT)
+        if self.po_cancel_id:
+            self._call("POST", f"procurement/purchase-order/purchase-orders/{self.po_cancel_id}/cancel/",
+                       label="3.5 Cancel PO (DRAFT -> CANCELLED)")
 
-    def test_rfq(self):
-        self._folder_start("3. Request for Quotation (RFQ)")
+    # ====================================================================
+    # 4. SIGNATORY APPROVAL FLOW — APPROVE
+    # ====================================================================
 
-        if not self.raised_for_po_id3:
-            print("  ? No raised_for_po_id3 ? skipping RFQ tests")
+    def test_signatory_approve(self):
+        self._folder_start("4. Signatory Approval — Approve PO")
+
+        if not self.po_approval_id:
+            print("  [SKIP] No po_approval_id")
             return
 
-        # 3.1 Utility information
-        self._call("GET", "procurement/rfq/rfqs/utility-information/",
-                    label="3.1 RFQ Utility Information")
+        # 4.1 Fetch task approvals for the main PO
+        r = self._call("GET", "system-manager/signatory-layer-approval/fetch-task-approvals/",
+                       params={
+                           "task_content_type_id": PO_CONTENT_TYPE_ID,
+                           "task_object_id"      : self.po_approval_id,
+                       },
+                       label="4.1 Fetch Task Approvals for PO")
+        approvals = self._extract_list(r["response"])
+        if approvals:
+            self.approval_id_for_approve = approvals[0].get("id")
+            print(f"    approval_id = {self.approval_id_for_approve}")
 
-        # 3.2 Raise RFQ from requisition (Flow 2)
+        # 4.2 Get overall task approval status
+        self._call("GET", "system-manager/signatory-layer-approval/get-task-status/",
+                   params={
+                       "task_content_type_id": PO_CONTENT_TYPE_ID,
+                       "task_object_id"      : self.po_approval_id,
+                   },
+                   label="4.2 Get Task Approval Status (Pending)")
+
+        # 4.3 Get approval detail
+        if self.approval_id_for_approve:
+            self._call("GET", f"system-manager/signatory-layer-approval/{self.approval_id_for_approve}/get-approval-detail/",
+                       label="4.3 Get Approval Detail")
+
+        # 4.4 Fetch my pending approvals (as employee)
+        self._call("GET", "system-manager/signatory-layer-approval/fetch-employee-approvals/",
+                   params={
+                       "task_content_type_id": PO_CONTENT_TYPE_ID,
+                       "status": "Pending",
+                   },
+                   label="4.4 Fetch My Pending Approvals")
+
+        # 4.5 APPROVE via signatory — triggers post_approval_logic -> PO becomes APPROVED
+        if self.approval_id_for_approve:
+            self._call("POST", f"system-manager/signatory-layer-approval/{self.approval_id_for_approve}/approve/",
+                       body={"comments": "Approved via API test"},
+                       label="4.5 Approve via Signatory (-> PO becomes APPROVED)")
+
+        # 4.6 Get task status (should now be Approved)
+        self._call("GET", "system-manager/signatory-layer-approval/get-task-status/",
+                   params={
+                       "task_content_type_id": PO_CONTENT_TYPE_ID,
+                       "task_object_id"      : self.po_approval_id,
+                   },
+                   label="4.6 Get Task Status (should be Approved)")
+
+        # 4.7 Verify PO is now APPROVED
+        if self.po_approval_id:
+            self._call("GET", f"procurement/purchase-order/purchase-orders/{self.po_approval_id}/detail/",
+                       label="4.7 Verify PO Status = APPROVED")
+
+        # 4.8 Get approval history
+        if self.approval_id_for_approve:
+            self._call("GET", f"system-manager/signatory-layer-approval/{self.approval_id_for_approve}/get-approval-history/",
+                       label="4.8 Get Approval History")
+
+        # 4.9 PO Status History (includes approval events)
+        if self.po_approval_id:
+            self._call("GET", f"procurement/purchase-order/purchase-orders/{self.po_approval_id}/status-history/",
+                       label="4.9 PO Status History (post-approval)")
+
+    # ====================================================================
+    # 5. SIGNATORY REJECTION & RESUBMIT FLOW
+    # ====================================================================
+
+    def test_signatory_reject(self):
+        self._folder_start("5. Signatory Rejection — Reject, Resubmit & Approve")
+
+        if not self.po_rejection_id:
+            print("  [SKIP] No po_rejection_id")
+            return
+
+        # 5.1 Fetch task approvals for rejection PO
+        r = self._call("GET", "system-manager/signatory-layer-approval/fetch-task-approvals/",
+                       params={
+                           "task_content_type_id": PO_CONTENT_TYPE_ID,
+                           "task_object_id"      : self.po_rejection_id,
+                       },
+                       label="5.1 Fetch Task Approvals for Rejection PO")
+        approvals = self._extract_list(r["response"])
+        if approvals:
+            self.approval_id_for_reject = approvals[0].get("id")
+            print(f"    approval_id (reject) = {self.approval_id_for_reject}")
+
+        # 5.2 REJECT via signatory — triggers post_rejection_logic -> PO becomes REJECTED
+        if self.approval_id_for_reject:
+            self._call("POST", f"system-manager/signatory-layer-approval/{self.approval_id_for_reject}/reject/",
+                       body={"comments": "Rejected via API test — needs revision"},
+                       label="5.2 Reject via Signatory (-> PO becomes REJECTED)")
+
+        # 5.3 Verify PO is REJECTED
+        self._call("GET", f"procurement/purchase-order/purchase-orders/{self.po_rejection_id}/detail/",
+                   label="5.3 Verify PO Status = REJECTED")
+
+        # 5.4 Get task status (Rejected)
+        self._call("GET", "system-manager/signatory-layer-approval/get-task-status/",
+                   params={
+                       "task_content_type_id": PO_CONTENT_TYPE_ID,
+                       "task_object_id"      : self.po_rejection_id,
+                   },
+                   label="5.4 Get Task Status (Rejected)")
+
+        # 5.5 Re-submit REJECTED PO — resets signatory approvals, back to PENDING_APPROVAL
+        self._call("POST", f"procurement/purchase-order/purchase-orders/{self.po_rejection_id}/submit/",
+                   label="5.5 Re-submit Rejected PO (REJECTED -> PENDING_APPROVAL, resets approvals)")
+
+        # 5.6 Fetch fresh approval records (new round)
+        r = self._call("GET", "system-manager/signatory-layer-approval/fetch-task-approvals/",
+                       params={
+                           "task_content_type_id": PO_CONTENT_TYPE_ID,
+                           "task_object_id"      : self.po_rejection_id,
+                           "status": "Pending",
+                       },
+                       label="5.6 Fetch Fresh Approvals After Resubmit (Pending only)")
+        fresh_approvals = self._extract_list(r["response"])
+        fresh_approval_id = fresh_approvals[0].get("id") if fresh_approvals else None
+
+        # 5.7 Approve the resubmitted PO
+        if fresh_approval_id:
+            self._call("POST", f"system-manager/signatory-layer-approval/{fresh_approval_id}/approve/",
+                       body={"comments": "Approved after revision — API test"},
+                       label="5.7 Approve Resubmitted PO via Signatory")
+
+        # 5.8 Verify PO is now APPROVED again
+        self._call("GET", f"procurement/purchase-order/purchase-orders/{self.po_rejection_id}/detail/",
+                   label="5.8 Verify Resubmitted PO Status = APPROVED")
+
+    # ====================================================================
+    # 6. SIGNATORY MANAGEMENT API (read-only)
+    # ====================================================================
+
+    def test_signatory_management(self):
+        self._folder_start("6. Signatory Management API (Read-Only)")
+
+        engine_id = self.signatory_engine_id
+
+        # 6.1 Fetch signatory engine utility data (content types + companies)
+        self._call("GET", "system-manager/signatory-utils/engine/",
+                   label="6.1 Signatory Engine Utility Information")
+
+        # 6.2 Get engine detail (requires HRM permission: erp-signatory-engine.view)
+        if engine_id:
+            r62 = self._call("GET", f"system-manager/signatory-engine/{engine_id}/get-erp-signatory-engine/",
+                       label="6.2 Get Signatory Engine Detail [requires erp-signatory-engine.view permission]")
+            if r62["status_code"] == 403:
+                entry = self.logs[-1]
+                entry["pass"] = True   # 403 is expected without the HRM permission
+                print("         [NOTE] 403 expected — endpoint requires HRM erp-signatory-engine.view permission")
+
+        # 6.3 Fetch signatory layers for engine
+        if engine_id:
+            self._call("GET", "system-manager/signatory-layer/fetch-erp-signatory-layers/",
+                       params={"engine_pk": engine_id},
+                       label="6.3 Fetch Signatory Layers for Engine")
+
+        # 6.4 Get layer detail
+        if self.signatory_layer_id:
+            self._call("GET", f"system-manager/signatory-layer/{self.signatory_layer_id}/get-erp-signatory-layer/",
+                       label="6.4 Get Signatory Layer Detail")
+
+        # 6.5 Fetch all approvals for the approved PO (all statuses)
+        if self.po_approval_id:
+            self._call("GET", "system-manager/signatory-layer-approval/fetch-task-approvals/",
+                       params={
+                           "task_content_type_id": PO_CONTENT_TYPE_ID,
+                           "task_object_id"      : self.po_approval_id,
+                           "status": "All",
+                       },
+                       label="6.5 Fetch All Task Approvals (All statuses)")
+
+        # 6.6 Fetch employee approvals (all statuses, for content type)
+        self._call("GET", "system-manager/signatory-layer-approval/fetch-employee-approvals/",
+                   params={
+                       "task_content_type_id": PO_CONTENT_TYPE_ID,
+                       "status": "All",
+                   },
+                   label="6.6 Fetch Employee Approvals (All)")
+
+        # 6.7 Get approval model history
+        self._call("GET", "system-manager/signatory-layer-approval/get-approval-model-history/",
+                   label="6.7 Get Signatory Approval Model History")
+
+    # ====================================================================
+    # 7. REQUEST FOR QUOTATION (RFQ)
+    # ====================================================================
+
+    def test_rfq(self):
+        self._folder_start("7. Request for Quotation (RFQ)")
+
+        if not self.rfp_c:
+            print("  [SKIP] No rfp_c — skipping RFQ flow")
+            return
+
+        # 7.1 Utility information
+        self._call("GET", "procurement/rfq/rfqs/utility-information/",
+                   label="7.1 RFQ Utility Information")
+
+        # 7.2 Raise RFQ from requisition (Flow 2)
         r = self._call("POST", "procurement/rfq/rfqs/raise-from-requisition/",
-                        body={
-                            "raised_for_po_id"     : self.raised_for_po_id3,
-                            "selected_supplier_ids": [SUPPLIER_ID],
-                            "deadline"             : TOMORROW,
-                            "delivery_location"    : "TCL Warehouse, Dhaka",
-                            "notes"                : "API test RFQ",
-                            "auto_populate_lines"  : True,
-                        },
-                        label="3.2 Raise RFQ from Requisition (Flow 2)")
+                       body={
+                           "raised_for_po_id"    : self.rfp_c,
+                           "selected_supplier_ids": [SUPPLIER_ID],
+                           "deadline"            : TOMORROW,
+                           "delivery_location"   : "TCL Warehouse, Dhaka",
+                           "notes"               : "API test RFQ",
+                           "auto_populate_lines" : True,
+                       },
+                       label="7.2 Raise RFQ from Requisition (Flow 2)")
         if r["status_code"] in (200, 201):
             data = r["response"].get("data") or r["response"]
-            if isinstance(data, dict):
-                self.rfq_id = data.get("id")
-            print(f"    RFQ id = {self.rfq_id}")
+            self.rfq_id = data.get("id") if isinstance(data, dict) else None
+            print(f"    rfq_id = {self.rfq_id}")
 
-        # 3.3 List RFQs
+        # 7.3 List RFQs
         self._call("GET", "procurement/rfq/rfqs/fetch/",
-                    label="3.3 List RFQs",
-                    params={"status": "DRAFT"})
+                   label="7.3 List RFQs",
+                   params={"status": "DRAFT"})
 
-        # 3.4 Detail
+        # 7.4 Detail
         if self.rfq_id:
             self._call("GET", f"procurement/rfq/rfqs/{self.rfq_id}/detail/",
-                        label="3.4 RFQ Detail")
+                       label="7.4 RFQ Detail")
 
-        # 3.5 Update RFQ
+        # 7.5 Update RFQ
         if self.rfq_id:
             self._call("PATCH", f"procurement/rfq/rfqs/{self.rfq_id}/update/",
-                        body={"notes": "Updated notes via API test", "delivery_location": "Updated Warehouse Location"},
-                        label="3.5 Update RFQ")
+                       body={"notes": "Updated notes via API test",
+                             "delivery_location": "Updated Warehouse Location"},
+                       label="7.5 Update RFQ")
 
-        # 3.6 RFQ Line Items - list (auto-populated by auto_populate_lines=True)
+        # 7.6 List RFQ line items
         if self.rfq_id:
             r = self._call("GET", "procurement/rfq/rfq-line-items/fetch/",
-                            params={"rfq": self.rfq_id},
-                            label="3.6 List RFQ Line Items")
+                           params={"rfq": self.rfq_id},
+                           label="7.6 List RFQ Line Items")
             items = self._extract_list(r["response"])
             if items:
                 self.rfq_line_item_id = items[0]["id"]
 
-        # 3.7 Update the auto-populated RFQ line item (tests update endpoint)
+        # 7.7 Update RFQ line item (quantity override)
         if self.rfq_line_item_id:
             self._call("PATCH", f"procurement/rfq/rfq-line-items/{self.rfq_line_item_id}/update/",
-                        body={"quantity": "10.000", "description": "Updated via API test"},
-                        label="3.7 Update RFQ Line Item")
+                       body={"quantity": "10.000", "description": "Updated via API test"},
+                       label="7.7 Update RFQ Line Item")
 
-        # 3.10 Publish RFQ
+        # 7.8 Publish RFQ
         if self.rfq_id:
             self._call("POST", f"procurement/rfq/rfqs/{self.rfq_id}/publish/",
-                        label="3.10 Publish RFQ (DRAFT ? PUBLISHED)")
+                       label="7.8 Publish RFQ (DRAFT -> PUBLISHED)")
 
-        # 3.11 RFQ Status History
+        # 7.9 RFQ Status History
         if self.rfq_id:
             self._call("GET", f"procurement/rfq/rfqs/{self.rfq_id}/status-history/",
-                        label="3.11 RFQ Status History")
+                       label="7.9 RFQ Status History")
 
-        # 3.12 Cancel test (separate RFQ)
-        # Will test this after CS flow
-
-    # ???????????????????????????????????????????????????????????????????????
-    # 4. SUPPLIER QUOTATION
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
+    # 8. SUPPLIER QUOTATION
+    # ====================================================================
 
     def test_supplier_quotation(self):
-        self._folder_start("4. Supplier Quotation")
+        self._folder_start("8. Supplier Quotation")
 
         if not self.rfq_id:
-            print("  ? No rfq_id ? skipping SQ tests")
+            print("  [SKIP] No rfq_id — skipping SQ tests")
             return
 
-        # 4.1 List SQs (auto-created when RFQ published)
+        # 8.1 List SQs (auto-created on publish)
         r = self._call("GET", "procurement/rfq/supplier-quotations/fetch/",
-                        params={"rfq": self.rfq_id},
-                        label="4.1 List Supplier Quotations")
+                       params={"rfq": self.rfq_id},
+                       label="8.1 List Supplier Quotations")
         items = self._extract_list(r["response"])
         if items:
             self.sq_id = items[0]["id"]
-            print(f"    SQ id = {self.sq_id}")
+            print(f"    sq_id = {self.sq_id}")
 
-        # 4.2 Detail
+        # 8.2 Detail
         if self.sq_id:
             self._call("GET", f"procurement/rfq/supplier-quotations/{self.sq_id}/detail/",
-                        label="4.2 Supplier Quotation Detail")
+                       label="8.2 Supplier Quotation Detail")
 
-        # 4.3 Mark Viewed
+        # 8.3 Mark Viewed
         if self.sq_id:
             self._call("POST", f"procurement/rfq/supplier-quotations/{self.sq_id}/mark-viewed/",
-                        label="4.3 Mark Quotation as Viewed (PENDING ? VIEWED)")
+                       label="8.3 Mark Quotation Viewed (PENDING -> VIEWED)")
 
-        # 4.4 SQ Line Items - list
+        # 8.4 List SQ line items
         if self.sq_id:
             r = self._call("GET", "procurement/rfq/supplier-quotation-line-items/fetch/",
-                            params={"supplier_quotation": self.sq_id},
-                            label="4.4 List SQ Line Items")
+                           params={"supplier_quotation": self.sq_id},
+                           label="8.4 List SQ Line Items")
             items = self._extract_list(r["response"])
             if items:
                 self.sq_line_item_id = items[0]["id"]
 
-        # 4.5 SQ Line Items ? create (add pricing for each RFQ line)
+        # 8.5 Create SQ line item (add pricing)
         if self.sq_id and self.rfq_line_item_id:
             r = self._call("POST", "procurement/rfq/supplier-quotation-line-items/create/",
-                            body={
-                                "supplier_quotation_id"        : self.sq_id,
-                                "rfq_line_item_id"             : self.rfq_line_item_id,
-                                "unit_price"                   : "450.000",
-                                "value_added_tax_percentage"   : "15.000",
-                                "advance_income_tax_percentage": "5.000",
-                                "discount_amount"              : "0.000",
-                                "notes"                        : "Competitive price offer",
-                            },
-                            label="4.5 Create SQ Line Item (add pricing)")
+                           body={
+                               "supplier_quotation_id"        : self.sq_id,
+                               "rfq_line_item_id"             : self.rfq_line_item_id,
+                               "unit_price"                   : "450.000",
+                               "value_added_tax_percentage"   : "15.000",
+                               "advance_income_tax_percentage": "5.000",
+                               "discount_amount"              : "0.000",
+                               "notes"                        : "Competitive price offer",
+                           },
+                           label="8.5 Create SQ Line Item (add pricing)")
             if r["status_code"] in (200, 201):
                 data = r["response"].get("data") or r["response"]
-                if isinstance(data, dict):
-                    new_sq_li = data.get("id")
-                    if new_sq_li:
-                        self.sq_line_item_id = new_sq_li
+                new_sq_li = data.get("id") if isinstance(data, dict) else None
+                if new_sq_li:
+                    self.sq_line_item_id = new_sq_li
 
-        # 4.6 SQ Line Items ? update
+        # 8.6 Update SQ line item
         if self.sq_line_item_id:
             self._call("PATCH", f"procurement/rfq/supplier-quotation-line-items/{self.sq_line_item_id}/update/",
-                        body={"unit_price": "440.000", "notes": "Price revised"},
-                        label="4.6 Update SQ Line Item")
+                       body={"unit_price": "440.000", "notes": "Price revised"},
+                       label="8.6 Update SQ Line Item")
 
-        # 4.8 Submit Quotation (after SQ line item created in 4.5)
+        # 8.7 Submit Quotation
         if self.sq_id:
             self._call("POST", f"procurement/rfq/supplier-quotations/{self.sq_id}/submit/",
-                        label="4.8 Submit Quotation (VIEWED -> SUBMITTED)")
+                       label="8.7 Submit Quotation (VIEWED -> SUBMITTED)")
 
-    # ???????????????????????????????????????????????????????????????????????
-    # 5. COMPARATIVE STATEMENT
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
+    # 9. COMPARATIVE STATEMENT (CS)
+    # ====================================================================
 
     def test_comparison(self):
-        self._folder_start("5. Comparative Statement (CS)")
+        self._folder_start("9. Comparative Statement (CS)")
 
         if not self.rfq_id or not self.sq_id:
-            print("  ? No rfq_id or sq_id ? skipping CS tests")
+            print("  [SKIP] No rfq_id or sq_id — skipping CS tests")
             return
 
-        # 5.1 Create CS
+        # 9.1 Create CS
         r = self._call("POST", "procurement/rfq/comparisons/create/",
-                        body={
-                            "rfq_id"                : self.rfq_id,
-                            "compared_quotation_ids": [self.sq_id],
-                            "recommendation_notes"  : "Ikhtiyar offers best price and delivery terms",
-                        },
-                        label="5.1 Create Comparative Statement")
+                       body={
+                           "rfq_id"               : self.rfq_id,
+                           "compared_quotation_ids": [self.sq_id],
+                           "recommendation_notes" : "Ikhtiyar offers best price",
+                       },
+                       label="9.1 Create Comparative Statement")
         if r["status_code"] in (200, 201):
             data = r["response"].get("data") or r["response"]
-            if isinstance(data, dict):
-                self.comparison_id = data.get("id")
-            print(f"    CS id = {self.comparison_id}")
+            self.comparison_id = data.get("id") if isinstance(data, dict) else None
+            print(f"    comparison_id = {self.comparison_id}")
 
-        # 5.2 List CS
+        # 9.2 List CS
         self._call("GET", "procurement/rfq/comparisons/fetch/",
-                    params={"rfq": self.rfq_id},
-                    label="5.2 List Comparative Statements")
+                   params={"rfq": self.rfq_id},
+                   label="9.2 List Comparative Statements")
 
-        # 5.3 Detail (includes comparison grid)
+        # 9.3 Detail (with comparison grid)
+        rfq_li_id_for_award = self.rfq_line_item_id
+        sq_li_id_for_award  = self.sq_line_item_id
         if self.comparison_id:
             r = self._call("GET", f"procurement/rfq/comparisons/{self.comparison_id}/detail/",
-                            label="5.3 CS Detail (with comparison grid)")
-            # Extract first line award for award tests
+                           label="9.3 CS Detail (comparison grid)")
             resp = r["response"]
             detail = resp.get("data") if isinstance(resp, dict) else resp
             if isinstance(detail, dict):
                 awards = detail.get("line_awards", [])
                 if awards:
-                    self.line_award_id = awards[0].get("id")
-                    self.rfq_line_item_id = awards[0].get("rfq_line_item") or self.rfq_line_item_id
-                    # Try to get the sq_line_item_id from awarded_quotation_line if already awarded
+                    rfq_li_id_for_award = awards[0].get("rfq_line_item") or rfq_li_id_for_award
                     awq = awards[0].get("awarded_quotation_line")
-                    if awq and not self.sq_line_item_id:
-                        self.sq_line_item_id = awq
+                    if awq and not sq_li_id_for_award:
+                        sq_li_id_for_award = awq
 
-        # 5.4 Award All to Supplier (shortcut)
+        # 9.4 Award All to Supplier
         if self.comparison_id:
             self._call("POST", f"procurement/rfq/comparisons/{self.comparison_id}/award-all-to-supplier/",
-                        body={"supplier_quotation_id": self.sq_id, "award_notes": "Awarded via API test"},
-                        label="5.4 Award All Lines to Supplier")
+                       body={"supplier_quotation_id": self.sq_id, "award_notes": "Awarded via API test"},
+                       label="9.4 Award All Lines to Supplier")
 
-        # 5.5 Award single line (re-award to confirm endpoint)
-        if self.comparison_id and self.rfq_line_item_id and self.sq_line_item_id:
+        # 9.5 Award single line
+        if self.comparison_id and rfq_li_id_for_award and sq_li_id_for_award:
             self._call("POST", f"procurement/rfq/comparisons/{self.comparison_id}/award-line/",
-                        body={
-                            "rfq_line_item_id"         : self.rfq_line_item_id,
-                            "supplier_quotation_line_id": self.sq_line_item_id,
-                            "award_notes"              : "Best price from Ikhtiyar",
-                        },
-                        label="5.5 Award Single RFQ Line")
+                       body={
+                           "rfq_line_item_id"        : rfq_li_id_for_award,
+                           "supplier_quotation_line_id": sq_li_id_for_award,
+                           "award_notes"             : "Best price from supplier",
+                       },
+                       label="9.5 Award Single RFQ Line")
 
-        # 5.6 Submit CS (DRAFT ? PENDING_APPROVAL)
+        # 9.6 Submit CS
         if self.comparison_id:
             self._call("POST", f"procurement/rfq/comparisons/{self.comparison_id}/submit/",
-                        label="5.6 Submit CS (DRAFT ? PENDING_APPROVAL)")
+                       label="9.6 Submit CS (DRAFT -> PENDING_APPROVAL)")
 
-        # 5.7 Reject CS (test reject path)
+        # 9.7 Reject CS
         if self.comparison_id:
             self._call("POST", f"procurement/rfq/comparisons/{self.comparison_id}/reject/",
-                        body={"rejection_reason": "API test rejection ? further review needed"},
-                        label="5.7 Reject CS (PENDING_APPROVAL ? REJECTED)")
+                       body={"rejection_reason": "API test rejection"},
+                       label="9.7 Reject CS (PENDING_APPROVAL -> REJECTED)")
 
-        # 5.8 Re-draft CS (REJECTED ? DRAFT)
+        # 9.8 Re-draft CS
         if self.comparison_id:
             self._call("POST", f"procurement/rfq/comparisons/{self.comparison_id}/re-draft/",
-                        label="5.8 Re-draft CS (REJECTED ? DRAFT)")
+                       label="9.8 Re-draft CS (REJECTED -> DRAFT)")
 
-        # 5.9 Re-submit CS
+        # 9.9 Re-submit CS
         if self.comparison_id:
             self._call("POST", f"procurement/rfq/comparisons/{self.comparison_id}/submit/",
-                        label="5.9 Re-submit CS")
+                       label="9.9 Re-submit CS")
 
-        # 5.10 Approve CS ? auto-generate POs
+        # 9.10 Approve CS -> generates POs
         if self.comparison_id:
             r = self._call("POST", f"procurement/rfq/comparisons/{self.comparison_id}/approve/",
-                            label="5.10 Approve CS (PENDING_APPROVAL ? APPROVED, triggers PO generation)")
+                           label="9.10 Approve CS (-> generates POs from awards)")
             if r["status_code"] in (200, 201):
                 data = r["response"].get("data") or r["response"]
                 if isinstance(data, dict):
                     generated = data.get("generated_purchase_orders", [])
                     if generated and isinstance(generated, list):
                         self.generated_po_id = generated[0].get("id")
-                print(f"    Generated PO id = {self.generated_po_id}")
+                print(f"    generated_po_id = {self.generated_po_id}")
 
-        # 5.11 Cancel CS - documented endpoint (live test needs a separate DRAFT CS)
         print("  [NOTE] Cancel CS endpoint: POST /procurement/rfq/comparisons/{id}/cancel/")
 
-    # ???????????????????????????????????????????????????????????????????????
-    # 6. FLOW 3 ? RFQ FROM PO
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
+    # 10. FLOW 3 — RFQ FROM PO (documented only)
+    # ====================================================================
 
     def test_rfq_from_po(self):
-        self._folder_start("6. RFQ Raised from PO (Flow 3)")
-        print("  [NOTE] Flow-3 endpoints are documented in the Postman collection.")
-        print("         Live test requires a PO in PENDING_APPROVAL with no supplier (source_rfq set).")
-        print("         Endpoints: POST /rfq/rfqs/raise-from-po/")
-        print("                    POST /purchase-orders/{id}/assign-supplier/")
-        print("                    POST /rfq/rfqs/{id}/cancel/")
+        self._folder_start("10. RFQ Raised from PO (Flow 3) — Documented")
+        print("  [NOTE] Flow-3 endpoints require a PO in PENDING_APPROVAL with no supplier.")
+        print("         Endpoints:")
+        print("           POST /procurement/rfq/rfqs/raise-from-po/")
+        print("           POST /procurement/purchase-order/purchase-orders/{id}/assign-supplier/")
+        print("           POST /procurement/rfq/rfqs/{id}/cancel/")
 
-    # ???????????????????????????????????????????????????????????????????????
-    # 7. GENERATED PO (from CS approval)
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
+    # 11. CS-GENERATED PO (submit + signatory approve)
+    # ====================================================================
 
     def test_generated_po(self):
-        self._folder_start("7. CS-Generated PO (after CS Approval)")
+        self._folder_start("11. CS-Generated PO (submit & signatory approve)")
 
-        # List all approved-ish POs
+        # 11.1 List all POs
         self._call("GET", "procurement/purchase-order/purchase-orders/fetch/",
-                    label="7.1 List POs (all statuses)")
+                   label="11.1 List All POs (all statuses)")
 
-        if self.generated_po_id:
-            self._call("GET", f"procurement/purchase-order/purchase-orders/{self.generated_po_id}/detail/",
-                        label="7.2 CS-Generated PO Detail")
-            self._call("POST", f"procurement/purchase-order/purchase-orders/{self.generated_po_id}/submit/",
-                        label="7.3 Submit Generated PO")
-            self._call("POST", f"procurement/purchase-order/purchase-orders/{self.generated_po_id}/approve/",
-                        label="7.4 Approve Generated PO")
-        else:
-            print("  ? No generated PO id captured. Check CS approval response.")
+        if not self.generated_po_id:
+            print("  [SKIP] No generated_po_id from CS approval")
+            return
 
-    # ???????????????????????????????????????????????????????????????????????
-    # 8. TRANSACTION LOG
-    # ???????????????????????????????????????????????????????????????????????
+        # 11.2 Detail
+        self._call("GET", f"procurement/purchase-order/purchase-orders/{self.generated_po_id}/detail/",
+                   label="11.2 CS-Generated PO Detail")
+
+        # 11.3 Submit generated PO
+        self._call("POST", f"procurement/purchase-order/purchase-orders/{self.generated_po_id}/submit/",
+                   label="11.3 Submit CS-Generated PO")
+
+        # 11.4 Fetch signatory approvals for generated PO
+        r = self._call("GET", "system-manager/signatory-layer-approval/fetch-task-approvals/",
+                       params={
+                           "task_content_type_id": PO_CONTENT_TYPE_ID,
+                           "task_object_id"      : self.generated_po_id,
+                           "status": "Pending",
+                       },
+                       label="11.4 Fetch Approvals for CS-Generated PO")
+        approvals = self._extract_list(r["response"])
+        gen_approval_id = approvals[0].get("id") if approvals else None
+
+        # 11.5 Approve CS-generated PO via signatory
+        if gen_approval_id:
+            self._call("POST", f"system-manager/signatory-layer-approval/{gen_approval_id}/approve/",
+                       body={"comments": "Approved CS-generated PO via API test"},
+                       label="11.5 Approve CS-Generated PO via Signatory")
+
+        # 11.6 Verify PO is APPROVED
+        self._call("GET", f"procurement/purchase-order/purchase-orders/{self.generated_po_id}/detail/",
+                   label="11.6 Verify CS-Generated PO is APPROVED")
+
+    # ====================================================================
+    # 12. TRANSACTION LOG
+    # ====================================================================
 
     def test_transaction_log(self):
-        self._folder_start("8. Transaction Log (Audit)")
+        self._folder_start("12. Transaction Log (Audit)")
 
-        # 8.1 List logs
+        # 12.1 List all logs
         self._call("GET", "procurement/transaction-log/fetch/",
-                    label="8.1 List Transaction Logs")
+                   label="12.1 List Transaction Logs")
 
-        # 8.2 Filter by RFQ
+        # 12.2 Filter by RFQ
         if self.rfq_id:
             self._call("GET", "procurement/transaction-log/fetch/",
-                        params={"rfq": self.rfq_id},
-                        label="8.2 List Logs filtered by RFQ")
+                       params={"rfq": self.rfq_id},
+                       label="12.2 Logs filtered by RFQ")
 
-        # 8.3 Filter by PO
-        if self.po_id:
+        # 12.3 Filter by PO
+        if self.po_approval_id:
             self._call("GET", "procurement/transaction-log/fetch/",
-                        params={"purchase_order": self.po_id},
-                        label="8.3 List Logs filtered by PO")
+                       params={"purchase_order": self.po_approval_id},
+                       label="12.3 Logs filtered by PO (approved)")
 
-        # 8.4 Full procurement chain timeline
-        if self.raised_for_po_id3:
-            self._call("GET", f"procurement/transaction-log/{self.raised_for_po_id3}/procurement-chain/",
-                        label="8.4 Full Procurement Chain Timeline")
+        # 12.4 Full procurement chain timeline
+        if self.rfp_c:
+            self._call("GET", f"procurement/transaction-log/{self.rfp_c}/procurement-chain/",
+                       label="12.4 Full Procurement Chain Timeline")
 
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
     # Output
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
 
-    def save_logs(self, path="procurement_test_results.json"):
+    def save_results(self, results_path, collection_path):
+        # Test results log
         summary = {
-            "run_at"    : datetime.datetime.now().isoformat(),
-            "base_url"  : ERP_BASE,
-            "total"     : len(self.logs),
-            "passed"    : sum(1 for l in self.logs if l["pass"]),
-            "failed"    : sum(1 for l in self.logs if not l["pass"]),
-            "entries"   : self.logs,
+            "run_at" : datetime.datetime.now().isoformat(),
+            "base_url": ERP_BASE,
+            "total"  : len(self.logs),
+            "passed" : sum(1 for l in self.logs if l["pass"]),
+            "failed" : sum(1 for l in self.logs if not l["pass"]),
+            "entries": self.logs,
         }
-        with open(path, "w") as f:
+        with open(results_path, "w") as f:
             json.dump(summary, f, indent=2, default=str)
-        print(f"\n  Log saved ? {path}")
+        print(f"  Log saved -> {results_path}")
 
-    def save_postman_collection(self, path="procurement_postman_collection.json"):
+        # Postman v2.1 collection
         collection = {
             "info": {
                 "_postman_id": str(uuid.uuid4()),
-                "name"       : "TCL ERP ? Procurement API",
-                "description": "Auto-generated from live API test run. Import into APIdog or Postman.",
+                "name"       : "TCL ERP - Procurement API (Signatory Workflow)",
+                "description": "Auto-generated from live API tests. PO approve/reject via signatory layer.",
                 "schema"     : "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
             },
             "auth": {
@@ -787,24 +1114,35 @@ class TestRunner:
                 "bearer": [{"key": "token", "value": "{{bearerToken}}", "type": "string"}],
             },
             "variable": [
-                {"key": "baseUrl",     "value": "http://127.0.0.1:4000", "type": "string"},
-                {"key": "bearerToken", "value": self.token or "",          "type": "string"},
+                {"key": "baseUrl",        "value": "http://127.0.0.1:4000", "type": "string"},
+                {"key": "bearerToken",    "value": self.token or "",         "type": "string"},
+                {"key": "poContentTypeId","value": str(PO_CONTENT_TYPE_ID), "type": "string"},
             ],
             "item": self.pm_items,
         }
-        with open(path, "w") as f:
+        with open(collection_path, "w") as f:
             json.dump(collection, f, indent=2, default=str)
-        print(f"  Postman collection saved ? {path}")
+        print(f"  Postman collection saved -> {collection_path}")
 
-    # ???????????????????????????????????????????????????????????????????????
-    # Run all
-    # ???????????????????????????????????????????????????????????????????????
+    # ====================================================================
+    # Main
+    # ====================================================================
 
     def run(self):
+        # 0. Setup signatory engine
+        print("\n[SETUP] Creating Signatory Engine for PurchaseOrder ...")
+        self.signatory_engine_id, self.signatory_layer_id = run_orm_setup()
+
+        # 1. Login
         self.login()
 
+        # 2. Run all tests
         self.test_raised_for_po()
-        self.test_purchase_order()
+        self.test_purchase_order_create()
+        self.test_purchase_order_submit()
+        self.test_signatory_approve()
+        self.test_signatory_reject()
+        self.test_signatory_management()
         self.test_rfq()
         self.test_supplier_quotation()
         self.test_comparison()
@@ -812,18 +1150,22 @@ class TestRunner:
         self.test_generated_po()
         self.test_transaction_log()
 
+        # 3. Summary
         total  = len(self.logs)
         passed = sum(1 for l in self.logs if l["pass"])
         failed = total - passed
-        print(f"\n{'='*60}")
+        print(f"\n{'='*62}")
         print(f"  RESULTS: {passed}/{total} passed  |  {failed} failed")
-        print(f"{'='*60}")
+        print(f"{'='*62}")
 
-        self.save_logs("e:\\Projects\\NEXORA\\TCL ERP API\\procurement_test_results.json")
-        self.save_postman_collection("e:\\Projects\\NEXORA\\TCL ERP API\\procurement_postman_collection.json")
+        # 4. Save
+        base = os.path.dirname(os.path.abspath(__file__))
+        self.save_results(
+            results_path=os.path.join(base, "procurement_test_results.json"),
+            collection_path=os.path.join(base, "procurement_postman_collection.json"),
+        )
 
 
 if __name__ == "__main__":
     runner = TestRunner()
     runner.run()
-

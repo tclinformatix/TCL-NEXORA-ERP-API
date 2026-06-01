@@ -472,137 +472,7 @@ class PurchaseOrderUtils:
             logger.error('submit_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Approve â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    # Won't be needing now as directly from signatory approval workflow
-    @transaction.atomic
-    def approve_po(self, instance):
-        """
-        Transition PENDING_APPROVAL â†’ APPROVED.
-        If all POs for the linked raised_for_po are now APPROVED,
-        sets raised_for_po.status â†’ PO_APPROVED.
-        """
-        if instance.status != PurchaseOrderStatusChoices.PENDING_APPROVAL:
-            return Response({
-                'error': (
-                    f'Only PENDING_APPROVAL purchase orders can be approved. '
-                    f'Current status: {instance.get_status_display()}.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        employee = self._get_employee_snapshot()
-        try:
-            old_status = instance.status
-            instance.status = PurchaseOrderStatusChoices.APPROVED
-            instance.approved_at = timezone.now()
-            instance.approved_by = employee
-            instance.last_updated_by = employee
-            instance.save(update_fields=[
-                'status', 'approved_at', 'approved_by',
-                'last_updated_at', 'last_updated_by',
-            ])
-
-            AuditLogMixin().log_action(
-                request=self.request,
-                action='UPDATE',
-                instance=instance,
-                changes={'status': {'old': old_status, 'new': instance.status}},
-            )
-            TransactionLogUtils.log(
-                transaction_type=TransactionType.PO_APPROVED,
-                description=f'Purchase Order {instance.po_no} approved.',
-                request=self.request,
-                raised_for_po=instance.requisition,
-                purchase_order=instance,
-                metadata={'po_no': instance.po_no},
-                performed_by=employee,
-            )
-
-            # Check if all POs for this raised_for_po are now APPROVED
-            if instance.requisition_id:
-                raised_for_po = instance.requisition
-                non_approved = raised_for_po.purchase_orders.exclude(
-                    status__in=(
-                        PurchaseOrderStatusChoices.APPROVED,
-                        PurchaseOrderStatusChoices.CANCELLED,
-                    )
-                ).exists()
-                if not non_approved:
-                    raised_for_po.status = 'PO_APPROVED'
-                    raised_for_po.last_updated_by = employee
-                    raised_for_po.save(update_fields=['status', 'last_updated_at', 'last_updated_by'])
-
-            return Response({
-                'message': f'Purchase Order {instance.po_no} approved.',
-                'data': {
-                    'id': str(instance.id),
-                    'po_no': instance.po_no,
-                    'status': instance.status,
-                    'approved_at': instance.approved_at.isoformat(),
-                }
-            }, status=STATUS.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error('approve_po failed: %s', e, exc_info=True)
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-    # â”€â”€ Reject â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    # Won't be needing now as directly from signatory approval workflow
-    @transaction.atomic
-    def reject_po(self, instance, payload):
-        """Transition PENDING_APPROVAL â†’ DRAFT (rejection_reason required)."""
-        if instance.status != PurchaseOrderStatusChoices.PENDING_APPROVAL:
-            return Response({
-                'error': (
-                    f'Only PENDING_APPROVAL purchase orders can be rejected back to Draft. '
-                    f'Current status: {instance.get_status_display()}.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        rejection_reason = payload.get('rejection_reason', '').strip()
-        if not rejection_reason:
-            return Response(
-                {'error': 'rejection_reason is required.'},
-                status=STATUS.HTTP_400_BAD_REQUEST,
-            )
-
-        employee = self._get_employee_snapshot()
-        try:
-            old_status = instance.status
-            instance.status = PurchaseOrderStatusChoices.DRAFT
-            instance.last_updated_by = employee
-            instance.save(update_fields=['status', 'last_updated_at', 'last_updated_by'])
-
-            AuditLogMixin().log_action(
-                request=self.request,
-                action='UPDATE',
-                instance=instance,
-                changes={
-                    'status': {'old': old_status, 'new': instance.status},
-                    'rejection_reason': rejection_reason,
-                },
-            )
-            TransactionLogUtils.log(
-                transaction_type=TransactionType.PO_REJECTED,
-                description=f'Purchase Order {instance.po_no} rejected back to Draft.',
-                request=self.request,
-                purchase_order=instance,
-                metadata={'po_no': instance.po_no, 'rejection_reason': rejection_reason},
-                performed_by=employee,
-            )
-
-            return Response({
-                'message': f'Purchase Order {instance.po_no} rejected back to Draft.',
-                'data': {'id': str(instance.id), 'po_no': instance.po_no, 'status': instance.status},
-            }, status=STATUS.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error('reject_po failed: %s', e, exc_info=True)
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-    # â”€â”€ Assign Supplier (Flow 3) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
+    # Assign Supplier (Flow 3)
     @transaction.atomic
     def assign_supplier_to_po(self, instance, payload):
         """
@@ -674,8 +544,7 @@ class PurchaseOrderUtils:
             logger.error('assign_supplier_to_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Cancel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
+    # Cancel PO
     @transaction.atomic
     def cancel_po(self, instance):
         """
@@ -744,8 +613,7 @@ class PurchaseOrderUtils:
             logger.error('cancel_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Status History â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
+    # Status History
     def get_po_status_history(self, pk):
         """Return CRUDLog + TransactionLog entries for a PO."""
         from audit.models import CRUDLog

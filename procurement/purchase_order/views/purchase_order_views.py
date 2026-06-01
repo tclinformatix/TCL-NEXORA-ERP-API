@@ -158,33 +158,6 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.submit_po(po)
 
-    # ── Approve ───────────────────────────────────────────────────────────────
-
-    @action(detail=True, methods=['POST'], url_path='approve',
-            permission_classes=[IsAuthenticated])
-    def approve(self, request, pk=None):
-        """Transition PENDING_APPROVAL → APPROVED."""
-        po, error = self._get_po(pk)
-        if error:
-            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.approve_po(po)
-
-    # ── Reject ────────────────────────────────────────────────────────────────
-
-    @action(detail=True, methods=['POST'], url_path='reject',
-            permission_classes=[IsAuthenticated])
-    def reject(self, request, pk=None):
-        """
-        Transition PENDING_APPROVAL → DRAFT.
-
-        Body:
-            rejection_reason  (string, required)
-        """
-        po, error = self._get_po(pk)
-        if error:
-            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.reject_po(po, request.data)
-
     # ── Assign Supplier (Flow 3) ──────────────────────────────────────────────
 
     @action(detail=True, methods=['POST'], url_path='assign-supplier',

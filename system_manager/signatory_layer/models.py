@@ -1,3 +1,4 @@
+import logging
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
@@ -6,6 +7,8 @@ from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot, Employe
 from django.utils.text import capfirst
 from sync_consumer.utils import HRMServiceClient
 from django.db import transaction
+
+_signatory_logger = logging.getLogger(__name__)
 
 NOTIFICATION_APPROVAL_LINK_DICT = {
     'Voucher':              'accounting/voucher-details/{id}/',
@@ -460,7 +463,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','submitted','resubmitted','rejected']:
+        if  main_status.lower() not in ['draft','pending','pending_approval','submitted','resubmitted','rejected']:
             raise ValidationError(f"Already {main_status}. Cannot Approve Now")
         
         engine = self._get_engine()
@@ -540,7 +543,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','submitted','resubmitted','posted','approved','rejected']:
+        if  main_status.lower() not in ['draft','pending','pending_approval','submitted','resubmitted','posted','approved','rejected']:
             raise ValidationError(f"Already {main_status}. Cannot Reject now")
         
         engine = self._get_engine()
@@ -616,7 +619,10 @@ class ERPSignatoryApproval(models.Model):
             }
             sent_notification = hrm_server.post(api_endpoint,payload)
             if not sent_notification:
-                raise ValidationError("Notification not sent")
+                _signatory_logger.warning(
+                    "Signatory notification not sent to %s for task %s",
+                    people.employee_id, task.pk
+                )
 
     @staticmethod
     def create_approvals_for_task(task, engine,context):
