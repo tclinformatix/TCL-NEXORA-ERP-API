@@ -18,6 +18,15 @@ from procurement.purchase_order.models import (
 )
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
+
+NOTIFICATION_LINK_DICT = {
+    'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
+}
 
 logger = logging.getLogger(__name__)
 
@@ -345,9 +354,9 @@ class PurchaseOrderUtils:
     @transaction.atomic
     def update_po(self, instance, payload):
         """Update DRAFT PO header fields."""
-        if instance.status != PurchaseOrderStatusChoices.DRAFT:
+        if instance.status not in [PurchaseOrderStatusChoices.DRAFT,PurchaseOrderStatusChoices.REJECTED]:
             return Response({
-                'error': f'Only DRAFT purchase orders can be updated. Current status: {instance.get_status_display()}.'
+                'error': f'Only DRAFT/REJECTED purchase orders can be updated. Current status: {instance.get_status_display()}.'
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
         employee = self._get_employee_snapshot()
@@ -387,10 +396,10 @@ class PurchaseOrderUtils:
         Transition DRAFT â†’ PENDING_APPROVAL.
         Requires: supplier set, â‰¥1 line item.
         """
-        if instance.status != PurchaseOrderStatusChoices.DRAFT:
+        if instance.status not in [PurchaseOrderStatusChoices.DRAFT,PurchaseOrderStatusChoices.REJECTED]:
             return Response({
                 'error': (
-                    f'Only DRAFT purchase orders can be submitted. '
+                    f'Only DRAFT/REJECTED purchase orders can be submitted. '
                     f'Current status: {instance.get_status_display()}.'
                 )
             }, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -411,6 +420,27 @@ class PurchaseOrderUtils:
             instance.status = PurchaseOrderStatusChoices.PENDING_APPROVAL
             instance.last_updated_by = employee
             instance.save(update_fields=['status', 'last_updated_at', 'last_updated_by'])
+
+            # Signatory Approval
+            content_type = ContentType.objects.get_for_model(instance)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Approval Required for {model_name}.'
+            description = f'{model_name} requires approval.'
+
+            has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(instance.pk),
+            ).exists()
+
+            if has_previous_approvals:
+                ERPSignatoryApproval.reset_all_approvals(instance)
+                ERPSignatoryApproval.notify_current_layer(instance, title, description, model_name)
+            else:
+                engine = ERPSignatoryEngine.objects.get(
+                    task_content_type=content_type,
+                    company__reference_id=instance.purchaser.company_reference_id,
+                )
+                ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
 
             AuditLogMixin().log_action(
                 request=self.request,
@@ -444,6 +474,7 @@ class PurchaseOrderUtils:
 
     # â”€â”€ Approve â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+    # Won't be needing now as directly from signatory approval workflow
     @transaction.atomic
     def approve_po(self, instance):
         """
@@ -517,6 +548,7 @@ class PurchaseOrderUtils:
 
     # â”€â”€ Reject â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+    # Won't be needing now as directly from signatory approval workflow
     @transaction.atomic
     def reject_po(self, instance, payload):
         """Transition PENDING_APPROVAL â†’ DRAFT (rejection_reason required)."""
@@ -756,6 +788,101 @@ class PurchaseOrderUtils:
         except Exception as e:
             logger.error('get_po_status_history pk=%s failed: %s', pk, e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # ── Signatory hooks ──────────────────────────────────────────────────────
+
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(task_object_id):
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
+        po = PurchaseOrder.objects.select_related('requisition', 'created_by').get(pk=task_object_id)
+        final_approver = ERPSignatoryApproval.get_final_approver(po)
+        approver_employee = final_approver.action_by if final_approver else None
+
+        po.status = PurchaseOrderStatusChoices.APPROVED
+        po.approved_at = timezone.now()
+        po.approved_by = approver_employee
+        po.save(update_fields=['status', 'approved_at', 'approved_by'])
+
+        if po.requisition_id:
+            raised_for_po = po.requisition
+            all_done = not raised_for_po.purchase_orders.exclude(
+                status__in=(
+                    PurchaseOrderStatusChoices.APPROVED,
+                    PurchaseOrderStatusChoices.CANCELLED,
+                )
+            ).exists()
+            if all_done:
+                raised_for_po.status = 'PO_APPROVED'
+                raised_for_po.save(update_fields=['status', 'last_updated_at'])
+
+        TransactionLogUtils.log(
+            transaction_type=TransactionType.PO_APPROVED,
+            description=f'Purchase Order {po.po_no} approved.',
+            purchase_order=po,
+            raised_for_po=po.requisition,
+            metadata={'po_no': po.po_no},
+            performed_by=approver_employee,
+        )
+
+        PurchaseOrderUtils._notify_purchaser(
+            po,
+            title=f'Purchase Order {po.po_no} Approved',
+            description=f'Purchase Order {po.po_no} has been approved.',
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(task_object_id):
+        po = PurchaseOrder.objects.select_related('requisition', 'created_by').get(pk=task_object_id)
+        po.status = PurchaseOrderStatusChoices.REJECTED
+        po.save(update_fields=['status'])
+
+        TransactionLogUtils.log(
+            transaction_type=TransactionType.PO_REJECTED,
+            description=f'Purchase Order {po.po_no} rejected.',
+            purchase_order=po,
+            raised_for_po=po.requisition,
+            metadata={'po_no': po.po_no},
+            performed_by=po.last_updated_by,
+        )
+
+        PurchaseOrderUtils._notify_purchaser(
+            po,
+            title=f'Purchase Order {po.po_no} Rejected',
+            description=f'Purchase Order {po.po_no} has been rejected. Modify and resubmit if required.',
+        )
+
+    @staticmethod
+    def _notify_purchaser(po: PurchaseOrder, title: str, description: str):
+        notified_by = po.purchaser or po.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_LINK_DICT.get('Purchase Order')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=po.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        po = PurchaseOrder.objects.get(pk=task_object_id)
+        return po.status.lower()
 
 
 
