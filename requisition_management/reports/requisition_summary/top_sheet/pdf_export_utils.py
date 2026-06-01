@@ -270,9 +270,9 @@ class TopSheetPDFExportUtil:
         style_commands += [
             ('SPAN', (COL_SL, current_row), (COL_AMOUNT - 1, current_row)),
             ('FONTNAME', (0, current_row), (-1, current_row), 'Helvetica-Bold'),
-            ('BACKGROUND', (COL_AMOUNT, current_row), (COL_AMOUNT, current_row), colors.HexColor('#FFFF00')),
-            ('BACKGROUND', (COL_PAID, current_row), (COL_PAID, current_row), colors.HexColor('#8abf52')),
-            ('BACKGROUND', (COL_DUE, current_row), (COL_DUE, current_row), colors.HexColor('#d10606')),
+            ('BACKGROUND', (COL_AMOUNT, current_row), (COL_AMOUNT, current_row), colors.HexColor('#FFEE8C')),
+            ('BACKGROUND', (COL_PAID, current_row), (COL_PAID, current_row), colors.HexColor('#BFE3B4')),
+            ('BACKGROUND', (COL_DUE, current_row), (COL_DUE, current_row), colors.HexColor('#F47174')),
             ('TEXTCOLOR', (COL_DUE, current_row), (COL_DUE, current_row), colors.white),
             ('BACKGROUND', (0, current_row), (COL_AMOUNT - 1, current_row), colors.white),
             ('BACKGROUND', (NUM_COLS - 1, current_row), (NUM_COLS - 1, current_row), colors.HexColor('#D3D3D3')),
