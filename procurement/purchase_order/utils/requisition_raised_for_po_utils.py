@@ -139,6 +139,8 @@ class RequisitionRaisedForPOUtils:
             ).data
         except RequisitionRaisedForPO.DoesNotExist:
             raise ValidationError(f"Record with ID {pk} not found.")
+        except (ValueError, TypeError):
+            raise ValidationError(f"Record with ID {pk} not found.")
         except Exception as e:
             logger.error(f"Error fetching raised-for-po detail: {str(e)}", exc_info=True)
             raise
@@ -213,6 +215,23 @@ class RequisitionRaisedForPOUtils:
                 raise ValidationError(
                     f"Only APPROVED requisitions can be raised for PO. "
                     f"Current status: {requisition.get_requisition_status_display()}"
+                )
+
+            # Enforce one active raise per requisition — lock the row to prevent
+            # concurrent duplicate raises from two users at the same time.
+            existing = (
+                RequisitionRaisedForPO.objects
+                .select_for_update()
+                .filter(requisition_no=requisition)
+                .exclude(status='CANCELLED')
+                .first()
+            )
+            if existing:
+                raise ValidationError(
+                    f"Requisition {requisition.requisition_no} has already been raised for PO "
+                    f"(current status: {existing.get_status_display()}). "
+                    f"You cannot raise the same requisition twice. "
+                    f"Cancel the existing record first if you need to start over."
                 )
 
             # Resolve which line items to include

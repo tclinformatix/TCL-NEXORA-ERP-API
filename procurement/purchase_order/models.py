@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from django.db.models import Q
 from django.core.exceptions import ValidationError
 from ..terms_and_conditions.models import TermsandConditions
 from accounting.models import Currency
@@ -67,6 +68,13 @@ class RequisitionRaisedForPO(models.Model):
         indexes = [
             models.Index(fields=['status']),
             models.Index(fields=['created_at']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['requisition_no'],
+                condition=~Q(status='CANCELLED'),
+                name='unique_active_raise_per_requisition',
+            )
         ]
 
     def __str__(self):
