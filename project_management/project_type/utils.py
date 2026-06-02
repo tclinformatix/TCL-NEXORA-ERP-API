@@ -13,6 +13,7 @@ from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
+from django.db.models import Q
 import logging
 logger = logging.getLogger(__name__)
 
@@ -52,11 +53,19 @@ class ProjectTypeUtils:
             if not company_id:
                 raise ValidationError("Company ID is required")
             
+            search = self.request.query_params.get('search',None)
+            
             SystemManager._check_user_company_permission(self.user_companies,company_id)
             
             queryset = ProjectType.objects.filter(
                 company__id=company_id
             ).select_related('company').order_by('-created_at')
+
+            if search:
+                queryset = queryset.filter(
+                    Q(company__company_name__icontains=search)|
+                    Q(type_name__icontains=search)
+                )
 
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
