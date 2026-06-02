@@ -4,10 +4,8 @@ from django.db import models
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems
 from snapshot.models import EmployeeModelSnapshot
 from accounting.models import Currency
-from inventory_management.warehouse_management.models import Warehouse
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -17,8 +15,10 @@ class GoodsReceiptNoteStatus(models.TextChoices):
     DRAFT = 'DRAFT', 'Draft'
     PENDING_INSPECTION = 'PENDING_INSPECTION', 'Pending Inspection'
     INSPECTED = 'INSPECTED', 'Inspected'
+    PENDING_APPROVAL = 'PENDING_APPROVAL', 'Pending Approval'
     APPROVED = 'APPROVED', 'Approved'
     REJECTED = 'REJECTED', 'Rejected'
+    REVERSED = 'REVERSED', 'Reversed'
 
 
 class GoodsReceiptNote(models.Model):
@@ -34,9 +34,9 @@ class GoodsReceiptNote(models.Model):
 
     # Linked PO — one PO can have multiple GRNs (partial deliveries)
     purchase_order = models.ForeignKey(
-        PurchaseOrder, null=False, blank=False,
+        'procurement.PurchaseOrder', null=False, blank=False,
         on_delete=models.PROTECT,
-        related_name='goods_receipt_notes'
+        related_name='goods_receipt_notes',
     )
 
     # Supplier delivery document
@@ -52,9 +52,9 @@ class GoodsReceiptNote(models.Model):
 
     # Destination warehouse
     warehouse = models.ForeignKey(
-        Warehouse, null=False, blank=False,
+        'warehouse_management.Warehouse', null=False, blank=False,
         on_delete=models.PROTECT,
-        related_name='goods_receipt_notes'
+        related_name='goods_receipt_notes',
     )
 
     # Status
@@ -119,6 +119,40 @@ class GoodsReceiptNote(models.Model):
     rejected_at = models.DateTimeField(null=True, blank=True)
     rejection_reason = models.TextField(null=True, blank=True)
 
+    # Accounting integration — linked after GRN approval
+    journal_entry = models.ForeignKey(
+        'accounting.JournalEntry', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='grn_approvals',
+        help_text='Auto-posted journal entry created on GRN approval (Dr Inventory / Cr AP)',
+    )
+
+    # Purchase payable tracking — linked after GRN approval (string ref avoids circular import)
+    purchase_payable = models.OneToOneField(
+        'procurement.PurchasePayableRecord', null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='grn_document',
+        help_text='System-created payable record linking this GRN to supplier AP',
+    )
+
+    # Total inventory value posted to GL at time of approval (base currency, landed cost basis)
+    grn_value_base = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text='Total inventory value posted to GL in base currency (IAS 2 landed cost)',
+    )
+
+    # Reversal tracking — original GRN stays APPROVED; is_reversed=True marks it as reversed
+    is_reversed = models.BooleanField(
+        default=False,
+        help_text='True if this GRN has been reversed. Original record is preserved.',
+    )
+    reversal_of = models.ForeignKey(
+        'self', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='reversals',
+        help_text='Set on a reversal GRN to point to the original approved GRN',
+    )
+
     # General remarks
     remarks = models.TextField(null=True, blank=True)
 
@@ -153,10 +187,13 @@ class GoodsReceiptNote(models.Model):
     def clean(self):
         errors = {}
 
-        if self.status in (
+        inspected_statuses = (
             GoodsReceiptNoteStatus.INSPECTED,
+            GoodsReceiptNoteStatus.PENDING_APPROVAL,
             GoodsReceiptNoteStatus.APPROVED,
-        ) and not self.inspected_by_id:
+            GoodsReceiptNoteStatus.REVERSED,
+        )
+        if self.status in inspected_statuses and not self.inspected_by_id:
             errors['inspected_by'] = (
                 'Inspected by must be set once the GRN has been inspected.'
             )
@@ -274,10 +311,10 @@ class GoodsReceiptNoteLineItem(models.Model):
 
     # Back-reference to the exact PO line being received — enables accurate fulfillment tracking
     po_line_item = models.ForeignKey(
-        PurchaseOrderLineItems, null=False, blank=False,
+        'procurement.PurchaseOrderLineItems', null=False, blank=False,
         on_delete=models.PROTECT,
         related_name='grn_line_items',
-        help_text="The PO line item this GRN line is receiving against"
+        help_text="The PO line item this GRN line is receiving against",
     )
 
     # Quantity physically received in this delivery

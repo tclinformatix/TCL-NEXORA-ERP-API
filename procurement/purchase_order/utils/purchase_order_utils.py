@@ -33,6 +33,80 @@ logger = logging.getLogger(__name__)
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
 
+# PO statuses that commit quantity against a requisition line ceiling
+_COMMITTED_PO_STATUSES = {
+    PurchaseOrderStatusChoices.PENDING_APPROVAL,
+    PurchaseOrderStatusChoices.APPROVED,
+    PurchaseOrderStatusChoices.SENT_TO_VENDOR,
+    PurchaseOrderStatusChoices.PARTIALLY_RECEIVED,
+    PurchaseOrderStatusChoices.FULLY_RECEIVED,
+    PurchaseOrderStatusChoices.PARTIALLY_BILLED,
+    PurchaseOrderStatusChoices.FULLY_BILLED,
+}
+
+
+def _check_requisition_quantity_ceiling(po, include_self=True):
+    """
+    For each PO line that references a requisition line item, verify that the
+    total ordered quantity across all committed POs does not exceed the
+    requisition line's approved quantity.
+
+    include_self=True  — PO is already in a committed status (approval gate).
+    include_self=False — PO is still DRAFT (submission gate); its lines are
+                         added explicitly so the aggregate excludes this PO.
+
+    Returns a (possibly empty) list of violation dicts.
+    """
+    from django.db.models import Sum
+
+    violations = []
+    lines = po.line_items.filter(
+        tagged_requisition_line__isnull=False
+    ).select_related(
+        'tagged_requisition_line__requisition',
+        'item',
+    )
+
+    for po_line in lines:
+        req_line = po_line.tagged_requisition_line
+        req_qty = req_line.requisition_quantity
+
+        base_qs = PurchaseOrderLineItems.objects.filter(
+            tagged_requisition_line=req_line,
+            purchase_order__status__in=_COMMITTED_PO_STATUSES,
+        )
+        if not include_self:
+            base_qs = base_qs.exclude(purchase_order=po)
+
+        committed = base_qs.aggregate(total=Sum('ordered_quantity'))['total'] or _ZERO
+        if not include_self:
+            committed += po_line.ordered_quantity or _ZERO
+
+        if committed > req_qty:
+            overage = committed - req_qty
+            violations.append({
+                'po_line_no':      po_line.line_no,
+                'item':            po_line.item.name,
+                'req_no':          req_line.requisition.requisition_no,
+                'req_line_no':     req_line.line_no,
+                'requisition_qty': req_qty,
+                'committed_qty':   committed,
+                'overage':         overage,
+            })
+
+    return violations
+
+
+def _format_req_qty_violation(v):
+    return (
+        f"Line {v['po_line_no']} — {v['item']}: "
+        f"Requisition {v['req_no']} line {v['req_line_no']} allows "
+        f"{v['requisition_qty']} units. "
+        f"Total committed across active POs: {v['committed_qty']} "
+        f"(over by {v['overage']}). "
+        f"Reduce ordered quantity or cancel a conflicting PO."
+    )
+
 # â”€â”€ Standalone helpers (imported by quotation_comparison_utils) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
@@ -414,6 +488,15 @@ class PurchaseOrderUtils:
                 'error': 'At least one line item is required before submitting.'
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
+        # Hard block: verify no PO line would exceed its requisition line quantity ceiling
+        violations = _check_requisition_quantity_ceiling(instance, include_self=False)
+        if violations:
+            return Response({
+                'error': 'Purchase Order cannot be submitted: ordered quantities exceed the approved requisition quantities.',
+                'violations': [_format_req_qty_violation(v) for v in violations],
+                'detail': violations,
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
         employee = self._get_employee_snapshot()
         try:
             old_status = instance.status
@@ -664,6 +747,16 @@ class PurchaseOrderUtils:
     def post_approval_logic(task_object_id):
         from system_manager.signatory_layer.models import ERPSignatoryApproval
         po = PurchaseOrder.objects.select_related('requisition', 'created_by').get(pk=task_object_id)
+
+        # Defense-in-depth: block approval if quantities now exceed requisition ceiling
+        # (handles race conditions where two POs were submitted concurrently)
+        violations = _check_requisition_quantity_ceiling(po, include_self=True)
+        if violations:
+            raise ValidationError(
+                'PO approval blocked: ordered quantities exceed approved requisition quantities. '
+                + ' | '.join(_format_req_qty_violation(v) for v in violations)
+            )
+
         final_approver = ERPSignatoryApproval.get_final_approver(po)
         approver_employee = final_approver.action_by if final_approver else None
 

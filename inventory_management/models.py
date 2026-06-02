@@ -2,7 +2,6 @@ from django.db import models
 from accounting.models import Account
 from snapshot.models import CompanyModelSnapShot
 import uuid
-# Create your models here.
 
 class UnitOfMeasure(models.Model):
     

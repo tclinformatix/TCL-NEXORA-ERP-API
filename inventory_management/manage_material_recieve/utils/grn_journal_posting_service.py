@@ -1,0 +1,234 @@
+"""
+GRN Journal Posting Service
+============================
+Creates and posts the automatic GL journal entry when a GRN is approved.
+
+Journal structure (IAS 2, landed cost basis):
+  Dr  ItemCategory.inventory_account   (one line per category)
+  Cr  ProcurementAccountingConfig.default_ap_account  (single AP line, supplier tagged)
+
+Uses the same _build_and_post_entry pattern as:
+  accounting/asset_management/utils/event_utils.py:_build_and_post_entry()
+"""
+
+from decimal import Decimal, ROUND_HALF_UP
+from collections import defaultdict
+
+from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+
+from accounting.models import JournalEntry, JournalLine, FiscalPeriod
+from accounting.journal.posting_engine import PostingEngine
+
+_THREE = Decimal('0.001')
+_ZERO = Decimal('0')
+
+
+class GRNJournalPostingService:
+    """
+    Stateless service. Call post_grn_journal() from inside @transaction.atomic.
+    """
+
+    def post_grn_journal(self, grn, landed_unit_costs: dict):
+        """
+        Build and post the GRN inventory journal.
+
+        Args:
+            grn: Approved GoodsReceiptNote instance
+            landed_unit_costs: dict {grn_line_id: Decimal unit_cost_base}
+                               pre-computed by GRNStockPostingService so costs are consistent
+
+        Returns:
+            JournalEntry (status will be SUBMITTED after PostingEngine runs)
+        """
+        config = self._get_accounting_config(grn)
+        journal = config.default_grn_journal
+        if not journal:
+            raise ValidationError(
+                'No default GRN journal configured in Procurement Accounting Config. '
+                'Please set default_grn_journal before approving GRNs.'
+            )
+
+        period = self._get_open_period(grn)
+        currency = self._get_base_currency(grn)
+        supplier = grn.purchase_order.supplier
+
+        # Group line amounts by ItemCategory for the Dr side
+        category_amounts = defaultdict(Decimal)
+        total_amount = _ZERO
+
+        for line in grn.line_items.select_related(
+            'po_line_item__item__sub_category__category',
+        ).all():
+            accepted_qty = line.accepted_quantity or _ZERO
+            if accepted_qty <= _ZERO:
+                continue
+
+            unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+            line_total = (accepted_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+            category = line.po_line_item.item.sub_category.category
+            if not category.inventory_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no inventory account configured. '
+                    f'Set inventory_account on the category before approving GRNs.'
+                )
+
+            category_amounts[category] += line_total
+            total_amount += line_total
+
+        if total_amount <= _ZERO:
+            raise ValidationError(
+                f'GRN {grn.grn_no} has no accepted quantities with positive value. '
+                'Cannot post journal entry.'
+            )
+
+        # Build journal lines
+        lines_data = []
+        for idx, (category, amount) in enumerate(category_amounts.items(), start=1):
+            lines_data.append({
+                'account': category.inventory_account,
+                'description': f'{category.name} — {grn.grn_no}',
+                'debit': amount,
+                'credit': _ZERO,
+            })
+
+        # Single AP credit line with subsidiary entity (supplier) tagged
+        ap_line = {
+            'account': config.default_ap_account,
+            'description': f'Payable to {getattr(supplier, "supplier_name", "Supplier")} — {grn.purchase_order.po_no}',
+            'debit': _ZERO,
+            'credit': total_amount,
+            'subsidiary_entity': self._get_supplier_subsidiary(supplier, grn),
+        }
+        lines_data.append(ap_line)
+
+        entry = self._build_and_post_entry(
+            journal=journal,
+            grn=grn,
+            period=period,
+            currency=currency,
+            narration=f'Goods Receipt — {grn.grn_no} | Supplier: {getattr(supplier, "supplier_name", "")}',
+            reference=grn.grn_no,
+            lines_data=lines_data,
+        )
+
+        return entry, total_amount
+
+    # ── Internal helpers ──────────────────────────────────────────────────────
+
+    def _build_and_post_entry(self, journal, grn, period, currency, narration, reference, lines_data):
+        """
+        Mirror of accounting/asset_management/utils/event_utils._build_and_post_entry().
+        Creates entry with status=SUBMITTED, bulk creates lines, calls PostingEngine.
+        """
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+
+        ct = ContentType.objects.get_for_model(GoodsReceiptNote)
+
+        entry = JournalEntry.objects.create(
+            company=self._get_company_snapshot(grn),
+            journal=journal,
+            date=grn.receive_date,
+            period=period,
+            currency=currency,
+            narration=narration,
+            reference=reference,
+            status='SUBMITTED',
+            external_model_content_type=ct,
+            external_id=str(grn.pk),
+        )
+
+        line_objs = []
+        for i, ld in enumerate(lines_data, start=1):
+            line = JournalLine(
+                entry=entry,
+                line_no=i,
+                account=ld['account'],
+                description=ld.get('description', ''),
+                debit=ld.get('debit', _ZERO),
+                credit=ld.get('credit', _ZERO),
+            )
+            # Tag subsidiary entity on AP line if provided
+            subsidiary = ld.get('subsidiary_entity')
+            if subsidiary:
+                line.subsidiary_entity = subsidiary
+                line.subsidiary_entity_type = getattr(subsidiary, 'entity_type', '')
+                line.subsidiary_code = getattr(subsidiary, 'code', '')
+                line.subsidiary_name = getattr(subsidiary, 'display_name', '')
+            line_objs.append(line)
+
+        JournalLine.objects.bulk_create(line_objs)
+        PostingEngine().post_entry(entry, create=True)
+        return entry
+
+    def _get_accounting_config(self, grn):
+        from procurement.purchase_payable.models import ProcurementAccountingConfig
+        from snapshot.models import CompanyModelSnapShot
+
+        company = self._get_company_snapshot(grn)
+        if not company:
+            raise ValidationError('Cannot determine company for GRN journal posting.')
+
+        try:
+            return ProcurementAccountingConfig.objects.select_related(
+                'default_ap_account', 'default_grn_journal',
+            ).get(company=company)
+        except ProcurementAccountingConfig.DoesNotExist:
+            raise ValidationError(
+                f'No Procurement Accounting Config found for company '
+                f'"{getattr(company, "company_name", company.pk)}". '
+                'Configure the AP account and GRN journal before approving GRNs.'
+            )
+
+    def _get_open_period(self, grn):
+        period = FiscalPeriod.objects.filter(
+            fiscal_year__company=self._get_company_snapshot(grn),
+            start_date__lte=grn.receive_date,
+            end_date__gte=grn.receive_date,
+            status='OPEN',
+        ).first()
+        if not period:
+            raise ValidationError(
+                f'No OPEN fiscal period found for date {grn.receive_date}. '
+                'Please open the appropriate fiscal period before approving this GRN.'
+            )
+        return period
+
+    def _get_base_currency(self, grn):
+        from accounting.models import CompanyAccountingConfig
+        company = self._get_company_snapshot(grn)
+        try:
+            config = CompanyAccountingConfig.objects.select_related('currency').get(
+                company_reference_id=company.reference_id
+            )
+            return config.currency
+        except Exception:
+            raise ValidationError(
+                'Could not determine base currency from accounting config.'
+            )
+
+    def _get_company_snapshot(self, grn):
+        from snapshot.models import CompanyModelSnapShot
+        purchaser = grn.purchase_order.purchaser
+        if not purchaser:
+            return None
+        return CompanyModelSnapShot.objects.filter(
+            reference_id=purchaser.company_reference_id
+        ).first()
+
+    def _get_supplier_subsidiary(self, supplier, grn):
+        """
+        Fetch or return None for the SubsidiaryEntity linked to this supplier.
+        Subsidiary entity tagging is optional — AP line will post without it if not configured.
+        """
+        from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
+        from django.contrib.contenttypes.models import ContentType
+        try:
+            ct = ContentType.objects.get_for_model(supplier.__class__)
+            return SubsidiaryEntity.objects.filter(
+                content_type=ct,
+                object_id=str(supplier.pk),
+            ).first()
+        except Exception:
+            return None

@@ -1,0 +1,507 @@
+"""
+GRN Utils
+=========
+Main CRUD and lifecycle utility class for GoodsReceiptNote.
+Follows the same pattern as PurchaseOrderUtils and RequisitionUtils.
+
+Lifecycle actions delegate to GRNApprovalService.
+"""
+
+import logging
+from decimal import Decimal
+
+from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+from rest_framework.response import Response
+from rest_framework import status as STATUS
+
+from authentication.user_handler import UserHandler
+from audit.mixins import AuditLogMixin
+from snapshot.models import EmployeeModelSnapshot
+from system_manager.error_flattener import flatten_error
+
+from inventory_management.manage_material_recieve.models import (
+    GoodsReceiptNote, GoodsReceiptNoteLineItem, GoodsReceiptNoteStatus,
+)
+from inventory_management.manage_material_recieve.utils.grn_approval_service import (
+    GRNApprovalService,
+)
+
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+
+# PO statuses that allow GRN creation
+_GRN_ALLOWED_PO_STATUSES = {'APPROVED', 'SENT_TO_VENDOR', 'PARTIALLY_RECEIVED'}
+
+# GRN statuses that allow modification
+_EDITABLE_STATUSES = {GoodsReceiptNoteStatus.DRAFT}
+
+# GRN statuses that allow line item changes
+_LINE_EDITABLE_STATUSES = {GoodsReceiptNoteStatus.DRAFT}
+
+
+class GRNUtils:
+
+    def __init__(self, request):
+        self.request = request
+        self._approval_service = GRNApprovalService()
+
+    def _get_employee(self):
+        try:
+            user_data = UserHandler(self.request).prepare_user_data(self.request.user)
+            employee_id = user_data.get('user_id')
+            if employee_id:
+                return EmployeeModelSnapshot.objects.filter(
+                    employee_id=employee_id
+                ).order_by('-created_at').first()
+        except Exception:
+            pass
+        return None
+
+    # ── Fetch ─────────────────────────────────────────────────────────────────
+
+    def fetch_grns(self, params):
+        """
+        Return filtered GRN queryset.
+        Params: status, purchase_order, warehouse, date_from, date_to, is_reversed
+        """
+        qs = GoodsReceiptNote.objects.select_related(
+            'purchase_order__supplier', 'warehouse', 'received_by',
+            'purchase_order__purchaser',
+        ).order_by('-created_at')
+
+        if params.get('status'):
+            qs = qs.filter(status=params['status'])
+        if params.get('purchase_order'):
+            qs = qs.filter(purchase_order_id=params['purchase_order'])
+        if params.get('warehouse'):
+            qs = qs.filter(warehouse_id=params['warehouse'])
+        if params.get('date_from'):
+            qs = qs.filter(receive_date__gte=params['date_from'])
+        if params.get('date_to'):
+            qs = qs.filter(receive_date__lte=params['date_to'])
+        if params.get('is_reversed') is not None:
+            qs = qs.filter(is_reversed=params['is_reversed'])
+
+        return qs
+
+    def get_grn_detail(self, pk):
+        try:
+            return GoodsReceiptNote.objects.select_related(
+                'purchase_order__supplier',
+                'purchase_order__purchaser',
+                'purchase_order__purchase_currency',
+                'warehouse',
+                'received_by', 'inspected_by', 'approved_by', 'rejected_by',
+                'created_by', 'last_updated_by',
+                'journal_entry',
+                'purchase_payable',
+                'reversal_of',
+            ).prefetch_related(
+                'line_items__po_line_item__item',
+                'line_items__po_line_item__order_unit',
+            ).get(pk=pk), None
+        except GoodsReceiptNote.DoesNotExist:
+            return None, f'Goods Receipt Note not found.'
+
+    # ── Create ────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def create_grn(self, payload):
+        """
+        Create a new DRAFT GRN.
+
+        Expected payload:
+            purchase_order_id   (uuid, required)
+            warehouse_id        (uuid, required)
+            challan_no          (str, required)
+            receive_date        (YYYY-MM-DD, required)
+            transport_cost_currency_id  (uuid, optional)
+            transport_cost_exchange_rate (decimal, default 1)
+            remarks             (str, optional)
+        """
+        from procurement.purchase_order.models import PurchaseOrder
+
+        employee = self._get_employee()
+
+        po_id = payload.get('purchase_order_id')
+        if not po_id:
+            return Response({'error': 'purchase_order_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        warehouse_id = payload.get('warehouse_id')
+        if not warehouse_id:
+            return Response({'error': 'warehouse_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        challan_no = payload.get('challan_no', '').strip()
+        if not challan_no:
+            return Response({'error': 'challan_no is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        receive_date = payload.get('receive_date')
+        if not receive_date:
+            return Response({'error': 'receive_date is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        try:
+            po = PurchaseOrder.objects.select_related('supplier', 'purchaser').get(pk=po_id)
+        except PurchaseOrder.DoesNotExist:
+            return Response({'error': 'Purchase Order not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+
+        if po.status not in _GRN_ALLOWED_PO_STATUSES:
+            return Response({
+                'error': (
+                    f'GRN can only be created for APPROVED, SENT_TO_VENDOR, or PARTIALLY_RECEIVED '
+                    f'purchase orders. Current PO status: {po.get_status_display()}.'
+                )
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        try:
+            grn = GoodsReceiptNote(
+                purchase_order=po,
+                warehouse_id=warehouse_id,
+                challan_no=challan_no,
+                receive_date=receive_date,
+                received_by=employee,
+                transport_cost_currency_id=payload.get('transport_cost_currency_id'),
+                transport_cost_exchange_rate=Decimal(
+                    str(payload.get('transport_cost_exchange_rate', '1'))
+                ),
+                remarks=payload.get('remarks', ''),
+                created_by=employee,
+                last_updated_by=employee,
+                status=GoodsReceiptNoteStatus.DRAFT,
+            )
+            grn.save()
+
+            AuditLogMixin().log_action(
+                request=self.request,
+                action='CREATE',
+                instance=grn,
+                changes={'grn_no': grn.grn_no, 'po_no': po.po_no},
+            )
+
+            from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
+            return Response({
+                'message': f'Goods Receipt Note {grn.grn_no} created.',
+                'data': GRNDetailSerializer(grn).data,
+            }, status=STATUS.HTTP_201_CREATED)
+
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('create_grn failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── Update ────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def update_grn(self, grn, payload):
+        if grn.status not in _EDITABLE_STATUSES:
+            return Response({
+                'error': f'Only DRAFT GRNs can be updated. Current status: {grn.get_status_display()}.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee()
+        updatable = [
+            'challan_no', 'receive_date', 'warehouse_id',
+            'transport_cost_currency_id', 'transport_cost_exchange_rate', 'remarks',
+        ]
+        try:
+            for field in updatable:
+                if field in payload:
+                    setattr(grn, field, payload[field])
+            grn.last_updated_by = employee
+            grn.save()
+
+            AuditLogMixin().log_action(request=self.request, action='UPDATE', instance=grn, changes=payload)
+
+            from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
+            return Response({'message': f'GRN {grn.grn_no} updated.', 'data': GRNDetailSerializer(grn).data})
+
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('update_grn failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── Delete ────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def delete_grn(self, grn):
+        if grn.status != GoodsReceiptNoteStatus.DRAFT:
+            return Response({
+                'error': f'Only DRAFT GRNs can be deleted. Current status: {grn.get_status_display()}.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        grn_no = grn.grn_no
+        grn.delete()
+        AuditLogMixin().log_action(request=self.request, action='DELETE', instance=grn, changes={})
+        return Response({'message': f'GRN {grn_no} deleted.'}, status=STATUS.HTTP_200_OK)
+
+    # ── Line Item CRUD ────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def add_line_item(self, grn, payload):
+        """
+        Add a line item to a DRAFT GRN.
+
+        Payload:
+            po_line_item_id  (uuid, required)
+            received_quantity (decimal, required > 0)
+            transport_cost   (decimal, optional)
+            load_unload_cost (decimal, optional)
+            remarks          (str, optional)
+        """
+        if grn.status not in _LINE_EDITABLE_STATUSES:
+            return Response({
+                'error': f'Line items can only be added to DRAFT GRNs.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        from procurement.purchase_order.models import PurchaseOrderLineItems
+
+        employee = self._get_employee()
+        po_line_id = payload.get('po_line_item_id')
+        if not po_line_id:
+            return Response({'error': 'po_line_item_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        received_qty = Decimal(str(payload.get('received_quantity', 0)))
+        if received_qty <= _ZERO:
+            return Response({'error': 'received_quantity must be greater than 0.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        try:
+            po_line = PurchaseOrderLineItems.objects.select_related('item', 'purchase_order').get(
+                pk=po_line_id
+            )
+        except PurchaseOrderLineItems.DoesNotExist:
+            return Response({'error': 'PO line item not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+
+        if po_line.purchase_order_id != grn.purchase_order_id:
+            return Response({
+                'error': 'PO line item does not belong to this GRN\'s purchase order.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        # Prevent duplicate GRN line for same PO line within this GRN
+        if grn.line_items.filter(po_line_item=po_line).exists():
+            return Response({
+                'error': f'A line item for PO line {po_line.line_no} ({po_line.item.name}) already exists in this GRN.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        # Validate partial receipt ceiling against all existing approved GRNs
+        already_received = po_line.received_quantity or _ZERO
+        remaining = po_line.ordered_quantity - already_received
+        if received_qty > remaining:
+            return Response({
+                'error': (
+                    f'Received quantity ({received_qty}) exceeds remaining quantity '
+                    f'({remaining}) for item "{po_line.item.name}". '
+                    f'Ordered: {po_line.ordered_quantity}, Already received: {already_received}.'
+                )
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        try:
+            next_line_no = (grn.line_items.count() or 0) + 1
+            line = GoodsReceiptNoteLineItem(
+                grn=grn,
+                line_no=next_line_no,
+                po_line_item=po_line,
+                received_quantity=received_qty,
+                transport_cost=Decimal(str(payload.get('transport_cost', 0))),
+                load_unload_cost=Decimal(str(payload.get('load_unload_cost', 0))),
+                remarks=payload.get('remarks', ''),
+                created_by=employee,
+                last_updated_by=employee,
+            )
+            line.save()
+
+            from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
+            return Response({
+                'message': 'Line item added.',
+                'data': GRNLineDetailSerializer(line).data,
+            }, status=STATUS.HTTP_201_CREATED)
+
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def update_line_item(self, grn, line, payload):
+        if grn.status not in _LINE_EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be modified on DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee()
+        updatable = ['received_quantity', 'transport_cost', 'load_unload_cost', 'remarks']
+        try:
+            for field in updatable:
+                if field in payload:
+                    setattr(line, field, Decimal(str(payload[field])) if field != 'remarks' else payload[field])
+            line.last_updated_by = employee
+            line.save()
+
+            from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
+            return Response({'message': 'Line item updated.', 'data': GRNLineDetailSerializer(line).data})
+
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def delete_line_item(self, grn, line):
+        if grn.status not in _LINE_EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be deleted from DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        line.delete()
+        return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
+
+    # ── Lifecycle actions ─────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def submit_for_inspection(self, grn):
+        """DRAFT → PENDING_INSPECTION"""
+        if grn.status != GoodsReceiptNoteStatus.DRAFT:
+            return Response({
+                'error': f'Only DRAFT GRNs can be submitted for inspection. Status: {grn.get_status_display()}.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        if not grn.line_items.exists():
+            return Response({'error': 'GRN must have at least one line item.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee()
+        GoodsReceiptNote.objects.filter(pk=grn.pk).update(
+            status=GoodsReceiptNoteStatus.PENDING_INSPECTION,
+            last_updated_by=employee,
+        )
+        AuditLogMixin().log_action(request=self.request, action='UPDATE', instance=grn,
+                                   changes={'status': {'old': grn.status, 'new': GoodsReceiptNoteStatus.PENDING_INSPECTION}})
+        return Response({'message': f'GRN {grn.grn_no} submitted for inspection.'})
+
+    @transaction.atomic
+    def mark_inspected(self, grn, payload):
+        """
+        PENDING_INSPECTION → INSPECTED.
+        Records accepted/rejected quantities per line.
+
+        Payload:
+            inspected_by_id  (employee snapshot pk, optional — defaults to current user)
+            inspection_remarks (str, optional)
+            lines: [
+                {line_id, accepted_quantity, rejected_quantity, rejection_reason}
+            ]
+        """
+        if grn.status != GoodsReceiptNoteStatus.PENDING_INSPECTION:
+            return Response({
+                'error': f'GRN must be PENDING_INSPECTION to be inspected. Status: {grn.get_status_display()}.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee()
+        lines_data = payload.get('lines', [])
+        if not lines_data:
+            return Response({'error': 'Inspection data for at least one line is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        try:
+            for ld in lines_data:
+                line_id = ld.get('line_id')
+                try:
+                    line = GoodsReceiptNoteLineItem.objects.get(pk=line_id, grn=grn)
+                except GoodsReceiptNoteLineItem.DoesNotExist:
+                    return Response({'error': f'Line {line_id} not found in this GRN.'}, status=STATUS.HTTP_404_NOT_FOUND)
+
+                accepted = Decimal(str(ld.get('accepted_quantity', 0)))
+                rejected = Decimal(str(ld.get('rejected_quantity', 0)))
+
+                if accepted + rejected > line.received_quantity:
+                    return Response({
+                        'error': (
+                            f'Line {line.line_no}: accepted ({accepted}) + rejected ({rejected}) '
+                            f'= {accepted + rejected} exceeds received ({line.received_quantity}).'
+                        )
+                    }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+                if rejected > _ZERO and not ld.get('rejection_reason', '').strip():
+                    return Response({
+                        'error': f'Line {line.line_no}: rejection_reason is required when rejected_quantity > 0.'
+                    }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+                GoodsReceiptNoteLineItem.objects.filter(pk=line.pk).update(
+                    accepted_quantity=accepted,
+                    rejected_quantity=rejected,
+                    rejection_reason=ld.get('rejection_reason', ''),
+                    last_updated_by=employee,
+                )
+
+            inspected_by_id = payload.get('inspected_by_id')
+            inspected_by = (
+                EmployeeModelSnapshot.objects.filter(pk=inspected_by_id).first()
+                if inspected_by_id else employee
+            )
+
+            GoodsReceiptNote.objects.filter(pk=grn.pk).update(
+                status=GoodsReceiptNoteStatus.INSPECTED,
+                inspected_by=inspected_by,
+                inspected_at=timezone.now(),
+                inspection_remarks=payload.get('inspection_remarks', ''),
+                last_updated_by=employee,
+            )
+            return Response({'message': f'GRN {grn.grn_no} marked as inspected.'})
+
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('mark_inspected failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def submit_for_approval(self, grn):
+        """INSPECTED → PENDING_APPROVAL (triggers signatory workflow)"""
+        employee = self._get_employee()
+        try:
+            self._approval_service.submit_for_approval(grn, employee)
+            return Response({'message': f'GRN {grn.grn_no} submitted for approval.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('submit_for_approval failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def reject(self, grn, payload):
+        """Reject from PENDING_INSPECTION or INSPECTED or PENDING_APPROVAL."""
+        rejectable = {
+            GoodsReceiptNoteStatus.PENDING_INSPECTION,
+            GoodsReceiptNoteStatus.INSPECTED,
+            GoodsReceiptNoteStatus.PENDING_APPROVAL,
+        }
+        if grn.status not in rejectable:
+            return Response({
+                'error': f'GRN cannot be rejected from status: {grn.get_status_display()}.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        reason = payload.get('rejection_reason', '').strip()
+        if not reason:
+            return Response({'error': 'rejection_reason is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee()
+        GoodsReceiptNote.objects.filter(pk=grn.pk).update(
+            status=GoodsReceiptNoteStatus.REJECTED,
+            rejected_by=employee,
+            rejected_at=timezone.now(),
+            rejection_reason=reason,
+            last_updated_by=employee,
+        )
+        AuditLogMixin().log_action(request=self.request, action='UPDATE', instance=grn,
+                                   changes={'status': 'REJECTED', 'reason': reason})
+        return Response({'message': f'GRN {grn.grn_no} rejected.'})
+
+    @transaction.atomic
+    def reverse(self, grn, payload):
+        """Reverse an APPROVED GRN. All downstream effects are undone atomically."""
+        reason = payload.get('reversal_reason', '').strip()
+        if not reason:
+            return Response({'error': 'reversal_reason is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee()
+        try:
+            self._approval_service.reverse(grn, reversed_by=employee, reason=reason)
+            return Response({'message': f'GRN {grn.grn_no} reversed successfully. All stock and accounting effects have been undone.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('reverse_grn failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

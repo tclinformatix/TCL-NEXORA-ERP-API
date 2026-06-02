@@ -81,4 +81,5 @@ router.register(
 
 urlpatterns = [
     path('', include(router.urls)),
+    path('', include('procurement.purchase_payable.urls')),
 ]

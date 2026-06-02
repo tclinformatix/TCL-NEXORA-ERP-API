@@ -200,7 +200,7 @@ class PostingEngine:
                     action_at=approval.action_at,
                     meta_data=approval.meta_data.copy() if approval.meta_data else {},
                 )
-            new_approval.role_approvers.set(approval.role_approvers.all())
+                new_approval.role_approvers.set(approval.role_approvers.all())
 
             # post the reversal
             self.post_entry(rev,reversing=True)
