@@ -139,6 +139,8 @@ class RequisitionRaisedForPOUtils:
             ).data
         except RequisitionRaisedForPO.DoesNotExist:
             raise ValidationError(f"Record with ID {pk} not found.")
+        except (ValueError, TypeError):
+            raise ValidationError(f"Record with ID {pk} not found.")
         except Exception as e:
             logger.error(f"Error fetching raised-for-po detail: {str(e)}", exc_info=True)
             raise

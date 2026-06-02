@@ -121,6 +121,8 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
 
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _flatten_validation_error(e)}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValueError, TypeError):
+            return Response({'error': f"Record not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching detail pk={pk}: {message}", exc_info=True)
