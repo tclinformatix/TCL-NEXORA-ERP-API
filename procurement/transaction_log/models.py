@@ -114,7 +114,7 @@ class ProcurementTransactionLog(models.Model):
         ]
 
     def __str__(self):
-        actor = self.performed_by.get_full_name() if self.performed_by_id else 'System'
+        actor = self.performed_by.employee_full_name if self.performed_by_id else 'System'
         return (
             f"[{self.get_transaction_type_display()}] "
             f"by {actor} at {self.performed_at:%Y-%m-%d %H:%M}"

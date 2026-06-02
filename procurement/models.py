@@ -39,3 +39,10 @@ from procurement.transaction_log.models import (  # noqa: F401
     TransactionType,
     ProcurementTransactionLog,
 )
+
+from procurement.purchase_payable.models import (  # noqa: F401
+    ProcurementAccountingConfig,
+    PurchasePayableRecord,
+    PurchasePayableLineItem,
+    PayableStatus,
+)

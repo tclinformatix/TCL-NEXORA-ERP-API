@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 
 from rest_framework.response import Response
 from rest_framework import status as STATUS
@@ -18,7 +18,7 @@ class TransactionLogUtils:
     Static helper for creating ProcurementTransactionLog entries.
 
     All other procurement utility classes call TransactionLogUtils.log() after
-    completing mutations. The method is intentionally silent â€” a logging failure
+    completing mutations. The method is intentionally silent — a logging failure
     must never roll back a procurement transaction.
 
     Usage:
@@ -46,7 +46,7 @@ class TransactionLogUtils:
         """Return the EmployeeModelSnapshot for the currently authenticated user."""
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -84,7 +84,7 @@ class TransactionLogUtils:
         """
         Create a ProcurementTransactionLog entry.
 
-        This method silently swallows all exceptions â€” a logging failure must
+        This method silently swallows all exceptions — a logging failure must
         never roll back the surrounding @transaction.atomic block.
 
         Args:
@@ -106,7 +106,7 @@ class TransactionLogUtils:
             if performed_by is None and request is not None:
                 try:
                     user_data = UserHandler(request).prepare_user_data(request.user)
-                    employee_id = user_data.get('employee_id')
+                    employee_id = user_data.get('user_id')
                     if employee_id:
                         performed_by = EmployeeModelSnapshot.objects.filter(
                             employee_id=employee_id
@@ -242,5 +242,6 @@ class TransactionLogQueryUtils:
                 {'error': flatten_error(e)},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
 
 

@@ -33,6 +33,80 @@ logger = logging.getLogger(__name__)
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
 
+# PO statuses that commit quantity against a requisition line ceiling
+_COMMITTED_PO_STATUSES = {
+    PurchaseOrderStatusChoices.PENDING_APPROVAL,
+    PurchaseOrderStatusChoices.APPROVED,
+    PurchaseOrderStatusChoices.SENT_TO_VENDOR,
+    PurchaseOrderStatusChoices.PARTIALLY_RECEIVED,
+    PurchaseOrderStatusChoices.FULLY_RECEIVED,
+    PurchaseOrderStatusChoices.PARTIALLY_BILLED,
+    PurchaseOrderStatusChoices.FULLY_BILLED,
+}
+
+
+def _check_requisition_quantity_ceiling(po, include_self=True):
+    """
+    For each PO line that references a requisition line item, verify that the
+    total ordered quantity across all committed POs does not exceed the
+    requisition line's approved quantity.
+
+    include_self=True  — PO is already in a committed status (approval gate).
+    include_self=False — PO is still DRAFT (submission gate); its lines are
+                         added explicitly so the aggregate excludes this PO.
+
+    Returns a (possibly empty) list of violation dicts.
+    """
+    from django.db.models import Sum
+
+    violations = []
+    lines = po.line_items.filter(
+        tagged_requisition_line__isnull=False
+    ).select_related(
+        'tagged_requisition_line__requisition',
+        'item',
+    )
+
+    for po_line in lines:
+        req_line = po_line.tagged_requisition_line
+        req_qty = req_line.requisition_quantity
+
+        base_qs = PurchaseOrderLineItems.objects.filter(
+            tagged_requisition_line=req_line,
+            purchase_order__status__in=_COMMITTED_PO_STATUSES,
+        )
+        if not include_self:
+            base_qs = base_qs.exclude(purchase_order=po)
+
+        committed = base_qs.aggregate(total=Sum('ordered_quantity'))['total'] or _ZERO
+        if not include_self:
+            committed += po_line.ordered_quantity or _ZERO
+
+        if committed > req_qty:
+            overage = committed - req_qty
+            violations.append({
+                'po_line_no':      po_line.line_no,
+                'item':            po_line.item.name,
+                'req_no':          req_line.requisition.requisition_no,
+                'req_line_no':     req_line.line_no,
+                'requisition_qty': req_qty,
+                'committed_qty':   committed,
+                'overage':         overage,
+            })
+
+    return violations
+
+
+def _format_req_qty_violation(v):
+    return (
+        f"Line {v['po_line_no']} — {v['item']}: "
+        f"Requisition {v['req_no']} line {v['req_line_no']} allows "
+        f"{v['requisition_qty']} units. "
+        f"Total committed across active POs: {v['committed_qty']} "
+        f"(over by {v['overage']}). "
+        f"Reduce ordered quantity or cancel a conflicting PO."
+    )
+
 # â”€â”€ Standalone helpers (imported by quotation_comparison_utils) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 
@@ -122,8 +196,8 @@ def _resolve_default_currency(company_snapshot=None):
     except Exception:
         pass
 
-    # Fallback: first active currency
-    currency = Currency.objects.filter(is_active=True).first()
+    # Fallback: first available currency
+    currency = Currency.objects.first()
     if currency:
         return currency, currency, Decimal('1')
 
@@ -144,7 +218,7 @@ class PurchaseOrderUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -414,6 +488,15 @@ class PurchaseOrderUtils:
                 'error': 'At least one line item is required before submitting.'
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
+        # Hard block: verify no PO line would exceed its requisition line quantity ceiling
+        violations = _check_requisition_quantity_ceiling(instance, include_self=False)
+        if violations:
+            return Response({
+                'error': 'Purchase Order cannot be submitted: ordered quantities exceed the approved requisition quantities.',
+                'violations': [_format_req_qty_violation(v) for v in violations],
+                'detail': violations,
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
         employee = self._get_employee_snapshot()
         try:
             old_status = instance.status
@@ -472,137 +555,7 @@ class PurchaseOrderUtils:
             logger.error('submit_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Approve â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    # Won't be needing now as directly from signatory approval workflow
-    @transaction.atomic
-    def approve_po(self, instance):
-        """
-        Transition PENDING_APPROVAL â†’ APPROVED.
-        If all POs for the linked raised_for_po are now APPROVED,
-        sets raised_for_po.status â†’ PO_APPROVED.
-        """
-        if instance.status != PurchaseOrderStatusChoices.PENDING_APPROVAL:
-            return Response({
-                'error': (
-                    f'Only PENDING_APPROVAL purchase orders can be approved. '
-                    f'Current status: {instance.get_status_display()}.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        employee = self._get_employee_snapshot()
-        try:
-            old_status = instance.status
-            instance.status = PurchaseOrderStatusChoices.APPROVED
-            instance.approved_at = timezone.now()
-            instance.approved_by = employee
-            instance.last_updated_by = employee
-            instance.save(update_fields=[
-                'status', 'approved_at', 'approved_by',
-                'last_updated_at', 'last_updated_by',
-            ])
-
-            AuditLogMixin().log_action(
-                request=self.request,
-                action='UPDATE',
-                instance=instance,
-                changes={'status': {'old': old_status, 'new': instance.status}},
-            )
-            TransactionLogUtils.log(
-                transaction_type=TransactionType.PO_APPROVED,
-                description=f'Purchase Order {instance.po_no} approved.',
-                request=self.request,
-                raised_for_po=instance.requisition,
-                purchase_order=instance,
-                metadata={'po_no': instance.po_no},
-                performed_by=employee,
-            )
-
-            # Check if all POs for this raised_for_po are now APPROVED
-            if instance.requisition_id:
-                raised_for_po = instance.requisition
-                non_approved = raised_for_po.purchase_orders.exclude(
-                    status__in=(
-                        PurchaseOrderStatusChoices.APPROVED,
-                        PurchaseOrderStatusChoices.CANCELLED,
-                    )
-                ).exists()
-                if not non_approved:
-                    raised_for_po.status = 'PO_APPROVED'
-                    raised_for_po.last_updated_by = employee
-                    raised_for_po.save(update_fields=['status', 'last_updated_at', 'last_updated_by'])
-
-            return Response({
-                'message': f'Purchase Order {instance.po_no} approved.',
-                'data': {
-                    'id': str(instance.id),
-                    'po_no': instance.po_no,
-                    'status': instance.status,
-                    'approved_at': instance.approved_at.isoformat(),
-                }
-            }, status=STATUS.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error('approve_po failed: %s', e, exc_info=True)
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-    # â”€â”€ Reject â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    # Won't be needing now as directly from signatory approval workflow
-    @transaction.atomic
-    def reject_po(self, instance, payload):
-        """Transition PENDING_APPROVAL â†’ DRAFT (rejection_reason required)."""
-        if instance.status != PurchaseOrderStatusChoices.PENDING_APPROVAL:
-            return Response({
-                'error': (
-                    f'Only PENDING_APPROVAL purchase orders can be rejected back to Draft. '
-                    f'Current status: {instance.get_status_display()}.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        rejection_reason = payload.get('rejection_reason', '').strip()
-        if not rejection_reason:
-            return Response(
-                {'error': 'rejection_reason is required.'},
-                status=STATUS.HTTP_400_BAD_REQUEST,
-            )
-
-        employee = self._get_employee_snapshot()
-        try:
-            old_status = instance.status
-            instance.status = PurchaseOrderStatusChoices.DRAFT
-            instance.last_updated_by = employee
-            instance.save(update_fields=['status', 'last_updated_at', 'last_updated_by'])
-
-            AuditLogMixin().log_action(
-                request=self.request,
-                action='UPDATE',
-                instance=instance,
-                changes={
-                    'status': {'old': old_status, 'new': instance.status},
-                    'rejection_reason': rejection_reason,
-                },
-            )
-            TransactionLogUtils.log(
-                transaction_type=TransactionType.PO_REJECTED,
-                description=f'Purchase Order {instance.po_no} rejected back to Draft.',
-                request=self.request,
-                purchase_order=instance,
-                metadata={'po_no': instance.po_no, 'rejection_reason': rejection_reason},
-                performed_by=employee,
-            )
-
-            return Response({
-                'message': f'Purchase Order {instance.po_no} rejected back to Draft.',
-                'data': {'id': str(instance.id), 'po_no': instance.po_no, 'status': instance.status},
-            }, status=STATUS.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error('reject_po failed: %s', e, exc_info=True)
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-    # â”€â”€ Assign Supplier (Flow 3) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
+    # Assign Supplier (Flow 3)
     @transaction.atomic
     def assign_supplier_to_po(self, instance, payload):
         """
@@ -674,8 +627,7 @@ class PurchaseOrderUtils:
             logger.error('assign_supplier_to_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Cancel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
+    # Cancel PO
     @transaction.atomic
     def cancel_po(self, instance):
         """
@@ -744,8 +696,7 @@ class PurchaseOrderUtils:
             logger.error('cancel_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Status History â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
+    # Status History
     def get_po_status_history(self, pk):
         """Return CRUDLog + TransactionLog entries for a PO."""
         from audit.models import CRUDLog
@@ -770,8 +721,8 @@ class PurchaseOrderUtils:
                 history.append({
                     'timestamp': log.timestamp.isoformat(),
                     'action': log.action,
-                    'changed_by': getattr(log.performed_by, 'employee_full_name', None),
-                    'changes': log.changes_made,
+                    'changed_by': getattr(log, 'user_display_name', None),
+                    'changes': getattr(log, 'changes', None),
                 })
 
             transaction_logs = ProcurementTransactionLog.objects.filter(
@@ -796,6 +747,16 @@ class PurchaseOrderUtils:
     def post_approval_logic(task_object_id):
         from system_manager.signatory_layer.models import ERPSignatoryApproval
         po = PurchaseOrder.objects.select_related('requisition', 'created_by').get(pk=task_object_id)
+
+        # Defense-in-depth: block approval if quantities now exceed requisition ceiling
+        # (handles race conditions where two POs were submitted concurrently)
+        violations = _check_requisition_quantity_ceiling(po, include_self=True)
+        if violations:
+            raise ValidationError(
+                'PO approval blocked: ordered quantities exceed approved requisition quantities. '
+                + ' | '.join(_format_req_qty_violation(v) for v in violations)
+            )
+
         final_approver = ERPSignatoryApproval.get_final_approver(po)
         approver_employee = final_approver.action_by if final_approver else None
 

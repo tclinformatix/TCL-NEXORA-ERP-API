@@ -8,6 +8,9 @@ from django.urls import reverse
 from django.utils.safestring import mark_safe
 from .models import UnitOfMeasure, ItemCategory, ItemSubCategory, Item
 
+import inventory_management.manage_material_recieve.admin  # GoodsReceiptNote, GRNLineItem
+import inventory_management.stock_management.admin          # InventoryStockLedger, WarehouseStockBalance
+
 
 # ============================================================================
 # UNIT OF MEASURE ADMIN

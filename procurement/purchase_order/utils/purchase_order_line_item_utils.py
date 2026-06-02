@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Max
@@ -14,7 +14,11 @@ from audit.mixins import AuditLogMixin
 from procurement.purchase_order.models import (
     PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices
 )
-from procurement.purchase_order.utils.purchase_order_utils import recalculate_po_totals
+from procurement.purchase_order.utils.purchase_order_utils import (
+    recalculate_po_totals,
+    _check_requisition_quantity_ceiling,
+    _format_req_qty_violation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +32,7 @@ class PurchaseOrderLineItemUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -57,7 +61,7 @@ class PurchaseOrderLineItemUtils:
         ).aggregate(max_line=Max('line_no'))
         return (result['max_line'] or 0) + 1
 
-    # â”€â”€ Fetch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Fetch ─────────────────────────────────────────────────────────────────
 
     def fetch_line_items(self, po_id):
         po, error = self._get_po(po_id)
@@ -80,7 +84,7 @@ class PurchaseOrderLineItemUtils:
             'data': serializer.data,
         }, status=STATUS.HTTP_200_OK)
 
-    # â”€â”€ Create â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Create ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def create_line_item(self, po_id, payload):
@@ -143,19 +147,28 @@ class PurchaseOrderLineItemUtils:
                 changes={'line_no': line_no, 'po': po.po_no},
             )
 
+            # Soft warning: inform caller if this line pushes committed qty over req ceiling
+            warnings = []
+            violations = _check_requisition_quantity_ceiling(po, include_self=False)
+            if violations:
+                warnings = [_format_req_qty_violation(v) for v in violations]
+
             from procurement.purchase_order.serializers.purchase_order_line_item_serializers import (
                 POLineItemSerializer
             )
-            return Response({
+            response_body = {
                 'message': f'Line item {line_no} added to PO {po.po_no}.',
                 'data': POLineItemSerializer(line_item).data,
-            }, status=STATUS.HTTP_201_CREATED)
+            }
+            if warnings:
+                response_body['warnings'] = warnings
+            return Response(response_body, status=STATUS.HTTP_201_CREATED)
 
         except Exception as e:
             logger.error('create_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Update â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Update ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def update_line_item(self, pk, payload):
@@ -197,19 +210,28 @@ class PurchaseOrderLineItemUtils:
                 changes={'before': old_data},
             )
 
+            # Soft warning: inform caller if updated quantity pushes over req ceiling
+            warnings = []
+            violations = _check_requisition_quantity_ceiling(line_item.purchase_order, include_self=False)
+            if violations:
+                warnings = [_format_req_qty_violation(v) for v in violations]
+
             from procurement.purchase_order.serializers.purchase_order_line_item_serializers import (
                 POLineItemSerializer
             )
-            return Response({
+            response_body = {
                 'message': f'PO line item {line_item.line_no} updated.',
                 'data': POLineItemSerializer(line_item).data,
-            }, status=STATUS.HTTP_200_OK)
+            }
+            if warnings:
+                response_body['warnings'] = warnings
+            return Response(response_body, status=STATUS.HTTP_200_OK)
 
         except Exception as e:
             logger.error('update_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Delete ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def delete_line_item(self, pk):
@@ -244,6 +266,7 @@ class PurchaseOrderLineItemUtils:
         except Exception as e:
             logger.error('delete_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
 
 
 

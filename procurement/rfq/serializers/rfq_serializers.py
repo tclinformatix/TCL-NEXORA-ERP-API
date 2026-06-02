@@ -20,9 +20,9 @@ class RFQListSerializer(serializers.ModelSerializer):
 
     # Source
     raised_requisition_for_po_id = serializers.UUIDField(
-        source='raised_requisition_for_po_id', read_only=True, allow_null=True
+        read_only=True, allow_null=True
     )
-    po_id = serializers.UUIDField(source='po_id', read_only=True, allow_null=True)
+    po_id = serializers.UUIDField(read_only=True, allow_null=True)
 
     # Counts
     supplier_count = serializers.SerializerMethodField()
@@ -31,7 +31,7 @@ class RFQListSerializer(serializers.ModelSerializer):
 
     # Terms
     terms_and_conditions_id = serializers.IntegerField(
-        source='terms_and_conditions_id', read_only=True, allow_null=True
+        read_only=True, allow_null=True
     )
 
     class Meta:

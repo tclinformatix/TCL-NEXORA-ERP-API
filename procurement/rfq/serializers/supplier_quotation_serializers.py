@@ -63,7 +63,7 @@ class SupplierQuotationDetailSerializer(SupplierQuotationListSerializer):
         source='last_updated_by.employee_full_name', read_only=True, allow_null=True
     )
     terms_and_conditions_id = serializers.IntegerField(
-        source='terms_and_conditions_id', read_only=True, allow_null=True
+        read_only=True, allow_null=True
     )
     quotation_currency_code = serializers.CharField(
         source='quotation_currency.currency_code', read_only=True, allow_null=True

@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from django.db import transaction
 from django.db.models import Max
 
@@ -25,7 +25,7 @@ class RFQLineItemUtils:
     def _get_employee_snapshot(self):
         try:
             user_data = UserHandler(self.request).prepare_user_data(self.request.user)
-            employee_id = user_data.get('employee_id')
+            employee_id = user_data.get('user_id')
             if employee_id:
                 return EmployeeModelSnapshot.objects.filter(
                     employee_id=employee_id
@@ -52,7 +52,7 @@ class RFQLineItemUtils:
         result = RFQLineItem.objects.filter(rfq=rfq).aggregate(max_line=Max('line_no'))
         return (result['max_line'] or 0) + 1
 
-    # â”€â”€ Fetch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Fetch ─────────────────────────────────────────────────────────────────────
 
     def fetch_line_items(self, rfq_id):
         """Return all line items for an RFQ."""
@@ -72,7 +72,7 @@ class RFQLineItemUtils:
             'data': serializer.data,
         }, status=STATUS.HTTP_200_OK)
 
-    # â”€â”€ Create â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Create ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def create_line_item(self, rfq_id, payload):
@@ -145,7 +145,7 @@ class RFQLineItemUtils:
             logger.error('create_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Update â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Update ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def update_line_item(self, pk, payload):
@@ -186,7 +186,7 @@ class RFQLineItemUtils:
             logger.error('update_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── Delete ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
     def delete_line_item(self, pk):
@@ -235,6 +235,7 @@ class RFQLineItemUtils:
         except Exception as e:
             logger.error('delete_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
 
 
 
