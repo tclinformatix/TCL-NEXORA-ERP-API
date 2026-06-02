@@ -215,6 +215,23 @@ class RequisitionRaisedForPOUtils:
                     f"Current status: {requisition.get_requisition_status_display()}"
                 )
 
+            # Enforce one active raise per requisition — lock the row to prevent
+            # concurrent duplicate raises from two users at the same time.
+            existing = (
+                RequisitionRaisedForPO.objects
+                .select_for_update()
+                .filter(requisition_no=requisition)
+                .exclude(status='CANCELLED')
+                .first()
+            )
+            if existing:
+                raise ValidationError(
+                    f"Requisition {requisition.requisition_no} has already been raised for PO "
+                    f"(current status: {existing.get_status_display()}). "
+                    f"You cannot raise the same requisition twice. "
+                    f"Cancel the existing record first if you need to start over."
+                )
+
             # Resolve which line items to include
             if raise_entire:
                 line_items = list(requisition.line_items.all())
