@@ -95,5 +95,5 @@ class AssetReturnRequestApprovalService:
 
     @staticmethod
     def _get_project_managers(asset_return_request: AssetReturnRequest):
-        project_manager = [asset_return_request.assignment.project.manager] if asset_return_request.assignment.project else []
+        project_manager = [asset_return_request.assignment.project.manager] if asset_return_request.assignment.project else None
         return project_manager
