@@ -46,3 +46,10 @@ from procurement.purchase_payable.models import (  # noqa: F401
     PurchasePayableLineItem,
     PayableStatus,
 )
+
+from procurement.purchase_debit_note.models import (  # noqa: F401
+    ProcurementDebitNote,
+    ProcurementDebitNoteLineItem,
+    DebitNoteStatus,
+    DebitNoteReasonType,
+)

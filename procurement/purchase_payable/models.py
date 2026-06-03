@@ -37,6 +37,29 @@ class ProcurementAccountingConfig(models.Model):
         help_text='PURCHASE category journal used for auto-posted GRN journal entries.',
     )
 
+    # ── QC rejection accounting ──────────────────────────────────────────────
+    debit_note_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_debit_note_config',
+        help_text='Journal used for auto-posted supplier Debit Note entries (purchase returns).',
+    )
+    purchase_returns_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_returns_config',
+        help_text=(
+            'Optional override account credited on a Debit Note. If unset, the '
+            "item category's inventory account is credited (symmetric with GRN receipt)."
+        ),
+    )
+    rejected_goods_loss_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_scrap_config',
+        help_text='Expense account debited when QC-rejected goods are scrapped / written off.',
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

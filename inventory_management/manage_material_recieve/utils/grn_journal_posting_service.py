@@ -60,12 +60,12 @@ class GRNJournalPostingService:
         for line in grn.line_items.select_related(
             'po_line_item__item__sub_category__category',
         ).all():
-            accepted_qty = line.accepted_quantity or _ZERO
-            if accepted_qty <= _ZERO:
+            received_qty = line.received_quantity or _ZERO
+            if received_qty <= _ZERO:
                 continue
 
             unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
-            line_total = (accepted_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+            line_total = (received_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
 
             category = line.po_line_item.item.sub_category.category
             if not category.inventory_account_id:
@@ -79,7 +79,7 @@ class GRNJournalPostingService:
 
         if total_amount <= _ZERO:
             raise ValidationError(
-                f'GRN {grn.grn_no} has no accepted quantities with positive value. '
+                f'GRN {grn.grn_no} has no received quantities with positive value. '
                 'Cannot post journal entry.'
             )
 

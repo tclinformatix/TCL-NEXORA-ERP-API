@@ -365,9 +365,11 @@ class TestGRNCRUD(GRNWorkflowBase):
         """DELETE on a non-DRAFT GRN returns 400."""
         resp = self._create_grn(challan_no="CHN-DEL-02")
         grn_id = resp.data["data"]["id"]
-        # Submit for inspection first
+        # Move the GRN out of DRAFT (receive-to-quarantine submits straight to approval)
         self._add_line(grn_id)
-        self._submit_inspection(grn_id)
+        GoodsReceiptNote.objects.filter(pk=grn_id).update(
+            status=GoodsReceiptNoteStatus.PENDING_APPROVAL
+        )
 
         resp = self.client.delete(f"/api/inventory-management/receiving/grn/{grn_id}/delete/")
         self.assertEqual(resp.status_code, 400)
@@ -430,9 +432,11 @@ class TestGRNLineItems(GRNWorkflowBase):
         """Lines cannot be modified after GRN leaves DRAFT state."""
         add_resp = self._add_line(self.grn_id, qty="20.000")
         line_id = add_resp.data["data"]["id"]
-        self._submit_inspection(self.grn_id)
+        GoodsReceiptNote.objects.filter(pk=self.grn_id).update(
+            status=GoodsReceiptNoteStatus.PENDING_APPROVAL
+        )
 
-        # Attempt to update line after PENDING_INSPECTION
+        # Attempt to update line after the GRN leaves DRAFT
         resp = self.client.patch(
             f"/api/inventory-management/receiving/grn/{self.grn_id}/lines/{line_id}/update/",
             {"received_quantity": "25.000"},
@@ -447,15 +451,15 @@ class TestGRNLineItems(GRNWorkflowBase):
 
 class TestGRNLifecycle(GRNWorkflowBase):
 
-    def test_14_submit_for_inspection(self):
-        """GRN DRAFT → PENDING_INSPECTION."""
+    def test_14_submit_for_inspection_deprecated(self):
+        """Inline GRN inspection is deprecated — submit-inspection now returns 400."""
         resp = self._create_grn(challan_no="CHN-INSP-01")
         grn_id = resp.data["data"]["id"]
         self._add_line(grn_id)
         resp = self._submit_inspection(grn_id)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 400)
         grn = GoodsReceiptNote.objects.get(pk=grn_id)
-        self.assertEqual(grn.status, GoodsReceiptNoteStatus.PENDING_INSPECTION)
+        self.assertEqual(grn.status, GoodsReceiptNoteStatus.DRAFT)
 
     def test_15_submit_no_lines_blocked(self):
         """Submitting a GRN with no line items returns 400."""
@@ -464,19 +468,14 @@ class TestGRNLifecycle(GRNWorkflowBase):
         resp = self._submit_inspection(grn_id)
         self.assertEqual(resp.status_code, 400)
 
-    def test_16_mark_inspected(self):
-        """GRN PENDING_INSPECTION → INSPECTED with accepted quantities recorded."""
+    def test_16_mark_inspected_deprecated(self):
+        """Inline inspect endpoint is deprecated — accept/reject now lives on QC Inspection."""
         resp = self._create_grn(challan_no="CHN-MARK-01")
         grn_id = resp.data["data"]["id"]
         add_resp = self._add_line(grn_id, qty="50.000")
         line_id = add_resp.data["data"]["id"]
-        self._submit_inspection(grn_id)
         resp = self._mark_inspected(grn_id, line_id, accepted_qty="45.000")
-        self.assertEqual(resp.status_code, 200)
-        grn = GoodsReceiptNote.objects.get(pk=grn_id)
-        self.assertEqual(grn.status, GoodsReceiptNoteStatus.INSPECTED)
-        line = GoodsReceiptNoteLineItem.objects.get(pk=line_id)
-        self.assertEqual(line.accepted_quantity, Decimal("45.000"))
+        self.assertEqual(resp.status_code, 400)
 
     def test_17_inspect_qty_overflow(self):
         """accepted + rejected > received → 400."""
@@ -524,7 +523,7 @@ class TestGRNLifecycle(GRNWorkflowBase):
         self.assertEqual(grn.rejection_reason, "Goods damaged in transit")
 
     def test_20_submit_for_approval(self):
-        """GRN INSPECTED → PENDING_APPROVAL when signatory engine exists."""
+        """GRN DRAFT → PENDING_APPROVAL when signatory engine exists (receive-to-quarantine)."""
         from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryLayer
         from django.contrib.contenttypes.models import ContentType
         ct = ContentType.objects.get_for_model(GoodsReceiptNote)
@@ -539,7 +538,9 @@ class TestGRNLifecycle(GRNWorkflowBase):
         )
         layer.signatories.add(self.employee)
 
-        grn_id, _ = self._build_grn_to_inspected(challan_suffix="APPR-01")
+        resp = self._create_grn(challan_no="CHN-APPR-01")
+        grn_id = resp.data["data"]["id"]
+        self._add_line(grn_id)
         resp = self.client.post(
             f"/api/inventory-management/receiving/grn/{grn_id}/submit-approval/",
             format="json",
@@ -614,7 +615,8 @@ class TestGRNApprovalCascade(GRNWorkflowBase):
         ledger = ledgers.first()
         self.assertEqual(ledger.quantity_in, Decimal("60.000"))
         self.assertEqual(ledger.quantity_out, Decimal("0"))
-        self.assertEqual(ledger.movement_type, "PURCHASE_RECEIPT")
+        self.assertEqual(ledger.movement_type, "QC_RECEIPT_QUARANTINE")
+        self.assertEqual(ledger.stock_status, "QUARANTINE")
         self.assertFalse(ledger.is_reversal)
 
     def test_22_warehouse_balance_updated_on_approval(self):

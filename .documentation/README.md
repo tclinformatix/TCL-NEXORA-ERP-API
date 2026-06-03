@@ -1,0 +1,86 @@
+# TCL ERP — Developer Documentation
+
+> Living documentation for the TCL ERP backend (Django + DRF).
+> Start here, then jump into the module you are working on.
+
+---
+
+## How to use these docs
+
+Each module doc is written so a developer **new to that area can start working** from it:
+it explains the business purpose (user stories), the data model, the end-to-end
+workflow (with flowcharts), every status transition, all validations, and the API surface.
+
+| Module | Doc | Status |
+|--------|-----|--------|
+| **Procurement** (Requisition → RFQ → PO → Payable → Debit Note) | [procurement/README.md](procurement/README.md) | ✅ current |
+| **Inventory** (Masters → GRN → QC → Stock) | [inventory_management/README.md](inventory_management/README.md) | ✅ current |
+| ↳ Goods Receipt Note | [inventory_management/good_reciept_note/GRN_workflow.md](inventory_management/good_reciept_note/GRN_workflow.md) | ✅ current (receive-to-quarantine) |
+| ↳ QC Inspection + Debit Note | [inventory_management/quality_control/qc_and_debit_note_workflow.md](inventory_management/quality_control/qc_and_debit_note_workflow.md) | ✅ current |
+| **Asset Management** (depreciation) | [asset-management/asset_depreciation_module.md](asset-management/asset_depreciation_module.md) | ✅ |
+| **Signatory Layer** (approval engine) | [system_manager/signatory_layer/models/documentation_signatory_models.md](system_manager/signatory_layer/models/documentation_signatory_models.md) | ✅ |
+
+---
+
+## The big picture — Procure-to-Pay (P2P)
+
+```mermaid
+flowchart LR
+    REQ[Requisition] --> RPO[Requisition\nRaised For PO]
+    RPO -->|optional| RFQ[RFQ → Supplier\nQuotations → CS]
+    RPO --> PO[Purchase Order]
+    RFQ --> PO
+    PO --> GRN[Goods Receipt\nNote]
+    GRN -->|all received qty| QUAR[(QUARANTINE\nstock)]
+    QUAR --> QC[QC Inspection]
+    QC -->|accept| AVAIL[(AVAILABLE\nstock)]
+    QC -->|reject/return| DN[Debit Note]
+    QC -->|reject/scrap| DN
+    GRN --> PAY[Purchase Payable\nDr Inventory / Cr AP]
+    DN -->|reduces| PAY
+```
+
+The chain spans three Django app groups:
+- **`requisition_management`** — what a site/department needs.
+- **`procurement`** — sourcing & buying (RFQ, PO, payable, debit note).
+- **`inventory_management`** — receiving, quality control and stock valuation.
+- **`accounting`** — every financial effect posts a balanced GL journal.
+- **`system_manager.signatory_layer`** — the shared multi-layer approval engine that
+  drives every "submit for approval → approve/reject" transition.
+
+---
+
+## Conventions used across these docs
+
+- **Flowcharts** use [Mermaid](https://mermaid.js.org/) (`flowchart` / `stateDiagram-v2`)
+  so they render on GitHub/VS Code and stay diffable. State machines also appear as
+  plain text for quick scanning.
+- **Status names** are written exactly as the `TextChoices` values in code
+  (e.g. `PENDING_APPROVAL`), so you can grep them.
+- **File references** are relative paths from the repo root.
+- **User story** blocks (`> _As a …, I want … so that …_`) anchor each feature to its
+  business intent.
+
+---
+
+## 📌 Maintaining this documentation (read before editing)
+
+These docs are **updated frequently** and intentionally kept close to the code. When you
+change a workflow, status, validation, or endpoint, update the relevant doc **in the same PR**.
+
+**Update checklist**
+1. Find the module doc (table above). Each feature section is self-contained.
+2. Update: the **state machine**, the **validations table**, the **flowchart**, and the
+   **API table** if any of them changed.
+3. If you add/rename a `TextChoices` value, search the doc for the old value and replace it.
+4. Bump the **`Last reviewed`** line at the top of the file to today's date and the branch.
+5. Keep the **"What's NOT built yet / TODO"** section honest — it tells the next dev where the edges are.
+6. If you deprecate a flow, **don't delete it** — move it under a `### Legacy` heading and
+   say what replaced it (see the GRN doc's legacy inspection note for the pattern).
+
+**Where the source of truth lives** (so docs can be re-derived):
+- Status enums → each app's `models.py` (`*Status` / `*Choices` classes).
+- Business rules → the `utils/` service classes (the doc names them per feature).
+- Approval wiring → `system_manager/signatory_layer/erp_signatory_approval/utils.py`
+  (the `post_signatory_approval_business_logic` / `..._reject_...` / `get_main_status` dispatch maps).
+- Endpoints → each app's `urls.py` + `views/`.

@@ -354,102 +354,34 @@ class GRNUtils:
 
     @transaction.atomic
     def submit_for_inspection(self, grn):
-        """DRAFT → PENDING_INSPECTION"""
-        if grn.status != GoodsReceiptNoteStatus.DRAFT:
-            return Response({
-                'error': f'Only DRAFT GRNs can be submitted for inspection. Status: {grn.get_status_display()}.'
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        if not grn.line_items.exists():
-            return Response({'error': 'GRN must have at least one line item.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        employee = self._get_employee()
-        GoodsReceiptNote.objects.filter(pk=grn.pk).update(
-            status=GoodsReceiptNoteStatus.PENDING_INSPECTION,
-            last_updated_by=employee,
-        )
-        AuditLogMixin().log_action(request=self.request, action='UPDATE', instance=grn,
-                                   changes={'status': {'old': grn.status, 'new': GoodsReceiptNoteStatus.PENDING_INSPECTION}})
-        return Response({'message': f'GRN {grn.grn_no} submitted for inspection.'})
+        """
+        DEPRECATED. Inline GRN inspection has been replaced by the standalone
+        QC Inspection module, which runs AFTER GRN approval (receive-to-quarantine).
+        Submit the GRN directly for approval instead.
+        """
+        return Response({
+            'error': (
+                'Inline GRN inspection is deprecated. Submit the GRN for approval '
+                '(goods are received into quarantine), then run QC Inspection.'
+            )
+        }, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @transaction.atomic
     def mark_inspected(self, grn, payload):
         """
-        PENDING_INSPECTION → INSPECTED.
-        Records accepted/rejected quantities per line.
-
-        Payload:
-            inspected_by_id  (employee snapshot pk, optional — defaults to current user)
-            inspection_remarks (str, optional)
-            lines: [
-                {line_id, accepted_quantity, rejected_quantity, rejection_reason}
-            ]
+        DEPRECATED. Accept/reject is now recorded on a QC Inspection document
+        created from the approved GRN, not on the GRN itself.
         """
-        if grn.status != GoodsReceiptNoteStatus.PENDING_INSPECTION:
-            return Response({
-                'error': f'GRN must be PENDING_INSPECTION to be inspected. Status: {grn.get_status_display()}.'
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        employee = self._get_employee()
-        lines_data = payload.get('lines', [])
-        if not lines_data:
-            return Response({'error': 'Inspection data for at least one line is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        try:
-            for ld in lines_data:
-                line_id = ld.get('line_id')
-                try:
-                    line = GoodsReceiptNoteLineItem.objects.get(pk=line_id, grn=grn)
-                except GoodsReceiptNoteLineItem.DoesNotExist:
-                    return Response({'error': f'Line {line_id} not found in this GRN.'}, status=STATUS.HTTP_404_NOT_FOUND)
-
-                accepted = Decimal(str(ld.get('accepted_quantity', 0)))
-                rejected = Decimal(str(ld.get('rejected_quantity', 0)))
-
-                if accepted + rejected > line.received_quantity:
-                    return Response({
-                        'error': (
-                            f'Line {line.line_no}: accepted ({accepted}) + rejected ({rejected}) '
-                            f'= {accepted + rejected} exceeds received ({line.received_quantity}).'
-                        )
-                    }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-                if rejected > _ZERO and not ld.get('rejection_reason', '').strip():
-                    return Response({
-                        'error': f'Line {line.line_no}: rejection_reason is required when rejected_quantity > 0.'
-                    }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-                GoodsReceiptNoteLineItem.objects.filter(pk=line.pk).update(
-                    accepted_quantity=accepted,
-                    rejected_quantity=rejected,
-                    rejection_reason=ld.get('rejection_reason', ''),
-                    last_updated_by=employee,
-                )
-
-            inspected_by_id = payload.get('inspected_by_id')
-            inspected_by = (
-                EmployeeModelSnapshot.objects.filter(pk=inspected_by_id).first()
-                if inspected_by_id else employee
+        return Response({
+            'error': (
+                'Inline GRN inspection is deprecated. Create a QC Inspection against '
+                'the approved GRN to record accepted / rejected quantities.'
             )
-
-            GoodsReceiptNote.objects.filter(pk=grn.pk).update(
-                status=GoodsReceiptNoteStatus.INSPECTED,
-                inspected_by=inspected_by,
-                inspected_at=timezone.now(),
-                inspection_remarks=payload.get('inspection_remarks', ''),
-                last_updated_by=employee,
-            )
-            return Response({'message': f'GRN {grn.grn_no} marked as inspected.'})
-
-        except ValidationError as e:
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error('mark_inspected failed: %s', e, exc_info=True)
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        }, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @transaction.atomic
     def submit_for_approval(self, grn):
-        """INSPECTED → PENDING_APPROVAL (triggers signatory workflow)"""
+        """DRAFT → PENDING_APPROVAL (triggers signatory workflow)"""
         employee = self._get_employee()
         try:
             self._approval_service.submit_for_approval(grn, employee)
@@ -462,8 +394,9 @@ class GRNUtils:
 
     @transaction.atomic
     def reject(self, grn, payload):
-        """Reject from PENDING_INSPECTION or INSPECTED or PENDING_APPROVAL."""
+        """Reject from DRAFT or PENDING_APPROVAL (also legacy PENDING_INSPECTION / INSPECTED)."""
         rejectable = {
+            GoodsReceiptNoteStatus.DRAFT,
             GoodsReceiptNoteStatus.PENDING_INSPECTION,
             GoodsReceiptNoteStatus.INSPECTED,
             GoodsReceiptNoteStatus.PENDING_APPROVAL,

@@ -8,6 +8,17 @@ from inventory_management.warehouse_management.models import Warehouse
 _ZERO = 0
 
 
+class StockStatus(models.TextChoices):
+    """
+    Quality state of a stock quantity. Only AVAILABLE stock is consumable
+    (issues / requisitions / transfers). QUARANTINE holds goods received but
+    not yet QC-dispositioned. REJECTED stages goods pending return/scrap.
+    """
+    AVAILABLE = 'AVAILABLE', 'Available'
+    QUARANTINE = 'QUARANTINE', 'Quarantine (QC Hold)'
+    REJECTED = 'REJECTED', 'Rejected'
+
+
 class StockMovementType(models.TextChoices):
     PURCHASE_RECEIPT = 'PURCHASE_RECEIPT', 'Purchase Receipt'
     REVERSAL_RECEIPT = 'REVERSAL_RECEIPT', 'Reversal of Purchase Receipt'
@@ -18,6 +29,12 @@ class StockMovementType(models.TextChoices):
     ADJUSTMENT_IN = 'ADJUSTMENT_IN', 'Adjustment In'
     ADJUSTMENT_OUT = 'ADJUSTMENT_OUT', 'Adjustment Out'
     OPENING_STOCK = 'OPENING_STOCK', 'Opening Stock'
+    # QC-driven movements (receive-to-quarantine → disposition)
+    QC_RECEIPT_QUARANTINE = 'QC_RECEIPT_QUARANTINE', 'GRN Receipt into Quarantine'
+    QC_RELEASE_OUT = 'QC_RELEASE_OUT', 'QC Release — Out of Quarantine'
+    QC_RELEASE_IN = 'QC_RELEASE_IN', 'QC Release — Into Available'
+    QC_REJECT_OUT = 'QC_REJECT_OUT', 'QC Reject — Withdrawn for Return'
+    QC_SCRAP_OUT = 'QC_SCRAP_OUT', 'QC Reject — Withdrawn for Scrap'
 
 
 class InventoryStockLedger(models.Model):
@@ -38,6 +55,15 @@ class InventoryStockLedger(models.Model):
     movement_type = models.CharField(
         max_length=30, null=False, blank=False,
         choices=StockMovementType.choices,
+    )
+
+    # Quality bucket this movement affects. Receipt lands in QUARANTINE; QC
+    # disposition reclassifies to AVAILABLE or withdraws from QUARANTINE.
+    stock_status = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=StockStatus.choices,
+        default=StockStatus.AVAILABLE,
+        help_text='Quality bucket affected by this movement',
     )
 
     item = models.ForeignKey(
@@ -123,6 +149,7 @@ class InventoryStockLedger(models.Model):
         ordering = ['item', 'warehouse', 'date', 'created_at']
         indexes = [
             models.Index(fields=['item', 'warehouse']),
+            models.Index(fields=['item', 'warehouse', 'stock_status']),
             models.Index(fields=['grn']),
             models.Index(fields=['date']),
             models.Index(fields=['movement_type']),
@@ -173,6 +200,13 @@ class WarehouseStockBalance(models.Model):
         related_name='stock_balances',
     )
 
+    # Quality bucket — balances are tracked per status. Only AVAILABLE is consumable.
+    stock_status = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=StockStatus.choices,
+        default=StockStatus.AVAILABLE,
+    )
+
     # Current on-hand
     quantity = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
@@ -192,10 +226,11 @@ class WarehouseStockBalance(models.Model):
         app_label = 'stock_management'
         verbose_name = 'Warehouse Stock Balance'
         verbose_name_plural = 'Warehouse Stock Balances'
-        unique_together = [['item', 'warehouse']]
+        unique_together = [['item', 'warehouse', 'stock_status']]
         indexes = [
             models.Index(fields=['company', 'item']),
             models.Index(fields=['company', 'warehouse']),
+            models.Index(fields=['item', 'warehouse', 'stock_status']),
         ]
 
     def __str__(self):

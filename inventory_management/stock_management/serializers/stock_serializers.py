@@ -15,6 +15,7 @@ class WarehouseStockBalanceSerializer(serializers.ModelSerializer):
             'id',
             'item', 'item_name', 'item_sku', 'item_category',
             'warehouse', 'warehouse_name', 'warehouse_code',
+            'stock_status',
             'quantity', 'total_value', 'average_unit_cost',
             'last_updated_at',
         ]
@@ -33,6 +34,7 @@ class InventoryStockLedgerSerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'movement_type', 'movement_type_display',
+            'stock_status',
             'item', 'item_name', 'item_sku',
             'warehouse', 'warehouse_name',
             'date',

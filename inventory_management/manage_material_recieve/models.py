@@ -187,13 +187,10 @@ class GoodsReceiptNote(models.Model):
     def clean(self):
         errors = {}
 
-        inspected_statuses = (
-            GoodsReceiptNoteStatus.INSPECTED,
-            GoodsReceiptNoteStatus.PENDING_APPROVAL,
-            GoodsReceiptNoteStatus.APPROVED,
-            GoodsReceiptNoteStatus.REVERSED,
-        )
-        if self.status in inspected_statuses and not self.inspected_by_id:
+        # QC inspection is now a separate document performed AFTER GRN approval
+        # (receive-to-quarantine), so inspected_by is only meaningful for the
+        # legacy inline INSPECTED status — not required for approval.
+        if self.status == GoodsReceiptNoteStatus.INSPECTED and not self.inspected_by_id:
             errors['inspected_by'] = (
                 'Inspected by must be set once the GRN has been inspected.'
             )

@@ -19,6 +19,7 @@ from inventory_management.stock_management.models import (
     InventoryStockLedger,
     WarehouseStockBalance,
     StockMovementType,
+    StockStatus,
 )
 
 _SIX = Decimal('0.000001')
@@ -37,6 +38,10 @@ class GRNStockPostingService:
         Create stock ledger entries and update warehouse balances for an approved GRN.
         Called once per GRN approval from GRNApprovalService.
 
+        Receive-to-quarantine: the FULL received quantity is booked into the
+        QUARANTINE stock bucket. QC inspection later reclassifies it to AVAILABLE
+        (accept) or withdraws it (reject → return/scrap).
+
         Returns a list of created InventoryStockLedger instances.
         """
         from snapshot.models import CompanyModelSnapShot
@@ -51,28 +56,31 @@ class GRNStockPostingService:
         for line in grn.line_items.select_related(
             'po_line_item__item__sub_category__category',
         ).all():
-            accepted_qty = line.accepted_quantity or _ZERO
-            if accepted_qty <= _ZERO:
+            received_qty = line.received_quantity or _ZERO
+            if received_qty <= _ZERO:
                 continue
 
             unit_cost = self._compute_landed_unit_cost(line, grn)
-            total_cost = (accepted_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+            total_cost = (received_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
 
             item = line.po_line_item.item
             warehouse = grn.warehouse
 
-            balance = self._get_or_create_balance(item, warehouse, company)
-            new_qty = balance.quantity + accepted_qty
+            balance = self._get_or_create_balance(
+                item, warehouse, company, stock_status=StockStatus.QUARANTINE,
+            )
+            new_qty = balance.quantity + received_qty
             new_value = balance.total_value + total_cost
             new_avg = (new_value / new_qty).quantize(_SIX, rounding=ROUND_HALF_UP) if new_qty > _ZERO else unit_cost
 
             ledger = InventoryStockLedger(
                 company=company,
-                movement_type=StockMovementType.PURCHASE_RECEIPT,
+                movement_type=StockMovementType.QC_RECEIPT_QUARANTINE,
+                stock_status=StockStatus.QUARANTINE,
                 item=item,
                 warehouse=warehouse,
                 date=grn.receive_date,
-                quantity_in=accepted_qty,
+                quantity_in=received_qty,
                 quantity_out=_ZERO,
                 unit_cost=unit_cost,
                 total_cost=total_cost,
@@ -102,8 +110,25 @@ class GRNStockPostingService:
 
         Returns a list of created reversal InventoryStockLedger instances.
         """
+        # Guard: once QC has dispositioned any quarantined goods (release / reject /
+        # scrap), the receipt can no longer be cleanly unwound — block reversal.
+        qc_disposition_types = (
+            StockMovementType.QC_RELEASE_OUT,
+            StockMovementType.QC_RELEASE_IN,
+            StockMovementType.QC_REJECT_OUT,
+            StockMovementType.QC_SCRAP_OUT,
+        )
+        if InventoryStockLedger.objects.filter(
+            grn=grn, movement_type__in=qc_disposition_types,
+        ).exists():
+            raise ValidationError(
+                f'GRN {grn.grn_no} cannot be reversed because its received goods have '
+                f'already been QC-dispositioned. Reverse the QC inspection first.'
+            )
+
         original_entries = InventoryStockLedger.objects.filter(
             grn=grn, is_reversal=False,
+            movement_type=StockMovementType.QC_RECEIPT_QUARANTINE,
         ).select_related('item', 'warehouse', 'grn_line')
 
         if not original_entries.exists():
@@ -120,6 +145,7 @@ class GRNStockPostingService:
             try:
                 balance = WarehouseStockBalance.objects.select_for_update().get(
                     item=item, warehouse=warehouse,
+                    stock_status=StockStatus.QUARANTINE,
                 )
             except WarehouseStockBalance.DoesNotExist:
                 raise ValidationError(
@@ -147,6 +173,7 @@ class GRNStockPostingService:
             reversal = InventoryStockLedger(
                 company=original.company,
                 movement_type=StockMovementType.REVERSAL_RECEIPT,
+                stock_status=StockStatus.QUARANTINE,
                 item=item,
                 warehouse=warehouse,
                 date=grn.receive_date,
@@ -188,18 +215,21 @@ class GRNStockPostingService:
         IAS 2 landed cost: PO unit price (base currency) + proportional transport/handling.
 
         Proportion = line_gross_value / total_grn_gross_value × total_landed_costs
+
+        Basis is received_quantity — goods are capitalised into quarantine on receipt,
+        before QC splits them into accepted / rejected.
         """
         po_line = grn_line.po_line_item
-        accepted_qty = grn_line.accepted_quantity or _ZERO
+        received_qty = grn_line.received_quantity or _ZERO
         po_unit_price = po_line.unit_price or _ZERO
 
-        gross_line_value = (accepted_qty * po_unit_price).quantize(_THREE, rounding=ROUND_HALF_UP)
+        gross_line_value = (received_qty * po_unit_price).quantize(_THREE, rounding=ROUND_HALF_UP)
 
-        # Compute total GRN gross value (sum of accepted_qty × unit_price across all lines)
+        # Compute total GRN gross value (sum of received_qty × unit_price across all lines)
         total_grn_gross = _ZERO
         for line in grn.line_items.all():
             total_grn_gross += (
-                (line.accepted_quantity or _ZERO) * (line.po_line_item.unit_price or _ZERO)
+                (line.received_quantity or _ZERO) * (line.po_line_item.unit_price or _ZERO)
             )
 
         # Proportional landed cost allocation (in transport_cost_currency)
@@ -218,19 +248,21 @@ class GRNStockPostingService:
         po_unit_price_base = (po_unit_price * po_exchange_rate).quantize(_SIX, rounding=ROUND_HALF_UP)
 
         landed_per_unit = (
-            (line_landed_base / accepted_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
-            if accepted_qty > _ZERO else _ZERO
+            (line_landed_base / received_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
+            if received_qty > _ZERO else _ZERO
         )
 
         return po_unit_price_base + landed_per_unit
 
-    def _get_or_create_balance(self, item, warehouse, company=None):
+    def _get_or_create_balance(self, item, warehouse, company=None, stock_status=StockStatus.AVAILABLE):
         """
-        Fetch or create a WarehouseStockBalance with select_for_update for concurrency safety.
+        Fetch or create a WarehouseStockBalance for a given quality bucket,
+        with select_for_update for concurrency safety.
         """
         balance, _ = WarehouseStockBalance.objects.select_for_update().get_or_create(
             item=item,
             warehouse=warehouse,
+            stock_status=stock_status,
             defaults={
                 'company': company,
                 'quantity': _ZERO,
