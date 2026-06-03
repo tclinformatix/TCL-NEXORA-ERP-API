@@ -36,9 +36,13 @@ class RequisitionRaisedForPOUtils:
     def utility_informations(self):
         try:
             informations = {}
-            informations['companies'] = CompanyModelSnapshotListSerializer(
-                self.user_companies, many=True
-            ).data
+            company_id = self.request.query_params.get('company_id')
+
+            informations['raised_for_po_status'] = dict(RequisitionRaisedForPO.RAISED_FOR_PO_STATUS)
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+            if company_id:
+                informations['requisitions'] = self._get_requisitions(company_id)
+
             return informations
         except Exception as e:
             logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
@@ -51,6 +55,13 @@ class RequisitionRaisedForPOUtils:
             if not employee:
                 raise ValidationError("Employee snapshot not found for user.")
             return employee
+        except Exception:
+            raise
+
+    def _get_requisitions(self,company_id):
+        try:
+            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
+            return requisitions
         except Exception:
             raise
 

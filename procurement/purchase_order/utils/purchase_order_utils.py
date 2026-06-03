@@ -22,9 +22,13 @@ from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer,EmployeeModelSnapshotListSerializer
 from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from requisition_management.models import Requisition
+from supplier_management.models import Supplier
+from accounting.models import Currency
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -218,6 +222,53 @@ class PurchaseOrderUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+    
+    def utility_informations(self):
+        try:
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
+
+            informations['po_status'] = dict(PurchaseOrderStatusChoices.choices)
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+            if company_id:
+                informations['requisitions'] = self._get_requisitions(company_id)
+                informations['suppliers'] = self._get_suppliers(company_id)
+                informations['employeees'] = self._get_employees(company_id)
+                informations['currencies'] = self._get_currency(company_id)
+
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
+            raise
+
+    def _get_requisitions(self,company_id):
+        try:
+            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
+            return requisitions
+        except Exception:
+            raise
+
+    def _get_suppliers(self,company_id):
+        try:
+            suppliers = list(Supplier.objects.filter(company__id=company_id).order_by('-created_at').values('id','supplier_name'))
+            return suppliers
+        except Exception:
+            raise
+    
+    def _get_employees(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
+        except Exception:
+            raise
+
+    def _get_currency(self,company_id):
+        try:
+            currencies = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
+            return currencies
+        except Exception:
+            raise
 
     def _get_employee_snapshot(self):
         try:

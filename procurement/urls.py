@@ -24,6 +24,9 @@ from procurement.rfq.views.quotation_comparison_views import QuotationComparison
 # ── Transaction Log ───────────────────────────────────────────────────────────
 from procurement.transaction_log.views.transaction_log_views import TransactionLogViewSet
 
+
+from .utility_views.utility_views import ProcurementManagementUtilityViewset
+
 router = DefaultRouter()
 
 # Existing
@@ -77,6 +80,12 @@ router.register(
     r'transaction-log',
     TransactionLogViewSet,
     basename='transaction-log',
+)
+
+router.register(
+    r'utils',
+    ProcurementManagementUtilityViewset,
+    basename='procurement_management_utility'
 )
 
 urlpatterns = [
