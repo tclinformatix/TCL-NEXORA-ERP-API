@@ -107,6 +107,12 @@ class AssetReturnRequestCreateSerializer(serializers.ModelSerializer):
         if not val:
             raise serializers.ValidationError("Condition is required")
         return val
+    
+    def validate(self, attrs):
+        assignment = attrs.get("assignment")
+        if AssetReturnRequest.objects.filter(assignment=assignment,status=ReturnRequestStatus.PENDING).exists():
+            raise serializers.ValidationError("Pending request already exists")
+        return attrs
 
 class AssetReturnRequestUpdateSerializer(serializers.ModelSerializer):
 
