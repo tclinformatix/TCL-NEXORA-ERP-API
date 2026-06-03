@@ -42,7 +42,7 @@ class AssetReturnRequestApprovalService:
 
         # ── Layer B ──────────────────────────────────────────────────────
         for level in AssetSubCategoryApprovalLevel.objects.filter(
-            sub_category=asset_return_request.assignment.request.sub_category
+            sub_category=asset_return_request.assignment.asset.sub_category
         ).order_by('level_number').prefetch_related('signatories'):
             sequence += 1
             for signatory in level.signatories.all():
