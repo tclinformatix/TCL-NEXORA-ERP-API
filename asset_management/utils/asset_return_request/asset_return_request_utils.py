@@ -29,7 +29,7 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from django.contrib.contenttypes.models import ContentType
 from system_manager.signatory_layer.models import ERPSignatoryApproval
-from .asset_return_request_approval_service_utils import AssetRequestApprovalService
+from .asset_return_request_approval_service_utils import AssetReturnRequestApprovalService
 from sync_consumer.utils import HRMServiceClient
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
@@ -190,7 +190,7 @@ class AssetReturnRequestUtils:
 
             # TODO: resolve actual line managers from HRM
             line_managers = None # [EmployeeModelSnapshot.objects.get(employee_id="TCL10095")]
-            AssetRequestApprovalService.build_approvals(instance, line_managers=line_managers)
+            AssetReturnRequestApprovalService.build_approvals(instance, line_managers=line_managers)
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
             logger.info(f"AssetReturnRequest with pk '{instance.pk}' created for company {assignment.asset.company.pk}")

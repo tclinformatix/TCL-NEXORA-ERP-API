@@ -5,7 +5,7 @@ from system_manager.signatory_layer.models import ERPSignatoryApproval, ERPSigna
 from ...models import AssetReturnRequest, AssetSubCategoryApprovalLevel,AssetRequest
 from django.utils.text import capfirst
 
-class AssetRequestApprovalService:
+class AssetReturnRequestApprovalService:
 
     @classmethod
     @transaction.atomic
@@ -27,17 +27,18 @@ class AssetRequestApprovalService:
         sequence = 0
 
         # ── Layer A ──────────────────────────────────────────────────────
-        if asset_return_request.assignment.request.request_type == AssetRequest.REQUEST_PERSONAL:
-            if line_managers:
-                for lm in line_managers:
-                    sequence += 1
-                    cls._make_row(content_type, asset_return_request, None, 'line_manager', sequence, lm)
+        if asset_return_request.assignment.request:
+            if asset_return_request.assignment.request.request_type == AssetRequest.REQUEST_PERSONAL:
+                if line_managers:
+                    for lm in line_managers:
+                        sequence += 1
+                        cls._make_row(content_type, asset_return_request, None, 'line_manager', sequence, lm)
 
-        elif asset_return_request.assignment.request.request_type == AssetRequest.REQUEST_PROJECT:
-            project_managers = cls._get_project_managers(asset_return_request)
-            for pm in project_managers:
-                sequence += 1
-                cls._make_row(content_type, asset_return_request, None, 'project_manager', sequence, pm)
+            elif asset_return_request.assignment.request.request_type == AssetRequest.REQUEST_PROJECT:
+                project_managers = cls._get_project_managers(asset_return_request)
+                for pm in project_managers:
+                    sequence += 1
+                    cls._make_row(content_type, asset_return_request, None, 'project_manager', sequence, pm)
 
         # ── Layer B ──────────────────────────────────────────────────────
         for level in AssetSubCategoryApprovalLevel.objects.filter(
