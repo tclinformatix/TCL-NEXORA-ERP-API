@@ -75,6 +75,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
         Fetch all RequisitionRaisedForPO records with filters and pagination.
 
         Query Parameters:
+            company_id   – user company id
             status       – comma-separated (PENDING, RFQ, PO_CREATED, PO_APPROVED, CANCELLED)
             requisition  – Requisition UUID
             date_from    – created_at >= date (YYYY-MM-DD)

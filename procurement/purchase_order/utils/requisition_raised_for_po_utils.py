@@ -5,7 +5,7 @@ from django.db import transaction, DatabaseError
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
-from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+from snapshot.models import EmployeeModelSnapshot
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from authentication.user_handler import UserHandler
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
@@ -44,17 +44,6 @@ class RequisitionRaisedForPOUtils:
             logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
             raise
 
-    def _get_user_company(self):
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
-
     def _get_employee_snapshot(self):
         try:
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
@@ -64,17 +53,6 @@ class RequisitionRaisedForPOUtils:
             return employee
         except Exception:
             raise
-
-    def _get_base_queryset(self):
-        company = self._get_user_company()
-        return RequisitionRaisedForPO.objects.filter(
-            requisition_no__project__project_type__company=company
-        ).select_related(
-            'requisition_no',
-            'requisition_no__project',
-            'created_by',
-            'last_updated_by',
-        ).prefetch_related('requisition_line_items')
 
     # ──────────────────────────────────────────────────────────────────────────
     # READ
@@ -199,11 +177,7 @@ class RequisitionRaisedForPOUtils:
             dict: Serialized RequisitionRaisedForPO detail data
         """
         try:
-            company_id = payload.get('company_id')
-            if not company_id:
-                raise ValidationError("Company ID is required")
             SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
-
             requisition_id = payload.get('requisition_id')
             if not requisition_id:
                 raise ValidationError("Requisition ID is required.")

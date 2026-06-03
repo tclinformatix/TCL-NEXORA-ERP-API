@@ -65,6 +65,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
         List Purchase Orders.
 
         Query params:
+            company_id    – User company id
             status        – DRAFT | PENDING_APPROVAL | APPROVED | etc.
             supplier      – UUID of Supplier
             rfq           – UUID of source RFQ
@@ -73,6 +74,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
         """
         try:
             params = {k: v for k, v in {
+                'company_id':request.query_params.get('company_id'),
                 'status': request.query_params.get('status'),
                 'supplier': request.query_params.get('supplier'),
                 'rfq': request.query_params.get('rfq'),

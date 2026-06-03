@@ -23,6 +23,8 @@ from django.utils.text import capfirst
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 from snapshot.models import CompanyModelSnapShot
 from sync_consumer.utils import HRMServiceClient
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -206,14 +208,16 @@ def _resolve_default_currency(company_snapshot=None):
     )
 
 
-# â”€â”€ PurchaseOrderUtils â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-
 class PurchaseOrderUtils:
     """Business logic for PurchaseOrder management."""
 
     def __init__(self, request):
         self.request = request
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee_snapshot(self):
         try:
@@ -229,22 +233,21 @@ class PurchaseOrderUtils:
 
     def _get_po(self, pk):
         try:
-            return PurchaseOrder.objects.select_related(
-                'requisition', 'supplier', 'source_rfq',
-                'purchase_currency', 'exchange_currency',
-                'terms_and_conditions', 'purchaser', 'created_by',
-                'approved_by', 'last_updated_by',
-            ).prefetch_related('line_items').get(pk=pk), None
+            instance = SystemManager.validate_user_access(PurchaseOrder,pk,self.user_companies,{"requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            return instance, None
         except PurchaseOrder.DoesNotExist:
             return None, 'Purchase Order not found.'
 
-    # â”€â”€ Fetch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     def fetch_pos(self, params):
         """Return filtered queryset of PurchaseOrders."""
+
+        if not params.get('company_id'):
+            raise ValidationError("Company ID is required")
+        company_id = params.get('company_id')
         qs = PurchaseOrder.objects.select_related(
             'supplier', 'requisition', 'source_rfq', 'purchase_currency'
-        )
+        ).filter(requisition__requisition_no__project__project_type__company__id=company_id)
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])
@@ -264,8 +267,6 @@ class PurchaseOrderUtils:
     def get_po_detail(self, pk):
         return self._get_po(pk)
 
-    # â”€â”€ Create Direct PO (Flow 1) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
     @transaction.atomic
     def create_direct_po(self, payload):
         """
@@ -273,6 +274,7 @@ class PurchaseOrderUtils:
         Supplier is required. At least one line item must be provided.
         Sets raised_for_po.status = PO_CREATED.
         """
+        SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         employee = self._get_employee_snapshot()
 
         raised_for_po_id = payload.get('raised_for_po_id')
@@ -423,11 +425,10 @@ class PurchaseOrderUtils:
             logger.error('create_direct_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Update â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
     @transaction.atomic
     def update_po(self, instance, payload):
         """Update DRAFT PO header fields."""
+        SystemManager._check_user_company_permission(self.user_companies,instance.requisition.requisition_no.project.project_type.company.pk)
         if instance.status not in [PurchaseOrderStatusChoices.DRAFT,PurchaseOrderStatusChoices.REJECTED]:
             return Response({
                 'error': f'Only DRAFT/REJECTED purchase orders can be updated. Current status: {instance.get_status_display()}.'
@@ -470,6 +471,7 @@ class PurchaseOrderUtils:
         Transition DRAFT â†’ PENDING_APPROVAL.
         Requires: supplier set, â‰¥1 line item.
         """
+        SystemManager._check_user_company_permission(self.user_companies,instance.requisition.requisition_no.project.project_type.company.pk)
         if instance.status not in [PurchaseOrderStatusChoices.DRAFT,PurchaseOrderStatusChoices.REJECTED]:
             return Response({
                 'error': (
@@ -563,6 +565,7 @@ class PurchaseOrderUtils:
         PO must be PENDING_APPROVAL, supplier currently null, source_rfq must be set.
         Status stays PENDING_APPROVAL after assignment.
         """
+        SystemManager._check_user_company_permission(self.user_companies,instance.requisition.requisition_no.project.project_type.company.pk)
         if instance.status != PurchaseOrderStatusChoices.PENDING_APPROVAL:
             return Response({
                 'error': (
@@ -635,6 +638,7 @@ class PurchaseOrderUtils:
         - Status is already CANCELLED or is in a received/billed/closed state.
         - The PO's source_rfq has an active CS (DRAFT / PENDING_APPROVAL).
         """
+        SystemManager._check_user_company_permission(self.user_companies,instance.requisition.requisition_no.project.project_type.company.pk)
         non_cancellable = {
             PurchaseOrderStatusChoices.CANCELLED,
             PurchaseOrderStatusChoices.PARTIALLY_RECEIVED,
