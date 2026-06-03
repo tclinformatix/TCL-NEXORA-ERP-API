@@ -125,7 +125,7 @@ BOQ Item: Consultant house rent Feb'26 02nos * 15,000 = 30,000 + Octane bill for
                 )
                 summary = response.choices[0].message.content.strip()
 
-                DailyRequisitionSummaryHeader.objects.filter(pk=header_id).update(particulars=summary)
+                DailyRequisitionSummaryHeader.objects.filter(pk=header_id).update(particulars=summary,is_summarized=True)
                 logger.info(f"Saved AI summary for header {header_id} (project: {project_key})")
 
             except Exception as e:

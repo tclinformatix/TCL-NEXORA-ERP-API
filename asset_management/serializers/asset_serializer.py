@@ -175,10 +175,10 @@ class AssetCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Current Location is required")
         return location
     
-    def validate_project(self,project):
-        if not project:
-            raise serializers.ValidationError("Project is required")
-        return project
+    # def validate_project(self,project):
+    #     if not project:
+    #         raise serializers.ValidationError("Project is required")
+    #     return project
     
     def validate_custodian(self,custodian):
         if not custodian:
@@ -267,10 +267,10 @@ class AssetUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Current Location is required")
         return location
     
-    def validate_project(self,project):
-        if not project:
-            raise serializers.ValidationError("Project is required")
-        return project
+    # def validate_project(self,project):
+    #     if not project:
+    #         raise serializers.ValidationError("Project is required")
+    #     return project
     
     def validate_custodian(self,custodian):
         if not custodian:

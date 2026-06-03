@@ -24,6 +24,8 @@ JOURNAL_ENTRY        = 'journalentry'
 ASSET_REQUEST        = 'assetrequest'
 ASSET_RETURN_REQUEST = 'assetreturnrequest'
 REQUISITION          = 'requisition'
+PURCHASE_ORDER       = 'purchaseorder'
+GOODS_RECEIPT_NOTE   = 'goodsreceiptnote'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -987,6 +989,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == REQUISITION:
             from requisition_management.utils.requisition_utils import RequisitionUtils
             RequisitionUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == PURCHASE_ORDER:
+            from procurement.purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
+            PurchaseOrderUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == GOODS_RECEIPT_NOTE:
+            from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
+            GRNApprovalService.post_approval_logic(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1012,6 +1020,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == REQUISITION:
             from requisition_management.utils.requisition_utils import RequisitionUtils
             RequisitionUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == PURCHASE_ORDER:
+            from procurement.purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
+            PurchaseOrderUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == GOODS_RECEIPT_NOTE:
+            from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
+            GRNApprovalService.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -1031,6 +1045,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == REQUISITION:
             from requisition_management.utils.requisition_utils import RequisitionUtils
             return RequisitionUtils.get_main_status(task_object_id)
+        elif task_content_type.model == PURCHASE_ORDER:
+            from procurement.purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
+            return PurchaseOrderUtils.get_main_status(task_object_id)
+        elif task_content_type.model == GOODS_RECEIPT_NOTE:
+            from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
+            return GRNApprovalService.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):

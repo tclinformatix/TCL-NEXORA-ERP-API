@@ -1,0 +1,90 @@
+from rest_framework import serializers
+from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
+
+
+class GRNListSerializer(serializers.ModelSerializer):
+    supplier_name = serializers.CharField(
+        source='purchase_order.supplier.supplier_name', read_only=True, default=None
+    )
+    po_no = serializers.CharField(source='purchase_order.po_no', read_only=True)
+    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+    received_by_name = serializers.CharField(source='received_by.full_name', read_only=True, default=None)
+    line_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = GoodsReceiptNote
+        fields = [
+            'id', 'grn_no', 'status',
+            'purchase_order', 'po_no',
+            'supplier_name',
+            'warehouse', 'warehouse_name',
+            'challan_no', 'receive_date',
+            'received_by_name',
+            'total_transport_cost_base', 'total_load_unload_cost_base',
+            'grn_value_base',
+            'is_reversed',
+            'line_count',
+            'created_at',
+        ]
+
+    def get_line_count(self, obj):
+        return obj.line_items.count()
+
+
+class GRNDetailSerializer(serializers.ModelSerializer):
+    supplier_name = serializers.CharField(
+        source='purchase_order.supplier.supplier_name', read_only=True, default=None
+    )
+    supplier_id = serializers.UUIDField(
+        source='purchase_order.supplier.id', read_only=True, default=None
+    )
+    po_no = serializers.CharField(source='purchase_order.po_no', read_only=True)
+    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+    warehouse_code = serializers.CharField(source='warehouse.code', read_only=True)
+
+    received_by_name = serializers.CharField(source='received_by.full_name', read_only=True, default=None)
+    inspected_by_name = serializers.CharField(source='inspected_by.full_name', read_only=True, default=None)
+    approved_by_name = serializers.CharField(source='approved_by.full_name', read_only=True, default=None)
+    rejected_by_name = serializers.CharField(source='rejected_by.full_name', read_only=True, default=None)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True, default=None)
+
+    journal_doc_no = serializers.CharField(
+        source='journal_entry.doc_no', read_only=True, default=None
+    )
+    payable_status = serializers.CharField(
+        source='purchase_payable.status', read_only=True, default=None
+    )
+    payable_total = serializers.DecimalField(
+        source='purchase_payable.total_amount_base',
+        max_digits=18, decimal_places=3, read_only=True, default=None,
+    )
+    reversal_of_grn_no = serializers.CharField(
+        source='reversal_of.grn_no', read_only=True, default=None
+    )
+
+    line_items = GRNLineDetailSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = GoodsReceiptNote
+        fields = [
+            'id', 'grn_no', 'status',
+            'purchase_order', 'po_no',
+            'supplier_id', 'supplier_name',
+            'warehouse', 'warehouse_name', 'warehouse_code',
+            'challan_no', 'receive_date',
+            'transport_cost_currency', 'transport_cost_exchange_rate',
+            'total_transport_cost', 'total_transport_cost_base',
+            'total_load_unload_cost', 'total_load_unload_cost_base',
+            'grn_value_base',
+            'inspection_remarks', 'inspected_at',
+            'approved_at', 'rejected_at', 'rejection_reason',
+            'is_reversed', 'reversal_of', 'reversal_of_grn_no',
+            'journal_entry', 'journal_doc_no',
+            'purchase_payable', 'payable_status', 'payable_total',
+            'remarks',
+            'received_by_name', 'inspected_by_name',
+            'approved_by_name', 'rejected_by_name', 'created_by_name',
+            'created_at', 'last_updated_at',
+            'line_items',
+        ]

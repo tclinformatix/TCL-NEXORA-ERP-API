@@ -1,0 +1,119 @@
+from rest_framework import serializers
+
+from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderStatusChoices
+from .purchase_order_line_item_serializers import POLineItemSerializer
+
+
+class POListSerializer(serializers.ModelSerializer):
+    """Lightweight PO list serializer."""
+
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    supplier_name = serializers.CharField(
+        source='supplier.supplier_name', read_only=True, allow_null=True
+    )
+    supplier_code = serializers.CharField(
+        source='supplier.supplier_code', read_only=True, allow_null=True
+    )
+    purchase_currency_code = serializers.CharField(
+        source='purchase_currency.currency_code', read_only=True, allow_null=True
+    )
+    requisition_id = serializers.UUIDField(
+        read_only=True, allow_null=True
+    )
+    source_rfq_no = serializers.CharField(
+        source='source_rfq.rfq_no', read_only=True, allow_null=True
+    )
+    created_by_name = serializers.CharField(
+        source='created_by.employee_full_name', read_only=True, allow_null=True
+    )
+    line_items_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PurchaseOrder
+        fields = [
+            'id',
+            'po_no',
+            'status', 'status_display',
+            # source
+            'requisition', 'requisition_id',
+            'source_rfq', 'source_rfq_no',
+            # supplier
+            'supplier', 'supplier_name', 'supplier_code',
+            # financials
+            'subtotal', 'grand_total',
+            'purchase_currency', 'purchase_currency_code',
+            # delivery
+            'expected_delivery_date',
+            # counts
+            'line_items_count',
+            # audit
+            'created_by', 'created_by_name',
+            'created_at',
+            'last_updated_at',
+        ]
+
+    def get_line_items_count(self, obj):
+        return obj.line_items.count()
+
+
+class PODetailSerializer(POListSerializer):
+    """Full PO detail serializer — extends list with line items and all header fields."""
+
+    line_items = POLineItemSerializer(many=True, read_only=True)
+    last_updated_by_name = serializers.CharField(
+        source='last_updated_by.employee_full_name', read_only=True, allow_null=True
+    )
+    approved_by_name = serializers.CharField(
+        source='approved_by.employee_full_name', read_only=True, allow_null=True
+    )
+    purchaser_name = serializers.CharField(
+        source='purchaser.employee_full_name', read_only=True, allow_null=True
+    )
+    exchange_currency_code = serializers.CharField(
+        source='exchange_currency.currency_code', read_only=True, allow_null=True
+    )
+    terms_and_conditions_id = serializers.IntegerField(
+        read_only=True, allow_null=True
+    )
+    delivery_contact_person_name = serializers.CharField(
+        source='delivery_contact_person.employee_full_name', read_only=True, allow_null=True
+    )
+    can_submit = serializers.SerializerMethodField()
+    can_cancel = serializers.SerializerMethodField()
+
+    class Meta(POListSerializer.Meta):
+        fields = POListSerializer.Meta.fields + [
+            'line_items',
+            # financials (full)
+            'value_added_tax_percentage', 'value_added_tax_amount',
+            'advance_income_tax_percentage', 'advance_income_tax_amount',
+            'discount_amount',
+            'others_additional_particulars', 'others_additional_particulars_amount',
+            # currency
+            'exchange_currency', 'exchange_currency_code',
+            'exchange_rate',
+            # delivery
+            'delivery_address',
+            'delivery_contact_person', 'delivery_contact_person_name',
+            'delivery_contact_person_contact_no',
+            # terms
+            'terms_and_conditions_id',
+            'remarks',
+            # purchaser
+            'purchaser', 'purchaser_name',
+            # approval
+            'approved_at', 'approved_by', 'approved_by_name',
+            # update
+            'last_updated_by', 'last_updated_by_name',
+            # actions
+            'can_submit', 'can_cancel',
+        ]
+
+    def get_can_submit(self, obj):
+        return obj.status == PurchaseOrderStatusChoices.DRAFT and bool(obj.supplier_id)
+
+    def get_can_cancel(self, obj):
+        return obj.status in (
+            PurchaseOrderStatusChoices.DRAFT,
+            PurchaseOrderStatusChoices.PENDING_APPROVAL,
+        )

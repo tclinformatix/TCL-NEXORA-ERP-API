@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
 
 from audit.mixins import AuditLogMixin
-from ..models import AssetWorkLog, Asset,AssetMeterReading,AssetFuelLog
+from ..models import AssetWorkLog, Asset,AssetMeterReading,AssetFuelLog,AssetFieldRequirement,AssetField,FieldRequirementLevel
 from ..serializers.asset_work_log_serializer import (
     AssetWorkLogDetailSerializer,
     AssetWorkLogListSerializer,
@@ -75,10 +75,23 @@ class AssetWorkLogUtils:
         except Exception:
             raise
 
-    def _get_assets(self, company_id):
+    def _get_assets(self,company_id):
         try:
-            assets = Asset.objects.filter(company__id=company_id).order_by('-created_at')
-            return AssetListSerializer(assets, many=True).data
+            work_log_required = AssetFieldRequirement.objects.filter(
+                field_name=AssetField.REQUIRES_WORK_LOG,
+                requirement=FieldRequirementLevel.REQUIRED,
+            ).values_list('category_id', 'sub_category_id')
+
+            category_ids    = {cat for cat, _ in work_log_required if cat}
+            sub_category_ids = {sub for _, sub in work_log_required if sub}
+
+            asset = Asset.objects.filter(
+                company__id=company_id
+            ).filter(
+                Q(category_id__in=category_ids) | Q(sub_category_id__in=sub_category_ids)
+            ).order_by('-created_at')
+
+            return AssetListSerializer(asset, many=True).data
         except Exception:
             raise
 

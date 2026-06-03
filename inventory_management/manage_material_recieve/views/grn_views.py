@@ -1,0 +1,233 @@
+import logging
+
+from rest_framework import viewsets, status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from authentication.permissions import IsAuthenticated
+from requisition_management.pagination import CustomPageNumberPagination
+
+from inventory_management.manage_material_recieve.models import GoodsReceiptNote, GoodsReceiptNoteLineItem
+from inventory_management.manage_material_recieve.utils.grn_utils import GRNUtils
+from inventory_management.manage_material_recieve.serializers.grn_serializers import (
+    GRNListSerializer, GRNDetailSerializer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class GRNViewSet(viewsets.ViewSet):
+    """
+    ViewSet for Goods Receipt Note lifecycle management.
+
+    Endpoints:
+        GET    /fetch/                   – list GRNs (filterable)
+        GET    /{id}/detail/             – full GRN detail
+        POST   /create/                  – create DRAFT GRN
+        PATCH  /{id}/update/             – update DRAFT GRN header
+        DELETE /{id}/delete/             – delete DRAFT GRN
+        POST   /{id}/lines/add/          – add line item to DRAFT GRN
+        PATCH  /{id}/lines/{line_id}/update/ – update line item
+        DELETE /{id}/lines/{line_id}/delete/ – remove line item
+        POST   /{id}/submit-inspection/  – DRAFT → PENDING_INSPECTION
+        POST   /{id}/inspect/            – PENDING_INSPECTION → INSPECTED
+        POST   /{id}/submit-approval/    – INSPECTED → PENDING_APPROVAL (signatory)
+        POST   /{id}/reject/             – reject GRN (any pre-approved status)
+        POST   /{id}/reverse/            – reverse APPROVED GRN
+    """
+
+    pagination_class = CustomPageNumberPagination
+
+    @property
+    def utils(self):
+        return GRNUtils(self.request)
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+
+    def _get_grn(self, pk):
+        try:
+            return GoodsReceiptNote.objects.select_related(
+                'purchase_order__supplier', 'purchase_order__purchaser',
+                'warehouse', 'received_by', 'inspected_by',
+                'approved_by', 'rejected_by', 'created_by',
+                'journal_entry', 'purchase_payable',
+            ).prefetch_related('line_items__po_line_item__item').get(pk=pk), None
+        except GoodsReceiptNote.DoesNotExist:
+            return None, 'Goods Receipt Note not found.'
+
+    def _get_line(self, grn, line_id):
+        try:
+            return grn.line_items.select_related('po_line_item__item').get(pk=line_id), None
+        except GoodsReceiptNoteLineItem.DoesNotExist:
+            return None, 'GRN line item not found.'
+
+    # ── List ──────────────────────────────────────────────────────────────────
+
+    @action(detail=False, methods=['GET'], url_path='fetch',
+            permission_classes=[IsAuthenticated])
+    def fetch_grns(self, request):
+        """
+        List GRNs. Query params: status, purchase_order, warehouse, date_from, date_to, is_reversed
+        """
+        try:
+            params = {k: v for k, v in {
+                'status': request.query_params.get('status'),
+                'purchase_order': request.query_params.get('purchase_order'),
+                'warehouse': request.query_params.get('warehouse'),
+                'date_from': request.query_params.get('date_from'),
+                'date_to': request.query_params.get('date_to'),
+                'is_reversed': request.query_params.get('is_reversed'),
+            }.items() if v is not None}
+
+            # Convert is_reversed string to bool
+            if 'is_reversed' in params:
+                params['is_reversed'] = params['is_reversed'].lower() == 'true'
+
+            queryset = self.utils.fetch_grns(params)
+            page = self.paginator.paginate_queryset(queryset, request)
+            if page is not None:
+                return self.paginator.get_paginated_response(GRNListSerializer(page, many=True).data)
+
+            return Response({'results': GRNListSerializer(queryset, many=True).data}, status=STATUS.HTTP_200_OK)
+
+        except Exception as e:
+            logger.error('fetch_grns failed: %s', e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # ── Detail ────────────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['GET'], url_path='detail',
+            permission_classes=[IsAuthenticated])
+    def get_detail(self, request, pk=None):
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return Response({'data': GRNDetailSerializer(grn).data})
+
+    # ── Create ────────────────────────────────────────────────────────────────
+
+    @action(detail=False, methods=['POST'], url_path='create',
+            permission_classes=[IsAuthenticated])
+    def create_grn(self, request):
+        return self.utils.create_grn(request.data)
+
+    # ── Update ────────────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['PATCH'], url_path='update',
+            permission_classes=[IsAuthenticated])
+    def update_grn(self, request, pk=None):
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.update_grn(grn, request.data)
+
+    # ── Delete ────────────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['DELETE'], url_path='delete',
+            permission_classes=[IsAuthenticated])
+    def delete_grn(self, request, pk=None):
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.delete_grn(grn)
+
+    # ── Line Item: Add ────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['POST'], url_path='lines/add',
+            permission_classes=[IsAuthenticated])
+    def add_line(self, request, pk=None):
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.add_line_item(grn, request.data)
+
+    # ── Line Item: Update ─────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['PATCH'], url_path=r'lines/(?P<line_id>[^/.]+)/update',
+            permission_classes=[IsAuthenticated])
+    def update_line(self, request, pk=None, line_id=None):
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        line, error = self._get_line(grn, line_id)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.update_line_item(grn, line, request.data)
+
+    # ── Line Item: Delete ─────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['DELETE'], url_path=r'lines/(?P<line_id>[^/.]+)/delete',
+            permission_classes=[IsAuthenticated])
+    def delete_line(self, request, pk=None, line_id=None):
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        line, error = self._get_line(grn, line_id)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.delete_line_item(grn, line)
+
+    # ── Lifecycle: Submit for Inspection ──────────────────────────────────────
+
+    @action(detail=True, methods=['POST'], url_path='submit-inspection',
+            permission_classes=[IsAuthenticated])
+    def submit_inspection(self, request, pk=None):
+        """DRAFT → PENDING_INSPECTION"""
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.submit_for_inspection(grn)
+
+    # ── Lifecycle: Mark Inspected ─────────────────────────────────────────────
+
+    @action(detail=True, methods=['POST'], url_path='inspect',
+            permission_classes=[IsAuthenticated])
+    def inspect(self, request, pk=None):
+        """
+        PENDING_INSPECTION → INSPECTED.
+        Body: inspection_remarks, inspected_by_id, lines: [{line_id, accepted_quantity, rejected_quantity, rejection_reason}]
+        """
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.mark_inspected(grn, request.data)
+
+    # ── Lifecycle: Submit for Approval ────────────────────────────────────────
+
+    @action(detail=True, methods=['POST'], url_path='submit-approval',
+            permission_classes=[IsAuthenticated])
+    def submit_approval(self, request, pk=None):
+        """INSPECTED → PENDING_APPROVAL (triggers signatory workflow)"""
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.submit_for_approval(grn)
+
+    # ── Lifecycle: Reject ─────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['POST'], url_path='reject',
+            permission_classes=[IsAuthenticated])
+    def reject(self, request, pk=None):
+        """Reject from PENDING_INSPECTION, INSPECTED, or PENDING_APPROVAL. Body: rejection_reason"""
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.reject(grn, request.data)
+
+    # ── Lifecycle: Reverse ────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['POST'], url_path='reverse',
+            permission_classes=[IsAuthenticated])
+    def reverse(self, request, pk=None):
+        """
+        Reverse an APPROVED GRN. Undoes all stock, accounting, and PO effects atomically.
+        Body: reversal_reason (required)
+        """
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.reverse(grn, request.data)

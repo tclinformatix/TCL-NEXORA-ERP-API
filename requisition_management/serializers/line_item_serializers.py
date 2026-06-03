@@ -3,7 +3,8 @@ from django.db.models import Max
 from requisition_management.models import RequisitionLineItem, Requisition
 from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 from decimal import Decimal
-
+from django.utils import timezone
+from ..requisition_summary.models import DailyRequisitionSummaryLineItem
 
 class LineItemListSerializer(serializers.ModelSerializer):
     """Serializer for listing line items"""
@@ -19,6 +20,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
     item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
     order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
     receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
+    can_add_to_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionLineItem
@@ -37,8 +39,18 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'order_status', 'order_status_display',
             'receive_status', 'receive_status_display',
             'requisition_remarks', 'specification',
-            'created_at', 'updated_at'
+            'created_at', 'updated_at',
+            'can_add_to_summary'
         ]
+
+    def get_can_add_to_summary(self,obj):
+        today = timezone.localdate()
+        if DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line=obj,
+        ).exists():
+            return False
+        return True
 
 
 class LineItemDetailSerializer(serializers.ModelSerializer):
@@ -79,6 +91,7 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
     projected_remaining_on_approval = serializers.SerializerMethodField()
     remaining_quantity_on_budget = serializers.SerializerMethodField()
     budget_info = serializers.SerializerMethodField()
+    can_add_to_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionLineItem
@@ -115,7 +128,8 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
             # Budget info
             'budget_info',
             # Timestamps
-            'created_at', 'updated_at'
+            'created_at', 'updated_at',
+            'can_add_to_summary'
         ]
 
     def get_pending_order_quantity(self, obj):
@@ -154,6 +168,15 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
     def get_budget_info(self, obj):
         """Full budget info dict from context if available."""
         return self.context.get('budget_info', {}).get(str(obj.id), None)
+    
+    def get_can_add_to_summary(self,obj):
+        today = timezone.localdate()
+        if DailyRequisitionSummaryLineItem.objects.filter(
+            summary_header__date=today,
+            requisition_line=obj,
+        ).exists():
+            return False
+        return True
 
 
 class LineItemCreateSerializer(serializers.ModelSerializer):
@@ -209,6 +232,9 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
         
         if requisition_item and boq_budgeting_line and boq_budgeting_line.boq_item != requisition_item:
             raise serializers.ValidationError("BOQ Budgeting Item and Requisition Item must be same")
+        
+        if RequisitionLineItem.objects.filter(requisition=requisition,requisition_item=requisition_item).exists():
+            raise serializers.ValidationError("Item already exists in this requisition.")
         
 
         return attrs

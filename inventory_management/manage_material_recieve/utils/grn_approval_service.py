@@ -1,0 +1,478 @@
+"""
+GRN Approval Service
+=====================
+Orchestrates the full GRN approval cascade atomically:
+  A. Stock ledger entries + warehouse balance update
+  B. Automatic GL journal (Dr Inventory / Cr AP)
+  C. PO fulfillment counters update + PO status transition
+  D. PurchasePayableRecord creation
+  E. GRN status + audit fields update
+
+Also handles GRN reversal (undoes all of the above with traceability preserved).
+
+Signatory integration:
+  - submit_for_approval()   → INSPECTED → PENDING_APPROVAL (creates ERPSignatoryApproval)
+  - post_approval_logic()   → static, called by signatory engine on full approval
+  - post_rejection_logic()  → static, called by signatory engine on rejection
+"""
+
+import logging
+from decimal import Decimal, ROUND_HALF_UP
+from django.db import transaction
+from django.utils import timezone
+from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+
+from inventory_management.manage_material_recieve.models import (
+    GoodsReceiptNote, GoodsReceiptNoteStatus,
+)
+from inventory_management.manage_material_recieve.utils.grn_stock_posting_service import (
+    GRNStockPostingService,
+)
+from inventory_management.manage_material_recieve.utils.grn_journal_posting_service import (
+    GRNJournalPostingService,
+)
+
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+_THREE = Decimal('0.001')
+
+# Valid PO statuses that allow a GRN to be created
+_RECEIVABLE_PO_STATUSES = {'APPROVED', 'SENT_TO_VENDOR', 'PARTIALLY_RECEIVED'}
+
+
+class GRNApprovalService:
+
+    def __init__(self):
+        self._stock_service = GRNStockPostingService()
+        self._journal_service = GRNJournalPostingService()
+
+    # ── Submit for signatory approval ─────────────────────────────────────────
+
+    @transaction.atomic
+    def submit_for_approval(self, grn, employee):
+        """
+        Transition INSPECTED → PENDING_APPROVAL.
+        Creates ERPSignatoryApproval records (same pattern as PO submit).
+        """
+        if grn.status != GoodsReceiptNoteStatus.INSPECTED:
+            raise ValidationError(
+                f'GRN must be INSPECTED before submitting for approval. '
+                f'Current status: {grn.get_status_display()}.'
+            )
+
+        # Must have at least one line with accepted_quantity > 0
+        has_accepted = grn.line_items.filter(accepted_quantity__gt=0).exists()
+        if not has_accepted:
+            raise ValidationError(
+                'GRN must have at least one line item with accepted quantity > 0 '
+                'before submitting for approval.'
+            )
+
+        from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+
+        grn.status = GoodsReceiptNoteStatus.PENDING_APPROVAL
+        grn.last_updated_by = employee
+        GoodsReceiptNote.objects.filter(pk=grn.pk).update(
+            status=GoodsReceiptNoteStatus.PENDING_APPROVAL,
+            last_updated_by=employee,
+        )
+
+        content_type = ContentType.objects.get_for_model(grn)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'GRN Approval Required: {grn.grn_no}'
+        description = f'Goods Receipt Note {grn.grn_no} requires approval.'
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(grn.pk),
+        ).exists()
+
+        if has_previous_approvals:
+            ERPSignatoryApproval.reset_all_approvals(grn)
+            ERPSignatoryApproval.notify_current_layer(grn, title, description, model_name)
+        else:
+            company_ref_id = employee.company_reference_id if employee else None
+            engine = ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,
+                company__reference_id=company_ref_id,
+            )
+            ERPSignatoryApproval.create_approvals_for_task(grn, engine, {})
+
+    # ── Signatory callbacks ───────────────────────────────────────────────────
+
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(task_object_id):
+        """
+        Called by the signatory engine when all approval layers pass.
+        Runs the full downstream cascade atomically.
+        """
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
+
+        grn = GoodsReceiptNote.objects.select_related(
+            'purchase_order__supplier',
+            'purchase_order__purchaser',
+            'purchase_order__purchase_currency',
+            'warehouse',
+        ).prefetch_related(
+            'line_items__po_line_item__item__sub_category__category',
+        ).get(pk=task_object_id)
+
+        final_approver = ERPSignatoryApproval.get_final_approver(grn)
+        approver_employee = final_approver.action_by if final_approver else None
+
+        service = GRNApprovalService()
+        service._execute_approval_cascade(grn, approver_employee)
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(task_object_id):
+        """
+        Called by the signatory engine when any layer rejects.
+        Reverts GRN to REJECTED status.
+        """
+        grn = GoodsReceiptNote.objects.get(pk=task_object_id)
+        GoodsReceiptNote.objects.filter(pk=grn.pk).update(
+            status=GoodsReceiptNoteStatus.REJECTED,
+        )
+        logger.info('GRN %s rejected via signatory workflow.', grn.grn_no)
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        grn = GoodsReceiptNote.objects.get(pk=task_object_id)
+        return grn.status.lower()
+
+    # ── Reversal ──────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def reverse(self, grn, reversed_by, reason):
+        """
+        Reverse an APPROVED GRN. Original record is preserved (status stays APPROVED,
+        is_reversed=True). All downstream effects are fully undone.
+        """
+        self._validate_reversal_preconditions(grn)
+
+        from accounting.journal.posting_engine import PostingEngine
+
+        # A. Reverse stock entries + update balances
+        self._stock_service.post_reversal(grn, employee=reversed_by)
+
+        # B. Reverse journal entry
+        if grn.journal_entry_id:
+            reversal_entry = PostingEngine().reverse_entry(
+                original=grn.journal_entry,
+                reversal_date=timezone.now().date(),
+                reason=f'Reversal of GRN {grn.grn_no}: {reason}',
+            )
+        else:
+            reversal_entry = None
+
+        # C. Revert PO fulfillment counters
+        self._revert_po_fulfillment(grn)
+
+        # D. Update PurchasePayableRecord
+        if grn.purchase_payable_id:
+            from procurement.purchase_payable.models import PayableStatus
+            grn.purchase_payable.status = PayableStatus.REVERSED
+            grn.purchase_payable.save(update_fields=['status', 'last_updated_at'])
+
+        # E. Mark original GRN as reversed (status stays APPROVED for audit trail)
+        GoodsReceiptNote.objects.filter(pk=grn.pk).update(is_reversed=True)
+        grn.is_reversed = True
+
+        logger.info(
+            'GRN %s reversed by %s. Reason: %s',
+            grn.grn_no,
+            getattr(reversed_by, 'employee_id', 'N/A'),
+            reason,
+        )
+
+    # ── Private cascade execution ─────────────────────────────────────────────
+
+    def _execute_approval_cascade(self, grn, approver_employee):
+        """
+        Atomic execution of all approval side-effects.
+        Called from post_approval_logic() after signatory confirmation.
+        """
+        self._validate_approval_preconditions(grn)
+
+        # Pre-compute landed unit costs (used by both stock and journal services)
+        landed_unit_costs = self._compute_landed_unit_costs(grn)
+
+        # A. Stock ledger + balance update
+        ledger_entries = self._stock_service.post_receipt(grn, employee=approver_employee)
+
+        # B. GL journal
+        journal_entry, grn_value_base = self._journal_service.post_grn_journal(
+            grn, landed_unit_costs
+        )
+
+        # Link journal entry back to ledger entries
+        self._stock_service.link_journal_to_ledger_entries(grn, journal_entry)
+
+        # C. Update PO line received quantities + PO status
+        self._update_po_fulfillment(grn)
+
+        # D. Create PurchasePayableRecord
+        payable = self._create_payable_record(grn, journal_entry, landed_unit_costs, approver_employee)
+
+        # E. Finalize GRN
+        GoodsReceiptNote.objects.filter(pk=grn.pk).update(
+            status=GoodsReceiptNoteStatus.APPROVED,
+            approved_by=approver_employee,
+            approved_at=timezone.now(),
+            journal_entry=journal_entry,
+            purchase_payable=payable,
+            grn_value_base=grn_value_base,
+        )
+
+        logger.info(
+            'GRN %s approved. Value: %s | Journal: %s | Payable: %s',
+            grn.grn_no, grn_value_base,
+            getattr(journal_entry, 'doc_no', '?'),
+            payable.pk,
+        )
+
+    def _validate_approval_preconditions(self, grn):
+        """All-or-nothing prechecks before running the cascade."""
+        errors = []
+
+        po = grn.purchase_order
+        if po.status not in _RECEIVABLE_PO_STATUSES:
+            errors.append(
+                f'PO {po.po_no} is in status "{po.get_status_display()}" which does not '
+                f'allow goods receipt. PO must be APPROVED, SENT_TO_VENDOR, or PARTIALLY_RECEIVED.'
+            )
+
+        has_accepted = False
+        for line in grn.line_items.select_related(
+            'po_line_item__item__sub_category__category',
+        ).all():
+            accepted = line.accepted_quantity or _ZERO
+            if accepted <= _ZERO:
+                continue
+            has_accepted = True
+
+            # Validate partial receipt ceiling
+            po_line = line.po_line_item
+            already_received = po_line.received_quantity or _ZERO
+            if already_received + accepted > po_line.ordered_quantity:
+                errors.append(
+                    f'Line {line.line_no} (item: {po_line.item.name}): '
+                    f'Total received ({already_received + accepted}) would exceed '
+                    f'ordered quantity ({po_line.ordered_quantity}).'
+                )
+
+            # Validate inventory account is set
+            category = po_line.item.sub_category.category
+            if not category.inventory_account_id:
+                errors.append(
+                    f'Item category "{category.name}" has no inventory account set. '
+                    'Configure the inventory_account on the category before approving GRNs.'
+                )
+
+        if not has_accepted:
+            errors.append('GRN has no line items with accepted quantity > 0.')
+
+        if errors:
+            raise ValidationError(errors)
+
+    def _validate_reversal_preconditions(self, grn):
+        errors = []
+
+        if grn.status != GoodsReceiptNoteStatus.APPROVED:
+            errors.append(f'Only APPROVED GRNs can be reversed. Current status: {grn.get_status_display()}.')
+
+        if grn.is_reversed:
+            errors.append(f'GRN {grn.grn_no} has already been reversed.')
+
+        po = grn.purchase_order
+        non_reversible = {'FULLY_BILLED', 'CLOSED'}
+        if po.status in non_reversible:
+            errors.append(
+                f'Cannot reverse GRN: PO {po.po_no} is in {po.get_status_display()} status. '
+                'Reversal is not allowed after billing or closure.'
+            )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def _compute_landed_unit_costs(self, grn):
+        """
+        Pre-compute landed unit cost per GRN line for consistent use across
+        stock service and journal service.
+        Returns dict: {str(grn_line.pk): Decimal unit_cost_base}
+        """
+        costs = {}
+        for line in grn.line_items.select_related('po_line_item__item').all():
+            accepted_qty = line.accepted_quantity or _ZERO
+            if accepted_qty <= _ZERO:
+                costs[str(line.pk)] = _ZERO
+                continue
+            unit_cost = self._stock_service._compute_landed_unit_cost(line, grn)
+            costs[str(line.pk)] = unit_cost
+        return costs
+
+    def _update_po_fulfillment(self, grn):
+        """
+        Increment received_quantity on each PO line and update PO status.
+        Uses .update() to avoid triggering full model save signals.
+        """
+        from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices
+
+        po = grn.purchase_order
+
+        for line in grn.line_items.all():
+            accepted = line.accepted_quantity or _ZERO
+            if accepted <= _ZERO:
+                continue
+            PurchaseOrderLineItems.objects.filter(pk=line.po_line_item_id).update(
+                received_quantity=line.po_line_item.received_quantity + accepted
+            )
+
+        # Re-fetch all PO lines to determine new PO status
+        po_lines = PurchaseOrderLineItems.objects.filter(purchase_order=po)
+        all_received = all(
+            (line.received_quantity or _ZERO) >= line.ordered_quantity
+            for line in po_lines
+        )
+        any_received = any(
+            (line.received_quantity or _ZERO) > _ZERO
+            for line in po_lines
+        )
+
+        if all_received:
+            new_po_status = PurchaseOrderStatusChoices.FULLY_RECEIVED
+        elif any_received:
+            new_po_status = PurchaseOrderStatusChoices.PARTIALLY_RECEIVED
+        else:
+            new_po_status = po.status
+
+        if new_po_status != po.status:
+            PurchaseOrder.objects.filter(pk=po.pk).update(status=new_po_status)
+
+    def _revert_po_fulfillment(self, grn):
+        """Decrement received_quantity on PO lines and revert PO status."""
+        from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices
+
+        po = grn.purchase_order
+
+        for line in grn.line_items.all():
+            accepted = line.accepted_quantity or _ZERO
+            if accepted <= _ZERO:
+                continue
+            po_line = PurchaseOrderLineItems.objects.get(pk=line.po_line_item_id)
+            new_received = max(_ZERO, (po_line.received_quantity or _ZERO) - accepted)
+            PurchaseOrderLineItems.objects.filter(pk=po_line.pk).update(
+                received_quantity=new_received
+            )
+
+        # Recompute PO status after reverting
+        po_lines = PurchaseOrderLineItems.objects.filter(purchase_order=po)
+        any_received = any(
+            (line.received_quantity or _ZERO) > _ZERO
+            for line in po_lines
+        )
+
+        if any_received:
+            new_po_status = PurchaseOrderStatusChoices.PARTIALLY_RECEIVED
+        else:
+            new_po_status = PurchaseOrderStatusChoices.APPROVED
+
+        PurchaseOrder.objects.filter(pk=po.pk).update(status=new_po_status)
+
+    def _create_payable_record(self, grn, journal_entry, landed_unit_costs, employee):
+        """
+        Create PurchasePayableRecord + line items. System-created, not user-facing.
+        """
+        from procurement.purchase_payable.models import (
+            PurchasePayableRecord, PurchasePayableLineItem, PayableStatus, ProcurementAccountingConfig,
+        )
+        from snapshot.models import CompanyModelSnapShot
+
+        po = grn.purchase_order
+        purchaser = po.purchaser
+        company = CompanyModelSnapShot.objects.filter(
+            reference_id=purchaser.company_reference_id
+        ).first() if purchaser else None
+
+        config = ProcurementAccountingConfig.objects.get(company=company)
+
+        gross_amount = _ZERO
+        landed_cost_amount = _ZERO
+
+        for line in grn.line_items.all():
+            accepted = line.accepted_quantity or _ZERO
+            if accepted <= _ZERO:
+                continue
+            unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+            po_unit_price_base = (
+                (line.po_line_item.unit_price or _ZERO) *
+                (po.exchange_rate or Decimal('1'))
+            ).quantize(_THREE, rounding=ROUND_HALF_UP)
+            gross_amount += (accepted * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+            landed_cost_amount += (accepted * max(_ZERO, unit_cost - po_unit_price_base)).quantize(
+                _THREE, rounding=ROUND_HALF_UP
+            )
+
+        total_amount = (gross_amount + landed_cost_amount).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+        # Determine requisition link (if available through PO chain)
+        requisition = None
+        if po.requisition_id:
+            requisition = po.requisition
+
+        payable = PurchasePayableRecord.objects.create(
+            company=company,
+            grn=grn,
+            purchase_order=po,
+            requisition=requisition,
+            supplier=po.supplier,
+            gross_amount=gross_amount,
+            tax_amount=_ZERO,
+            landed_cost_amount=landed_cost_amount,
+            total_amount=total_amount,
+            currency=po.purchase_currency,
+            exchange_rate=po.exchange_rate or Decimal('1'),
+            total_amount_base=total_amount,
+            status=PayableStatus.OUTSTANDING,
+            ap_journal_entry=journal_entry,
+            ap_account=config.default_ap_account,
+            is_system_created=True,
+            created_by=employee,
+        )
+
+        line_items = []
+        for idx, line in enumerate(
+            grn.line_items.filter(accepted_quantity__gt=0).select_related('po_line_item__item'),
+            start=1,
+        ):
+            accepted = line.accepted_quantity or _ZERO
+            unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+            po_unit_price_base = (
+                (line.po_line_item.unit_price or _ZERO) * (po.exchange_rate or Decimal('1'))
+            ).quantize(_THREE, rounding=ROUND_HALF_UP)
+            landed = max(_ZERO, unit_cost - po_unit_price_base)
+            gross = (accepted * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+            line_landed = (accepted * landed).quantize(_THREE, rounding=ROUND_HALF_UP)
+            line_total = (gross + line_landed).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+            line_items.append(PurchasePayableLineItem(
+                payable_record=payable,
+                line_no=idx,
+                grn_line=line,
+                po_line=line.po_line_item,
+                item=line.po_line_item.item,
+                accepted_quantity=accepted,
+                unit_cost=unit_cost,
+                gross_amount=gross,
+                tax_amount=_ZERO,
+                landed_cost=line_landed,
+                line_total=line_total,
+            ))
+
+        PurchasePayableLineItem.objects.bulk_create(line_items)
+        return payable

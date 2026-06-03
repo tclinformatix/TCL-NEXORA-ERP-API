@@ -13,14 +13,18 @@ class RequisitionLineItemInline(admin.TabularInline):
     model = RequisitionLineItem
     extra = 0
     min_num = 0
-    
+
     fields = (
-        'line_no', 'requisition_item', 'requisition_item_type',
+        'line_no', 'display_id', 'requisition_item', 'requisition_item_type',
         'requisition_quantity', 'unit', 'unit_price', 'line_total',
         'order_status', 'receive_status', 'project_work','boq_budgeting_line'
     )
-    
-    readonly_fields = ('line_no', 'line_total')
+
+    readonly_fields = ('display_id', 'line_no', 'line_total')
+
+    def display_id(self, obj):
+        return obj.id
+    display_id.short_description = 'ID'
     
     raw_id_fields = ['requisition_item', 'unit', 'project_work','boq_budgeting_line']
     
@@ -224,7 +228,7 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
     """Admin for RequisitionLineItem - standalone management"""
     
     list_display = (
-        'id_short', 'requisition_link', 'line_no', 'item_name',
+        'id', 'requisition_link', 'line_no', 'item_name',
         'requisition_item_type', 'requisition_quantity', 'unit',
         'unit_price', 'line_total', 'order_status', 'receive_status'
     )
@@ -236,6 +240,7 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
     )
     
     search_fields = (
+        'id',
         'requisition__requisition_no',
         'requisition_item__name', 'requisition_item__sku',
         'requisition_remarks'
@@ -265,7 +270,10 @@ class RequisitionLineItemAdmin(admin.ModelAdmin):
             )
         }),
         ('Budget Info', {
-            'fields': ('remaining_quantity_on_requisition_date',),
+            'fields': (
+                'total_committed_quantity_on_requisition_date',
+                'remaining_quantity_on_requisition_date',
+            ),
             'classes': ('collapse',)
         }),
         ('Additional', {
@@ -310,11 +318,11 @@ class DailyRequisitionSummaryLineItemInline(admin.TabularInline):
     model = DailyRequisitionSummaryLineItem
     extra = 0
     readonly_fields = ("due",)
-    fields = ("header_type", "requisition_line", "amount", "paid", "due", "approved_amount", "remarks")
-    raw_id_fields = ("requisition_line",)
+    fields = ("header_type", "requisition_line", "amount", "paid", "due", "approved_amount", "remarks", "added_by")
+    raw_id_fields = ("requisition_line", "added_by")
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("requisition_line")
+        return super().get_queryset(request).select_related("requisition_line", "added_by")
 
 
 @admin.register(DailyRequisitionSummaryHeader)
@@ -322,6 +330,7 @@ class DailyRequisitionSummaryHeaderAdmin(admin.ModelAdmin):
     list_display = (
         "id", "date", "project",
         "formatted_total", "formatted_paid", "formatted_due",
+        "created_at","updated_at",
     )
     list_filter = ("date", "project")
     search_fields = ("project__project_name", "project__project_code", "particulars", "remarks")
@@ -355,17 +364,20 @@ class DailyRequisitionSummaryHeaderAdmin(admin.ModelAdmin):
 class DailyRequisitionSummaryLineItemAdmin(admin.ModelAdmin):
     list_display = (
         "id", "header_link", "header_type", "requisition_line",
-        "amount", "paid", "due", "approved_amount",
+        "amount", "paid", "due", "approved_amount", "added_by",
+        "created_at","updated_at"
     )
     list_filter = ("header_type", "summary_header__date", "summary_header__project")
     search_fields = (
         "requisition_line__line_no",
         "summary_header__project__project_name",
         "remarks",
+        "added_by__employee_full_name",
+        "added_by__employee_id",
     )
     readonly_fields = ("due",)
     ordering = ("-summary_header__date", "header_type")
-    raw_id_fields = ("summary_header", "requisition_line")
+    raw_id_fields = ("summary_header", "requisition_line", "added_by")
 
     def header_link(self, obj):
         url = reverse("admin:requisition_summary_dailyrequisitionsummaryheader_change", args=[obj.summary_header_id])
@@ -375,5 +387,5 @@ class DailyRequisitionSummaryLineItemAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related(
-            "summary_header__project", "requisition_line"
+            "summary_header__project", "requisition_line", "added_by"
         )

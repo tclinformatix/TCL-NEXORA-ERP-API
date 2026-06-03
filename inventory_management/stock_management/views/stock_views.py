@@ -1,0 +1,107 @@
+import logging
+
+from rest_framework import viewsets, status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from authentication.permissions import IsAuthenticated
+from requisition_management.pagination import CustomPageNumberPagination
+
+from inventory_management.stock_management.models import InventoryStockLedger, WarehouseStockBalance
+from inventory_management.stock_management.serializers.stock_serializers import (
+    InventoryStockLedgerSerializer, WarehouseStockBalanceSerializer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class WarehouseStockBalanceViewSet(viewsets.ViewSet):
+    """
+    Read-only view of current on-hand stock balances per (item, warehouse).
+    """
+
+    pagination_class = CustomPageNumberPagination
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+
+    @action(detail=False, methods=['GET'], url_path='fetch',
+            permission_classes=[IsAuthenticated])
+    def fetch_balances(self, request):
+        """
+        Query params: item, warehouse, company, has_stock (true/false)
+        """
+        try:
+            qs = WarehouseStockBalance.objects.select_related(
+                'item__sub_category__category', 'warehouse', 'company',
+            )
+            if request.query_params.get('item'):
+                qs = qs.filter(item_id=request.query_params['item'])
+            if request.query_params.get('warehouse'):
+                qs = qs.filter(warehouse_id=request.query_params['warehouse'])
+            if request.query_params.get('has_stock', '').lower() == 'true':
+                qs = qs.filter(quantity__gt=0)
+
+            page = self.paginator.paginate_queryset(qs, request)
+            if page is not None:
+                return self.paginator.get_paginated_response(
+                    WarehouseStockBalanceSerializer(page, many=True).data
+                )
+            return Response({'results': WarehouseStockBalanceSerializer(qs, many=True).data})
+        except Exception as e:
+            logger.error('fetch_balances failed: %s', e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class InventoryStockLedgerViewSet(viewsets.ViewSet):
+    """
+    Read-only view of the stock ledger — full movement history per item/warehouse.
+    """
+
+    pagination_class = CustomPageNumberPagination
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+
+    @action(detail=False, methods=['GET'], url_path='fetch',
+            permission_classes=[IsAuthenticated])
+    def fetch_ledger(self, request):
+        """
+        Query params: item, warehouse, movement_type, date_from, date_to, grn, is_reversal
+        """
+        try:
+            qs = InventoryStockLedger.objects.select_related(
+                'item', 'warehouse', 'grn', 'journal_entry',
+            ).order_by('item', 'warehouse', 'date', 'created_at')
+
+            if request.query_params.get('item'):
+                qs = qs.filter(item_id=request.query_params['item'])
+            if request.query_params.get('warehouse'):
+                qs = qs.filter(warehouse_id=request.query_params['warehouse'])
+            if request.query_params.get('movement_type'):
+                qs = qs.filter(movement_type=request.query_params['movement_type'])
+            if request.query_params.get('date_from'):
+                qs = qs.filter(date__gte=request.query_params['date_from'])
+            if request.query_params.get('date_to'):
+                qs = qs.filter(date__lte=request.query_params['date_to'])
+            if request.query_params.get('grn'):
+                qs = qs.filter(grn_id=request.query_params['grn'])
+            if request.query_params.get('is_reversal') is not None:
+                is_rev = request.query_params['is_reversal'].lower() == 'true'
+                qs = qs.filter(is_reversal=is_rev)
+
+            page = self.paginator.paginate_queryset(qs, request)
+            if page is not None:
+                return self.paginator.get_paginated_response(
+                    InventoryStockLedgerSerializer(page, many=True).data
+                )
+            return Response({'results': InventoryStockLedgerSerializer(qs, many=True).data})
+        except Exception as e:
+            logger.error('fetch_ledger failed: %s', e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

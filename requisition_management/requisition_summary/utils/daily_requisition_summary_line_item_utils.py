@@ -10,8 +10,8 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from django.utils import timezone
-from system_manager.utils.pagination_utils import Pagination
 from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader, RequisitionSummaryHeader
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializer.daily_requisition_summary_line_item_serializer import (
     DailyRequisitionSummaryLineItemListSerializer,
     DailyRequisitionSummaryLineItemDetailSerializer,
@@ -20,7 +20,9 @@ from ..serializer.daily_requisition_summary_line_item_serializer import (
     AddLineItemToTodaySummarySerializer,
     AddMultipleLineItemsToTodaySummarySerializer,
 )
-
+from ...models import Requisition,RequisitionLineItem
+from project_management.models import Project
+from snapshot.models import EmployeeModelSnapshot
 logger = logging.getLogger(__name__)
 
 
@@ -54,6 +56,57 @@ class DailyRequisitionSummaryLineItemUtils:
         RequisitionSummaryHeader.OVERHEAD,
     ]
 
+    def utility_informations(self):
+        try:
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
+            project_id = self.request.query_params.get('project_code')
+            requisition_id = self.request.query_params.get('requisition_id')
+            requisition_line_id = self.request.query_params.get('requisition_line_id')
+
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            informations['header_type'] = dict(RequisitionSummaryHeader.choices)
+            if company_id:
+                informations['projects'] = self._get_project(company_id)
+                if project_id:
+                    informations['requisitions'] = self._get_requisitions(project_id)
+                    if requisition_id:
+                        informations['requisition_lines'] = self._get_requisition_lines(requisition_id)
+            return informations
+        except Exception:
+            raise
+
+    def _get_project(self,company_id):
+        try:
+            projects = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
+            return projects
+        except Exception:
+            raise
+
+    def _get_requisitions(self,project_id):
+        try:
+            requisitions = list(Requisition.objects.filter(project__project_code=project_id).values('requisition_no','id'))
+            return requisitions
+        except Exception:
+            raise
+
+    def _get_requisition_lines(self,requistion_id):
+        try:
+            data = []
+            lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requistion_id)
+            for item in lines:
+                data.append({
+                    'id':item.id,
+                    'line_no':item.line_no,
+                    'requisition_item':item.requisition_item.name,
+                    'requisition_item_type':item.get_requisition_item_type_display(),
+                    'amount':item.line_total
+                })
+            return data
+            
+        except Exception:
+            raise
+
     def list_line_items(self):
         try:
             company_id = self.request.query_params.get('company_id')
@@ -78,7 +131,7 @@ class DailyRequisitionSummaryLineItemUtils:
             if header_type:
                 qs = qs.filter(header_type=header_type)
             if project_id:
-                qs = qs.filter(summary_header__project__id=project_id)
+                qs = qs.filter(summary_header__project__project_code=project_id)
             if date:
                 qs = qs.filter(summary_header__date=date)
             if search:
@@ -102,32 +155,54 @@ class DailyRequisitionSummaryLineItemUtils:
                     }
                 bucket = projects[project_key]["header_types"]
                 if item.header_type not in bucket:
-                    bucket[item.header_type] = []
-                bucket[item.header_type].append(item)
+                    bucket[item.header_type] = {
+                        "items": [],
+                        "total_amount": Decimal("0.00"),
+                        "total_paid": Decimal("0.00"),
+                        "total_due": Decimal("0.00"),
+                        "total_approved_amount": Decimal("0.00"),
+                    }
+                bucket[item.header_type]["items"].append(item)
+                bucket[item.header_type]["total_amount"] += item.amount or Decimal("0.00")
+                bucket[item.header_type]["total_paid"] += item.paid or Decimal("0.00")
+                bucket[item.header_type]["total_due"] += item.due or Decimal("0.00")
+                bucket[item.header_type]["total_approved_amount"] += item.approved_amount or Decimal("0.00")
 
             header_type_labels = dict(RequisitionSummaryHeader.choices)
+            grand_total = {
+                "total_amount": Decimal("0.00"),
+                "total_paid": Decimal("0.00"),
+                "total_due": Decimal("0.00"),
+                "total_approved_amount": Decimal("0.00"),
+            }
             result = []
             for project_data in projects.values():
                 bucket = project_data["header_types"]
                 ordered_types = [ht for ht in self.HEADER_TYPE_ORDER if ht in bucket]
                 remaining = [ht for ht in bucket if ht not in self.HEADER_TYPE_ORDER]
-                header_types_list = [
-                    {
+                header_types_list = []
+                for ht in ordered_types + remaining:
+                    ht_data = bucket[ht]
+                    header_types_list.append({
                         "header_type": ht,
                         "header_type_display": header_type_labels.get(ht, ht),
-                        "line_items": DailyRequisitionSummaryLineItemListSerializer(bucket[ht], many=True).data,
-                    }
-                    for ht in ordered_types + remaining
-                ]
+                        "line_items": DailyRequisitionSummaryLineItemListSerializer(ht_data["items"], many=True).data,
+                        "total_amount": ht_data["total_amount"],
+                        "total_paid": ht_data["total_paid"],
+                        "total_due": ht_data["total_due"],
+                        "total_approved_amount": ht_data["total_approved_amount"],
+                    })
+                    grand_total["total_amount"] += ht_data["total_amount"]
+                    grand_total["total_paid"] += ht_data["total_paid"]
+                    grand_total["total_due"] += ht_data["total_due"]
+                    grand_total["total_approved_amount"] += ht_data["total_approved_amount"]
                 result.append({
                     "project_id": project_data["project_id"],
                     "project_name": project_data["project_name"],
                     "header_types": header_types_list,
                 })
 
-            paginator = Pagination()
-            page = paginator.paginate_queryset(result, self.request)
-            return paginator.get_paginated_response(page)
+            return {"data": result, "grand_total": grand_total}
 
         except Exception:
             raise
@@ -139,6 +214,9 @@ class DailyRequisitionSummaryLineItemUtils:
             raise ValidationError(f"Summary line item with id {pk} not found.")
         return DailyRequisitionSummaryLineItemDetailSerializer(instance).data
 
+    def _get_employee_snapshot(self):
+        return EmployeeModelSnapshot.objects.filter(employee_id=self.request.user.username).first()
+
     @transaction.atomic
     def create_line_item(self):
         try:
@@ -147,7 +225,7 @@ class DailyRequisitionSummaryLineItemUtils:
                 data=self.request.data
             )
             serializer.is_valid(raise_exception=True)
-            instance = serializer.save()
+            instance = serializer.save(added_by=self._get_employee_snapshot())
             self._recalculate_header_totals(instance.summary_header)
 
             self.audit_logger.log_action(
@@ -219,7 +297,7 @@ class DailyRequisitionSummaryLineItemUtils:
         try:
             serializer = AddLineItemToTodaySummarySerializer(data=self.request.data)
             serializer.is_valid(raise_exception=True)
-            instance = serializer.save()
+            instance = serializer.save(added_by=self._get_employee_snapshot())
             self._recalculate_header_totals(instance.summary_header)
 
             self.audit_logger.log_action(
@@ -241,7 +319,7 @@ class DailyRequisitionSummaryLineItemUtils:
                 data=self.request.data
             )
             serializer.is_valid(raise_exception=True)
-            instances = serializer.save()
+            instances = serializer.save(added_by=self._get_employee_snapshot())
 
             if instances:
                 self._recalculate_header_totals(instances[0].summary_header)

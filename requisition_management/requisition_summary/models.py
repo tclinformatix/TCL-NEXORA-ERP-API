@@ -3,10 +3,11 @@ from ..models import (RequisitionLineItem)
 from system_manager.utils.model_utils import ModelSettings
 from django.core.validators import MinValueValidator
 from project_management.models import Project
+from snapshot.models import EmployeeModelSnapshot
 
 class RequisitionSummaryHeader(models.TextChoices):
 
-    DISEL = "DISEL", "Disel"
+    DISEL = "FUEL", "Fuel"
     SUB_CONTRACTOR_FOODING = "SUB_CONTRACTOR_FOODING", "Sub Contractor Fooding"
     BOQ_ITEM = "BOQ_ITEM", "BOQ Item"
     STAFF_MESS_FOODING = "STAFF_MESS_FOODING", "Staff Mess Fooding"
@@ -21,6 +22,10 @@ class DailyRequisitionSummaryHeader(models.Model):
     alread_paid_amount =  models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     total_requisition_due_amount =  models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     remarks = models.TextField(null=True,blank=True)
+    is_summarized = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         indexes = [
@@ -42,6 +47,10 @@ class DailyRequisitionSummaryLineItem(models.Model):
     due = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     approved_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT,decimal_places=ModelSettings.DECIMAL_PLACES,default=0,validators=[MinValueValidator(0),])
     remarks = models.TextField(null=True,blank=True)
+    added_by = models.ForeignKey(EmployeeModelSnapshot,null=True,blank=True,on_delete=models.PROTECT)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         indexes = [

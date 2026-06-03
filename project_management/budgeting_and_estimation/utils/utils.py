@@ -1,9 +1,9 @@
 from django.db.models import Sum, F
 from django.core.exceptions import ValidationError
 from decimal import Decimal
-
+from requisition_management.requisition_summary.models import DailyRequisitionSummaryLineItem
 import logging
-
+from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
@@ -173,6 +173,14 @@ class BudgetUtils:
         
         for line_item in line_items:
             budget_check = BudgetUtils.check_budget_for_requisition_item(line_item)
+
+            can_be_added_to_summary = True
+            today = timezone.localdate()
+            if DailyRequisitionSummaryLineItem.objects.filter(
+                summary_header__date=today,
+                requisition_line=line_item,
+            ).exists():
+                can_be_added_to_summary = False
             
             item_info = {
                 'line_no': line_item.line_no,
@@ -180,7 +188,8 @@ class BudgetUtils:
                 'item_name': line_item.requisition_item.name,
                 'requested_quantity': float(line_item.requisition_quantity),
                 'unit': line_item.unit.symbol if line_item.unit else None,
-                'line_total': float(line_item.line_total)
+                'line_total': float(line_item.line_total),
+                'can_add_to_summary':can_be_added_to_summary
             }
             
             total_requested_value += line_item.line_total

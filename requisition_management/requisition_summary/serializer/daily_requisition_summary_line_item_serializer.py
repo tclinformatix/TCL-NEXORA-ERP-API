@@ -5,6 +5,9 @@ from requisition_management.models import RequisitionLineItem
 from decimal import Decimal
 
 class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer):
+    requisition_pk = serializers.CharField(source='requisition_line.requisition.id',read_only=True)
+    requistion_no = serializers.CharField(source='requisition_line.requisition.requisition_no',read_only=True)
+    description = serializers.CharField(source='requisition_line.requisition_remarks',read_only=True)
     class Meta:
         model = DailyRequisitionSummaryLineItem
         fields = [
@@ -12,6 +15,9 @@ class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer)
             "summary_header",
             "header_type",
             "requisition_line",
+            "requisition_pk",
+            "requistion_no",
+            "description",
             "amount",
             "paid",
             "due",
@@ -21,6 +27,8 @@ class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer)
 
 
 class DailyRequisitionSummaryLineItemDetailSerializer(serializers.ModelSerializer):
+    requistion_no = serializers.CharField(source='requisition_line.requisition.requisition_no')
+    description = serializers.CharField(source='requisition_line.requisition_remarks',read_only=True)
     class Meta:
         model = DailyRequisitionSummaryLineItem
         fields = [
@@ -28,11 +36,15 @@ class DailyRequisitionSummaryLineItemDetailSerializer(serializers.ModelSerialize
             "summary_header",
             "header_type",
             "requisition_line",
+            "requistion_no",
+            "description",
             "amount",
             "paid",
             "due",
             "approved_amount",
             "remarks",
+            "created_at",
+            "updated_at"
         ]
         depth = 1
 
@@ -43,7 +55,6 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
         fields = [
             "header_type",
             "requisition_line",
-            "amount",
             "paid",
             "approved_amount",
             "remarks",
@@ -53,6 +64,10 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
         if not line.project_work or not line.project_work.project:
             raise serializers.ValidationError(
                 "Requisition line must have a project work with an associated project."
+            )
+        if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+            raise serializers.ValidationError(
+                f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
             )
         today = timezone.localdate()
         if DailyRequisitionSummaryLineItem.objects.filter(
@@ -65,7 +80,8 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
         return line
 
     def validate(self, attrs):
-        amount = attrs.get("amount", Decimal('0.00'))
+        requisition_line = attrs.get("requisition_line")
+        amount = requisition_line.line_total or Decimal('0.00')
         paid = attrs.get("paid", Decimal('0.00'))
         attrs["due"] = amount - paid
         if attrs["due"] < Decimal('0.00'):
@@ -93,7 +109,6 @@ class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerialize
             "summary_header",
             "header_type",
             "requisition_line",
-            "amount",
             "paid",
             "approved_amount",
             "remarks",
@@ -101,7 +116,7 @@ class DailyRequisitionSummaryLineItemUpdateSerializer(serializers.ModelSerialize
 
     def validate(self, attrs):
         instance = self.instance
-        amount = attrs.get("amount", instance.amount if instance else Decimal('0.00'))
+        amount = instance.requisition_line.line_total or Decimal('0.00')
         paid = attrs.get("paid", instance.paid if instance else Decimal('0.00'))
 
         attrs["due"] = amount - paid
@@ -119,6 +134,11 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
         if not line.project_work or not line.project_work.project:
             raise serializers.ValidationError("Requisition line must have a project work with an associated project.")
 
+        if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+            raise serializers.ValidationError(
+                f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
+            )
+
         today = timezone.localdate()
         already_exists = DailyRequisitionSummaryLineItem.objects.filter(
             summary_header__date=today,
@@ -134,6 +154,8 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
     def create(self, validated_data):
         requisition_line: RequisitionLineItem = validated_data["requisition_line"]
         header_type = validated_data["header_type"]
+        added_by = validated_data.get("added_by")
+        amount = requisition_line.line_total
         project = requisition_line.project_work.project
         today = timezone.localdate()
 
@@ -146,6 +168,8 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
             summary_header=header,
             header_type=header_type,
             requisition_line=requisition_line,
+            added_by=added_by,
+            amount = amount
         )
         return line_item
 
@@ -172,6 +196,10 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     f"Requisition line {line.pk} must have a project work with an associated project."
                 )
+            if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+                raise serializers.ValidationError(
+                    f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
+                )
 
         projects = {line.project_work.project_id for line in lines}
         if len(projects) > 1:
@@ -195,6 +223,8 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
     def create(self, validated_data):
         lines = validated_data["requisition_lines"]
         header_type = validated_data["header_type"]
+        added_by = validated_data.get("added_by")
+        amount = lines[0].line_total
         project = lines[0].project_work.project
         today = timezone.localdate()
 
@@ -208,6 +238,8 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
                 summary_header=header,
                 header_type=header_type,
                 requisition_line=line,
+                added_by=added_by,
+                amount=amount
             )
             for line in lines
         ])

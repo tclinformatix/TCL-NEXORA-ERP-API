@@ -1,0 +1,9 @@
+{% extends "admin/change_form.html" %}
+
+{% block content %}
+  {# Inject the AJAX URL as a data attribute so the JS can find it #}
+  <span id="line-items-ajax-url"
+        data-url="{{ line_items_ajax_url }}"
+        style="display:none;"></span>
+  {{ block.super }}
+{% endblock %}
