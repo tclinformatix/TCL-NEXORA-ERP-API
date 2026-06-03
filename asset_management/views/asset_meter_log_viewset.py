@@ -9,6 +9,7 @@ from system_manager.error_flattener import flatten_error
 from ..utils.asset_meter_log_utils import AssetMeterLogUtils
 from ..models import AssetMeterReading
 from audit.utils import get_model_class_history
+from permission_manager.decorators import require_hrm_permission
 from django.db import DatabaseError
 
 logger=logging.getLogger(__name__)
@@ -18,6 +19,7 @@ class AssetMeterLogViewset(viewsets.ViewSet):
     def _utils(self, request):
         return AssetMeterLogUtils(request)
     
+    @require_hrm_permission('asset-meter-reading', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_asset_meter_log(self, request):
         try:
@@ -29,6 +31,7 @@ class AssetMeterLogViewset(viewsets.ViewSet):
             logger.error(f"Error listing asset meter logs: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-meter-reading', 'view')
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_asset_meter_log(self, request,pk=None):
         try:
@@ -40,6 +43,7 @@ class AssetMeterLogViewset(viewsets.ViewSet):
             logger.error(f"Error getting asset meter log with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    @require_hrm_permission('asset-meter-reading', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_asset_meter_log(self, request):
         try:
@@ -51,6 +55,7 @@ class AssetMeterLogViewset(viewsets.ViewSet):
             logger.error(f"Error creating asset meter log: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-meter-reading', 'update')
     @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_asset_meter_log(self, request,pk=None):
         try:
@@ -62,6 +67,7 @@ class AssetMeterLogViewset(viewsets.ViewSet):
             logger.error(f"Error updating asset meter log with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-meter-reading', 'delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_asset_meter_log(self, request,pk=None):
         try:
@@ -73,6 +79,7 @@ class AssetMeterLogViewset(viewsets.ViewSet):
             logger.error(f"Error deleting asset meter log with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-meter-reading', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-meter-history", permission_classes=[IsAuthenticated])
     def get_asset_meter_history(self, request, pk=None):
         try:
@@ -93,6 +100,7 @@ class AssetMeterLogViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('asset-meter-reading', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-asset-meter-model-history', permission_classes=[IsAuthenticated])
     def get_asset_meter_model_history(self,request):
         try:

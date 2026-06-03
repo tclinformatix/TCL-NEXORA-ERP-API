@@ -9,6 +9,7 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 from ..utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
 from ..models import AssetReturnRequest
+from permission_manager.decorators import require_hrm_permission
 
 logger=logging.getLogger(__name__)
 
@@ -16,7 +17,8 @@ class MyAssetReturnRequestViewset(viewsets.ViewSet):
     
     def _utils(self, request):
         return AssetReturnRequestUtils(request)
-        
+
+    @require_hrm_permission('my-asset-return-requests', 'view')  
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_asset_return_requests(self, request):
         try:
@@ -27,7 +29,8 @@ class MyAssetReturnRequestViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error listing my asset return requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
+    @require_hrm_permission('my-asset-return-requests', 'view')    
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_asset_return_request(self, request,pk=None):
         try:
@@ -39,6 +42,7 @@ class MyAssetReturnRequestViewset(viewsets.ViewSet):
             logger.error(f"Error getting my asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('my-asset-return-requests', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_asset_return_requests(self, request):
         try:
@@ -50,6 +54,7 @@ class MyAssetReturnRequestViewset(viewsets.ViewSet):
             logger.error(f"Error creating my asset return requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('my-asset-return-requests', 'update')
     @action(detail=True,methods=['PATCH'],url_path="update", permission_classes=[IsAuthenticated])
     def update_asset_return_requests(self, request,pk=None):
         try:
@@ -61,6 +66,7 @@ class MyAssetReturnRequestViewset(viewsets.ViewSet):
             logger.error(f"Error updating my asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('my-asset-return-requests', 'delete')
     @action(detail=True,methods=['DELETE'],url_path="delete", permission_classes=[IsAuthenticated])
     def delete_asset_return_requests(self, request,pk=None):
         try:
@@ -72,6 +78,7 @@ class MyAssetReturnRequestViewset(viewsets.ViewSet):
             logger.error(f"Error deleting my asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('my-asset-return-requests', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-return-request-history", permission_classes=[IsAuthenticated])
     def get_asset_return_request_history(self, request, pk=None):
         try:
@@ -92,6 +99,7 @@ class MyAssetReturnRequestViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('my-asset-return-requests', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-asset-return-request-model-history', permission_classes=[IsAuthenticated])
     def get_asset_return_request_model_history(self,request):
         try:

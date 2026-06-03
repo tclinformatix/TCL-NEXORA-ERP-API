@@ -10,6 +10,7 @@ from ..utils.asset_maintainance_plan_utils import AssetMaintenancePlanUtils
 from ..models import AssetMaintenancePlan
 from audit.utils import get_model_class_history
 from django.db import DatabaseError
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ class AssetMaintenancePlanViewset(viewsets.ViewSet):
     def _utils(self, request):
         return AssetMaintenancePlanUtils(request)
 
+    @require_hrm_permission('asset-maintenance-plan', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_maintenance_plans(self, request):
         try:
@@ -30,6 +32,7 @@ class AssetMaintenancePlanViewset(viewsets.ViewSet):
             logger.error(f"Error listing maintenance plans: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-maintenance-plan', 'view')
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_maintenance_plan(self, request, pk=None):
         try:
@@ -41,6 +44,7 @@ class AssetMaintenancePlanViewset(viewsets.ViewSet):
             logger.error(f"Error getting maintenance plan with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-maintenance-plan', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_maintenance_plan(self, request):
         try:
@@ -52,6 +56,7 @@ class AssetMaintenancePlanViewset(viewsets.ViewSet):
             logger.error(f"Error creating maintenance plan: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-maintenance-plan', 'update')
     @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_maintenance_plan(self, request, pk=None):
         try:
@@ -63,6 +68,7 @@ class AssetMaintenancePlanViewset(viewsets.ViewSet):
             logger.error(f"Error updating maintenance plan with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-maintenance-plan', 'delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_maintenance_plan(self, request, pk=None):
         try:
@@ -74,6 +80,7 @@ class AssetMaintenancePlanViewset(viewsets.ViewSet):
             logger.error(f"Error deleting maintenance plan with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-maintenance-plan', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-maintenance-plan-history", permission_classes=[IsAuthenticated])
     def get_maintenance_plan_history(self, request, pk=None):
         try:
@@ -94,6 +101,7 @@ class AssetMaintenancePlanViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('asset-maintenance-plan', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-maintenance-plan-model-history", permission_classes=[IsAuthenticated])
     def get_maintenance_plan_model_history(self, request):
         try:
