@@ -36,9 +36,10 @@ class AssetReturnRequestApprovalService:
 
             elif asset_return_request.assignment.request.request_type == AssetRequest.REQUEST_PROJECT:
                 project_managers = cls._get_project_managers(asset_return_request)
-                for pm in project_managers:
-                    sequence += 1
-                    cls._make_row(content_type, asset_return_request, None, 'project_manager', sequence, pm)
+                if project_managers:
+                    for pm in project_managers:
+                        sequence += 1
+                        cls._make_row(content_type, asset_return_request, None, 'project_manager', sequence, pm)
 
         # ── Layer B ──────────────────────────────────────────────────────
         for level in AssetSubCategoryApprovalLevel.objects.filter(
