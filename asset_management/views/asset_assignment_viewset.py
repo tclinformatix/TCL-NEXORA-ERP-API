@@ -9,6 +9,7 @@ from system_manager.error_flattener import flatten_error
 from ..utils.asset_assignment_utils import AssetAssignmentUtils
 from ..models import AssetAssignment
 from audit.utils import get_model_class_history
+from permission_manager.decorators import require_hrm_permission
 from django.db import DatabaseError
 
 logger=logging.getLogger(__name__)
@@ -18,6 +19,7 @@ class AssetAssignmentViewset(viewsets.ViewSet):
     def _utils(self, request):
         return AssetAssignmentUtils(request)
     
+    @require_hrm_permission('asset-assignment', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_asset_assignments(self, request):
         try:
@@ -28,7 +30,8 @@ class AssetAssignmentViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error listing asset assignments: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
+    @require_hrm_permission('asset-assignment', 'view') 
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_asset_assignments(self, request,pk=None):
         try:
@@ -40,6 +43,7 @@ class AssetAssignmentViewset(viewsets.ViewSet):
             logger.error(f"Error getting asset assignment with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    @require_hrm_permission('asset-assignment', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_asset_assignments(self, request):
         try:
@@ -50,7 +54,8 @@ class AssetAssignmentViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error creating asset assignment: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+    
+    @require_hrm_permission('asset-assignment', 'update')
     @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_asset_assignments(self, request,pk=None):
         try:
@@ -61,7 +66,8 @@ class AssetAssignmentViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error updating asset assignment with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
+    @require_hrm_permission('asset-assignment', 'delete')   
     @action(detail=True, methods=["PATCH"], url_path="remove", permission_classes=[IsAuthenticated])
     def remove_asset_assignments(self, request,pk=None):
         try:
@@ -72,7 +78,8 @@ class AssetAssignmentViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error removing asset assignment with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+    
+    @require_hrm_permission('asset-assignment', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-assignment-history", permission_classes=[IsAuthenticated])
     def get_asset_assignment_history(self, request, pk=None):
         try:
@@ -92,7 +99,8 @@ class AssetAssignmentViewset(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+    
+    @require_hrm_permission('asset-assignment', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-asset-assignment-model-history', permission_classes=[IsAuthenticated])
     def get_asset_assignment_model_history(self,request):
         try:

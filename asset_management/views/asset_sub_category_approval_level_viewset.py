@@ -10,6 +10,7 @@ from django.db import DatabaseError
 from ..utils.asset_request.asset_sub_category_approval_level_utils import AssetSubCategoryApprovalLevelUtils
 from ..models import AssetSubCategoryApprovalLevel
 from audit.utils import get_model_class_history
+from permission_manager.decorators import require_hrm_permission
 
 logger=logging.getLogger(__name__)
 
@@ -18,6 +19,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
     def _utils(self,request):
         return AssetSubCategoryApprovalLevelUtils(request=request)
     
+    @require_hrm_permission('asset-subcategory-signatory', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_approval_levels(self, request):
         try:
@@ -29,7 +31,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             logger.error(f"Error listing Asset Sub Categories Approval Levels: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-
+    @require_hrm_permission('asset-subcategory-signatory', 'view')
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_approval_level(self, request, pk=None):
         try:
@@ -41,6 +43,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             logger.error(f"Error fetching Asset Sub Categories Approval Level with {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-subcategory-signatory', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_approval_level(self, request):
         try:
@@ -52,6 +55,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             logger.error(f"Error creating Asset Sub Categories Approval Level: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    @require_hrm_permission('asset-subcategory-signatory', 'update')
     @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_approval_level(self, request, pk=None):
         try:
@@ -63,7 +67,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             logger.error(f"Error updating Asset Sub Categories Approval Level {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-
+    @require_hrm_permission('asset-subcategory-signatory', 'delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_approval_level(self, request, pk=None):
         try:
@@ -75,6 +79,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
             logger.error(f"Error deleting Asset Sub Categories Approval Level with {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-subcategory-signatory', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-approval-level-history", permission_classes=[IsAuthenticated])
     def get_approval_level_history(self, request, pk=None):
         try:
@@ -95,6 +100,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('asset-subcategory-signatory', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-approval-level-model-history', permission_classes=[IsAuthenticated])
     def get_approval_level_model_history(self,request):
         try:

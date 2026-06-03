@@ -10,6 +10,7 @@ from ..utils.asset_work_log_utils import AssetWorkLogUtils
 from ..models import AssetWorkLog
 from audit.utils import get_model_class_history
 from django.db import DatabaseError
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
     def _utils(self, request):
         return AssetWorkLogUtils(request)
 
+    @require_hrm_permission('asset-work-log', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_asset_work_log(self, request):
         try:
@@ -30,6 +32,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
             logger.error(f"Error listing asset work logs: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-work-log', 'view')
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_asset_work_log(self, request, pk=None):
         try:
@@ -41,6 +44,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
             logger.error(f"Error getting asset work log with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-work-log', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_asset_work_log(self, request):
         try:
@@ -52,6 +56,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
             logger.error(f"Error creating asset work log: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-work-log', 'update')
     @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_asset_work_log(self, request, pk=None):
         try:
@@ -63,6 +68,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
             logger.error(f"Error updating asset work log with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-work-log', 'delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_asset_work_log(self, request, pk=None):
         try:
@@ -74,6 +80,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
             logger.error(f"Error deleting asset work log with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-work-log', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-work-log-history", permission_classes=[IsAuthenticated])
     def get_asset_work_log_history(self, request, pk=None):
         try:
@@ -94,6 +101,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('asset-work-log', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-asset-work-log-model-history", permission_classes=[IsAuthenticated])
     def get_asset_work_log_model_history(self, request):
         try:
