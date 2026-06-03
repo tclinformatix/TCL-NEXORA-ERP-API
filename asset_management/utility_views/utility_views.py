@@ -13,6 +13,7 @@ from ..utils.asset_meter_log_utils import AssetMeterLogUtils
 from ..utils.asset_fuel_log_utils import AssetFuelLogUtils
 from ..utils.asset_work_log_utils import AssetWorkLogUtils
 from ..utils.asset_maintainance_plan_utils import AssetMaintenancePlanUtils
+from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 import logging
 
@@ -63,6 +64,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
     def asset_maintainance_plan_utils(self):
         return AssetMaintenancePlanUtils(self.request)
 
+    @require_hrm_permission('asset-category', 'view')
     @action(detail=False,methods=['GET'],url_path='category/utils',permission_classes=[IsAuthenticated])
     def get_asset_category_utility_informations(self,request):
         try:
@@ -73,6 +75,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset category utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset category utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_hrm_permission('asset-sub-category', 'view')
     @action(detail=False,methods=['GET'],url_path='sub-category/utils',permission_classes=[IsAuthenticated])
     def get_asset_sub_category_utility_informations(self,request):
         try:
@@ -83,6 +86,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset sub-category utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset sub-category utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_hrm_permission('asset', 'view')
     @action(detail=False,methods=['GET'],url_path='asset/utils',permission_classes=[IsAuthenticated])
     def get_asset_utility_informations(self,request):
         try:
@@ -93,6 +97,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_hrm_permission('my-asset-requests', 'view')
     @action(detail=False,methods=['GET'],url_path='my-asset-request/utils',permission_classes=[IsAuthenticated])
     def get_my_asset_request_utility_informations(self,request):
         try:
@@ -103,6 +108,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset request utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset request utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_hrm_permission('all-asset-requests', 'view')
     @action(detail=False,methods=['GET'],url_path='asset-request/utils',permission_classes=[IsAuthenticated])
     def get_asset_request_utility_informations(self,request):
         try:
@@ -113,7 +119,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset request utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset request utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    
+    @require_hrm_permission('asset-subcategory-signatory', 'view')
     @action(detail=False,methods=['GET'],url_path='asset-sub-category-approval-level/utils',permission_classes=[IsAuthenticated])
     def get_asset_sub_category_approval_level_utility_informations(self,request):
         try:
@@ -124,6 +130,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset sub category approval level utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset sub category approval level utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_hrm_permission('asset-assignment', 'view')
     @action(detail=False,methods=['GET'],url_path='asset-assignment/utils',permission_classes=[IsAuthenticated])
     def get_asset_assignment_utility_informations(self,request):
         try:
@@ -134,6 +141,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset assignment utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset assignment utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_hrm_permission('my-asset-return-requests', 'view')
     @action(detail=False,methods=['GET'],url_path='my-asset-return-request/utils',permission_classes=[IsAuthenticated])
     def get_my_asset_return_request_utility_informations(self,request):
         try:
@@ -144,6 +152,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching my asset return request utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset return request utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-return-request', 'view')
     @action(detail=False,methods=['GET'],url_path='asset-return-request/utils',permission_classes=[IsAuthenticated])
     def get_asset_return_request_utility_informations(self,request):
         try:
@@ -154,6 +163,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset return request utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset return request utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-meter-reading', 'view')
     @action(detail=False,methods=['GET'],url_path='asset-meter-log/utils',permission_classes=[IsAuthenticated])
     def get_asset_meter_log_utility_informations(self,request):
         try:
@@ -164,6 +174,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset meter log utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset meter log utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-fuel-log', 'view')
     @action(detail=False,methods=['GET'],url_path='asset-fuel-log/utils',permission_classes=[IsAuthenticated])
     def get_asset_fuel_log_utility_informations(self,request):
         try:
@@ -174,6 +185,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset fuel log utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset fuel log utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-work-log', 'view')
     @action(detail=False,methods=['GET'],url_path='asset-work-log/utils',permission_classes=[IsAuthenticated])
     def get_asset_work_log_utility_informations(self,request):
         try:
@@ -184,6 +196,7 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching asset work log utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching asset work log utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-maintenance-plan', 'view')
     @action(detail=False,methods=['GET'],url_path='asset-maintainance-plan/utils',permission_classes=[IsAuthenticated])
     def get_asset_maintainance_plan_utility_informations(self,request):
         try:
