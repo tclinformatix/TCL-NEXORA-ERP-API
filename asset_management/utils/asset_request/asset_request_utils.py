@@ -467,7 +467,7 @@ class AssetRequestUtils:
         request.save(update_fields=['status', 'updated_at'])
 
         asset_assignment = AssetAssignment.objects.filter(request=request).first()
-        if asset_assignment.status in [AssetAssignmentStatus.ASSIGNED, AssetAssignmentStatus.REMOVED]:
+        if asset_assignment and asset_assignment.status in [AssetAssignmentStatus.ASSIGNED, AssetAssignmentStatus.REMOVED]:
             raise ValidationError(f"Cannot reject now, as asset already {asset_assignment.get_status_display()}.")
 
 
