@@ -10,6 +10,7 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 from ..utils.asset_request.asset_request_utils import AssetRequestUtils
 from ..models import AssetRequest
+from permission_manager.decorators import require_hrm_permission
 
 logger=logging.getLogger(__name__)
 
@@ -18,6 +19,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
     def _utils(self, request):
         return AssetRequestUtils(request)
     
+    @require_hrm_permission('my-asset-requests', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_asset_requests(self, request):
         try:
@@ -29,6 +31,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
             logger.error(f"Error listing my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('my-asset-requests', 'view')
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_asset_requests(self, request,pk=None):
         try:
@@ -40,6 +43,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
             logger.error(f"Error listing my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('my-asset-requests', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_asset_requests(self, request):
         try:
@@ -51,6 +55,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
             logger.error(f"Error creating my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('my-asset-requests', 'update')
     @action(detail=True,methods=['PATCH'],url_path="update", permission_classes=[IsAuthenticated])
     def update_asset_requests(self, request,pk=None):
         try:
@@ -62,6 +67,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
             logger.error(f"Error updating asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('my-asset-requests', 'delete')
     @action(detail=True,methods=['DELETE'],url_path="delete", permission_classes=[IsAuthenticated])
     def delete_asset_requests(self, request,pk=None):
         try:
@@ -73,6 +79,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
             logger.error(f"Error deleting my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('my-asset-requests', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-request-history", permission_classes=[IsAuthenticated])
     def get_asset_request_history(self, request, pk=None):
         try:
@@ -93,6 +100,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('my-asset-requests', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-asset-request-model-history', permission_classes=[IsAuthenticated])
     def get_asset_request_model_history(self,request):
         try:
@@ -113,6 +121,7 @@ class MyAssetRequestViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('my-asset-requests', 'submit')
     @action(detail=True,methods=['POST'],url_path='submit',permission_classes=[IsAuthenticated])
     def submit_asset_request(self,request,pk=None):
         try:
@@ -123,7 +132,8 @@ class MyAssetRequestViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error submitting my asset requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
+    @require_hrm_permission('my-asset-requests', 'resubmit')    
     @action(detail=True,methods=['POST'],url_path='resubmit',permission_classes=[IsAuthenticated])
     def resubmit_asset_request(self,request,pk=None):
         try:

@@ -11,6 +11,7 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 from ..models import Asset
 from ..utils.asset_meter_log_utils import AssetMeterLogUtils
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ class AssetViewSet(viewsets.ViewSet):
         return AssetMeterLogUtils(request)
     
     # GET /asset-management/asset/{company_pk}/list/
+    @require_hrm_permission('asset', 'view')
     @action(detail=False, methods=["GET"], url_path=r"(?P<company_pk>[^/.]+)/list", permission_classes=[IsAuthenticated])
     def list_assets(self, request,company_pk=None):
         """
@@ -52,6 +54,7 @@ class AssetViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # GET /asset-management/asset/{pk}/detail/
+    @require_hrm_permission('asset', 'view')
     @action(detail=True, methods=["GET"], url_path="detail", permission_classes=[IsAuthenticated])
     def get_asset(self, request, pk=None):
         try:
@@ -64,6 +67,7 @@ class AssetViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # POST /asset-management/asset/create/
+    @require_hrm_permission('asset', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_asset(self, request):
         """
@@ -92,6 +96,7 @@ class AssetViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # PUT /asset-management/asset/{pk}/update/
+    @require_hrm_permission('asset', 'update')
     @action(detail=True, methods=["PUT"], url_path="update", permission_classes=[IsAuthenticated])
     def update_asset(self, request, pk=None):
         """
@@ -110,6 +115,7 @@ class AssetViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # DELETE /asset-management/asset/{pk}/delete/
+    @require_hrm_permission('asset', 'delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_asset(self, request, pk=None):
         """Blocked if asset is ACTIVE or has GL entries."""
@@ -122,6 +128,7 @@ class AssetViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting asset {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-history", permission_classes=[IsAuthenticated])
     def get_asset_history(self, request, pk=None):
         try:
@@ -142,6 +149,7 @@ class AssetViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('asset', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-asset-model-history', permission_classes=[IsAuthenticated])
     def get_asset_model_history(self,request):
         try:
@@ -163,6 +171,7 @@ class AssetViewSet(viewsets.ViewSet):
             )
     
     # PATCH /asset-management/asset/{pk}/change-status/
+    @require_hrm_permission('asset', 'update')
     @action(detail=True, methods=["PATCH"], url_path="change-status", permission_classes=[IsAuthenticated])
     def change_status(self, request, pk=None):
         """
@@ -186,6 +195,7 @@ class AssetViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # POST /asset-management/asset/{pk}/assign/
+    @require_hrm_permission('asset', 'assign')
     @action(detail=True, methods=["POST"], url_path="assign", permission_classes=[IsAuthenticated])
     def assign_asset(self, request, pk=None):
         """
@@ -206,6 +216,7 @@ class AssetViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # GET /asset-management/asset/{pk}/assignments/
+    @require_hrm_permission('asset', 'view')
     @action(detail=True, methods=["GET"], url_path="assignments", permission_classes=[IsAuthenticated])
     def list_assignments(self, request, pk=None):
         """Returns all assignment history for the asset (newest first)."""

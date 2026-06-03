@@ -9,6 +9,7 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 from ..utils.asset_return_request.asset_return_request_utils import AssetReturnRequestUtils
 from ..models import AssetReturnRequest
+from permission_manager.decorators import require_hrm_permission
 
 logger=logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
     def _utils(self, request):
         return AssetReturnRequestUtils(request)
     
+    @require_hrm_permission('asset-return-request', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_asset_return_requests(self, request):
         try:
@@ -28,6 +30,7 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
             logger.error(f"Error listing all asset return requests: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-return-request', 'view')
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_asset_return_request(self, request,pk=None):
         try:
@@ -39,6 +42,7 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
             logger.error(f"Error getting asset return request with pk {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('asset-return-request', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-return-request-history", permission_classes=[IsAuthenticated])
     def get_asset_return_request_history(self, request, pk=None):
         try:
@@ -59,6 +63,7 @@ class AssetReturnRequestViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('asset-return-request', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-asset-return-request-model-history', permission_classes=[IsAuthenticated])
     def get_asset_return_request_model_history(self,request):
         try:

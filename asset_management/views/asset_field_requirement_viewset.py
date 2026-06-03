@@ -10,6 +10,7 @@ from ..utils.asset_field_requirement_utils import AssetFieldRequirementUtils
 from django.db import DatabaseError
 from audit.utils import get_model_class_history
 from ..models import AssetFieldRequirement
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
         return AssetFieldRequirementUtils(request)
 
     # GET /asset-management/category/{category_pk}/field-requirement/list/
+    @require_hrm_permission('asset-field-requirement', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_requirements(self, request, category_pk=None):
         """
@@ -42,6 +44,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
     
     # POST /asset-management/category/{category_pk}/field-requirement/set/
     # POST /asset-management/sub-category/{sub_category_pk}/field-requirement/set/
+    @require_hrm_permission('asset-field-requirement','create')
     @action(detail=False, methods=["POST"], url_path="set", permission_classes=[IsAuthenticated])
     def set_requirement(self, request, category_pk=None, sub_category_pk=None, **kwargs):
         try:
@@ -61,6 +64,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
 
     # PATCH /appi/asset-management/category/{category-_pk}/field-requirement/{pk}/update/
     # PATCH /api/asset-management/sub-category/{sub_category_pk}/field-requirement/{pk}/update/
+    @require_hrm_permission('asset-field-requirement','update')
     @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_requirement(self, request, category_pk=None, sub_category_pk=None, pk=None, **kwargs):
         try:
@@ -73,6 +77,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # POST /asset-management/category/{category_pk}/field-requirement/bulk-set/
+    @require_hrm_permission('asset-field-requirement','bulk_upload')
     @action(detail=False, methods=["POST"], url_path="bulk-set", permission_classes=[IsAuthenticated])
     def bulk_set(self, request, category_pk=None):
         """
@@ -102,6 +107,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
 
     # DELETE /asset-management/category/{category_pk}/field-requirement/{pk}/delete/
     # DELETE /asset-management/sub-category/{sub_category_pk}/field-requirement/{pk}/delete/
+    @require_hrm_permission('asset-field-requirement','delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_requirement(self, request, category_pk=None, sub_category_pk=None, pk=None, **kwargs):
         try:
@@ -114,6 +120,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # GET /asset-management/category/{category_pk}/field-requirement/schema/
+    @require_hrm_permission('asset-field-requirement','view')
     @action(detail=False, methods=["GET"], url_path="schema", permission_classes=[IsAuthenticated])
     def get_schema(self, request, category_pk=None):
         """
@@ -145,6 +152,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching field schema for category {category_pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('asset-field-requirement','audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-field-requirement-history", permission_classes=[IsAuthenticated])
     def get_asset_field_requirement_history(self, request, category_pk=None,pk=None):
         try:
@@ -165,6 +173,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('asset-field-requirement','audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-asset-field-requirement-model-history', permission_classes=[IsAuthenticated])
     def get_asset_field_requirement_model_history(self,request,category_pk=None):
         try:
