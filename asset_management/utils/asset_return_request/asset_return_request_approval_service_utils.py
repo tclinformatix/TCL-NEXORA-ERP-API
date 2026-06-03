@@ -33,7 +33,7 @@ class AssetReturnRequestApprovalService:
                     sequence += 1
                     cls._make_row(content_type, asset_return_request, None, 'line_manager', sequence, lm)
 
-        elif asset_return_request.assignment.request and asset_return_request.assignment.request.project and asset_return_request.assignment.request.request_type == AssetRequest.REQUEST_PROJECT:
+        elif asset_return_request.assignment.request and asset_return_request.assignment.request.request_type == AssetRequest.REQUEST_PROJECT:
             project_managers = cls._get_project_managers(asset_return_request)
             for pm in project_managers:
                 sequence += 1
@@ -93,6 +93,6 @@ class AssetReturnRequestApprovalService:
         return approval
 
     @staticmethod
-    def _get_project_managers(asset_request: AssetRequest):
-        project_manager = [asset_request.project.manager] if asset_request.project else []
+    def _get_project_managers(asset_return_request: AssetReturnRequest):
+        project_manager = [asset_return_request.assignment.project.manager] if asset_return_request.assignment.project else []
         return project_manager
