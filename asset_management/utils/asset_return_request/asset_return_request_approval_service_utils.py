@@ -51,7 +51,7 @@ class AssetReturnRequestApprovalService:
         # ── Layer C ──────────────────────────────────────────────────────
         try:
             engine = ERPSignatoryEngine.objects.get(
-                company=asset_return_request.assignment.request.company,
+                company=asset_return_request.assignment.asset.company,
                 task_content_type=content_type
             )
         except ERPSignatoryEngine.DoesNotExist:
