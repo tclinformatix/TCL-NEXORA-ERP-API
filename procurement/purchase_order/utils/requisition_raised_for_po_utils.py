@@ -16,6 +16,7 @@ from procurement.purchase_order.serializers.requisition_raised_for_po_serializer
 )
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
+from system_manager.utils.system_manager_utils import SystemManager
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ class RequisitionRaisedForPOUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
         self.user_handler = UserHandler(request=self.request)
 
     @property
@@ -92,7 +93,18 @@ class RequisitionRaisedForPOUtils:
             QuerySet ordered by -created_at
         """
         try:
-            queryset = self._get_base_queryset()
+
+            if not params.get('company_id'):
+                raise ValidationError("Company ID is required")
+            company_id = params.get('company_id')
+
+            queryset = RequisitionRaisedForPO.objects.filter(
+                requisition_no__project__project_type__company__id=company_id).select_related(
+                        'requisition_no',
+                        'requisition_no__project',
+                        'created_by',
+                        'last_updated_by',
+                    ).prefetch_related('requisition_line_items')
 
             if params:
                 if params.get('status'):
@@ -133,7 +145,7 @@ class RequisitionRaisedForPOUtils:
     def get_raised_for_po_detail(self, pk):
         """Return detailed data for a single RequisitionRaisedForPO record."""
         try:
-            instance = self._get_base_queryset().get(pk=pk)
+            instance = SystemManager.validate_user_access(RequisitionRaisedForPO,pk,self.user_companies,{"requisition_no__project__project_type__company__in":self.user_companies})
             return RequisitionRaisedForPODetailSerializer(
                 instance, context={'request': self.request}
             ).data
@@ -187,9 +199,14 @@ class RequisitionRaisedForPOUtils:
             dict: Serialized RequisitionRaisedForPO detail data
         """
         try:
+            company_id = payload.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
+
             requisition_id = payload.get('requisition_id')
             if not requisition_id:
-                raise ValidationError("requisition_id is required.")
+                raise ValidationError("Requisition ID is required.")
 
             raise_entire = payload.get('raise_entire', True)
             # Normalise: accept boolean or string 'true'/'false'
@@ -199,8 +216,6 @@ class RequisitionRaisedForPOUtils:
             line_item_ids = payload.get('line_item_ids') or []
             remarks = payload.get('remarks', '')
 
-            company = self._get_user_company()
-
             try:
                 requisition = Requisition.objects.select_related(
                     'project__project_type__company'
@@ -208,7 +223,7 @@ class RequisitionRaisedForPOUtils:
             except Requisition.DoesNotExist:
                 raise ValidationError(f"Requisition with ID {requisition_id} not found.")
 
-            if requisition.project.project_type.company != company:
+            if requisition.project.project_type.company != self.user_company:
                 raise ValidationError("Requisition does not belong to your company.")
 
             if requisition.requisition_status != 'APPROVED':
@@ -327,6 +342,8 @@ class RequisitionRaisedForPOUtils:
             tuple: (success: bool, message: str, data: dict | None)
         """
         try:
+            SystemManager._check_user_company_permission(self.user_companies,instance.requisition_no.project.project_type.company.pk)
+            
             if instance.status != 'PENDING':
                 return (
                     False,
@@ -405,6 +422,7 @@ class RequisitionRaisedForPOUtils:
             tuple: (success: bool, message: str)
         """
         try:
+            SystemManager._check_user_company_permission(self.user_companies,instance.requisition_no.project.project_type.company.pk)
             if instance.status != 'PENDING':
                 return (
                     False,
@@ -463,7 +481,7 @@ class RequisitionRaisedForPOUtils:
                 last_modified_at, last_modified_by  (when applicable)
         """
         try:
-            instance = RequisitionRaisedForPO.objects.get(pk=pk)
+            instance = SystemManager.validate_user_access(RequisitionRaisedForPO,pk,self.user_companies,{"requisition_no__project__project_type__company__in":self.user_companies})
         except RequisitionRaisedForPO.DoesNotExist:
             raise ValidationError(f"Record with ID {pk} not found.")
 

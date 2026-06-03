@@ -82,6 +82,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
         """
         try:
             params = {k: v for k, v in {
+                'company_id':request.query_params.get('company_id'),
                 'status': request.query_params.get('status'),
                 'requisition': request.query_params.get('requisition'),
                 'date_from': request.query_params.get('date_from'),
