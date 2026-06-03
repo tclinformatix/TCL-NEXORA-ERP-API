@@ -10,6 +10,7 @@ from django.db import DatabaseError
 from ..utils.asset_category_utils import AssetCategoryUtils
 from ..models import AssetCategory
 from audit.utils import get_model_class_history
+from permission_manager.decorators import require_hrm_permission
 
 logger=logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
         return AssetCategoryUtils(request)
     
     # GET /asset-management/category/list/
+    @require_hrm_permission('asset-category', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_categories(self, request):
         try:
@@ -37,6 +39,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # GET /asset-management/category/{category_pk}/list-sub-categories  
+    @require_hrm_permission('asset-category', 'view')
     @action(detail=True, methods=["GET"], url_path="list-sub-categories", permission_classes=[IsAuthenticated])
     def list_sub_categories(self, request,pk=None):
         try:
@@ -48,7 +51,8 @@ class AssetCategoryViewset(viewsets.ViewSet):
             logger.error(f"Error listing sub categories of category: {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-    # GET /asset-management/category/{category_pk}/list-asset 
+    # GET /asset-management/category/{category_pk}/list-asset
+    @require_hrm_permission('asset-category', 'view')
     @action(detail=True, methods=["GET"], url_path="list-asset", permission_classes=[IsAuthenticated])
     def list_asset(self, request,pk=None):
         try:
@@ -61,6 +65,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # GET /asset-management/category/{pk}/detail/
+    @require_hrm_permission('asset-category', 'view')
     @action(detail=True, methods=["GET"], url_path="detail", permission_classes=[IsAuthenticated])
     def get_category(self, request, pk=None):
         try:
@@ -73,6 +78,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # POST /asset-management/category/create/
+    @require_hrm_permission('asset-category', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_category(self, request):
         """
@@ -99,6 +105,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # PUT /asset-management/category/{pk}/update/
+    @require_hrm_permission('asset-category', 'update')
     @action(detail=True, methods=["PUT"], url_path="update", permission_classes=[IsAuthenticated])
     def update_category(self, request, pk=None):
         try:
@@ -111,6 +118,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # DELETE /asset-management/category/{pk}/delete/
+    @require_hrm_permission('asset-category', 'delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_category(self, request, pk=None):
         """Blocked if assets or sub-categories are assigned to this category."""
@@ -122,7 +130,8 @@ class AssetCategoryViewset(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error deleting category {pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
+    @require_hrm_permission('asset-category', 'audit-view')   
     @action(detail=True, methods=["GET"], url_path="get-asset-category-history", permission_classes=[IsAuthenticated])
     def get_asset_category_history(self, request, pk=None):
         try:
@@ -143,6 +152,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('asset-category', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-asset-category-model-history', permission_classes=[IsAuthenticated])
     def get_asset_category_model_history(self,request):
         try:
@@ -163,6 +173,7 @@ class AssetCategoryViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('asset-category', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-asset-field-requirement-history", permission_classes=[IsAuthenticated])
     def get_asset_field_requirement_history(self, request, category_pk=None,pk=None):
         try:
