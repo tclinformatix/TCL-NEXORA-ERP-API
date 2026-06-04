@@ -106,7 +106,7 @@ class ThreeWayMatchService:
         Returns a dict suitable for the /match/ endpoint.
         """
         from procurement.vendor_bill.models import (
-            VendorBill, VendorBillLineItem, MatchStatus,
+            VendorBill, VendorBillLineItem, MatchStatus, ChargeType,
         )
 
         exchange_rate = Decimal(bill.exchange_rate or Decimal('1'))
@@ -124,11 +124,20 @@ class ThreeWayMatchService:
         counts = {MatchStatus.MATCHED: 0, MatchStatus.VARIANCE: 0, MatchStatus.EXCEPTION: 0}
 
         for line in lines:
-            available = self.available_to_bill(line.grn_line, exclude_bill_id=bill.pk)
+            is_goods = line.charge_type == ChargeType.GOODS
+            if is_goods:
+                available = self.available_to_bill(line.grn_line, exclude_bill_id=bill.pk)
+                po_price_for_match = line.po_unit_price
+            else:
+                # Freight/handling lines have no PO unit price or qty ceiling — they clear the
+                # landed-cost accrual, so they never carry a goods price/qty variance.
+                available = Decimal(line.billed_quantity or _ZERO)
+                po_price_for_match = line.invoice_unit_price
+
             computed = self.compute_line(
                 billed_quantity=line.billed_quantity,
                 invoice_unit_price=line.invoice_unit_price,
-                po_unit_price=line.po_unit_price,
+                po_unit_price=po_price_for_match,
                 vat_percentage=line.vat_percentage,
                 ait_percentage=line.ait_percentage,
                 discount_amount=line.discount_amount,
@@ -140,14 +149,16 @@ class ThreeWayMatchService:
             totals['vat'] += computed['vat_amount']
             totals['ait'] += computed['ait_amount']
             totals['price_variance'] += computed['price_variance']
-            totals['po_value'] += _q(Decimal(line.billed_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO))
+            if is_goods:
+                totals['po_value'] += _q(Decimal(line.billed_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO))
+                totals['received_value'] += _q(Decimal(line.received_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO))
             totals['invoice_value'] += computed['gross']
-            totals['received_value'] += _q(Decimal(line.received_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO))
             counts[computed['match_status']] += 1
 
             line_results.append({
                 'line_id': str(line.pk),
                 'line_no': line.line_no,
+                'charge_type': line.charge_type,
                 'item': str(line.item_id),
                 'item_name': getattr(line.item, 'name', None),
                 'po_unit_price': str(_q(line.po_unit_price)),
@@ -204,9 +215,23 @@ class ThreeWayMatchService:
                 match_status=overall,
             )
 
+        from accounting.tax_management.utils.tax_summary_service import TaxSummaryService
+        tax_rows = []
+        for line in lines:
+            taxable = _q(Decimal(line.billed_quantity or _ZERO) * Decimal(line.invoice_unit_price or _ZERO)
+                         - Decimal(line.discount_amount or _ZERO))
+            tax_rows.append({
+                'vat_code': line.vat_tax_code.code if line.vat_tax_code_id else None,
+                'vat_rate': line.vat_percentage, 'vat_base': taxable, 'vat_amount': line.vat_amount,
+                'ait_code': line.ait_tax_code.code if line.ait_tax_code_id else None,
+                'ait_rate': line.ait_percentage, 'ait_base': taxable, 'ait_amount': line.ait_amount,
+            })
+        tax_summary = TaxSummaryService.summarize(tax_rows)
+
         return {
             'bill_id': str(bill.pk),
             'bill_no': bill.bill_no,
+            'bill_type': bill.bill_type,
             'match_status': overall,
             'tolerance_percentage': str(self.tolerance),
             'summary': {
@@ -226,6 +251,7 @@ class ThreeWayMatchService:
                 'exception_lines': counts[MatchStatus.EXCEPTION],
                 'total_lines': len(lines),
             },
+            'tax_summary': tax_summary,
             'lines': line_results,
         }
 

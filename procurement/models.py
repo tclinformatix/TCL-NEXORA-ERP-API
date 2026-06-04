@@ -60,4 +60,6 @@ from procurement.vendor_bill.models import (  # noqa: F401
     BillStatus,
     BillPaymentStatus,
     MatchStatus,
+    BillType,
+    ChargeType,
 )

@@ -46,7 +46,8 @@ Nothing in procurement works end-to-end until these exist for the operating **co
 | **Item / ItemSubCategory / ItemCategory** | `inventory_management` | what we buy; **`ItemCategory.inventory_account` must be set** to approve a GRN |
 | **UnitOfMeasure** | `inventory_management` | PO line units |
 | **Warehouse** | `inventory_management.warehouse_management` | GRN destination |
-| **ProcurementAccountingConfig** (one per company) | `procurement.purchase_payable` | GRN: `default_ap_account` (now the **GR-IR clearing / dummy AP** control account), `default_grn_journal`. QC rejection: `debit_note_journal`, `purchase_returns_account`, `rejected_goods_loss_account`. **Vendor Bill**: `vendor_bill_journal`, `grni_ap_account` (real AP), `input_vat_account`, `ait_payable_account`, `purchase_price_variance_account`, `price_tolerance_percentage` |
+| **TaxCode** master (per rate) | `accounting.tax_management` | VAT/AIT rate + GL routing; PO/bill lines reference these. See [costing & tax doc](costing_and_tax/costing_tax_framework.md) |
+| **ProcurementAccountingConfig** (one per company) | `procurement.purchase_payable` | GRN: `default_ap_account` (now the **GR-IR clearing / dummy AP** control account), `default_grn_journal`. QC rejection: `debit_note_journal`, `purchase_returns_account`, `rejected_goods_loss_account`. **Vendor Bill**: `vendor_bill_journal`, `grni_ap_account` (real AP), `input_vat_account`, `ait_payable_account`, `purchase_price_variance_account`, `landed_cost_clearing_account`, `price_tolerance_percentage` |
 | **FiscalYear / FiscalPeriod** (status `OPEN`) covering the posting date | `accounting` | GL journals refuse to post into a closed/absent period |
 | **ERPSignatoryEngine** rows per document type per company | `system_manager.signatory_layer` | drives PO / GRN / QC / Debit-Note approvals |
 
@@ -276,6 +277,10 @@ Accounts Payable liability. Full detail: [`vendor_bill/vendor_bill_grni_workflow
   each `PurchasePayableRecord.billed_amount` (→ `BILLED`) and PO `billed_quantity`
   (→ `PARTIALLY_BILLED` / `FULLY_BILLED`).
 - **Lifecycle:** `DRAFT → PENDING_APPROVAL → POSTED` (+ `REJECTED`, `REVERSED`), signatory-driven.
+- **Taxes & freight:** VAT/AIT come from a `TaxCode` master and propagate PO → GRN/Payable →
+  Bill with a `tax_summary` at each stage; freight is capitalised dynamically per item and
+  cleared via a `FREIGHT` (transporter) bill against a landed-cost clearing account. Full
+  detail: [`costing_and_tax/costing_tax_framework.md`](costing_and_tax/costing_tax_framework.md).
 
 ## 11. What's NOT built yet / TODO (keep honest)
 

@@ -94,6 +94,27 @@ class VendorBillRequestUtils:
             })
         return data
 
+    def billable_landed_grns(self, params):
+        rows = VendorBillService.list_billable_landed_grns(
+            supplier_id=params.get('supplier'),
+            purchase_order_id=params.get('purchase_order'),
+        )
+        data = []
+        for grn, remaining in rows:
+            payable = grn.purchase_payable
+            data.append({
+                'grn': str(grn.pk),
+                'grn_no': grn.grn_no,
+                'purchase_order': str(grn.purchase_order_id),
+                'po_no': grn.purchase_order.po_no,
+                'goods_supplier': str(grn.purchase_order.supplier_id),
+                'landed_cost_amount': str(payable.landed_cost_amount),
+                'billed_landed_amount': str(payable.billed_landed_amount),
+                'remaining_landed': str(remaining),
+                'grn_line_ids': [str(l.pk) for l in grn.line_items.all()],
+            })
+        return data
+
     # ── Lifecycle ────────────────────────────────────────────────────────────────
 
     @transaction.atomic

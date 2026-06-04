@@ -15,6 +15,7 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 |--------|-----|--------|
 | **Procurement** (Requisition → RFQ → PO → Payable → Debit Note → Vendor Bill) | [procurement/README.md](procurement/README.md) | ✅ current |
 | ↳ Vendor Bill / GRNI (3-way match) | [procurement/vendor_bill/vendor_bill_grni_workflow.md](procurement/vendor_bill/vendor_bill_grni_workflow.md) | ✅ current |
+| ↳ Costing & Tax (tax codes, AIT, dynamic landed cost) | [procurement/costing_and_tax/costing_tax_framework.md](procurement/costing_and_tax/costing_tax_framework.md) | ✅ current |
 | **Inventory** (Masters → GRN → QC → Stock) | [inventory_management/README.md](inventory_management/README.md) | ✅ current |
 | ↳ Goods Receipt Note | [inventory_management/good_reciept_note/GRN_workflow.md](inventory_management/good_reciept_note/GRN_workflow.md) | ✅ current (receive-to-quarantine) |
 | ↳ QC Inspection + Debit Note | [inventory_management/quality_control/qc_and_debit_note_workflow.md](inventory_management/quality_control/qc_and_debit_note_workflow.md) | ✅ current |

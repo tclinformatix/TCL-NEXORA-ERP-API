@@ -210,48 +210,63 @@ class GRNStockPostingService:
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
+    def compute_line_landed_base(self, grn_line, grn):
+        """
+        Transport + handling cost capitalised onto this GRN line, in base currency,
+        per the GRN's landed_cost_allocation_method. This is the single source of truth
+        reused by both the inventory unit cost and the GR-IR/landed-cost journal split.
+
+          EXPLICIT     — line bears exactly its own transport_cost + load_unload_cost
+                         (items with none bear none — truly dynamic).
+          BY_VALUE     — header total split by line goods value (received × unit_price).
+          BY_QUANTITY  — header total split by received quantity.
+        """
+        from inventory_management.manage_material_recieve.models import LandedCostAllocationMethod
+
+        method = grn.landed_cost_allocation_method or LandedCostAllocationMethod.EXPLICIT
+        rate = grn.transport_cost_exchange_rate or Decimal('1')
+        received_qty = grn_line.received_quantity or _ZERO
+        if received_qty <= _ZERO:
+            return _ZERO
+
+        if method == LandedCostAllocationMethod.EXPLICIT:
+            line_landed_local = (grn_line.transport_cost or _ZERO) + (grn_line.load_unload_cost or _ZERO)
+            return (line_landed_local * rate).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+        total_landed_local = (grn.total_transport_cost or _ZERO) + (grn.total_load_unload_cost or _ZERO)
+        if total_landed_local <= _ZERO:
+            return _ZERO
+
+        if method == LandedCostAllocationMethod.BY_QUANTITY:
+            line_basis = received_qty
+            total_basis = sum((l.received_quantity or _ZERO) for l in grn.line_items.all())
+        else:  # BY_VALUE
+            line_basis = received_qty * (grn_line.po_line_item.unit_price or _ZERO)
+            total_basis = sum(
+                (l.received_quantity or _ZERO) * (l.po_line_item.unit_price or _ZERO)
+                for l in grn.line_items.all()
+            )
+
+        if total_basis <= _ZERO:
+            return _ZERO
+        proportion = Decimal(line_basis) / Decimal(total_basis)
+        line_landed_local = (proportion * total_landed_local).quantize(_THREE, rounding=ROUND_HALF_UP)
+        return (line_landed_local * rate).quantize(_THREE, rounding=ROUND_HALF_UP)
+
     def _compute_landed_unit_cost(self, grn_line, grn):
-        """
-        IAS 2 landed cost: PO unit price (base currency) + proportional transport/handling.
-
-        Proportion = line_gross_value / total_grn_gross_value × total_landed_costs
-
-        Basis is received_quantity — goods are capitalised into quarantine on receipt,
-        before QC splits them into accepted / rejected.
-        """
+        """IAS 2 landed unit cost: PO unit price (base) + allocated transport/handling per unit."""
         po_line = grn_line.po_line_item
         received_qty = grn_line.received_quantity or _ZERO
         po_unit_price = po_line.unit_price or _ZERO
 
-        gross_line_value = (received_qty * po_unit_price).quantize(_THREE, rounding=ROUND_HALF_UP)
-
-        # Compute total GRN gross value (sum of received_qty × unit_price across all lines)
-        total_grn_gross = _ZERO
-        for line in grn.line_items.all():
-            total_grn_gross += (
-                (line.received_quantity or _ZERO) * (line.po_line_item.unit_price or _ZERO)
-            )
-
-        # Proportional landed cost allocation (in transport_cost_currency)
-        total_landed_local = (grn.total_transport_cost or _ZERO) + (grn.total_load_unload_cost or _ZERO)
-        if total_grn_gross > _ZERO and total_landed_local > _ZERO:
-            proportion = gross_line_value / total_grn_gross
-            line_landed_local = (proportion * total_landed_local).quantize(_THREE, rounding=ROUND_HALF_UP)
-            # Convert to base currency using GRN's exchange rate
-            rate = grn.transport_cost_exchange_rate or Decimal('1')
-            line_landed_base = (line_landed_local * rate).quantize(_THREE, rounding=ROUND_HALF_UP)
-        else:
-            line_landed_base = _ZERO
-
-        # PO is already in purchase_currency; convert to base currency via PO exchange rate
         po_exchange_rate = getattr(grn.purchase_order, 'exchange_rate', Decimal('1')) or Decimal('1')
         po_unit_price_base = (po_unit_price * po_exchange_rate).quantize(_SIX, rounding=ROUND_HALF_UP)
 
+        line_landed_base = self.compute_line_landed_base(grn_line, grn)
         landed_per_unit = (
             (line_landed_base / received_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
             if received_qty > _ZERO else _ZERO
         )
-
         return po_unit_price_base + landed_per_unit
 
     def _get_or_create_balance(self, item, warehouse, company=None, stock_status=StockStatus.AVAILABLE):

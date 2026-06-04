@@ -383,12 +383,26 @@ class PurchaseOrderLineItems(models.Model):
     )
 
     # Taxes & Discounts
+    # Tax codes are the master source of rate + GL routing; the percentage below is a
+    # snapshot of the code's rate at the time (manual override allowed when no code set).
+    vat_tax_code = models.ForeignKey(
+        'tax_management.TaxCode', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='po_lines_vat',
+        help_text="Input-VAT tax code; its rate snapshots into value_added_tax_percentage.",
+    )
     value_added_tax_percentage = models.DecimalField(
         max_digits=6, decimal_places=3, default=0,
         help_text="VAT percentage (e.g. 15.000 for 15%)"
     )
     value_added_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
 
+    ait_tax_code = models.ForeignKey(
+        'tax_management.TaxCode', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='po_lines_ait',
+        help_text="Withholding (AIT) tax code; its rate snapshots into advance_income_tax_percentage.",
+    )
     advance_income_tax_percentage = models.DecimalField(
         max_digits=6, decimal_places=3, default=0,
         help_text="AIT percentage (e.g. 5.000 for 5%)"

@@ -68,6 +68,31 @@ class VendorBillService:
     def _match_service(self, company):
         return ThreeWayMatchService(self._tolerance(company))
 
+    @staticmethod
+    def _resolve_line_tax(lp, po_line):
+        """
+        Resolve a bill line's VAT/AIT tax codes + rates. Explicit payload wins; otherwise
+        default from the source PO line's tax codes (so taxes are not retyped).
+        Returns (vat_code_id, vat_pct, ait_code_id, ait_pct).
+        """
+        from accounting.tax_management.models import TaxCode
+
+        vat_code_id = lp.get('vat_tax_code_id') or po_line.vat_tax_code_id
+        ait_code_id = lp.get('ait_tax_code_id') or po_line.ait_tax_code_id
+
+        def _rate(explicit, code_id, fallback):
+            if explicit is not None:
+                return Decimal(str(explicit))
+            if code_id:
+                code = TaxCode.objects.filter(pk=code_id).first()
+                if code:
+                    return code.rate
+            return Decimal(str(fallback or 0))
+
+        vat_pct = _rate(lp.get('vat_percentage'), vat_code_id, po_line.value_added_tax_percentage)
+        ait_pct = _rate(lp.get('ait_percentage'), ait_code_id, po_line.advance_income_tax_percentage)
+        return vat_code_id, vat_pct, ait_code_id, ait_pct
+
     # ── Billable GRN discovery ─────────────────────────────────────────────────
 
     @staticmethod
@@ -101,6 +126,37 @@ class VendorBillService:
             results.append((line, available))
         return results
 
+    @staticmethod
+    def list_billable_landed_grns(supplier_id=None, purchase_order_id=None):
+        """
+        APPROVED GRNs whose landed-cost accrual is not yet fully cleared by FREIGHT bills
+        (landed_cost_amount − billed_landed_amount > 0). Used to raise transporter bills.
+        """
+        from inventory_management.manage_material_recieve.models import (
+            GoodsReceiptNote, GoodsReceiptNoteStatus,
+        )
+
+        qs = GoodsReceiptNote.objects.select_related(
+            'purchase_order__supplier', 'purchase_payable',
+        ).filter(
+            status=GoodsReceiptNoteStatus.APPROVED,
+            is_reversed=False,
+            purchase_payable__isnull=False,
+        )
+        if purchase_order_id:
+            qs = qs.filter(purchase_order_id=purchase_order_id)
+        if supplier_id:
+            qs = qs.filter(purchase_order__supplier_id=supplier_id)
+
+        results = []
+        for grn in qs:
+            payable = grn.purchase_payable
+            remaining = (payable.landed_cost_amount or _ZERO) - (payable.billed_landed_amount or _ZERO)
+            if remaining <= _ZERO:
+                continue
+            results.append((grn, remaining))
+        return results
+
     # ── Creation ───────────────────────────────────────────────────────────────
 
     @transaction.atomic
@@ -131,10 +187,19 @@ class VendorBillService:
 
         exchange_rate = Decimal(str(payload.get('exchange_rate'))) if payload.get('exchange_rate') else (po.exchange_rate or Decimal('1'))
 
+        from procurement.vendor_bill.models import BillType, ChargeType
+        bill_type = payload.get('bill_type') or BillType.GOODS
+        # A FREIGHT bill may target a transporter supplier different from the PO supplier.
+        supplier = po.supplier
+        if bill_type == BillType.FREIGHT and payload.get('supplier'):
+            from supplier_management.models import Supplier
+            supplier = Supplier.objects.filter(pk=payload['supplier']).first() or po.supplier
+
         bill = VendorBill(
             company=company,
+            bill_type=bill_type,
             purchase_order=po,
-            supplier=po.supplier,
+            supplier=supplier,
             supplier_invoice_no=(payload.get('supplier_invoice_no') or '').strip(),
             supplier_invoice_date=payload.get('supplier_invoice_date'),
             supplier_invoice_received_date=payload.get('supplier_invoice_received_date'),
@@ -181,9 +246,15 @@ class VendorBillService:
             clearing_unit_cost = (Decimal(po_line.unit_price or _ZERO) * exchange_rate).quantize(
                 Decimal('0.000001'), rounding=ROUND_HALF_UP)
 
+            charge_type = lp.get('charge_type') or (
+                ChargeType.FREIGHT if bill_type == BillType.FREIGHT else ChargeType.GOODS
+            )
+            vat_code_id, vat_pct, ait_code_id, ait_pct = self._resolve_line_tax(lp, po_line)
+
             VendorBillLineItem.objects.create(
                 vendor_bill=bill,
                 line_no=idx,
+                charge_type=charge_type,
                 grn_line=grn_line,
                 po_line=po_line,
                 item=po_line.item,
@@ -192,8 +263,10 @@ class VendorBillService:
                 clearing_unit_cost=clearing_unit_cost,
                 billed_quantity=billed_quantity,
                 invoice_unit_price=invoice_unit_price,
-                vat_percentage=Decimal(str(lp.get('vat_percentage') or 0)),
-                ait_percentage=Decimal(str(lp.get('ait_percentage') or 0)),
+                vat_tax_code_id=vat_code_id,
+                vat_percentage=vat_pct,
+                ait_tax_code_id=ait_code_id,
+                ait_percentage=ait_pct,
                 discount_amount=_q(lp.get('discount_amount')),
             )
             payable_record_ids.add(grn.purchase_payable_id)
@@ -363,35 +436,53 @@ class VendorBillService:
         logger.info('Vendor Bill %s posted. Journal: %s', bill.bill_no,
                     getattr(journal_entry, 'doc_no', '?'))
 
-    def _update_payable_records(self, bill):
+    def _update_payable_records(self, bill, sign=1):
+        """
+        Reconcile the clearing records. GOODS lines move billed_amount (GR-IR clearing);
+        FREIGHT/HANDLING lines move billed_landed_amount (landed-cost clearing). `sign` is
+        +1 on posting, -1 on reversal.
+        """
         from procurement.purchase_payable.models import PurchasePayableRecord, PayableStatus
+        from procurement.vendor_bill.models import ChargeType
 
         rate = Decimal(bill.exchange_rate or Decimal('1'))
-        # Sum billed goods value (base) per payable record
-        record_increments = defaultdict(lambda: _ZERO)
+        goods_inc = defaultdict(lambda: _ZERO)
+        landed_inc = defaultdict(lambda: _ZERO)
         for line in bill.line_items.select_related('grn_line__grn').all():
             payable_id = line.grn_line.grn.purchase_payable_id
             if not payable_id:
                 continue
-            po_unit_price_base = Decimal(line.po_unit_price or _ZERO) * rate
-            record_increments[payable_id] += _q(Decimal(line.billed_quantity or _ZERO) * po_unit_price_base)
+            if line.charge_type == ChargeType.GOODS:
+                po_unit_price_base = Decimal(line.po_unit_price or _ZERO) * rate
+                goods_inc[payable_id] += _q(Decimal(line.billed_quantity or _ZERO) * po_unit_price_base)
+            else:
+                invoice_base = Decimal(line.invoice_unit_price or _ZERO) * rate
+                landed_inc[payable_id] += _q(Decimal(line.billed_quantity or _ZERO) * invoice_base)
 
-        for payable_id, increment in record_increments.items():
+        for payable_id in set(list(goods_inc.keys()) + list(landed_inc.keys())):
             payable = PurchasePayableRecord.objects.get(pk=payable_id)
-            new_billed = _q((payable.billed_amount or _ZERO) + increment)
-            updates = {'billed_amount': new_billed}
-            # Fully billed when billed goods value reaches the clearing goods value
-            if new_billed >= (payable.gross_amount or _ZERO) and payable.status != PayableStatus.REVERSED:
-                updates['status'] = PayableStatus.BILLED
+            new_goods = max(_ZERO, _q((payable.billed_amount or _ZERO) + sign * goods_inc[payable_id]))
+            new_landed = max(_ZERO, _q((payable.billed_landed_amount or _ZERO) + sign * landed_inc[payable_id]))
+            updates = {'billed_amount': new_goods, 'billed_landed_amount': new_landed}
+            if payable.status != PayableStatus.REVERSED:
+                if new_goods >= (payable.gross_amount or _ZERO) and (payable.gross_amount or _ZERO) > _ZERO:
+                    updates['status'] = PayableStatus.BILLED
+                elif payable.status == PayableStatus.BILLED and new_goods < (payable.gross_amount or _ZERO):
+                    updates['status'] = PayableStatus.OUTSTANDING
             PurchasePayableRecord.objects.filter(pk=payable_id).update(**updates)
 
-    def _update_po_billing(self, bill):
+    def _update_po_billing(self, bill, sign=1):
+        """Only GOODS lines advance PO billed_quantity; freight does not bill the PO."""
         from procurement.purchase_order.models import PurchaseOrderLineItems
+        from procurement.vendor_bill.models import ChargeType
 
         for line in bill.line_items.all():
-            PurchaseOrderLineItems.objects.filter(pk=line.po_line_id).update(
-                billed_quantity=(line.po_line.billed_quantity or _ZERO) + Decimal(line.billed_quantity or _ZERO)
-            )
+            if line.charge_type != ChargeType.GOODS:
+                continue
+            current = line.po_line.billed_quantity or _ZERO
+            new_qty = max(_ZERO, current + sign * Decimal(line.billed_quantity or _ZERO))
+            PurchaseOrderLineItems.objects.filter(pk=line.po_line_id).update(billed_quantity=new_qty)
+        bill.purchase_order.refresh_from_db()
         self._recompute_po_status(bill.purchase_order)
 
     @staticmethod
@@ -441,8 +532,6 @@ class VendorBillService:
             raise ValidationError('A reversal reason is required.')
 
         from accounting.journal.posting_engine import PostingEngine
-        from procurement.purchase_payable.models import PurchasePayableRecord, PayableStatus
-        from procurement.purchase_order.models import PurchaseOrderLineItems
 
         # A. Reverse the journal entry
         if bill.journal_entry_id:
@@ -452,30 +541,9 @@ class VendorBillService:
                 reason=f'Reversal of Vendor Bill {bill.bill_no}: {reason}',
             )
 
-        # B. Roll back clearing records
-        rate = Decimal(bill.exchange_rate or Decimal('1'))
-        record_decrements = defaultdict(lambda: _ZERO)
-        for line in bill.line_items.select_related('grn_line__grn').all():
-            payable_id = line.grn_line.grn.purchase_payable_id
-            if not payable_id:
-                continue
-            po_unit_price_base = Decimal(line.po_unit_price or _ZERO) * rate
-            record_decrements[payable_id] += _q(Decimal(line.billed_quantity or _ZERO) * po_unit_price_base)
-        for payable_id, decrement in record_decrements.items():
-            payable = PurchasePayableRecord.objects.get(pk=payable_id)
-            new_billed = max(_ZERO, _q((payable.billed_amount or _ZERO) - decrement))
-            updates = {'billed_amount': new_billed}
-            if payable.status == PayableStatus.BILLED and new_billed < (payable.gross_amount or _ZERO):
-                updates['status'] = PayableStatus.OUTSTANDING
-            PurchasePayableRecord.objects.filter(pk=payable_id).update(**updates)
-
-        # C. Roll back PO billing counters
-        for line in bill.line_items.all():
-            po_line = PurchaseOrderLineItems.objects.get(pk=line.po_line_id)
-            new_billed = max(_ZERO, (po_line.billed_quantity or _ZERO) - Decimal(line.billed_quantity or _ZERO))
-            PurchaseOrderLineItems.objects.filter(pk=po_line.pk).update(billed_quantity=new_billed)
-        bill.purchase_order.refresh_from_db()
-        self._recompute_po_status(bill.purchase_order)
+        # B. Roll back clearing records (goods + landed) and PO billing counters
+        self._update_payable_records(bill, sign=-1)
+        self._update_po_billing(bill, sign=-1)
 
         # D. Finalize
         VendorBill.objects.filter(pk=bill.pk).update(

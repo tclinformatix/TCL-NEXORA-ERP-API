@@ -126,9 +126,11 @@ class PurchaseOrderLineItemUtils:
                 ordered_quantity=Decimal(str(ordered_quantity)),
                 order_unit_id=order_unit_id,
                 unit_price=Decimal(str(payload.get('unit_price', 0))),
+                vat_tax_code_id=payload.get('vat_tax_code_id'),
                 value_added_tax_percentage=Decimal(
                     str(payload.get('value_added_tax_percentage', 0))
                 ),
+                ait_tax_code_id=payload.get('ait_tax_code_id'),
                 advance_income_tax_percentage=Decimal(
                     str(payload.get('advance_income_tax_percentage', 0))
                 ),
@@ -197,6 +199,12 @@ class PurchaseOrderLineItemUtils:
                     if field not in ('description',):
                         val = Decimal(str(val))
                     setattr(line_item, field, val)
+
+            # Tax code FKs (master source of rate + GL routing)
+            if 'vat_tax_code_id' in payload:
+                line_item.vat_tax_code_id = payload['vat_tax_code_id']
+            if 'ait_tax_code_id' in payload:
+                line_item.ait_tax_code_id = payload['ait_tax_code_id']
 
             line_item.last_updated_by = employee
             line_item.save()

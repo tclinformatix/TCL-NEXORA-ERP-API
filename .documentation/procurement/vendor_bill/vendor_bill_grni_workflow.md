@@ -26,6 +26,14 @@ The GRN already accrues a liability against a **GR-IR clearing / "dummy AP"** co
 account (the `ProcurementAccountingConfig.default_ap_account`). The Vendor Bill is the step
 that **verifies the supplier invoice and moves that accrual into the real Accounts Payable**.
 
+> **Taxes & freight:** how VAT/AIT tax codes propagate and how dynamic landed cost is
+> capitalised and cleared (incl. `bill_type=FREIGHT` transporter bills, `charge_type`, and
+> tax-code GL routing) is documented in
+> [`../costing_and_tax/costing_tax_framework.md`](../costing_and_tax/costing_tax_framework.md).
+> Bill lines carry `vat_tax_code` / `ait_tax_code` (defaulted from the PO line) and a
+> `charge_type` (GOODS / FREIGHT / HANDLING); a `tax_summary` block appears on the detail and
+> `/match/` responses.
+
 ---
 
 ## 2. Two-account / GR-IR model
@@ -155,7 +163,8 @@ Mounted under `/api/procurement/vendor-bill/` ([`vendor_bill/urls.py`](../../../
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/fetch/` | list bills (filters: `status`, `match_status`, `supplier`, `purchase_order`, `date_from`, `date_to`) |
-| GET | `/billable-grns/?supplier=&purchase_order=` | GRN lines available to bill |
+| GET | `/billable-grns/?supplier=&purchase_order=` | GRN lines available to bill (goods) |
+| GET | `/billable-landed-grns/?supplier=&purchase_order=` | GRNs with uncleared freight accrual (for transporter bills) |
 | POST | `/create/` | create a DRAFT bill from selected GRN lines |
 | GET | `/{id}/detail/` | full bill + lines + GL refs |
 | PUT | `/{id}/update/` | edit a DRAFT bill |

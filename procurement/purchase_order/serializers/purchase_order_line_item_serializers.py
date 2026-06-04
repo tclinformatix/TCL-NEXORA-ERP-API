@@ -16,6 +16,8 @@ class POLineItemSerializer(serializers.ModelSerializer):
     last_updated_by_name = serializers.CharField(
         source='last_updated_by.employee_full_name', read_only=True, allow_null=True
     )
+    vat_code = serializers.CharField(source='vat_tax_code.code', read_only=True, allow_null=True)
+    ait_code = serializers.CharField(source='ait_tax_code.code', read_only=True, allow_null=True)
 
     class Meta:
         model = PurchaseOrderLineItems
@@ -30,7 +32,9 @@ class POLineItemSerializer(serializers.ModelSerializer):
             'ordered_quantity', 'order_unit', 'unit_name', 'unit_symbol',
             # pricing
             'unit_price',
+            'vat_tax_code', 'vat_code',
             'value_added_tax_percentage', 'value_added_tax_amount',
+            'ait_tax_code', 'ait_code',
             'advance_income_tax_percentage', 'advance_income_tax_amount',
             'discount_amount',
             'line_total',

@@ -52,10 +52,19 @@ class GRNJournalPostingService:
         period = self._get_open_period(grn)
         currency = self._get_base_currency(grn)
         supplier = grn.purchase_order.supplier
+        po_exchange_rate = grn.purchase_order.exchange_rate or Decimal('1')
 
-        # Group line amounts by ItemCategory for the Dr side
+        from inventory_management.manage_material_recieve.utils.grn_stock_posting_service import (
+            GRNStockPostingService,
+        )
+        stock_service = GRNStockPostingService()
+
+        # Group inventory (Dr) amounts by ItemCategory; split the credit into the goods
+        # (GR-IR clearing) portion and the landed-cost (freight) portion.
         category_amounts = defaultdict(Decimal)
         total_amount = _ZERO
+        goods_total = _ZERO
+        landed_total = _ZERO
 
         for line in grn.line_items.select_related(
             'po_line_item__item__sub_category__category',
@@ -67,6 +76,10 @@ class GRNJournalPostingService:
             unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
             line_total = (received_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
 
+            po_unit_price_base = ((line.po_line_item.unit_price or _ZERO) * po_exchange_rate)
+            line_goods = (received_qty * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+            line_landed = stock_service.compute_line_landed_base(line, grn)
+
             category = line.po_line_item.item.sub_category.category
             if not category.inventory_account_id:
                 raise ValidationError(
@@ -76,6 +89,8 @@ class GRNJournalPostingService:
 
             category_amounts[category] += line_total
             total_amount += line_total
+            goods_total += line_goods
+            landed_total += line_landed
 
         if total_amount <= _ZERO:
             raise ValidationError(
@@ -83,9 +98,13 @@ class GRNJournalPostingService:
                 'Cannot post journal entry.'
             )
 
-        # Build journal lines
+        # Keep the credit total exactly equal to the debit total (absorb rounding into goods).
+        goods_total = (total_amount - landed_total).quantize(_THREE, rounding=ROUND_HALF_UP)
+        subsidiary = self._get_supplier_subsidiary(supplier, grn)
+
+        # Build journal lines — Dr Inventory per category
         lines_data = []
-        for idx, (category, amount) in enumerate(category_amounts.items(), start=1):
+        for category, amount in category_amounts.items():
             lines_data.append({
                 'account': category.inventory_account,
                 'description': f'{category.name} — {grn.grn_no}',
@@ -93,15 +112,25 @@ class GRNJournalPostingService:
                 'credit': _ZERO,
             })
 
-        # Single AP credit line with subsidiary entity (supplier) tagged
-        ap_line = {
+        # Cr GR-IR clearing (goods value, supplier-tagged)
+        lines_data.append({
             'account': config.default_ap_account,
-            'description': f'Payable to {getattr(supplier, "supplier_name", "Supplier")} — {grn.purchase_order.po_no}',
+            'description': f'GR-IR clearing — {getattr(supplier, "supplier_name", "Supplier")} — {grn.purchase_order.po_no}',
             'debit': _ZERO,
-            'credit': total_amount,
-            'subsidiary_entity': self._get_supplier_subsidiary(supplier, grn),
-        }
-        lines_data.append(ap_line)
+            'credit': goods_total,
+            'subsidiary_entity': subsidiary,
+        })
+
+        # Cr Landed-cost clearing (freight/handling), if any
+        if landed_total > _ZERO:
+            landed_account = config.landed_cost_clearing_account or config.default_ap_account
+            lines_data.append({
+                'account': landed_account,
+                'description': f'Landed-cost clearing (freight/handling) — {grn.grn_no}',
+                'debit': _ZERO,
+                'credit': landed_total,
+                'subsidiary_entity': subsidiary,
+            })
 
         entry = self._build_and_post_entry(
             journal=journal,

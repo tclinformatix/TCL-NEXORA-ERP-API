@@ -13,6 +13,7 @@ from .journal.views.journal_entry_viewset import JournalEntryViewset
 from .subsidiary_ledger_management.views.subsidiary_ledger_entity_viewset import SubsidiaryEntityViewSet
 from .subsidiary_ledger_management.views.subsidiary_ledger_policy_viewset import AccountSubLedgerPolicyViewSet
 from .subsidiary_ledger_management.views.subsidiary_ledger_report_viewset import SubsidiaryLedgerReportViewSet
+from .tax_management.views.tax_code_viewset import TaxCodeViewSet
 from .accounting_movement.views.accounting_movement_views import AccountingMovementViewSet
 from .reports.accounting_movement.views.accounting_movement_report_viewset import AccountingMovementReportViewSet
 from .reports.accounting_movement.views.accounting_movement_journal_lines_viewset import AccountingMovementJournalLinesReportViewSet
@@ -173,6 +174,11 @@ router.register(r'subsidiary-entity', SubsidiaryEntityViewSet, basename='subsidi
 #   GET    /ledger/account/{id}/breakdown/             - Account breakdown by entity
 router.register(r'ledger/subsidiary', SubsidiaryLedgerReportViewSet, basename='ledger-subsidiary')
 router.register(r'ledger/account', SubsidiaryLedgerReportViewSet, basename='ledger-account')
+
+# =====================================================
+# Tax Codes (VAT input / AIT withholding master)
+# =====================================================
+router.register(r'tax-codes', TaxCodeViewSet, basename='tax-code')
 
 urlpatterns = [
     path('', include(router.urls)),

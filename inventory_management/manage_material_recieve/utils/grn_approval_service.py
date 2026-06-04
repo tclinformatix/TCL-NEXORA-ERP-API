@@ -406,21 +406,32 @@ class GRNApprovalService:
 
         gross_amount = _ZERO
         landed_cost_amount = _ZERO
+        vat_total = _ZERO
+        ait_total = _ZERO
 
         for line in grn.line_items.all():
             received = line.received_quantity or _ZERO
             if received <= _ZERO:
                 continue
             unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+            po_line = line.po_line_item
             po_unit_price_base = (
-                (line.po_line_item.unit_price or _ZERO) *
+                (po_line.unit_price or _ZERO) *
                 (po.exchange_rate or Decimal('1'))
             ).quantize(_THREE, rounding=ROUND_HALF_UP)
-            gross_amount += (received * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+            line_gross = (received * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+            gross_amount += line_gross
             landed_cost_amount += (received * max(_ZERO, unit_cost - po_unit_price_base)).quantize(
                 _THREE, rounding=ROUND_HALF_UP
             )
+            # Tax is proportional to received qty (visibility only — not capitalized to
+            # inventory: VAT is recoverable, AIT is withheld).
+            vat_total += (line_gross * (po_line.value_added_tax_percentage or _ZERO) / Decimal('100')).quantize(
+                _THREE, rounding=ROUND_HALF_UP)
+            ait_total += (line_gross * (po_line.advance_income_tax_percentage or _ZERO) / Decimal('100')).quantize(
+                _THREE, rounding=ROUND_HALF_UP)
 
+        # total_amount = goods + landed (clearing basis). Tax is NOT included here.
         total_amount = (gross_amount + landed_cost_amount).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         # Determine requisition link (if available through PO chain)
@@ -435,7 +446,7 @@ class GRNApprovalService:
             requisition=requisition,
             supplier=po.supplier,
             gross_amount=gross_amount,
-            tax_amount=_ZERO,
+            tax_amount=(vat_total + ait_total).quantize(_THREE, rounding=ROUND_HALF_UP),
             landed_cost_amount=landed_cost_amount,
             total_amount=total_amount,
             currency=po.purchase_currency,
@@ -455,24 +466,31 @@ class GRNApprovalService:
         ):
             received = line.received_quantity or _ZERO
             unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+            po_line = line.po_line_item
             po_unit_price_base = (
-                (line.po_line_item.unit_price or _ZERO) * (po.exchange_rate or Decimal('1'))
+                (po_line.unit_price or _ZERO) * (po.exchange_rate or Decimal('1'))
             ).quantize(_THREE, rounding=ROUND_HALF_UP)
             landed = max(_ZERO, unit_cost - po_unit_price_base)
             gross = (received * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
             line_landed = (received * landed).quantize(_THREE, rounding=ROUND_HALF_UP)
             line_total = (gross + line_landed).quantize(_THREE, rounding=ROUND_HALF_UP)
+            line_vat = (gross * (po_line.value_added_tax_percentage or _ZERO) / Decimal('100')).quantize(
+                _THREE, rounding=ROUND_HALF_UP)
+            line_ait = (gross * (po_line.advance_income_tax_percentage or _ZERO) / Decimal('100')).quantize(
+                _THREE, rounding=ROUND_HALF_UP)
 
             line_items.append(PurchasePayableLineItem(
                 payable_record=payable,
                 line_no=idx,
                 grn_line=line,
-                po_line=line.po_line_item,
-                item=line.po_line_item.item,
+                po_line=po_line,
+                item=po_line.item,
                 accepted_quantity=received,
                 unit_cost=unit_cost,
                 gross_amount=gross,
-                tax_amount=_ZERO,
+                tax_amount=(line_vat + line_ait).quantize(_THREE, rounding=ROUND_HALF_UP),
+                vat_amount=line_vat,
+                ait_amount=line_ait,
                 landed_cost=line_landed,
                 line_total=line_total,
             ))

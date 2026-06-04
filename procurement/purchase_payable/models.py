@@ -107,6 +107,16 @@ class ProcurementAccountingConfig(models.Model):
             '(favorable) when the invoice price differs from the PO price within tolerance.'
         ),
     )
+    landed_cost_clearing_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_landed_clearing_config',
+        help_text=(
+            'Landed-cost (freight/handling) clearing control account. GRN approval credits '
+            'it for the transport portion; a FREIGHT Vendor Bill (transporter) later debits '
+            'it to clear the accrual. Falls back to default_ap_account when unset.'
+        ),
+    )
     price_tolerance_percentage = models.DecimalField(
         max_digits=6, decimal_places=3, default=0,
         help_text=(
@@ -204,6 +214,13 @@ class PurchasePayableRecord(models.Model):
             'When it reaches gross_amount the record is fully BILLED (clearing reconciled).'
         ),
     )
+    billed_landed_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text=(
+            'Landed-cost (freight/handling) value invoiced against the landed-cost clearing '
+            'by FREIGHT Vendor Bills. Reconciles separately from billed_amount.'
+        ),
+    )
 
     status = models.CharField(
         max_length=20, null=False, blank=False,
@@ -292,7 +309,12 @@ class PurchasePayableLineItem(models.Model):
         help_text='Landed unit cost (PO price + proportional transport/handling)',
     )
     gross_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
-    tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    tax_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text='Total tax (VAT + AIT) proportional to received qty, for visibility',
+    )
+    vat_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    ait_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     landed_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     line_total = models.DecimalField(max_digits=18, decimal_places=3, default=0)
 

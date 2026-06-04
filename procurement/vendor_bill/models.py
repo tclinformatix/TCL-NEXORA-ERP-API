@@ -46,6 +46,17 @@ class MatchStatus(models.TextChoices):
     EXCEPTION = 'EXCEPTION', 'Exception (over tolerance)'
 
 
+class BillType(models.TextChoices):
+    GOODS = 'GOODS', 'Goods (clears GR-IR / supplier AP)'
+    FREIGHT = 'FREIGHT', 'Freight / Landed cost (clears Landed-Cost clearing)'
+
+
+class ChargeType(models.TextChoices):
+    GOODS = 'GOODS', 'Goods'
+    FREIGHT = 'FREIGHT', 'Freight / Transport'
+    HANDLING = 'HANDLING', 'Loading / Handling'
+
+
 class VendorBill(models.Model):
     """
     Supplier invoice verified through a three-way match and posted to real AP.
@@ -57,6 +68,12 @@ class VendorBill(models.Model):
 
     # Auto-generated on first save: {company_short_name}-BILL-{YYMMDD}-{serial}
     bill_no = models.CharField(null=False, blank=False, max_length=50, unique=True)
+
+    bill_type = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=BillType.choices, default=BillType.GOODS,
+        help_text='GOODS clears the GR-IR/supplier AP; FREIGHT clears the landed-cost accrual.',
+    )
 
     # Supplier's own commercial document identity
     supplier_invoice_no = models.CharField(null=False, blank=False, max_length=100)
@@ -244,6 +261,11 @@ class VendorBillLineItem(models.Model):
         related_name='line_items',
     )
     line_no = models.PositiveIntegerField(null=False, blank=False, default=1)
+    charge_type = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=ChargeType.choices, default=ChargeType.GOODS,
+        help_text='GOODS clears GR-IR; FREIGHT/HANDLING clear the landed-cost accrual.',
+    )
 
     # Traceability
     grn_line = models.ForeignKey(
@@ -276,8 +298,17 @@ class VendorBillLineItem(models.Model):
     # Invoice values (purchase currency)
     billed_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     invoice_unit_price = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    # Tax codes (master source of rate + GL routing); percentage is a snapshot.
+    vat_tax_code = models.ForeignKey(
+        'tax_management.TaxCode', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='vendor_bill_lines_vat',
+    )
     vat_percentage = models.DecimalField(max_digits=6, decimal_places=3, default=0)
     vat_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    ait_tax_code = models.ForeignKey(
+        'tax_management.TaxCode', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='vendor_bill_lines_ait',
+    )
     ait_percentage = models.DecimalField(max_digits=6, decimal_places=3, default=0)
     ait_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     discount_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)

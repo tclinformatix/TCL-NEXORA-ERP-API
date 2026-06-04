@@ -75,6 +75,15 @@ class VendorBillViewSet(viewsets.ViewSet):
         }
         return Response({'data': self.utils.billable_grns(params)})
 
+    @action(detail=False, methods=['GET'], url_path='billable-landed-grns',
+            permission_classes=[IsAuthenticated])
+    def billable_landed_grns(self, request):
+        params = {
+            'supplier': request.query_params.get('supplier'),
+            'purchase_order': request.query_params.get('purchase_order'),
+        }
+        return Response({'data': self.utils.billable_landed_grns(params)})
+
     @action(detail=True, methods=['GET'], url_path='detail',
             permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
