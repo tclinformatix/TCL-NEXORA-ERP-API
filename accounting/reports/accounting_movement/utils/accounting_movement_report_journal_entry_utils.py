@@ -151,6 +151,7 @@ class AccountingMovementJournalEntryReportUtils:
         
         # Table Headers
         headers = [
+            Paragraph('S/L', header_style),
             Paragraph('Control Head', header_style),
             Paragraph('Account Code', header_style),
             Paragraph('Account Name', header_style),
@@ -166,7 +167,7 @@ class AccountingMovementJournalEntryReportUtils:
         
         # Add data rows
         journal_lines = data.get('journal_lines', {})
-        for value in journal_lines.values():
+        for sl, value in enumerate(journal_lines.values(), start=1):
 
             control_head = value.get('control_head','')
             account_code = value.get('account_code','')
@@ -184,6 +185,7 @@ class AccountingMovementJournalEntryReportUtils:
             subsidiary = f"{subsidiary_entity_type}\n{subsidiary_name}:{subsidiary_code}" if subsidiary_entity_type else ''
 
             row = [
+                Paragraph(str(sl), cell_style_center),
                 Paragraph(control_head, cell_style) if control_head else Paragraph('-', cell_style_center),
                 Paragraph(account_code, cell_style),
                 Paragraph(account_name, cell_style),
@@ -206,6 +208,7 @@ class AccountingMovementJournalEntryReportUtils:
 
         total_row = [
             Paragraph('TOTAL:', total_label_style),
+            Paragraph('', total_style),
             Paragraph('', total_style), 
             Paragraph('', total_style), 
             Paragraph('', total_style),  
@@ -225,7 +228,7 @@ class AccountingMovementJournalEntryReportUtils:
 
         # Column widths
         last_row_index = len(table_data) - 1
-        col_widths = [80, 60, 95, 85, 85, 130, 95, 76, 76]
+        col_widths = [35, 80, 60, 95, 85, 85, 130, 95, 76, 76]
         
         table = Table(table_data, colWidths=col_widths, repeatRows=1)
         
@@ -250,7 +253,7 @@ class AccountingMovementJournalEntryReportUtils:
             ('BACKGROUND', (0, last_row_index), (-1, last_row_index), colors.HexColor('#edf2f7')),
             ('FONTNAME', (0, last_row_index), (-1, last_row_index), 'Helvetica-Bold'),
             ('FONTSIZE', (0, last_row_index), (-1, last_row_index), 9),
-            ('SPAN', (0, last_row_index), (6, last_row_index)),
+            ('SPAN', (0, last_row_index), (7, last_row_index)),
             ('ALIGN', (0, last_row_index), (5, last_row_index), 'LEFT'),
 
             # Borders
@@ -303,24 +306,47 @@ class AccountingMovementJournalEntryReportUtils:
         main_account_balances = data.get('main_account_balances', {})
         main_account_information = data.get('main_account_information', {})
         
-        amount_in_words = main_account_balances.get('amount_in_words', 'Zero')
+        debit_amount_in_words = main_account_balances.get('debit_amount_in_words', 'Zero')
+        credit_amount_in_words = main_account_balances.get('credit_amount_in_words', 'Zero')
         narration = main_account_information.get('narration', '')
         if not narration:
             narration = ''
+
+        equal = False
+        if debit_amount_in_words == credit_amount_in_words:
+            equal = True
         
-        return [
-            Spacer(1, 10),
-            Paragraph(
-                f"<b>Amount In Words:</b> {amount_in_words}", 
-                footer_style
-            ),
-            Spacer(1, 5),
-            Paragraph(
-                f"<b>Narration:</b> {narration}", 
-                footer_style
-            ),
-            Spacer(1, 10),
-        ]
+        result = []
+        result.append(Spacer(1, 10))
+        if equal:
+            result.append(
+                Paragraph(
+                    f"<b>Amount In Words:</b> {debit_amount_in_words}", 
+                    footer_style
+                )
+            )
+        else:
+            result.append(
+                Paragraph(
+                    f"<b>Debit Amount In Words:</b> {debit_amount_in_words}", 
+                    footer_style
+                )
+            )
+            result.append(
+                Paragraph(
+                    f"<b>Credit Amount In Words:</b> {credit_amount_in_words}", 
+                    footer_style
+                )
+            )
+        result.append(Spacer(1, 5))
+        result.append(Paragraph(
+                    f"<b>Narration:</b> {narration}", 
+                    footer_style
+                )
+            )
+        result.append(Spacer(1, 10))
+        
+        return result
     
     def get_approval_action_history(self,approval):
         """

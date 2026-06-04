@@ -1285,6 +1285,8 @@ class JournalLine(models.Model):
     # Amounts in base currency (company currency) for the TB/GL
     debit = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
     credit = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+
+    created_at = models.DateTimeField(auto_now_add=True)
     
     class Meta:
         verbose_name="Journal Line"

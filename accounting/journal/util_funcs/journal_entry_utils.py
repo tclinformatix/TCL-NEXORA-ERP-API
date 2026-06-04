@@ -602,7 +602,7 @@ class JournalEntryUtils:
             SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             get_all_lines_for_journal=JournalLine.objects.filter(
                 entry=entry
-            ).order_by('line_no').all()
+            ).order_by('created_at').all()
             debit_total,credit_total = self.posting_engine._sum_sides(entry)
             if get_all_lines_for_journal:
                 data=JournalLineSerializer(get_all_lines_for_journal,many=True).data
