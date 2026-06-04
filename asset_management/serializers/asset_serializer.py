@@ -14,6 +14,8 @@ class AssetListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for list / table views."""
     category_name = serializers.CharField(source="category.name", read_only=True)
     sub_category_name = serializers.CharField(source="sub_category.name",read_only=True)
+    current_location = serializers.CharField(source="current_location.location_name",read_only=True)
+    custodian_name = serializers.CharField(source="custodian.employee_full_name", read_only=True)
 
     class Meta:
         model = Asset
