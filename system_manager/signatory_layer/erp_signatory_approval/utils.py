@@ -797,7 +797,7 @@ class ERPSignatoryApprovalUtils:
                         'department_name':approval.action_by.employee_department_name if approval.action_by else approval.action_by_department,
                         'designation_title':approval.action_by.employee_designation_title if approval.action_by else approval.action_by_designation
                     } if approval.action_by else {},
-                    'action_at':localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p"),
+                    'action_at': localtime(approval.action_at).strftime("%d-%m-%Y %I-%M-%S %p") if approval.action_at else None,
                     'extra_informations':
                     {
                         'original_approver_employee_id':approval.approver_employee_id,
