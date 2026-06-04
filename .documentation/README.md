@@ -13,7 +13,8 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 
 | Module | Doc | Status |
 |--------|-----|--------|
-| **Procurement** (Requisition → RFQ → PO → Payable → Debit Note) | [procurement/README.md](procurement/README.md) | ✅ current |
+| **Procurement** (Requisition → RFQ → PO → Payable → Debit Note → Vendor Bill) | [procurement/README.md](procurement/README.md) | ✅ current |
+| ↳ Vendor Bill / GRNI (3-way match) | [procurement/vendor_bill/vendor_bill_grni_workflow.md](procurement/vendor_bill/vendor_bill_grni_workflow.md) | ✅ current |
 | **Inventory** (Masters → GRN → QC → Stock) | [inventory_management/README.md](inventory_management/README.md) | ✅ current |
 | ↳ Goods Receipt Note | [inventory_management/good_reciept_note/GRN_workflow.md](inventory_management/good_reciept_note/GRN_workflow.md) | ✅ current (receive-to-quarantine) |
 | ↳ QC Inspection + Debit Note | [inventory_management/quality_control/qc_and_debit_note_workflow.md](inventory_management/quality_control/qc_and_debit_note_workflow.md) | ✅ current |
@@ -36,8 +37,12 @@ flowchart LR
     QC -->|accept| AVAIL[(AVAILABLE\nstock)]
     QC -->|reject/return| DN[Debit Note]
     QC -->|reject/scrap| DN
-    GRN --> PAY[Purchase Payable\nDr Inventory / Cr AP]
+    GRN --> PAY[Purchase Payable\nDr Inventory / Cr GR-IR Clearing]
     DN -->|reduces| PAY
+    PO --> BILL[Vendor Bill / GRNI\n3-way match]
+    GRN --> BILL
+    BILL -->|Dr Clearing+VAT / Cr Real AP+AIT+PPV| AP[(Accounts\nPayable)]
+    PAY -.clears.-> BILL
 ```
 
 The chain spans three Django app groups:

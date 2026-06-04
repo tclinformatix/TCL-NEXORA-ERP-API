@@ -53,3 +53,11 @@ from procurement.purchase_debit_note.models import (  # noqa: F401
     DebitNoteStatus,
     DebitNoteReasonType,
 )
+
+from procurement.vendor_bill.models import (  # noqa: F401
+    VendorBill,
+    VendorBillLineItem,
+    BillStatus,
+    BillPaymentStatus,
+    MatchStatus,
+)

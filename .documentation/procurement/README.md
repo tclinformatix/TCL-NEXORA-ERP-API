@@ -20,6 +20,7 @@ procurement/
 ├── terms_and_conditions/           ← TermsandConditions (reusable PO terms)
 ├── purchase_payable/               ← ProcurementAccountingConfig, PurchasePayableRecord, PurchasePayableLineItem
 ├── purchase_debit_note/            ← ProcurementDebitNote, ProcurementDebitNoteLineItem  (QC returns / scrap)
+├── vendor_bill/                    ← VendorBill, VendorBillLineItem  (GRNI / 3-way match → real AP)
 └── transaction_log/                ← ProcurementTransactionLog (audit trail of procurement events)
 ```
 
@@ -45,7 +46,7 @@ Nothing in procurement works end-to-end until these exist for the operating **co
 | **Item / ItemSubCategory / ItemCategory** | `inventory_management` | what we buy; **`ItemCategory.inventory_account` must be set** to approve a GRN |
 | **UnitOfMeasure** | `inventory_management` | PO line units |
 | **Warehouse** | `inventory_management.warehouse_management` | GRN destination |
-| **ProcurementAccountingConfig** (one per company) | `procurement.purchase_payable` | `default_ap_account`, `default_grn_journal`, and for QC rejection: `debit_note_journal`, `purchase_returns_account`, `rejected_goods_loss_account` |
+| **ProcurementAccountingConfig** (one per company) | `procurement.purchase_payable` | GRN: `default_ap_account` (now the **GR-IR clearing / dummy AP** control account), `default_grn_journal`. QC rejection: `debit_note_journal`, `purchase_returns_account`, `rejected_goods_loss_account`. **Vendor Bill**: `vendor_bill_journal`, `grni_ap_account` (real AP), `input_vat_account`, `ait_payable_account`, `purchase_price_variance_account`, `price_tolerance_percentage` |
 | **FiscalYear / FiscalPeriod** (status `OPEN`) covering the posting date | `accounting` | GL journals refuse to post into a closed/absent period |
 | **ERPSignatoryEngine** rows per document type per company | `system_manager.signatory_layer` | drives PO / GRN / QC / Debit-Note approvals |
 
@@ -248,19 +249,41 @@ Mounted under `/api/procurement/` (see [`procurement/urls.py`](../../procurement
 | Transaction log | `transaction-log/` |
 | Purchase Payable | `payable/`, `accounting-config/` |
 | Debit Note | `debit-note/` (`/fetch`, `/{id}/detail`, `/{id}/submit-approval`, `/{id}/reject`) |
+| Vendor Bill / GRNI | `vendor-bill/` (`/fetch`, `/billable-grns`, `/create`, `/{id}/detail`, `/{id}/update`, `/{id}/match`, `/{id}/submit-approval`, `/{id}/reject`, `/{id}/reverse`) — see [`vendor_bill/vendor_bill_grni_workflow.md`](vendor_bill/vendor_bill_grni_workflow.md) |
 
 Each lifecycle ViewSet follows the project convention: `viewsets.ViewSet` + `@action`
 methods, a `utils`/`service` class taking `request`, and signatory-driven approvals.
 
 ---
 
-## 10. What's NOT built yet / TODO (keep honest)
+## 10. Vendor Bill / GRNI — three-way match (built)
 
-- **Supplier billing / invoice matching**: `PARTIALLY_BILLED` / `FULLY_BILLED` PO statuses exist
-  but there is no 3-way match (PO ↔ GRN ↔ supplier invoice) module yet; payable is accrued
-  directly at GRN approval.
-- **Payments / settlement**: `PurchasePayableRecord.settled_amount` + `PARTIALLY_PAID/FULLY_PAID`
-  exist but the payment-processing flow that updates them is out of scope here.
+The supplier-invoice verification step that turns the GR-IR clearing accrual into a real
+Accounts Payable liability. Full detail: [`vendor_bill/vendor_bill_grni_workflow.md`](vendor_bill/vendor_bill_grni_workflow.md).
+
+- **Two-account / GR-IR model.** GRN approval now credits `default_ap_account` treated as a
+  **GR-IR clearing / "dummy AP"** control account (no change to the GRN journal flow). The
+  Vendor Bill **debits that clearing account and credits the real AP** (`grni_ap_account`),
+  so the clearing balance nets to zero once every receipt is invoiced. Both AP-side lines are
+  supplier-tagged via `SubsidiaryEntity`.
+- **Three-way match.** PO ↔ GRN ↔ Invoice, per line: quantity (over-billing guard against
+  received − already-billed), unit price (variance vs PO), and tax. A non-zero price variance
+  within `price_tolerance_percentage` is a `VARIANCE` (posts to PPV); beyond tolerance it is an
+  `EXCEPTION` that blocks submission.
+- **Taxes.** Input VAT (Dr `input_vat_account`), AIT withholding (Cr `ait_payable_account`);
+  net real AP = gross − discount + VAT − AIT + other charges.
+- **Consolidation.** One bill can span multiple GRNs of the same PO/supplier; posting updates
+  each `PurchasePayableRecord.billed_amount` (→ `BILLED`) and PO `billed_quantity`
+  (→ `PARTIALLY_BILLED` / `FULLY_BILLED`).
+- **Lifecycle:** `DRAFT → PENDING_APPROVAL → POSTED` (+ `REJECTED`, `REVERSED`), signatory-driven.
+
+## 11. What's NOT built yet / TODO (keep honest)
+
+- **Payments / settlement**: `PurchasePayableRecord.settled_amount` / `VendorBill.settled_amount`
+  + `PARTIALLY_PAID/FULLY_PAID` exist but the payment-processing flow that updates them is out of scope.
+- **Landed-cost & freight clearing**: the Vendor Bill clears the goods-value portion of the
+  GR-IR accrual; the landed-cost (transport) portion booked at GRN is not yet cleared by a
+  separate transporter bill. Invoice discounts / other charges currently flow through the PPV plug.
 - **Debit Note creation is QC-driven only** (system-created); there is no manual debit-note entry UI.
 
 ---
@@ -268,5 +291,5 @@ methods, a `utils`/`service` class taking `request`, and signatory-driven approv
 ### 🔧 Updating this doc
 When you change a procurement status, validation, or endpoint: update the matching section's
 **state machine + flowchart + validation list**, refresh the **`Last reviewed`** line, and keep
-§10 honest. Status enums are the source of truth in each app's `models.py`; approval wiring is in
+§11 honest. Status enums are the source of truth in each app's `models.py`; approval wiring is in
 `system_manager/signatory_layer/erp_signatory_approval/utils.py`.
