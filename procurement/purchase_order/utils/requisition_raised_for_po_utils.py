@@ -61,7 +61,8 @@ class RequisitionRaisedForPOUtils:
 
     def _get_requisitions(self,company_id):
         try:
-            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
+            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+                                                           requisition_status='APPROVED').order_by('-created_at').values('id','requisition_no'))
             return requisitions
         except Exception:
             raise
