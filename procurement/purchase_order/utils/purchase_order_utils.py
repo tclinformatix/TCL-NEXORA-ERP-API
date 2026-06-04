@@ -26,7 +26,8 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer,EmployeeMode
 from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-from requisition_management.models import Requisition
+from requisition_management.models import Requisition,RequisitionLineItem
+from requisition_management.serializers.line_item_serializers import LineItemListSerializer
 from supplier_management.models import Supplier
 from accounting.models import Currency
 
@@ -227,6 +228,7 @@ class PurchaseOrderUtils:
         try:
             informations = {}
             company_id = self.request.query_params.get('company_id')
+            requisition_id = self.request.query_params.get('requisition_id')
 
             informations['po_status'] = dict(PurchaseOrderStatusChoices.choices)
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
@@ -235,6 +237,8 @@ class PurchaseOrderUtils:
                 informations['suppliers'] = self._get_suppliers(company_id)
                 informations['employeees'] = self._get_employees(company_id)
                 informations['currencies'] = self._get_currency(company_id)
+                if requisition_id:
+                    informations['requisition_lines'] = self._get_requisition_lines(company_id,requisition_id)
 
             return informations
         except Exception as e:
@@ -245,6 +249,13 @@ class PurchaseOrderUtils:
         try:
             requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
             return requisitions
+        except Exception:
+            raise
+
+    def _get_requisition_lines(self,company_id,requisition_id):
+        try:
+            requisition_lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id,requisition__project__project_type__company__id=company_id).order_by('-created_at')
+            return LineItemListSerializer(requisition_lines,many=True).data
         except Exception:
             raise
 
