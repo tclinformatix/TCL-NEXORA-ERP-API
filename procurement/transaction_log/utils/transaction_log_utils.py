@@ -78,6 +78,7 @@ class TransactionLogUtils:
         supplier_quotation=None,
         comparison=None,
         purchase_order=None,
+        vendor_bill=None,
         metadata: dict = None,
         performed_by=None,
     ):
@@ -122,6 +123,7 @@ class TransactionLogUtils:
                 supplier_quotation=supplier_quotation,
                 comparison=comparison,
                 purchase_order=purchase_order,
+                vendor_bill=vendor_bill,
                 performed_by=performed_by,
                 ip_address=ip,
                 metadata=metadata or {},

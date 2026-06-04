@@ -135,12 +135,17 @@ def recalculate_po_totals(po):
     for line in lines:
         base = (line.unit_price * line.ordered_quantity).quantize(_THREE, rounding=ROUND_HALF_UP)
 
+        # Tax codes are the master: snapshot their rate onto the line's percentage so
+        # historical amounts never drift if a code's rate later changes.
+        vat_pct = line.vat_tax_code.rate if line.vat_tax_code_id else line.value_added_tax_percentage
+        ait_pct = line.ait_tax_code.rate if line.ait_tax_code_id else line.advance_income_tax_percentage
+
         vat_amount = (
-            base * line.value_added_tax_percentage / Decimal('100')
+            base * vat_pct / Decimal('100')
         ).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         ait_amount = (
-            base * line.advance_income_tax_percentage / Decimal('100')
+            base * ait_pct / Decimal('100')
         ).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         line_total = (
@@ -148,6 +153,8 @@ def recalculate_po_totals(po):
         ).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         PurchaseOrderLineItems.objects.filter(pk=line.pk).update(
+            value_added_tax_percentage=vat_pct,
+            advance_income_tax_percentage=ait_pct,
             value_added_tax_amount=vat_amount,
             advance_income_tax_amount=ait_amount,
             line_total=line_total,

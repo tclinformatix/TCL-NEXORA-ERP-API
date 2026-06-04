@@ -26,6 +26,12 @@ class TransactionType(models.TextChoices):
     PO_SUPPLIER_ASSIGNED    = 'PO_SUPPLIER_ASSIGNED',  'Supplier Assigned to PO'
     PO_CANCELLED            = 'PO_CANCELLED',          'PO Cancelled'
     PO_CLOSED               = 'PO_CLOSED',             'PO Closed'
+    BILL_CREATED            = 'BILL_CREATED',          'Vendor Bill Created'
+    BILL_UPDATED            = 'BILL_UPDATED',          'Vendor Bill Updated'
+    BILL_SUBMITTED          = 'BILL_SUBMITTED',        'Vendor Bill Submitted for Approval'
+    BILL_POSTED             = 'BILL_POSTED',           'Vendor Bill Posted to AP'
+    BILL_REJECTED           = 'BILL_REJECTED',         'Vendor Bill Rejected'
+    BILL_REVERSED           = 'BILL_REVERSED',         'Vendor Bill Reversed'
 
 
 class ProcurementTransactionLog(models.Model):
@@ -80,6 +86,12 @@ class ProcurementTransactionLog(models.Model):
     )
     purchase_order = models.ForeignKey(
         'procurement.PurchaseOrder',
+        null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='transaction_logs'
+    )
+    vendor_bill = models.ForeignKey(
+        'procurement.VendorBill',
         null=True, blank=True,
         on_delete=models.SET_NULL,
         related_name='transaction_logs'

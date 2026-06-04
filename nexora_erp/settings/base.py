@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'accounting.bank_management',
     'accounting.cheque_management',
     'accounting.subsidiary_ledger_management',
+    'accounting.tax_management',
     
     'business_company',
     'sync_consumer',
@@ -66,6 +67,7 @@ INSTALLED_APPS = [
     'inventory_management.warehouse_management',
     'inventory_management.manage_material_recieve',
     'inventory_management.stock_management',
+    'inventory_management.quality_control',
 
     'procurement',
     

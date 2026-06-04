@@ -26,6 +26,9 @@ ASSET_RETURN_REQUEST = 'assetreturnrequest'
 REQUISITION          = 'requisition'
 PURCHASE_ORDER       = 'purchaseorder'
 GOODS_RECEIPT_NOTE   = 'goodsreceiptnote'
+QC_INSPECTION        = 'qcinspection'
+PROCUREMENT_DEBIT_NOTE = 'procurementdebitnote'
+VENDOR_BILL          = 'vendorbill'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -995,6 +998,15 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == GOODS_RECEIPT_NOTE:
             from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
             GRNApprovalService.post_approval_logic(task_object_id)
+        elif task_content_type.model == QC_INSPECTION:
+            from inventory_management.quality_control.utils.qc_inspection_service import QCInspectionService
+            QCInspectionService.post_approval_logic(task_object_id)
+        elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
+            from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
+            DebitNoteService.post_approval_logic(task_object_id)
+        elif task_content_type.model == VENDOR_BILL:
+            from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
+            VendorBillService.post_approval_logic(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1026,6 +1038,15 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == GOODS_RECEIPT_NOTE:
             from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
             GRNApprovalService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == QC_INSPECTION:
+            from inventory_management.quality_control.utils.qc_inspection_service import QCInspectionService
+            QCInspectionService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
+            from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
+            DebitNoteService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == VENDOR_BILL:
+            from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
+            VendorBillService.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -1051,6 +1072,15 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == GOODS_RECEIPT_NOTE:
             from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
             return GRNApprovalService.get_main_status(task_object_id)
+        elif task_content_type.model == QC_INSPECTION:
+            from inventory_management.quality_control.utils.qc_inspection_service import QCInspectionService
+            return QCInspectionService.get_main_status(task_object_id)
+        elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
+            from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
+            return DebitNoteService.get_main_status(task_object_id)
+        elif task_content_type.model == VENDOR_BILL:
+            from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
+            return VendorBillService.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):
