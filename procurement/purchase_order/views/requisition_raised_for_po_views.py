@@ -91,6 +91,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 'requisition': request.query_params.get('requisition'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
+                'search': request.query_params.get('search')
             }.items() if v is not None}
 
             queryset = self.utils.fetch_raised_for_po(params)

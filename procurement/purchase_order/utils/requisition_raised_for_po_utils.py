@@ -21,6 +21,7 @@ from requisition_management.models import Requisition,RequisitionLineItem
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
 from supplier_management.models import Supplier
 from accounting.models import Currency
+from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +164,13 @@ class RequisitionRaisedForPOUtils:
                         )
                     except ValueError:
                         logger.warning(f"Invalid date_to: {params['date_to']}")
+                
+                if params.get('search'):
+                    search = params.get('search')
+                    queryset = queryset.filter(
+                        Q(requisition_no__requisition_no__icontains=search)|
+                        Q(status__icontains=search)
+                    )
 
             return queryset.order_by('-created_at')
 
