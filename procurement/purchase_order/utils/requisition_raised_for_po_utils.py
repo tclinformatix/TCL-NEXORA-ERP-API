@@ -5,8 +5,8 @@ from django.db import transaction, DatabaseError
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
-from snapshot.models import EmployeeModelSnapshot
-from snapshot.serializers import CompanyModelSnapshotListSerializer
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer,EmployeeModelSnapshotListSerializer
 from authentication.user_handler import UserHandler
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from requisition_management.models import Requisition, RequisitionLineItem
@@ -17,6 +17,11 @@ from procurement.purchase_order.serializers.requisition_raised_for_po_serializer
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
+from requisition_management.models import Requisition,RequisitionLineItem
+from requisition_management.serializers.line_item_serializers import LineItemListSerializer
+from supplier_management.models import Supplier
+from accounting.models import Currency
+from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
@@ -37,15 +42,58 @@ class RequisitionRaisedForPOUtils:
         try:
             informations = {}
             company_id = self.request.query_params.get('company_id')
+            requisition_id = self.request.query_params.get('requisition_id')
 
             informations['raised_for_po_status'] = dict(RequisitionRaisedForPO.RAISED_FOR_PO_STATUS)
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
             if company_id:
                 informations['requisitions'] = self._get_requisitions(company_id)
+                informations['suppliers'] = self._get_suppliers(company_id)
+                informations['employeees'] = self._get_employees(company_id)
+                informations['currencies'] = self._get_currency(company_id)
+                if requisition_id:
+                    informations['requisition_lines'] = self._get_requisition_lines(company_id,requisition_id)
 
             return informations
         except Exception as e:
             logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
+            raise
+
+    def _get_requisitions(self,company_id):
+        try:
+            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+                                                           requisition_status='APPROVED').order_by('-created_at').values('id','requisition_no'))
+            return requisitions
+        except Exception:
+            raise
+
+    def _get_requisition_lines(self,company_id,requisition_id):
+        try:
+            requisition_lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id,requisition__project__project_type__company__id=company_id).order_by('-created_at')
+            return LineItemListSerializer(requisition_lines,many=True).data
+        except Exception:
+            raise
+
+    def _get_suppliers(self,company_id):
+        try:
+            suppliers = list(Supplier.objects.filter(company__id=company_id).order_by('-created_at').values('id','supplier_name'))
+            return suppliers
+        except Exception:
+            raise
+    
+    def _get_employees(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
+        except Exception:
+            raise
+
+    def _get_currency(self,company_id):
+        try:
+            currencies = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
+            return currencies
+        except Exception:
             raise
 
     def _get_employee_snapshot(self):
@@ -55,13 +103,6 @@ class RequisitionRaisedForPOUtils:
             if not employee:
                 raise ValidationError("Employee snapshot not found for user.")
             return employee
-        except Exception:
-            raise
-
-    def _get_requisitions(self,company_id):
-        try:
-            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
-            return requisitions
         except Exception:
             raise
 
@@ -124,6 +165,13 @@ class RequisitionRaisedForPOUtils:
                         )
                     except ValueError:
                         logger.warning(f"Invalid date_to: {params['date_to']}")
+                
+                if params.get('search'):
+                    search = params.get('search')
+                    queryset = queryset.filter(
+                        Q(requisition_no__requisition_no__icontains=search)|
+                        Q(status__icontains=search)
+                    )
 
             return queryset.order_by('-created_at')
 
@@ -217,23 +265,6 @@ class RequisitionRaisedForPOUtils:
                     f"Current status: {requisition.get_requisition_status_display()}"
                 )
 
-            # Enforce one active raise per requisition — lock the row to prevent
-            # concurrent duplicate raises from two users at the same time.
-            existing = (
-                RequisitionRaisedForPO.objects
-                .select_for_update()
-                .filter(requisition_no=requisition)
-                .exclude(status='CANCELLED')
-                .first()
-            )
-            if existing:
-                raise ValidationError(
-                    f"Requisition {requisition.requisition_no} has already been raised for PO "
-                    f"(current status: {existing.get_status_display()}). "
-                    f"You cannot raise the same requisition twice. "
-                    f"Cancel the existing record first if you need to start over."
-                )
-
             # Resolve which line items to include
             if raise_entire:
                 line_items = list(requisition.line_items.all())
@@ -256,16 +287,72 @@ class RequisitionRaisedForPOUtils:
                     raise ValidationError(
                         f"The following line item IDs do not belong to this requisition: {missing}"
                     )
-
-            employee = self._get_employee_snapshot()
-
-            instance = RequisitionRaisedForPO.objects.create(
-                requisition_no=requisition,
-                status='PENDING',
-                remarks=remarks,
-                created_by=employee,
+                
+            existing_raise = (
+                RequisitionRaisedForPO.objects
+                .select_for_update()
+                .filter(requisition_no=requisition)
+                .exclude(status='CANCELLED')
+                .prefetch_related('requisition_line_items')
+                .first()
             )
-            instance.requisition_line_items.set(line_items)
+
+            current_line_item_ids = {li.id for li in line_items}
+            
+            if existing_raise:
+                # RAISE ALREADY EXISTS — check for duplicates and UPDATE
+                already_raised_line_item_ids = set(
+                    existing_raise.requisition_line_items.values_list('id', flat=True)
+                )
+                
+                # Find duplicates
+                conflicting_ids = current_line_item_ids & already_raised_line_item_ids
+                
+                if conflicting_ids:
+                    conflicting_line_nos = RequisitionLineItem.objects.filter(
+                        id__in=conflicting_ids
+                    ).values_list('line_no', flat=True)
+                    raise ValidationError(
+                        f"The following line items are already in the existing raise: {sorted(conflicting_line_nos)}. "
+                        f"Each line item can only be added once."
+                    )
+                
+                # Get new line items to add (those not already in the raise)
+                new_line_items = [li for li in line_items if li.id not in already_raised_line_item_ids]
+                
+                if not new_line_items:
+                    raise ValidationError(
+                        "All selected line items are already in the existing raise for this requisition."
+                    )
+                
+                # ADD new line items to existing raise
+                existing_raise.requisition_line_items.add(*new_line_items)
+                
+                # Update remarks if provided
+                if remarks:
+                    existing_raise.remarks = (
+                        f"{existing_raise.remarks or ''}\n{remarks}".strip()
+                    )
+                    existing_raise.last_updated_by = self._get_employee_snapshot()
+                    existing_raise.save(update_fields=['remarks', 'last_updated_by', 'last_updated_at'])
+                
+                instance = existing_raise
+                action_type = 'UPDATE'
+                log_msg = f'Added {len(new_line_items)} line item(s) to existing raise'
+
+            else:
+                # NO EXISTING RAISE — CREATE NEW ONE
+                employee = self._get_employee_snapshot()
+
+                instance = RequisitionRaisedForPO.objects.create(
+                    requisition_no=requisition,
+                    status='PENDING',
+                    remarks=remarks,
+                    created_by=employee,
+                )
+                instance.requisition_line_items.set(line_items)
+                action_type = 'CREATE'
+                log_msg = f'Created new raise for {len(line_items)} line item(s)'
 
             # Tag the parent requisition
             if not requisition.raised_for_purchase_order:
@@ -275,28 +362,28 @@ class RequisitionRaisedForPOUtils:
 
             self.audit_logger.log_action(
                 request=self.request,
-                action='CREATE',
+                action=action_type,
                 instance=instance,
             )
 
             TransactionLogUtils.log(
                 transaction_type=TransactionType.RAISED_FOR_PO,
                 description=(
-                    f'Requisition {requisition.requisition_no} raised for PO '
-                    f'({"all lines" if raise_entire else f"{len(line_items)} line(s)"}).'
+                    f'Requisition {requisition.requisition_no} raised for PO: {log_msg}'
                 ),
                 request=self.request,
                 raised_for_po=instance,
                 metadata={
                     'requisition_id': str(requisition.id),
                     'requisition_no': requisition.requisition_no,
-                    'line_items_count': len(line_items),
+                    'line_items_count': instance.requisition_line_items.count(),
+                    'action': action_type,
                 },
-                performed_by=employee,
+                performed_by=self._get_employee_snapshot(),
             )
 
             logger.info(
-                f"RequisitionRaisedForPO (id={instance.pk}) created for "
+                f"RequisitionRaisedForPO (id={instance.pk}) {action_type.lower()}d for "
                 f"requisition {requisition.requisition_no}"
             )
 
@@ -348,6 +435,11 @@ class RequisitionRaisedForPOUtils:
 
             line_item_ids = payload.get('line_item_ids')
             if line_item_ids is not None:
+                # Validate line_item_ids is not empty
+                if not line_item_ids:
+                    raise ValidationError(
+                        "line_item_ids cannot be empty. A raise must contain at least one line item."
+                    )
                 requisition = instance.requisition_no
                 line_items = list(
                     RequisitionLineItem.objects.filter(
@@ -361,6 +453,23 @@ class RequisitionRaisedForPOUtils:
                     raise ValidationError(
                         f"The following line item IDs do not belong to this requisition: {missing}"
                     )
+                if not line_items:
+                    raise ValidationError(
+                        "No valid line items provided. Please provide at least one valid line item ID."
+                    )
+                current_line_item_ids = set(
+                    instance.requisition_line_items.values_list('id', flat=True)
+                )
+                new_line_item_ids = {li.id for li in line_items}
+                removed_ids = current_line_item_ids - new_line_item_ids
+                
+                if removed_ids:
+                    removed_line_nos = RequisitionLineItem.objects.filter(
+                        id__in=removed_ids
+                    ).values_list('line_no', flat=True)
+                    logger.info(
+                        f"RequisitionRaisedForPO (id={instance.pk}) removing line items: {sorted(removed_line_nos)}"
+                    )
                 instance.requisition_line_items.set(line_items)
 
             instance.last_updated_by = employee
@@ -369,6 +478,7 @@ class RequisitionRaisedForPOUtils:
             changed_data = RequisitionRaisedForPODetailSerializer(
                 instance, context={'request': self.request}
             ).data
+            
             changes = self.audit_logger._get_changes(
                 new_data=changed_data, old_data=previous_data
             )

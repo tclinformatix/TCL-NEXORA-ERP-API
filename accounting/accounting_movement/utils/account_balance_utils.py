@@ -310,7 +310,8 @@ class AccountBalanceUtils:
             {
                 'total_debit':total_debit,
                 'total_credit':total_credit,
-                'amount_in_words':num2words(total_debit).title() + " Only"
+                'debit_amount_in_words':num2words(total_debit,lang='en_IN').replace(',', '').title() + " Only",
+                'credit_amount_in_words':num2words(total_credit,lang='en_IN').replace(',', '').title(    ) + " Only"
             }
 
         }

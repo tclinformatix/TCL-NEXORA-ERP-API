@@ -77,18 +77,11 @@ class AssetWorkLogUtils:
 
     def _get_assets(self,company_id):
         try:
-            work_log_required = AssetFieldRequirement.objects.filter(
-                field_name=AssetField.REQUIRES_WORK_LOG,
-                requirement=FieldRequirementLevel.REQUIRED,
-            ).values_list('category_id', 'sub_category_id')
-
-            category_ids    = {cat for cat, _ in work_log_required if cat}
-            sub_category_ids = {sub for _, sub in work_log_required if sub}
-
             asset = Asset.objects.filter(
-                company__id=company_id
-            ).filter(
-                Q(category_id__in=category_ids) | Q(sub_category_id__in=sub_category_ids)
+                company__id=company_id,
+                requires_fuel_log=True,
+                requires_meter_log=True,
+                requires_work_log=True
             ).order_by('-created_at')
 
             return AssetListSerializer(asset, many=True).data

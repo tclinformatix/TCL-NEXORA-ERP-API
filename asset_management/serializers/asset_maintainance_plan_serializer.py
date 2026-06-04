@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from ..models import AssetMaintenancePlan
-
+from django.utils import timezone
 
 class AssetMaintenancePlanDetailSerializer(serializers.ModelSerializer):
     asset_name      = serializers.CharField(source="asset.name",read_only=True)
@@ -67,6 +67,15 @@ class AssetMaintenancePlanCreateSerializer(serializers.ModelSerializer):
             "active",
         ]
 
+    def validate_last_service_date(self, value):
+        """Ensure last_service_date is not in the future"""
+        if value and value > timezone.now().date():
+            raise serializers.ValidationError(
+                "Last service date cannot be in the future. "
+                "Please provide today's date or a past date."
+            )
+        return value
+
     def validate(self, attrs):
         interval_days = attrs.get(
             "interval_days",
@@ -98,6 +107,15 @@ class AssetMaintenancePlanUpdateSerializer(serializers.ModelSerializer):
             "last_service_hour_meter",
             "active",
         ]
+    
+    def validate_last_service_date(self, value):
+        """Ensure last_service_date is not in the future"""
+        if value and value > timezone.now().date():
+            raise serializers.ValidationError(
+                "Last service date cannot be in the future. "
+                "Please provide today's date or a past date."
+            )
+        return value
 
     def validate(self, attrs):
         interval_days = attrs.get(

@@ -1,6 +1,43 @@
 # Goods Receipt Note (GRN) — Full Feature Plan
 ## Touches: `inventory_management` · `procurement` · `accounting`
 
+> **Last reviewed:** 2026-06-03 · branch `farhan_procurement_management`
+
+---
+
+## ⚠️ CURRENT FLOW UPDATE — Receive-to-Quarantine (supersedes inline inspection)
+
+The GRN now follows a **receive-to-quarantine** model to integrate with the
+[QC Inspection module](../quality_control/qc_and_debit_note_workflow.md). The sections below
+marked **“(LEGACY)”** describe the original inline-inspection design and are kept for history —
+**they no longer reflect runtime behaviour.**
+
+**What changed:**
+- **State machine is now:** `DRAFT → PENDING_APPROVAL → APPROVED` (`→ REJECTED`; `APPROVED → REVERSED`).
+  The `PENDING_INSPECTION` / `INSPECTED` statuses and the `submit-inspection` / `inspect`
+  endpoints are **deprecated** (the endpoints return HTTP 400). Accept/reject moved to QC.
+- **`submit-approval` now starts from `DRAFT`** (not `INSPECTED`).
+- **Approval cascade books the FULL `received_quantity` into the `QUARANTINE` stock bucket**
+  (`movement_type = QC_RECEIPT_QUARANTINE`), not just an accepted quantity. The journal
+  (`Dr Inventory / Cr AP`), PO `received_quantity` update, and `PurchasePayableRecord` are all on
+  the **received-quantity** basis.
+- **Reversal** reverses the `QUARANTINE` bucket and is **blocked once QC has dispositioned** the goods.
+- Accept/reject of quantities now lives on the **QC Inspection** document (see the QC doc).
+
+**Current state machine:**
+```
+DRAFT ──(submit-approval)──► PENDING_APPROVAL ──(signatory approve → cascade)──► APPROVED
+   │                                  └──(signatory / manual reject)──► REJECTED
+   └──(reject)──► REJECTED
+APPROVED ──(reverse, if no QC yet)──► is_reversed=True (status stays APPROVED)
+```
+
+Everything else (atomic cascade ordering, weighted-average valuation, journal structure,
+partial-delivery guards) is unchanged in spirit — only the **quantity basis (received, into
+quarantine)** and the **removal of the inline inspection step** differ. For the post-receipt
+accept/reject/return/scrap accounting, see the
+[QC + Debit Note workflow](../quality_control/qc_and_debit_note_workflow.md).
+
 ---
 
 ## Context
@@ -65,7 +102,7 @@ procurement/
     └── urls.py
 ```
 
-## GRN Lifecycle & State Machine
+## GRN Lifecycle & State Machine  (LEGACY — see "Current Flow Update" above)
 
 ```
 DRAFT
@@ -94,6 +131,12 @@ REVERSED  — terminal (reversal GRN document)
 ---
 
 ## GRN Approval Cascade (Atomic — all or nothing)
+
+> **(PARTIALLY LEGACY)** The cascade ordering and atomicity still hold, but the **quantity
+> basis is now `received_quantity` posted into the `QUARANTINE` bucket** (movement
+> `QC_RECEIPT_QUARANTINE`), not `accepted_quantity` into available stock. Pre-check #1
+> ("status must be INSPECTED") is now "status must be DRAFT (via submit-approval)". See the
+> Current Flow Update at the top.
 
 Called from `GRNApprovalService.approve(grn, approver)` inside `@transaction.atomic`:
 
@@ -286,11 +329,13 @@ POST   /inventory/grn/{id}/lines/         → add line item
 PATCH  /inventory/grn/{id}/lines/{line_id}/ → update line (DRAFT only)
 DELETE /inventory/grn/{id}/lines/{line_id}/ → delete line (DRAFT only)
 
-POST   /inventory/grn/{id}/submit/        → DRAFT → PENDING_INSPECTION
-POST   /inventory/grn/{id}/inspect/       → PENDING_INSPECTION → INSPECTED (with accepted/rejected qty)
-POST   /inventory/grn/{id}/approve/       → INSPECTED → APPROVED (triggers full cascade)
-POST   /inventory/grn/{id}/reject/        → PENDING_INSPECTION|INSPECTED → REJECTED
-POST   /inventory/grn/{id}/reverse/       → APPROVED → reverse (with reason)
+# CURRENT endpoints (receive-to-quarantine):
+POST   /inventory/receiving/grn/{id}/submit-approval/ → DRAFT → PENDING_APPROVAL (signatory)
+POST   /inventory/receiving/grn/{id}/reject/          → DRAFT|PENDING_APPROVAL → REJECTED
+POST   /inventory/receiving/grn/{id}/reverse/         → reverse APPROVED GRN (blocked once QC dispositioned)
+# DEPRECATED (return HTTP 400 — accept/reject moved to QC Inspection):
+POST   /inventory/receiving/grn/{id}/submit-inspection/   ✗ deprecated
+POST   /inventory/receiving/grn/{id}/inspect/             ✗ deprecated
 ```
 
 ### Stock (Read-only)

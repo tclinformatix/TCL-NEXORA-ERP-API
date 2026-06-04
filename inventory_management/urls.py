@@ -21,4 +21,5 @@ urlpatterns = [
     path('', include(router.urls)),
     path('receiving/', include('inventory_management.manage_material_recieve.urls')),
     path('stock/', include('inventory_management.stock_management.urls')),
+    path('quality-control/', include('inventory_management.quality_control.urls')),
 ]

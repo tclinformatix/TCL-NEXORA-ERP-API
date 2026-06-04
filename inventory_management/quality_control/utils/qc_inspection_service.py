@@ -1,0 +1,252 @@
+"""
+QC Inspection Service
+=====================
+Orchestrates the QC inspection lifecycle and the disposition cascade that runs
+on QC approval. Mirrors GRNApprovalService (signatory-driven).
+
+  create_from_grn()        → seed a DRAFT QC + lines from an APPROVED GRN
+  submit_for_approval()    → DRAFT → PENDING_APPROVAL (creates ERPSignatoryApproval)
+  post_approval_logic()    → static, signatory callback → _execute_disposition_cascade()
+  post_rejection_logic()   → static, signatory callback → QC back to REJECTED
+  get_main_status()        → static, current QC status for the signatory layer
+
+Disposition cascade per line (atomic):
+  accepted_quantity → release QUARANTINE → AVAILABLE
+  rejected_quantity → REJECT_RETURN (Debit Note) / REJECT_SCRAP (write-off)
+  CONDITIONAL       → release accepted (flagged) ± price-adjustment Debit Note
+"""
+
+import logging
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+
+from inventory_management.manage_material_recieve.models import (
+    GoodsReceiptNote, GoodsReceiptNoteStatus,
+)
+from inventory_management.quality_control.models import (
+    QCInspection, QCInspectionLine, QCInspectionStatus, QCLineDisposition,
+)
+from inventory_management.quality_control.utils.qc_stock_service import (
+    QCStockDispositionService,
+)
+
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+
+
+class QCInspectionService:
+
+    def __init__(self):
+        self._stock_service = QCStockDispositionService()
+
+    # ── Creation ──────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def create_from_grn(self, grn, employee):
+        """
+        Seed a DRAFT QC inspection (one line per GRN line) from an APPROVED GRN.
+        Goods are already in quarantine; QC will disposition them.
+        """
+        if grn.status != GoodsReceiptNoteStatus.APPROVED:
+            raise ValidationError(
+                f'QC inspection can only be created for an APPROVED GRN. '
+                f'Current GRN status: {grn.get_status_display()}.'
+            )
+        if grn.is_reversed:
+            raise ValidationError(f'GRN {grn.grn_no} has been reversed; cannot inspect.')
+
+        # Block a second open QC for the same GRN
+        existing = QCInspection.objects.filter(grn=grn).exclude(
+            status=QCInspectionStatus.REJECTED,
+        ).first()
+        if existing:
+            raise ValidationError(
+                f'An active QC inspection ({existing.qc_no}) already exists for GRN {grn.grn_no}.'
+            )
+
+        from snapshot.models import CompanyModelSnapShot
+        purchaser = grn.purchase_order.purchaser
+        company = CompanyModelSnapShot.objects.filter(
+            reference_id=purchaser.company_reference_id
+        ).first() if purchaser else None
+
+        qc = QCInspection(
+            company=company,
+            grn=grn,
+            status=QCInspectionStatus.DRAFT,
+            created_by=employee,
+            last_updated_by=employee,
+        )
+        qc.save()
+
+        lines = []
+        for idx, grn_line in enumerate(
+            grn.line_items.select_related('po_line_item__item').order_by('line_no'),
+            start=1,
+        ):
+            received = grn_line.received_quantity or _ZERO
+            lines.append(QCInspectionLine(
+                qc=qc,
+                line_no=idx,
+                grn_line=grn_line,
+                item=grn_line.po_line_item.item,
+                received_quantity=received,
+                inspected_quantity=received,
+                accepted_quantity=received,
+                rejected_quantity=_ZERO,
+                disposition=QCLineDisposition.ACCEPT,
+                created_by=employee,
+                last_updated_by=employee,
+            ))
+        for line in lines:
+            line.save()
+
+        return qc
+
+    # ── Submit for signatory approval ─────────────────────────────────────────
+
+    @transaction.atomic
+    def submit_for_approval(self, qc, employee):
+        """DRAFT → PENDING_APPROVAL. Creates ERPSignatoryApproval (same pattern as GRN)."""
+        if qc.status != QCInspectionStatus.DRAFT:
+            raise ValidationError(
+                f'QC inspection must be in DRAFT before submitting for approval. '
+                f'Current status: {qc.get_status_display()}.'
+            )
+        if not qc.line_items.exists():
+            raise ValidationError('QC inspection must have at least one line item.')
+
+        from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+
+        QCInspection.objects.filter(pk=qc.pk).update(
+            status=QCInspectionStatus.PENDING_APPROVAL,
+            inspected_by_id=qc.inspected_by_id or (employee.pk if employee else None),
+            inspected_at=qc.inspected_at or timezone.now(),
+            last_updated_by=employee,
+        )
+
+        content_type = ContentType.objects.get_for_model(qc)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'QC Inspection Approval Required: {qc.qc_no}'
+        description = f'QC Inspection {qc.qc_no} for GRN {qc.grn.grn_no} requires approval.'
+
+        has_previous = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(qc.pk),
+        ).exists()
+
+        if has_previous:
+            ERPSignatoryApproval.reset_all_approvals(qc)
+            ERPSignatoryApproval.notify_current_layer(qc, title, description, model_name)
+        else:
+            company_ref_id = employee.company_reference_id if employee else None
+            engine = ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,
+                company__reference_id=company_ref_id,
+            )
+            ERPSignatoryApproval.create_approvals_for_task(qc, engine, {})
+
+    # ── Signatory callbacks ───────────────────────────────────────────────────
+
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(task_object_id):
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
+
+        qc = QCInspection.objects.select_related(
+            'grn__purchase_order__supplier',
+            'grn__purchase_order__purchaser',
+            'grn__warehouse',
+        ).prefetch_related(
+            'line_items__grn_line__po_line_item__item__sub_category__category',
+        ).get(pk=task_object_id)
+
+        final_approver = ERPSignatoryApproval.get_final_approver(qc)
+        approver_employee = final_approver.action_by if final_approver else None
+
+        service = QCInspectionService()
+        service._execute_disposition_cascade(qc, approver_employee)
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(task_object_id):
+        qc = QCInspection.objects.get(pk=task_object_id)
+        QCInspection.objects.filter(pk=qc.pk).update(
+            status=QCInspectionStatus.REJECTED,
+            rejected_at=timezone.now(),
+        )
+        logger.info('QC Inspection %s rejected via signatory workflow.', qc.qc_no)
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        qc = QCInspection.objects.get(pk=task_object_id)
+        return qc.status.lower()
+
+    # ── Disposition cascade ───────────────────────────────────────────────────
+
+    def _execute_disposition_cascade(self, qc, approver_employee):
+        """Atomic execution of all QC disposition side-effects after signatory approval."""
+        self._validate_disposition_preconditions(qc)
+
+        return_lines = []
+        scrap_lines = []
+        price_adjustment_lines = []
+        for line in qc.line_items.select_related(
+            'grn_line__po_line_item__item__sub_category__category',
+        ).all():
+            accepted = line.accepted_quantity or _ZERO
+            rejected = line.rejected_quantity or _ZERO
+
+            # Accepted (and conditionally-accepted) goods are released to AVAILABLE
+            if accepted > _ZERO:
+                self._stock_service.release_to_available(line, accepted, approver_employee)
+
+            # Rejected goods are dispositioned per line.disposition. Stock stays in
+            # quarantine until the resulting Debit Note is approved.
+            if rejected > _ZERO:
+                if line.disposition == QCLineDisposition.REJECT_RETURN:
+                    return_lines.append(line)
+                elif line.disposition == QCLineDisposition.REJECT_SCRAP:
+                    scrap_lines.append(line)
+
+            if line.disposition == QCLineDisposition.CONDITIONAL and (line.price_adjustment or _ZERO) > _ZERO:
+                price_adjustment_lines.append(line)
+
+        # Spawn the supplier Debit Notes (DRAFT) — each posts on its own approval.
+        if return_lines or scrap_lines or price_adjustment_lines:
+            from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
+            dn_service = DebitNoteService()
+            if return_lines:
+                dn_service.create_for_qc_returns(qc, return_lines, approver_employee)
+            if scrap_lines:
+                dn_service.create_for_qc_scrap(qc, scrap_lines, approver_employee)
+            if price_adjustment_lines:
+                dn_service.create_for_qc_price_adjustments(qc, price_adjustment_lines, approver_employee)
+
+        QCInspection.objects.filter(pk=qc.pk).update(
+            status=QCInspectionStatus.APPROVED,
+            approved_by=approver_employee,
+            approved_at=timezone.now(),
+        )
+
+        logger.info('QC Inspection %s approved and dispositioned.', qc.qc_no)
+
+    def _validate_disposition_preconditions(self, qc):
+        errors = []
+        if qc.grn.is_reversed:
+            errors.append(f'GRN {qc.grn.grn_no} has been reversed; cannot disposition QC.')
+        for line in qc.line_items.all():
+            accepted = line.accepted_quantity or _ZERO
+            rejected = line.rejected_quantity or _ZERO
+            if accepted + rejected > (line.received_quantity or _ZERO):
+                errors.append(
+                    f'Line {line.line_no}: accepted + rejected exceeds received quantity.'
+                )
+        if errors:
+            raise ValidationError(errors)

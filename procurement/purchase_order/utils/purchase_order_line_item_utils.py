@@ -19,6 +19,13 @@ from procurement.purchase_order.utils.purchase_order_utils import (
     _check_requisition_quantity_ceiling,
     _format_req_qty_violation,
 )
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from audit.models import CRUDLog
+from django.utils.timezone import localtime
+from audit.utils import _format_field_name,_format_change_display
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError 
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +35,7 @@ class PurchaseOrderLineItemUtils:
 
     def __init__(self, request):
         self.request = request
+        self.user_companies = UserAccessServiceUtils(self.request).get_user_company()[1]
 
     def _get_employee_snapshot(self):
         try:
@@ -126,9 +134,11 @@ class PurchaseOrderLineItemUtils:
                 ordered_quantity=Decimal(str(ordered_quantity)),
                 order_unit_id=order_unit_id,
                 unit_price=Decimal(str(payload.get('unit_price', 0))),
+                vat_tax_code_id=payload.get('vat_tax_code_id'),
                 value_added_tax_percentage=Decimal(
                     str(payload.get('value_added_tax_percentage', 0))
                 ),
+                ait_tax_code_id=payload.get('ait_tax_code_id'),
                 advance_income_tax_percentage=Decimal(
                     str(payload.get('advance_income_tax_percentage', 0))
                 ),
@@ -198,6 +208,12 @@ class PurchaseOrderLineItemUtils:
                         val = Decimal(str(val))
                     setattr(line_item, field, val)
 
+            # Tax code FKs (master source of rate + GL routing)
+            if 'vat_tax_code_id' in payload:
+                line_item.vat_tax_code_id = payload['vat_tax_code_id']
+            if 'ait_tax_code_id' in payload:
+                line_item.ait_tax_code_id = payload['ait_tax_code_id']
+
             line_item.last_updated_by = employee
             line_item.save()
 
@@ -266,6 +282,123 @@ class PurchaseOrderLineItemUtils:
         except Exception as e:
             logger.error('delete_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        
+    def get_po_line_item_history(self,pk):
+        try:
+            po_line_item = SystemManager.validate_user_access(PurchaseOrderLineItems,pk,self.user_companies,{"purchase_order__requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            history_queryset = CRUDLog.objects.for_object(po_line_item).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "po_line_item_id":str(po_line_item.pk),
+                    "total_changes":0,
+                    "message":"No history available for this PO line item",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "PO Line item created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "PO Line item deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "po_line_item_pk":po_line_item.id,
+                "purchase_order_no":po_line_item.purchase_order.po_no,
+                "line_no":po_line_item.line_no,
+                "item":po_line_item.item.name,
+                "description":po_line_item.description,
+                "ordered_quantity":po_line_item.ordered_quantity,
+                "order_unit":po_line_item.order_unit,
+                "unit_price":po_line_item.unit_price,
+                "value_added_tax_percentage":po_line_item.value_added_tax_percentage,
+                "value_added_tax_amount":po_line_item.value_added_tax_amount,
+                "advance_income_tax_percentage":po_line_item.advance_income_tax_percentage,
+                "advance_income_tax_amount":po_line_item.advance_income_tax_amount,
+                "discount_amount":po_line_item.discount_amount,
+                "line_total":po_line_item.line_total,
+                "received_quantity":po_line_item.received_quantity,
+                "billed_quantity":po_line_item.billed_quantity,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for PO Line Item")
+            
+            return response_data
+        
+        except PurchaseOrderLineItems.DoesNotExist:
+            logger.warning(f"PO Line Item with ID {pk} does not exist.")
+            raise ValidationError(f"PO Line Item with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching PO Line Item history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching PO Line Item history: {str(e)}", exc_info=True)
+            raise
 
 
 

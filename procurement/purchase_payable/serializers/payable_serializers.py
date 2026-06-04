@@ -16,7 +16,8 @@ class PurchasePayableLineItemSerializer(serializers.ModelSerializer):
             'grn_line', 'po_line', 'po_line_no',
             'item', 'item_name', 'item_sku',
             'accepted_quantity', 'unit_cost',
-            'gross_amount', 'tax_amount', 'landed_cost', 'line_total',
+            'gross_amount', 'tax_amount', 'vat_amount', 'ait_amount',
+            'landed_cost', 'line_total',
         ]
 
 
@@ -51,6 +52,7 @@ class PurchasePayableDetailSerializer(serializers.ModelSerializer):
     ap_account_code = serializers.CharField(source='ap_account.code', read_only=True, default=None)
     journal_doc_no = serializers.CharField(source='ap_journal_entry.doc_no', read_only=True, default=None)
     outstanding_amount = serializers.SerializerMethodField()
+    tax_summary = serializers.SerializerMethodField()
     line_items = PurchasePayableLineItemSerializer(many=True, read_only=True)
 
     class Meta:
@@ -62,18 +64,27 @@ class PurchasePayableDetailSerializer(serializers.ModelSerializer):
             'requisition',
             'supplier', 'supplier_name',
             'gross_amount', 'tax_amount', 'landed_cost_amount', 'total_amount',
+            'billed_amount', 'billed_landed_amount',
             'currency', 'exchange_rate', 'total_amount_base',
             'settled_amount', 'outstanding_amount',
             'ap_journal_entry', 'journal_doc_no',
             'ap_account', 'ap_account_name', 'ap_account_code',
             'is_system_created',
             'created_at', 'last_updated_at',
-            'line_items',
+            'tax_summary', 'line_items',
         ]
 
     def get_outstanding_amount(self, obj):
         from decimal import Decimal
         return max(Decimal('0'), (obj.total_amount_base or Decimal('0')) - (obj.settled_amount or Decimal('0')))
+
+    def get_tax_summary(self, obj):
+        from accounting.tax_management.utils.tax_summary_service import TaxSummaryService
+        rows = [{
+            'vat_rate': None, 'vat_base': li.gross_amount, 'vat_amount': li.vat_amount,
+            'ait_rate': None, 'ait_base': li.gross_amount, 'ait_amount': li.ait_amount,
+        } for li in obj.line_items.all()]
+        return TaxSummaryService.summarize(rows)
 
 
 class ProcurementAccountingConfigSerializer(serializers.ModelSerializer):
@@ -88,5 +99,11 @@ class ProcurementAccountingConfigSerializer(serializers.ModelSerializer):
             'id', 'company',
             'default_ap_account', 'ap_account_name', 'ap_account_code',
             'default_grn_journal', 'journal_name', 'journal_category',
+            # QC rejection accounting
+            'debit_note_journal', 'purchase_returns_account', 'rejected_goods_loss_account',
+            # Vendor Bill / GRNI accounting
+            'vendor_bill_journal', 'grni_ap_account', 'input_vat_account',
+            'ait_payable_account', 'purchase_price_variance_account',
+            'landed_cost_clearing_account', 'price_tolerance_percentage',
             'created_at', 'updated_at',
         ]

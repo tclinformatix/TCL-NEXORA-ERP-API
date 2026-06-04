@@ -32,7 +32,7 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
             permission_classes=[IsAuthenticated])
     def fetch_balances(self, request):
         """
-        Query params: item, warehouse, company, has_stock (true/false)
+        Query params: item, warehouse, company, stock_status, has_stock (true/false)
         """
         try:
             qs = WarehouseStockBalance.objects.select_related(
@@ -42,6 +42,8 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
                 qs = qs.filter(item_id=request.query_params['item'])
             if request.query_params.get('warehouse'):
                 qs = qs.filter(warehouse_id=request.query_params['warehouse'])
+            if request.query_params.get('stock_status'):
+                qs = qs.filter(stock_status=request.query_params['stock_status'])
             if request.query_params.get('has_stock', '').lower() == 'true':
                 qs = qs.filter(quantity__gt=0)
 
@@ -73,7 +75,7 @@ class InventoryStockLedgerViewSet(viewsets.ViewSet):
             permission_classes=[IsAuthenticated])
     def fetch_ledger(self, request):
         """
-        Query params: item, warehouse, movement_type, date_from, date_to, grn, is_reversal
+        Query params: item, warehouse, movement_type, stock_status, date_from, date_to, grn, is_reversal
         """
         try:
             qs = InventoryStockLedger.objects.select_related(
@@ -86,6 +88,8 @@ class InventoryStockLedgerViewSet(viewsets.ViewSet):
                 qs = qs.filter(warehouse_id=request.query_params['warehouse'])
             if request.query_params.get('movement_type'):
                 qs = qs.filter(movement_type=request.query_params['movement_type'])
+            if request.query_params.get('stock_status'):
+                qs = qs.filter(stock_status=request.query_params['stock_status'])
             if request.query_params.get('date_from'):
                 qs = qs.filter(date__gte=request.query_params['date_from'])
             if request.query_params.get('date_to'):

@@ -9,14 +9,21 @@ class PayableStatus(models.TextChoices):
     OUTSTANDING = 'OUTSTANDING', 'Outstanding'
     PARTIALLY_PAID = 'PARTIALLY_PAID', 'Partially Paid'
     FULLY_PAID = 'FULLY_PAID', 'Fully Paid'
+    BILLED = 'BILLED', 'Billed'
     REVERSED = 'REVERSED', 'Reversed'
 
 
 class ProcurementAccountingConfig(models.Model):
     """
-    One-per-company configuration for GRN accounting integration.
-    Stores the default GL account to credit on GRN approval (Accounts Payable)
-    and the PURCHASE journal to use for auto-posted GRN entries.
+    One-per-company configuration for GRN + Vendor Bill accounting integration.
+
+    Two-account / GR-IR model:
+      * ``default_ap_account`` is the **GR-IR clearing / "dummy AP"** control account.
+        GRN approval credits this account (Dr Inventory / Cr Clearing). It is NOT the
+        real Accounts Payable — it represents goods received but not yet vendor-billed.
+      * ``grni_ap_account`` is the **real Accounts Payable** (configured from Accounts).
+        Vendor Bill posting debits the clearing account and credits the real AP, so the
+        clearing balance nets to zero once every receipt has been invoiced.
     """
 
     company = models.OneToOneField(
@@ -28,13 +35,94 @@ class ProcurementAccountingConfig(models.Model):
         'accounting.Account', null=False, blank=False,
         on_delete=models.PROTECT,
         related_name='procurement_ap_config',
-        help_text='Accounts Payable GL account (LIABILITY) credited on every GRN approval.',
+        help_text=(
+            'GR-IR clearing / "dummy AP" control account (LIABILITY) credited on every '
+            'GRN approval. The Vendor Bill later debits this to clear it against real AP.'
+        ),
     )
     default_grn_journal = models.ForeignKey(
         'accounting.Journal', null=True, blank=True,
         on_delete=models.PROTECT,
         related_name='procurement_grn_config',
         help_text='PURCHASE category journal used for auto-posted GRN journal entries.',
+    )
+
+    # ── QC rejection accounting ──────────────────────────────────────────────
+    debit_note_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_debit_note_config',
+        help_text='Journal used for auto-posted supplier Debit Note entries (purchase returns).',
+    )
+    purchase_returns_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_returns_config',
+        help_text=(
+            'Optional override account credited on a Debit Note. If unset, the '
+            "item category's inventory account is credited (symmetric with GRN receipt)."
+        ),
+    )
+    rejected_goods_loss_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_scrap_config',
+        help_text='Expense account debited when QC-rejected goods are scrapped / written off.',
+    )
+
+    # ── Vendor Bill / GRNI (3-way match) accounting ──────────────────────────
+    vendor_bill_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_vendor_bill_config',
+        help_text='PURCHASE category journal used for auto-posted Vendor Bill journal entries.',
+    )
+    grni_ap_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_grni_ap_config',
+        help_text=(
+            'Real Accounts Payable GL account (LIABILITY) credited when a Vendor Bill is '
+            'posted. Distinct from default_ap_account (the GR-IR clearing account).'
+        ),
+    )
+    input_vat_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_input_vat_config',
+        help_text='Recoverable Input VAT GL account (ASSET) debited on Vendor Bill posting.',
+    )
+    ait_payable_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_ait_payable_config',
+        help_text='Withholding tax (AIT) payable GL account (LIABILITY) credited on Vendor Bill posting.',
+    )
+    purchase_price_variance_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_ppv_config',
+        help_text=(
+            'Purchase Price Variance GL account. Debited (unfavorable) or credited '
+            '(favorable) when the invoice price differs from the PO price within tolerance.'
+        ),
+    )
+    landed_cost_clearing_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_landed_clearing_config',
+        help_text=(
+            'Landed-cost (freight/handling) clearing control account. GRN approval credits '
+            'it for the transport portion; a FREIGHT Vendor Bill (transporter) later debits '
+            'it to clear the accrual. Falls back to default_ap_account when unset.'
+        ),
+    )
+    price_tolerance_percentage = models.DecimalField(
+        max_digits=6, decimal_places=3, default=0,
+        help_text=(
+            'Absolute % unit-price variance allowed on the three-way match before a bill '
+            'line becomes an EXCEPTION that blocks submission (e.g. 5.000 for 5%).'
+        ),
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -117,6 +205,21 @@ class PurchasePayableRecord(models.Model):
     settled_amount = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
         help_text='Amount settled/paid so far (updated by payment processing)',
+    )
+
+    billed_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text=(
+            'Goods value invoiced against this GR-IR clearing record by Vendor Bills. '
+            'When it reaches gross_amount the record is fully BILLED (clearing reconciled).'
+        ),
+    )
+    billed_landed_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text=(
+            'Landed-cost (freight/handling) value invoiced against the landed-cost clearing '
+            'by FREIGHT Vendor Bills. Reconciles separately from billed_amount.'
+        ),
     )
 
     status = models.CharField(
@@ -206,7 +309,12 @@ class PurchasePayableLineItem(models.Model):
         help_text='Landed unit cost (PO price + proportional transport/handling)',
     )
     gross_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
-    tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    tax_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text='Total tax (VAT + AIT) proportional to received qty, for visibility',
+    )
+    vat_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    ait_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     landed_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     line_total = models.DecimalField(max_digits=18, decimal_places=3, default=0)
 

@@ -9,6 +9,10 @@ from authentication.permissions import IsAuthenticated
 from procurement.purchase_order.utils.purchase_order_line_item_utils import (
     PurchaseOrderLineItemUtils
 )
+from procurement.purchase_order.models import PurchaseOrderLineItems
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -100,3 +104,44 @@ class PurchaseOrderLineItemViewSet(viewsets.ViewSet):
     def delete_line_item(self, request, pk=None):
         """Remove a PO line item (DRAFT PO only; triggers PO total recalculation)."""
         return self.utils.delete_line_item(pk)
+
+
+    @action(detail=True, methods=["GET"], url_path="get-po-line-item-history", permission_classes=[IsAuthenticated])
+    def get_po_line_item_history(self, request, pk=None):
+        try:
+            audit_history = self.utils.get_po_line_item_history(pk)
+            return Response(audit_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting PO Line Item history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching PO Line Item history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting PO Line Item history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-po-line-item-model-history', permission_classes=[IsAuthenticated])
+    def get_po_line_item_model_history(self,request):
+        try:
+            po_line_item_model_history = get_model_class_history(PurchaseOrderLineItems)
+            return Response(po_line_item_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting PO Line Item model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching PO Line Item model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get PO Line Item model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

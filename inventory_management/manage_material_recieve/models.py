@@ -21,6 +21,12 @@ class GoodsReceiptNoteStatus(models.TextChoices):
     REVERSED = 'REVERSED', 'Reversed'
 
 
+class LandedCostAllocationMethod(models.TextChoices):
+    EXPLICIT = 'EXPLICIT', 'Explicit per line (each line bears its own entered cost)'
+    BY_VALUE = 'BY_VALUE', 'By goods value (spread header total by line value)'
+    BY_QUANTITY = 'BY_QUANTITY', 'By quantity (spread header total by received qty)'
+
+
 class GoodsReceiptNote(models.Model):
 
     # Primary Key
@@ -73,6 +79,14 @@ class GoodsReceiptNote(models.Model):
     transport_cost_exchange_rate = models.DecimalField(
         max_digits=18, decimal_places=6, default=1,
         help_text="Exchange rate from transport cost currency to base currency"
+    )
+
+    # How transport/handling costs are capitalized across lines. EXPLICIT (default) makes
+    # landed cost dynamic per item — a line with zero transport_cost bears no freight.
+    landed_cost_allocation_method = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=LandedCostAllocationMethod.choices,
+        default=LandedCostAllocationMethod.EXPLICIT,
     )
 
     # Header totals — rolled up automatically from line items
@@ -187,13 +201,10 @@ class GoodsReceiptNote(models.Model):
     def clean(self):
         errors = {}
 
-        inspected_statuses = (
-            GoodsReceiptNoteStatus.INSPECTED,
-            GoodsReceiptNoteStatus.PENDING_APPROVAL,
-            GoodsReceiptNoteStatus.APPROVED,
-            GoodsReceiptNoteStatus.REVERSED,
-        )
-        if self.status in inspected_statuses and not self.inspected_by_id:
+        # QC inspection is now a separate document performed AFTER GRN approval
+        # (receive-to-quarantine), so inspected_by is only meaningful for the
+        # legacy inline INSPECTED status — not required for approval.
+        if self.status == GoodsReceiptNoteStatus.INSPECTED and not self.inspected_by_id:
             errors['inspected_by'] = (
                 'Inspected by must be set once the GRN has been inspected.'
             )

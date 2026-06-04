@@ -22,14 +22,15 @@ from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 from snapshot.models import CompanyModelSnapShot
-from snapshot.serializers import CompanyModelSnapshotListSerializer,EmployeeModelSnapshotListSerializer
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-from requisition_management.models import Requisition,RequisitionLineItem
-from requisition_management.serializers.line_item_serializers import LineItemListSerializer
-from supplier_management.models import Supplier
-from accounting.models import Currency
+from audit.models import CRUDLog
+from django.utils.timezone import localtime
+from audit.utils import _format_field_name,_format_change_display
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -134,12 +135,17 @@ def recalculate_po_totals(po):
     for line in lines:
         base = (line.unit_price * line.ordered_quantity).quantize(_THREE, rounding=ROUND_HALF_UP)
 
+        # Tax codes are the master: snapshot their rate onto the line's percentage so
+        # historical amounts never drift if a code's rate later changes.
+        vat_pct = line.vat_tax_code.rate if line.vat_tax_code_id else line.value_added_tax_percentage
+        ait_pct = line.ait_tax_code.rate if line.ait_tax_code_id else line.advance_income_tax_percentage
+
         vat_amount = (
-            base * line.value_added_tax_percentage / Decimal('100')
+            base * vat_pct / Decimal('100')
         ).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         ait_amount = (
-            base * line.advance_income_tax_percentage / Decimal('100')
+            base * ait_pct / Decimal('100')
         ).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         line_total = (
@@ -147,6 +153,8 @@ def recalculate_po_totals(po):
         ).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         PurchaseOrderLineItems.objects.filter(pk=line.pk).update(
+            value_added_tax_percentage=vat_pct,
+            advance_income_tax_percentage=ait_pct,
             value_added_tax_amount=vat_amount,
             advance_income_tax_amount=ait_amount,
             line_total=line_total,
@@ -227,58 +235,11 @@ class PurchaseOrderUtils:
     def utility_informations(self):
         try:
             informations = {}
-            company_id = self.request.query_params.get('company_id')
-            requisition_id = self.request.query_params.get('requisition_id')
-
-            informations['po_status'] = dict(PurchaseOrderStatusChoices.choices)
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-            if company_id:
-                informations['requisitions'] = self._get_requisitions(company_id)
-                informations['suppliers'] = self._get_suppliers(company_id)
-                informations['employeees'] = self._get_employees(company_id)
-                informations['currencies'] = self._get_currency(company_id)
-                if requisition_id:
-                    informations['requisition_lines'] = self._get_requisition_lines(company_id,requisition_id)
 
             return informations
         except Exception as e:
             logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
-            raise
-
-    def _get_requisitions(self,company_id):
-        try:
-            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
-            return requisitions
-        except Exception:
-            raise
-
-    def _get_requisition_lines(self,company_id,requisition_id):
-        try:
-            requisition_lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id,requisition__project__project_type__company__id=company_id).order_by('-created_at')
-            return LineItemListSerializer(requisition_lines,many=True).data
-        except Exception:
-            raise
-
-    def _get_suppliers(self,company_id):
-        try:
-            suppliers = list(Supplier.objects.filter(company__id=company_id).order_by('-created_at').values('id','supplier_name'))
-            return suppliers
-        except Exception:
-            raise
-    
-    def _get_employees(self,company_id):
-        try:
-            company = CompanyModelSnapShot.objects.get(id=company_id)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-            return EmployeeModelSnapshotListSerializer(employees,many=True).data
-        except Exception:
-            raise
-
-    def _get_currency(self,company_id):
-        try:
-            currencies = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
-            return currencies
-        except Exception:
             raise
 
     def _get_employee_snapshot(self):
@@ -805,6 +766,131 @@ class PurchaseOrderUtils:
         except Exception as e:
             logger.error('get_po_status_history pk=%s failed: %s', pk, e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    def get_po_history(self,pk):
+        try:
+            po = SystemManager.validate_user_access(PurchaseOrder,pk,self.user_companies,{"requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            history_queryset = CRUDLog.objects.for_object(po).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return{
+                    "po_id":str(po.id),
+                    "total_changes":0,
+                    "message":"No history available for this PO",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        old_value=change_data.get('old','N/A')
+                        new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "PO created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "PO deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "po_pk":po.id,
+                "po_no":po.po_no,
+                "requisition_no":po.requisition.requisition_no,
+                "supplier":po.supplier.supplier_name,
+                "terms_and_conditions":po.terms_and_conditions,
+                "purchaser":f"{po.purchaser.employee_full_name} ({po.purchaser.employee_id})",
+                "purchase_currency":po.purchase_currency.name,
+                "exchange_rate":po.exchange_rate,
+                "exchange_currency":po.exchange_currency.name,
+                "subtotal":po.subtotal,
+                "value_added_tax_percentage":po.value_added_tax_percentage,
+                "value_added_tax_amount":po.value_added_tax_amount,
+                "advance_income_tax_percentage":po.advance_income_tax_percentage,
+                "advance_income_tax_amount":po.advance_income_tax_amount,
+                "discount_amount":po.discount_amount,
+                "others_additional_particulars":po.others_additional_particulars,
+                "others_additional_particulars_amount":po.others_additional_particulars_amount,
+                "grand_total":po.grand_total,
+                "status":po.get_status_display(),
+                "expected_delivery_date":po.expected_delivery_date,
+                "delivery_address":po.delivery_address,
+                "delivery_contact_person":f"{po.delivery_contact_person.employee_full_name} ({po.delivery_contact_person.employee_id})",
+                "delivery_contact_person_contact_no":po.delivery_contact_person_contact_no,
+                "remarks":po.remarks,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for PO Line Item")
+            
+            return response_data
+        
+        except PurchaseOrderLineItems.DoesNotExist:
+            logger.warning(f"PO Line Item with ID {pk} does not exist.")
+            raise ValidationError(f"PO Line Item with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching PO Line Item history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching PO Line Item history: {str(e)}", exc_info=True)
+            raise
 
     # ── Signatory hooks ──────────────────────────────────────────────────────
 

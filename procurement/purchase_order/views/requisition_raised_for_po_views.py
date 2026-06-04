@@ -17,6 +17,9 @@ from procurement.purchase_order.serializers.requisition_raised_for_po_serializer
     RequisitionRaisedForPOListSerializer,
 )
 from requisition_management.pagination import CustomPageNumberPagination
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
+from system_manager.error_flattener import flatten_error
 
 import logging
 
@@ -88,6 +91,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 'requisition': request.query_params.get('requisition'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
+                'search': request.query_params.get('search')
             }.items() if v is not None}
 
             queryset = self.utils.fetch_raised_for_po(params)
@@ -273,4 +277,24 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
             return Response(
                 {'error': f"Error fetching history. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-requisition-raised-for-po-model-history', permission_classes=[IsAuthenticated])
+    def get_requisition_raised_for_po_model_history(self,request):
+        try:
+            model_history = get_model_class_history(RequisitionRaisedForPO)
+            return Response(model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting Requisition Raised for PO history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Requisition Raised for PO history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting Requisition Raised for PO history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )

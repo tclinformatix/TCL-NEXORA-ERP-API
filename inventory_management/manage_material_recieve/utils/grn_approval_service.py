@@ -54,20 +54,23 @@ class GRNApprovalService:
     @transaction.atomic
     def submit_for_approval(self, grn, employee):
         """
-        Transition INSPECTED → PENDING_APPROVAL.
+        Transition DRAFT → PENDING_APPROVAL.
         Creates ERPSignatoryApproval records (same pattern as PO submit).
+
+        QC inspection no longer precedes GRN approval: approval books the full
+        received quantity into quarantine stock, and QC dispositions it afterwards.
         """
-        if grn.status != GoodsReceiptNoteStatus.INSPECTED:
+        if grn.status != GoodsReceiptNoteStatus.DRAFT:
             raise ValidationError(
-                f'GRN must be INSPECTED before submitting for approval. '
+                f'GRN must be in DRAFT before submitting for approval. '
                 f'Current status: {grn.get_status_display()}.'
             )
 
-        # Must have at least one line with accepted_quantity > 0
-        has_accepted = grn.line_items.filter(accepted_quantity__gt=0).exists()
-        if not has_accepted:
+        # Must have at least one line with received_quantity > 0
+        has_received = grn.line_items.filter(received_quantity__gt=0).exists()
+        if not has_received:
             raise ValidationError(
-                'GRN must have at least one line item with accepted quantity > 0 '
+                'GRN must have at least one line item with received quantity > 0 '
                 'before submitting for approval.'
             )
 
@@ -247,22 +250,22 @@ class GRNApprovalService:
                 f'allow goods receipt. PO must be APPROVED, SENT_TO_VENDOR, or PARTIALLY_RECEIVED.'
             )
 
-        has_accepted = False
+        has_received = False
         for line in grn.line_items.select_related(
             'po_line_item__item__sub_category__category',
         ).all():
-            accepted = line.accepted_quantity or _ZERO
-            if accepted <= _ZERO:
+            received = line.received_quantity or _ZERO
+            if received <= _ZERO:
                 continue
-            has_accepted = True
+            has_received = True
 
             # Validate partial receipt ceiling
             po_line = line.po_line_item
             already_received = po_line.received_quantity or _ZERO
-            if already_received + accepted > po_line.ordered_quantity:
+            if already_received + received > po_line.ordered_quantity:
                 errors.append(
                     f'Line {line.line_no} (item: {po_line.item.name}): '
-                    f'Total received ({already_received + accepted}) would exceed '
+                    f'Total received ({already_received + received}) would exceed '
                     f'ordered quantity ({po_line.ordered_quantity}).'
                 )
 
@@ -274,8 +277,8 @@ class GRNApprovalService:
                     'Configure the inventory_account on the category before approving GRNs.'
                 )
 
-        if not has_accepted:
-            errors.append('GRN has no line items with accepted quantity > 0.')
+        if not has_received:
+            errors.append('GRN has no line items with received quantity > 0.')
 
         if errors:
             raise ValidationError(errors)
@@ -308,8 +311,8 @@ class GRNApprovalService:
         """
         costs = {}
         for line in grn.line_items.select_related('po_line_item__item').all():
-            accepted_qty = line.accepted_quantity or _ZERO
-            if accepted_qty <= _ZERO:
+            received_qty = line.received_quantity or _ZERO
+            if received_qty <= _ZERO:
                 costs[str(line.pk)] = _ZERO
                 continue
             unit_cost = self._stock_service._compute_landed_unit_cost(line, grn)
@@ -326,11 +329,11 @@ class GRNApprovalService:
         po = grn.purchase_order
 
         for line in grn.line_items.all():
-            accepted = line.accepted_quantity or _ZERO
-            if accepted <= _ZERO:
+            received = line.received_quantity or _ZERO
+            if received <= _ZERO:
                 continue
             PurchaseOrderLineItems.objects.filter(pk=line.po_line_item_id).update(
-                received_quantity=line.po_line_item.received_quantity + accepted
+                received_quantity=line.po_line_item.received_quantity + received
             )
 
         # Re-fetch all PO lines to determine new PO status
@@ -361,11 +364,11 @@ class GRNApprovalService:
         po = grn.purchase_order
 
         for line in grn.line_items.all():
-            accepted = line.accepted_quantity or _ZERO
-            if accepted <= _ZERO:
+            received = line.received_quantity or _ZERO
+            if received <= _ZERO:
                 continue
             po_line = PurchaseOrderLineItems.objects.get(pk=line.po_line_item_id)
-            new_received = max(_ZERO, (po_line.received_quantity or _ZERO) - accepted)
+            new_received = max(_ZERO, (po_line.received_quantity or _ZERO) - received)
             PurchaseOrderLineItems.objects.filter(pk=po_line.pk).update(
                 received_quantity=new_received
             )
@@ -403,21 +406,32 @@ class GRNApprovalService:
 
         gross_amount = _ZERO
         landed_cost_amount = _ZERO
+        vat_total = _ZERO
+        ait_total = _ZERO
 
         for line in grn.line_items.all():
-            accepted = line.accepted_quantity or _ZERO
-            if accepted <= _ZERO:
+            received = line.received_quantity or _ZERO
+            if received <= _ZERO:
                 continue
             unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+            po_line = line.po_line_item
             po_unit_price_base = (
-                (line.po_line_item.unit_price or _ZERO) *
+                (po_line.unit_price or _ZERO) *
                 (po.exchange_rate or Decimal('1'))
             ).quantize(_THREE, rounding=ROUND_HALF_UP)
-            gross_amount += (accepted * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
-            landed_cost_amount += (accepted * max(_ZERO, unit_cost - po_unit_price_base)).quantize(
+            line_gross = (received * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+            gross_amount += line_gross
+            landed_cost_amount += (received * max(_ZERO, unit_cost - po_unit_price_base)).quantize(
                 _THREE, rounding=ROUND_HALF_UP
             )
+            # Tax is proportional to received qty (visibility only — not capitalized to
+            # inventory: VAT is recoverable, AIT is withheld).
+            vat_total += (line_gross * (po_line.value_added_tax_percentage or _ZERO) / Decimal('100')).quantize(
+                _THREE, rounding=ROUND_HALF_UP)
+            ait_total += (line_gross * (po_line.advance_income_tax_percentage or _ZERO) / Decimal('100')).quantize(
+                _THREE, rounding=ROUND_HALF_UP)
 
+        # total_amount = goods + landed (clearing basis). Tax is NOT included here.
         total_amount = (gross_amount + landed_cost_amount).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         # Determine requisition link (if available through PO chain)
@@ -432,7 +446,7 @@ class GRNApprovalService:
             requisition=requisition,
             supplier=po.supplier,
             gross_amount=gross_amount,
-            tax_amount=_ZERO,
+            tax_amount=(vat_total + ait_total).quantize(_THREE, rounding=ROUND_HALF_UP),
             landed_cost_amount=landed_cost_amount,
             total_amount=total_amount,
             currency=po.purchase_currency,
@@ -447,29 +461,36 @@ class GRNApprovalService:
 
         line_items = []
         for idx, line in enumerate(
-            grn.line_items.filter(accepted_quantity__gt=0).select_related('po_line_item__item'),
+            grn.line_items.filter(received_quantity__gt=0).select_related('po_line_item__item'),
             start=1,
         ):
-            accepted = line.accepted_quantity or _ZERO
+            received = line.received_quantity or _ZERO
             unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+            po_line = line.po_line_item
             po_unit_price_base = (
-                (line.po_line_item.unit_price or _ZERO) * (po.exchange_rate or Decimal('1'))
+                (po_line.unit_price or _ZERO) * (po.exchange_rate or Decimal('1'))
             ).quantize(_THREE, rounding=ROUND_HALF_UP)
             landed = max(_ZERO, unit_cost - po_unit_price_base)
-            gross = (accepted * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
-            line_landed = (accepted * landed).quantize(_THREE, rounding=ROUND_HALF_UP)
+            gross = (received * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+            line_landed = (received * landed).quantize(_THREE, rounding=ROUND_HALF_UP)
             line_total = (gross + line_landed).quantize(_THREE, rounding=ROUND_HALF_UP)
+            line_vat = (gross * (po_line.value_added_tax_percentage or _ZERO) / Decimal('100')).quantize(
+                _THREE, rounding=ROUND_HALF_UP)
+            line_ait = (gross * (po_line.advance_income_tax_percentage or _ZERO) / Decimal('100')).quantize(
+                _THREE, rounding=ROUND_HALF_UP)
 
             line_items.append(PurchasePayableLineItem(
                 payable_record=payable,
                 line_no=idx,
                 grn_line=line,
-                po_line=line.po_line_item,
-                item=line.po_line_item.item,
-                accepted_quantity=accepted,
+                po_line=po_line,
+                item=po_line.item,
+                accepted_quantity=received,
                 unit_cost=unit_cost,
                 gross_amount=gross,
-                tax_amount=_ZERO,
+                tax_amount=(line_vat + line_ait).quantize(_THREE, rounding=ROUND_HALF_UP),
+                vat_amount=line_vat,
+                ait_amount=line_ait,
                 landed_cost=line_landed,
                 line_total=line_total,
             ))

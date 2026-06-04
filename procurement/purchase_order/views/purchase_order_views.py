@@ -12,6 +12,9 @@ from procurement.purchase_order.utils.purchase_order_utils import PurchaseOrderU
 from procurement.purchase_order.serializers.purchase_order_serializers import (
     POListSerializer, PODetailSerializer
 )
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -195,3 +198,43 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
     def status_history(self, request, pk=None):
         """Return CRUDLog + TransactionLog history for this PO."""
         return self.utils.get_po_status_history(pk)
+    
+    @action(detail=True, methods=["GET"], url_path="get-po-history", permission_classes=[IsAuthenticated])
+    def get_po_history(self, request, pk=None):
+        try:
+            audit_history = self.utils.get_po_history(pk)
+            return Response(audit_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting PO history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching PO history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting PO history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-po-model-history', permission_classes=[IsAuthenticated])
+    def get_po_model_history(self,request):
+        try:
+            po_model_history = get_model_class_history(PurchaseOrder)
+            return Response(po_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get PO model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching PO model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get PO model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
