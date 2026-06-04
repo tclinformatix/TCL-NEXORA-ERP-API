@@ -265,23 +265,6 @@ class RequisitionRaisedForPOUtils:
                     f"Current status: {requisition.get_requisition_status_display()}"
                 )
 
-            # Enforce one active raise per requisition — lock the row to prevent
-            # concurrent duplicate raises from two users at the same time.
-            existing = (
-                RequisitionRaisedForPO.objects
-                .select_for_update()
-                .filter(requisition_no=requisition)
-                .exclude(status='CANCELLED')
-                .first()
-            )
-            if existing:
-                raise ValidationError(
-                    f"Requisition {requisition.requisition_no} has already been raised for PO "
-                    f"(current status: {existing.get_status_display()}). "
-                    f"You cannot raise the same requisition twice. "
-                    f"Cancel the existing record first if you need to start over."
-                )
-
             # Resolve which line items to include
             if raise_entire:
                 line_items = list(requisition.line_items.all())
@@ -304,6 +287,34 @@ class RequisitionRaisedForPOUtils:
                     raise ValidationError(
                         f"The following line item IDs do not belong to this requisition: {missing}"
                     )
+                
+            existing_raises = list(
+                RequisitionRaisedForPO.objects
+                .select_for_update()
+                .filter(requisition_no=requisition)
+                .exclude(status='CANCELLED')
+                .prefetch_related('requisition_line_items')
+            )
+
+            # Collect all line items that have already been raised
+            already_raised_line_item_ids = set()
+            for raise_record in existing_raises:
+                already_raised_line_item_ids.update(
+                    raise_record.requisition_line_items.values_list('id', flat=True)
+                )
+
+            # Check if any of our target line items are already raised
+            current_line_item_ids = {li.id for li in line_items}
+            conflicting_ids = current_line_item_ids & already_raised_line_item_ids
+
+            if conflicting_ids:
+                conflicting_line_nos = RequisitionLineItem.objects.filter(
+                    id__in=conflicting_ids
+                ).values_list('line_no', flat=True)
+                raise ValidationError(
+                    f"The following line items have already been raised for PO: {sorted(conflicting_line_nos)}. "
+                    f"The same line item cannot be raised twice."
+                )
 
             employee = self._get_employee_snapshot()
 
