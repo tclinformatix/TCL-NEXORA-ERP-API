@@ -90,8 +90,7 @@ class BOQHeaderUtils:
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(
-                        Q(title__icontains=search_term) |
-                        Q(version__icontains=search_term)
+                        Q(title__icontains=search_term)
                     )
                 if filters.get('project_work_id'):
                     queryset = queryset.filter(project_work__project_work_id=filters['project_work_id'])
@@ -247,7 +246,6 @@ class BOQHeaderUtils:
                     "project_work_name":boq_header.project_work.project_work_name,
                     "project_work_status":boq_header.project_work.project_work_status,
                     "title":boq_header.title,
-                    "version":boq_header.version,
                     "total_changes":0,
                     "message":"No history available for this boq header",
                     "history":[]
@@ -318,7 +316,6 @@ class BOQHeaderUtils:
                 "project_work_name":boq_header.project_work.project_work_name,
                 "project_work_status":boq_header.project_work.project_work_status,
                 "title":boq_header.title,
-                "version":boq_header.version,
                 "total_changes": history_queryset.count(),
                 "history": formatted_history
             }

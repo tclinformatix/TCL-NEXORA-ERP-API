@@ -379,7 +379,6 @@ class BOQHeaderAdmin(admin.ModelAdmin):
         'title',
         'project_link',
         'project_work_link',
-        'version',
         'status_badge',
         'line_items_count',
         'total_estimated_cost',
@@ -389,7 +388,6 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     
     list_filter = [
         'status',
-        'version',
         'created_at',
         ('project', admin.RelatedOnlyFieldListFilter),
         ('project_work', admin.RelatedOnlyFieldListFilter),
@@ -410,7 +408,7 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     
     fieldsets = (
         ('BOQ Information', {
-            'fields': ('code', 'title', 'version', 'status')
+            'fields': ('code', 'title', 'status')
         }),
         ('Project Details', {
             'fields': ('project', 'project_work')
@@ -499,7 +497,6 @@ class BOQHeaderAdmin(admin.ModelAdmin):
             line_items = list(boq.boq_header_lineitems.all())
             boq.pk = None
             boq.code = None
-            boq.version += 1
             boq.status = 'draft'
             boq.save()
             

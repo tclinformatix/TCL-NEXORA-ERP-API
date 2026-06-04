@@ -43,7 +43,7 @@ class BudgetUtils:
                 project_work=project_work,
                 project=project_work.project,
                 status='approved'
-            ).order_by('-version').first()
+            ).order_by('-created_at').first()
 
             if not boq_header:
                 logger.debug(f"No approved BOQHeader found for project_work: {project_work.project_work_id}")
@@ -332,9 +332,8 @@ class BudgetUtils:
             dict with project budget overview
         """
         try:
-            from project_management.models import Project, ProjectWorks
-            from project_management.boq_management.models import BOQHeader
-            from project_management.budgeting_and_estimation.models import BOQBudgetingHeader, BOQBudgetingLine
+            from project_management.models import Project
+            from project_management.budgeting_and_estimation.models import BOQBudgetingLine
             
             project = Project.objects.get(project_code=project_code)
             
