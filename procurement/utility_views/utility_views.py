@@ -11,17 +11,17 @@ logger=logging.getLogger(__name__)
 class ProcurementManagementUtilityViewset(viewsets.ViewSet):
 
     @property
-    def requisition_reaise_for_po_utils(self):
+    def requisition_raised_for_po(self):
         return RequisitionRaisedForPOUtils(self.request)
     
     @property
-    def po_utils(self):
+    def po(self):
         return PurchaseOrderUtils(self.request)
     
     @action(detail=False,methods=['GET'],url_path='requisition-raised-for-po/utils',permission_classes=[IsAuthenticated])
     def get_requisition_raised_for_po_utility_informations(self,request):
         try:
-            informations=self.requisition_reaise_for_po_utils.utility_informations()
+            informations=self.requisition_raised_for_po.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
             message=flatten_error(e)
@@ -31,7 +31,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='po/utils',permission_classes=[IsAuthenticated])
     def get_po_utility_informations(self,request):
         try:
-            informations=self.po_utils.utility_informations()
+            informations=self.po.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
             message=flatten_error(e)

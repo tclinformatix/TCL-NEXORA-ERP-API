@@ -5,8 +5,8 @@ from django.db import transaction, DatabaseError
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
-from snapshot.models import EmployeeModelSnapshot
-from snapshot.serializers import CompanyModelSnapshotListSerializer
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer,EmployeeModelSnapshotListSerializer
 from authentication.user_handler import UserHandler
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from requisition_management.models import Requisition, RequisitionLineItem
@@ -17,6 +17,10 @@ from procurement.purchase_order.serializers.requisition_raised_for_po_serializer
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
+from requisition_management.models import Requisition,RequisitionLineItem
+from requisition_management.serializers.line_item_serializers import LineItemListSerializer
+from supplier_management.models import Supplier
+from accounting.models import Currency
 
 logger = logging.getLogger(__name__)
 
@@ -37,15 +41,57 @@ class RequisitionRaisedForPOUtils:
         try:
             informations = {}
             company_id = self.request.query_params.get('company_id')
+            requisition_id = self.request.query_params.get('requisition_id')
 
             informations['raised_for_po_status'] = dict(RequisitionRaisedForPO.RAISED_FOR_PO_STATUS)
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
             if company_id:
                 informations['requisitions'] = self._get_requisitions(company_id)
+                informations['suppliers'] = self._get_suppliers(company_id)
+                informations['employeees'] = self._get_employees(company_id)
+                informations['currencies'] = self._get_currency(company_id)
+                if requisition_id:
+                    informations['requisition_lines'] = self._get_requisition_lines(company_id,requisition_id)
 
             return informations
         except Exception as e:
             logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
+            raise
+
+    def _get_requisitions(self,company_id):
+        try:
+            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
+            return requisitions
+        except Exception:
+            raise
+
+    def _get_requisition_lines(self,company_id,requisition_id):
+        try:
+            requisition_lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id,requisition__project__project_type__company__id=company_id).order_by('-created_at')
+            return LineItemListSerializer(requisition_lines,many=True).data
+        except Exception:
+            raise
+
+    def _get_suppliers(self,company_id):
+        try:
+            suppliers = list(Supplier.objects.filter(company__id=company_id).order_by('-created_at').values('id','supplier_name'))
+            return suppliers
+        except Exception:
+            raise
+    
+    def _get_employees(self,company_id):
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            return EmployeeModelSnapshotListSerializer(employees,many=True).data
+        except Exception:
+            raise
+
+    def _get_currency(self,company_id):
+        try:
+            currencies = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
+            return currencies
+        except Exception:
             raise
 
     def _get_employee_snapshot(self):
@@ -55,13 +101,6 @@ class RequisitionRaisedForPOUtils:
             if not employee:
                 raise ValidationError("Employee snapshot not found for user.")
             return employee
-        except Exception:
-            raise
-
-    def _get_requisitions(self,company_id):
-        try:
-            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
-            return requisitions
         except Exception:
             raise
 
