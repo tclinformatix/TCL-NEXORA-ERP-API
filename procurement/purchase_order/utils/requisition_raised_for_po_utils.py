@@ -435,6 +435,11 @@ class RequisitionRaisedForPOUtils:
 
             line_item_ids = payload.get('line_item_ids')
             if line_item_ids is not None:
+                # Validate line_item_ids is not empty
+                if not line_item_ids:
+                    raise ValidationError(
+                        "line_item_ids cannot be empty. A raise must contain at least one line item."
+                    )
                 requisition = instance.requisition_no
                 line_items = list(
                     RequisitionLineItem.objects.filter(
@@ -448,6 +453,23 @@ class RequisitionRaisedForPOUtils:
                     raise ValidationError(
                         f"The following line item IDs do not belong to this requisition: {missing}"
                     )
+                if not line_items:
+                    raise ValidationError(
+                        "No valid line items provided. Please provide at least one valid line item ID."
+                    )
+                current_line_item_ids = set(
+                    instance.requisition_line_items.values_list('id', flat=True)
+                )
+                new_line_item_ids = {li.id for li in line_items}
+                removed_ids = current_line_item_ids - new_line_item_ids
+                
+                if removed_ids:
+                    removed_line_nos = RequisitionLineItem.objects.filter(
+                        id__in=removed_ids
+                    ).values_list('line_no', flat=True)
+                    logger.info(
+                        f"RequisitionRaisedForPO (id={instance.pk}) removing line items: {sorted(removed_line_nos)}"
+                    )
                 instance.requisition_line_items.set(line_items)
 
             instance.last_updated_by = employee
@@ -456,6 +478,7 @@ class RequisitionRaisedForPOUtils:
             changed_data = RequisitionRaisedForPODetailSerializer(
                 instance, context={'request': self.request}
             ).data
+            
             changes = self.audit_logger._get_changes(
                 new_data=changed_data, old_data=previous_data
             )
