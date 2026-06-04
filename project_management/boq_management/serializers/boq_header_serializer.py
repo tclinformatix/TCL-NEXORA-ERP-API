@@ -18,7 +18,7 @@ class BOQHeaderListSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQHeader
         fields = [
-            'id', 'code', 'title', 'version', 'status', 'status_display',
+            'id', 'code', 'title','status', 'status_display',
             'project_name', 'project_code', 'project_work_name', 'project_work_id',
             'created_at', 'updated_at'
         ]
@@ -36,7 +36,7 @@ class BOQHeaderDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQHeader
         fields = [
-            'id', 'code', 'title', 'version', 'status', 'status_display',
+            'id', 'code', 'title','status', 'status_display',
             'project', 'project_work', 'created_at', 'updated_at'
         ]
     
@@ -69,7 +69,7 @@ class BOQHeaderCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQHeader
         fields = [
-            'project', 'project_work', 'title', 'version', 'status'
+            'project', 'project_work', 'title', 'status'
         ]
     
     def validate_title(self, value):
@@ -79,14 +79,6 @@ class BOQHeaderCreateSerializer(serializers.ModelSerializer):
         if len(value.strip()) < 3:
             raise serializers.ValidationError("Title must be at least 3 characters long.")
         return value.strip()
-    
-    def validate_version(self, value):
-        """Validate version"""
-        if value < 1:
-            raise serializers.ValidationError("Version must be a positive integer.")
-        if value > 999:
-            raise serializers.ValidationError("Version number is too large.")
-        return value
     
     def validate_project(self, value):
         """Validate project exists"""
@@ -112,16 +104,6 @@ class BOQHeaderCreateSerializer(serializers.ModelSerializer):
                     'project_work': 'Project work must belong to the selected project.'
                 })
         
-        # Check for duplicate BOQ Header with same project, work, and version
-        if BOQHeader.objects.filter(
-            project=project,
-            project_work=project_work,
-            version=data.get('version', 1)
-        ).exists():
-            raise serializers.ValidationError({
-                'version': f"BOQ Header with version {data.get('version')} already exists for this project work."
-            })
-        
         return data
     
     def create(self, validated_data):
@@ -145,7 +127,7 @@ class BOQHeaderUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQHeader
         fields = [
-            'code', 'project', 'project_work', 'title', 'version', 'status'
+            'code', 'project', 'project_work', 'title','status'
         ]
     
     def validate_title(self, value):
@@ -153,14 +135,6 @@ class BOQHeaderUpdateSerializer(serializers.ModelSerializer):
         if not value or not value.strip():
             raise serializers.ValidationError("Title cannot be empty.")
         return value.strip()
-    
-    def validate_version(self, value):
-        """Validate version"""
-        if value < 1:
-            raise serializers.ValidationError("Version must be a positive integer.")
-        if value > 999:
-            raise serializers.ValidationError("Version number is too large.")
-        return value
     
     def validate_status(self, value):
         """Validate status transitions"""
@@ -184,32 +158,6 @@ class BOQHeaderUpdateSerializer(serializers.ModelSerializer):
                 )
         
         return value
-    
-    def validate(self, data):
-        """Cross-field validations"""
-        instance = self.instance
-        
-        # Check if trying to change version on approved BOQ
-        if instance and instance.status == 'approved':
-            if 'version' in data and data['version'] != instance.version:
-                raise serializers.ValidationError({
-                    'version': 'Cannot change version of an approved BOQ Header.'
-                })
-        
-        # If changing version, check for duplicates
-        if 'version' in data:
-            new_version = data['version']
-            if new_version != instance.version:
-                if BOQHeader.objects.filter(
-                    project=instance.project,
-                    project_work=instance.project_work,
-                    version=new_version
-                ).exclude(id=instance.id).exists():
-                    raise serializers.ValidationError({
-                        'version': f"BOQ Header with version {new_version} already exists for this project work."
-                    })
-        
-        return data
 
 
 # ==================== Helper Serializer for Code Preview ====================

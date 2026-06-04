@@ -271,7 +271,6 @@ class BOQHeaderLineItemsUtils:
             if not history_queryset.exists():
                 return{
                     "boq_header_title":boq_header_lineitem.boq_header.title,
-                    "boq_header_version":boq_header_lineitem.boq_header.version,
                     "description":boq_header_lineitem.description,
                     "unit":UnitOfMeasureListSerializer(boq_header_lineitem.unit).data,
                     "quantity":boq_header_lineitem.quantity,
@@ -341,7 +340,6 @@ class BOQHeaderLineItemsUtils:
             # Build response
             response_data = {
                 "boq_header_title":boq_header_lineitem.boq_header.title,
-                "boq_header_version":boq_header_lineitem.boq_header.version,
                 "description":boq_header_lineitem.description,
                 "unit":UnitOfMeasureListSerializer(boq_header_lineitem.unit).data,
                 "quantity":boq_header_lineitem.quantity,

@@ -195,7 +195,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
             queryset=BOQHeader.objects.filter(project_work=project_work).values(
-                'id','code','title','version'
+                'id','code','title'
             )
             return Response(list(queryset),status=status.HTTP_200_OK)
         except Exception as e:
