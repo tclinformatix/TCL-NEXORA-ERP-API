@@ -26,7 +26,7 @@ from audit.models import CRUDLog
 from django.utils.timezone import localtime, now
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
+from django.db.models import Q
 import logging
 logger = logging.getLogger(__name__)
 
@@ -52,44 +52,59 @@ class JournalEntryLineUtils:
         """Helper functions to fetch utility informations"""
         try:
             informations = {}
+            account_search = self.request.query_params.get('account_search',None)
+            cost_center_search = self.request.query_params.get('cost_center_search',None)
 
-            informations['accounts'] = self._get_company_accounts()
-            informations['cost_centers'] = self._get_company_cost_centers()
+            informations['accounts'] = self._get_company_accounts(account_search)
+            informations['cost_centers'] = self._get_company_cost_centers(cost_center_search)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
             raise
 
-    def _get_company_accounts(self):
+    def _get_company_accounts(self,account_search):
         try:
             company_uuid = self.request.query_params.get('company_id')
             if not company_uuid:
                 raise ValidationError("Company ID is required")
-            try:
-                company = CompanyModelSnapShot.objects.get(id=company_uuid)
-                company_accounting_configuration = CompanyAccountingConfig.objects.get(company=company)
-            except CompanyModelSnapShot.DoesNotExist:
-                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
-                raise
-            if company_accounting_configuration.coa_type == 'SINGLE':
-                accounts = Account.objects.filter(company=company,coa_entity_id='')
-            else:
-                accounts = Account.objects.filter(company=company)
+            accounts = []
+            if account_search:
+                try:
+                    company = CompanyModelSnapShot.objects.get(id=company_uuid)
+                    company_accounting_configuration = CompanyAccountingConfig.objects.get(company=company)
+                except CompanyModelSnapShot.DoesNotExist:
+                    logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
+                    raise
+                if company_accounting_configuration.coa_type == 'SINGLE':
+                    accounts = Account.objects.filter(company=company,coa_entity_id='').filter(
+                        Q(code__icontains=account_search)|
+                        Q(name__icontains=account_search)
+                    )
+                else:
+                    accounts = Account.objects.filter(company=company).filter(
+                        Q(code__icontains=account_search)|
+                        Q(name__icontains=account_search)
+                    )
             return AccountListSerializer(accounts,many=True).data
         except Exception:
             raise
 
-    def _get_company_cost_centers(self):
+    def _get_company_cost_centers(self,cost_center_search):
         try:
             company_uuid = self.request.query_params.get('company_id')
             if not company_uuid:
                 raise ValidationError("Company ID is required")
-            try:
-                company = CompanyModelSnapShot.objects.get(id=company_uuid)
-            except CompanyModelSnapShot.DoesNotExist:
-                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
-                raise
-            cost_centers = CostCenter.objects.filter(cost_center_type__company = company)
+            cost_centers = []
+            if cost_center_search:
+                try:
+                    company = CompanyModelSnapShot.objects.get(id=company_uuid)
+                except CompanyModelSnapShot.DoesNotExist:
+                    logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
+                    raise
+                cost_centers = CostCenter.objects.filter(cost_center_type__company = company).filter(
+                    Q(cost_center_name__icontains=cost_center_search)|
+                    Q(short_name__icontains=cost_center_search)
+                )
             return CostCenterListSerializer(cost_centers,many=True).data
         except Exception:
             raise
