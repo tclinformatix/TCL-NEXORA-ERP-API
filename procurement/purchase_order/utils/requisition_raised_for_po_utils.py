@@ -288,43 +288,71 @@ class RequisitionRaisedForPOUtils:
                         f"The following line item IDs do not belong to this requisition: {missing}"
                     )
                 
-            existing_raises = list(
+            existing_raise = (
                 RequisitionRaisedForPO.objects
                 .select_for_update()
                 .filter(requisition_no=requisition)
                 .exclude(status='CANCELLED')
                 .prefetch_related('requisition_line_items')
+                .first()
             )
 
-            # Collect all line items that have already been raised
-            already_raised_line_item_ids = set()
-            for raise_record in existing_raises:
-                already_raised_line_item_ids.update(
-                    raise_record.requisition_line_items.values_list('id', flat=True)
-                )
-
-            # Check if any of our target line items are already raised
             current_line_item_ids = {li.id for li in line_items}
-            conflicting_ids = current_line_item_ids & already_raised_line_item_ids
-
-            if conflicting_ids:
-                conflicting_line_nos = RequisitionLineItem.objects.filter(
-                    id__in=conflicting_ids
-                ).values_list('line_no', flat=True)
-                raise ValidationError(
-                    f"The following line items have already been raised for PO: {sorted(conflicting_line_nos)}. "
-                    f"The same line item cannot be raised twice."
+            
+            if existing_raise:
+                # RAISE ALREADY EXISTS — check for duplicates and UPDATE
+                already_raised_line_item_ids = set(
+                    existing_raise.requisition_line_items.values_list('id', flat=True)
                 )
+                
+                # Find duplicates
+                conflicting_ids = current_line_item_ids & already_raised_line_item_ids
+                
+                if conflicting_ids:
+                    conflicting_line_nos = RequisitionLineItem.objects.filter(
+                        id__in=conflicting_ids
+                    ).values_list('line_no', flat=True)
+                    raise ValidationError(
+                        f"The following line items are already in the existing raise: {sorted(conflicting_line_nos)}. "
+                        f"Each line item can only be added once."
+                    )
+                
+                # Get new line items to add (those not already in the raise)
+                new_line_items = [li for li in line_items if li.id not in already_raised_line_item_ids]
+                
+                if not new_line_items:
+                    raise ValidationError(
+                        "All selected line items are already in the existing raise for this requisition."
+                    )
+                
+                # ADD new line items to existing raise
+                existing_raise.requisition_line_items.add(*new_line_items)
+                
+                # Update remarks if provided
+                if remarks:
+                    existing_raise.remarks = (
+                        f"{existing_raise.remarks or ''}\n{remarks}".strip()
+                    )
+                    existing_raise.last_updated_by = self._get_employee_snapshot()
+                    existing_raise.save(update_fields=['remarks', 'last_updated_by', 'last_updated_at'])
+                
+                instance = existing_raise
+                action_type = 'UPDATE'
+                log_msg = f'Added {len(new_line_items)} line item(s) to existing raise'
 
-            employee = self._get_employee_snapshot()
+            else:
+                # NO EXISTING RAISE — CREATE NEW ONE
+                employee = self._get_employee_snapshot()
 
-            instance = RequisitionRaisedForPO.objects.create(
-                requisition_no=requisition,
-                status='PENDING',
-                remarks=remarks,
-                created_by=employee,
-            )
-            instance.requisition_line_items.set(line_items)
+                instance = RequisitionRaisedForPO.objects.create(
+                    requisition_no=requisition,
+                    status='PENDING',
+                    remarks=remarks,
+                    created_by=employee,
+                )
+                instance.requisition_line_items.set(line_items)
+                action_type = 'CREATE'
+                log_msg = f'Created new raise for {len(line_items)} line item(s)'
 
             # Tag the parent requisition
             if not requisition.raised_for_purchase_order:
@@ -334,28 +362,28 @@ class RequisitionRaisedForPOUtils:
 
             self.audit_logger.log_action(
                 request=self.request,
-                action='CREATE',
+                action=action_type,
                 instance=instance,
             )
 
             TransactionLogUtils.log(
                 transaction_type=TransactionType.RAISED_FOR_PO,
                 description=(
-                    f'Requisition {requisition.requisition_no} raised for PO '
-                    f'({"all lines" if raise_entire else f"{len(line_items)} line(s)"}).'
+                    f'Requisition {requisition.requisition_no} raised for PO: {log_msg}'
                 ),
                 request=self.request,
                 raised_for_po=instance,
                 metadata={
                     'requisition_id': str(requisition.id),
                     'requisition_no': requisition.requisition_no,
-                    'line_items_count': len(line_items),
+                    'line_items_count': instance.requisition_line_items.count(),
+                    'action': action_type,
                 },
-                performed_by=employee,
+                performed_by=self._get_employee_snapshot(),
             )
 
             logger.info(
-                f"RequisitionRaisedForPO (id={instance.pk}) created for "
+                f"RequisitionRaisedForPO (id={instance.pk}) {action_type.lower()}d for "
                 f"requisition {requisition.requisition_no}"
             )
 
