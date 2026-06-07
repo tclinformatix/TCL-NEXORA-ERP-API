@@ -2,15 +2,12 @@ import logging
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Max
-
 from rest_framework.response import Response
 from rest_framework import status as STATUS
-
 from system_manager.error_flattener import flatten_error
 from snapshot.models import EmployeeModelSnapshot
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
-
 from procurement.purchase_order.models import (
     PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices
 )
@@ -25,7 +22,7 @@ from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError 
+from django.db import DatabaseError
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +32,7 @@ class PurchaseOrderLineItemUtils:
 
     def __init__(self, request):
         self.request = request
-        self.user_companies = UserAccessServiceUtils(self.request).get_user_company()[1]
+        self.user_company,self.user_companies = UserAccessServiceUtils(self.request).get_user_company()
 
     def _get_employee_snapshot(self):
         try:
