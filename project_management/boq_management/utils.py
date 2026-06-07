@@ -34,9 +34,6 @@ def generate_boq_header_code(boq_header_instance):
     month = created_at.strftime('%m')  # 01-12
     year_month = f"{year}{month}"
     
-    # Get version number (default to 1 if not set)
-    version = boq_header_instance.version if boq_header_instance.version else 1
-    
     # Find the next sequential number for this year-month combination
     # We need to find the highest sequence number used in this month
     code_prefix = f"BOQH-{year_month}-"
@@ -65,6 +62,6 @@ def generate_boq_header_code(boq_header_instance):
     
     # Generate the complete code
     # Format: BOQH-{YYMM}-{seq:04d}-V{version:02d}
-    boq_code = f"BOQH-{year_month}-{next_sequence:04d}-V{version:02d}"
+    boq_code = f"BOQH-{year_month}-{next_sequence:04d}"
     
     return boq_code

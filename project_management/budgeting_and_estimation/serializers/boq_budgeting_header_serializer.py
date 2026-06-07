@@ -2,6 +2,7 @@ from rest_framework import serializers
 from ..models import BOQBudgetingHeader, BOQBudgetVersion
 from .boq_budgeting_version_serializer import (BOQBudgetVersionListSerializer,BOQBudgetVersionDetailSerializer)
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from decimal import Decimal
 
 ############################## BOQBudgetingHeader List Serializer ###############################
 class BOQBudgetingHeaderListSerializer(serializers.ModelSerializer):
@@ -39,12 +40,14 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     signatory_history = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
+    boq_header_line_estimated_cost = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingHeader
         fields = [
             'id','title','boq_header_pk','boq_header_code','boq_header_project_code','boq_header_project_name',
-            'status_display','can_submit','can_resubmit','boq_budget_latest_version_pk','boq_budget_versions','signatory_details','signatory_history','created_at','created_by'
+            'status_display','can_submit','can_resubmit','boq_budget_latest_version_pk','boq_budget_versions','signatory_details','signatory_history','created_at','created_by',
+            'boq_header_line_estimated_cost'
         ]
 
     def get_created_by(self,obj):
@@ -97,6 +100,11 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
         if not latest_version:
             return False
         return boq_budgeting_header_utils.can_resubmit_for_approval(latest_version)
+    
+    def get_boq_header_line_estimated_cost(self,obj):
+        if obj.boq_header_line:
+            return obj.boq_header_line.estimated_cost
+        return Decimal('0.00')
 
 ############################## BOQBudgetingHeader Create Serializer ###############################
 class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):

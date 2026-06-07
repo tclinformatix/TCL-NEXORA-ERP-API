@@ -18,6 +18,9 @@ class Currency(models.Model):
     name=models.CharField(max_length=50)
     symbol=models.CharField(max_length=10)
     precision=models.PositiveSmallIntegerField(default=2,help_text="Number of decimal places")
+
+    created_at = models.DateTimeField(auto_now_add=True,null=True,blank=True)
+    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
     
     class Meta:
         verbose_name='Currency'
