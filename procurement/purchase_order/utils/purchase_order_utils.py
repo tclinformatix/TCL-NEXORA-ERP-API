@@ -254,6 +254,7 @@ class PurchaseOrderUtils:
                 informations['suppliers'] = self._get_suppliers(company_id)
                 informations['employees'] = self._get_employees(company_id)
                 informations['currencies'] = self._get_currency(company_id)
+                informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
                 informations['rfq'] = [] # TODO
                 if po_creation_type:
                     if po_creation_type == 'from_requisition':
@@ -261,7 +262,6 @@ class PurchaseOrderUtils:
                         if requisition_pk:
                             informations['requisition_lines'] = self._get_requisition_lines(requisition_pk)
                     elif po_creation_type == 'from_raised_po':
-                        informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
                         if raised_for_po:
                             informations['requisition_lines'] = self._get_requisition_lines_from_raised_for_po(raised_for_po)
                     else:
@@ -367,7 +367,7 @@ class PurchaseOrderUtils:
         if params.get('rfq'):
             qs = qs.filter(source_rfq_id=params['rfq'])
         if params.get('raised_for_po'):
-            qs = qs.filter(requisition_id=params['raised_for_po'])
+            qs = qs.filter(requisition__id=params['raised_for_po'])
         if params.get('date_from'):
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
