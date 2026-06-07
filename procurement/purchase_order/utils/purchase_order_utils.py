@@ -17,6 +17,7 @@ from procurement.purchase_order.models import (
     RequisitionRaisedForPO,
 )
 from requisition_management.models import (Requisition)
+from requisition_management.serializers.line_item_serializers import LineItemListSerializer
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
 from django.contrib.contenttypes.models import ContentType
@@ -240,15 +241,30 @@ class PurchaseOrderUtils:
         try:
             informations = {}
             company_id = self.request.query_params.get('company_id')
+            po_creation_type = self.request.query_params.get('po_creation_type','direct')
+            raised_for_po = self.request.query_params.get('raised_for_po_id')
+            requisition_pk = self.request.query_params.get('requisition_pk')
+
+            informations['po_creation_type'] = {'direct':'Direct','from_raised_po':'From Raised PO','from_requisition':'From Requisition'}
             informations['purchase_order_status'] = dict(PurchaseOrderStatusChoices.choices)
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
 
             if company_id:
-                informations['requisitions'] = self._get_requisitions(company_id)
-                informations['rfq'] = [] # TODO
                 informations['suppliers'] = self._get_suppliers(company_id)
                 informations['employees'] = self._get_employees(company_id)
                 informations['currencies'] = self._get_currency(company_id)
+                informations['rfq'] = [] # TODO
+                if po_creation_type:
+                    if po_creation_type == 'from_requisition':
+                        informations['requisition'] = self._get_requisitions(company_id)
+                        if requisition_pk:
+                            informations['requisition_lines'] = self._get_requisition_lines(requisition_pk)
+                    elif po_creation_type == 'from_raised_po':
+                        informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
+                        if raised_for_po:
+                            informations['requisition_lines'] = self._get_requisition_lines_from_raised_for_po(raised_for_po)
+                    else:
+                        pass
 
             return informations
         except Exception as e:
@@ -276,8 +292,37 @@ class PurchaseOrderUtils:
         
     def _get_requisitions(self,company_id):
         try:
-            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id).order_by('-created_at').values('id','requisition_no'))
+            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+                                                     requisition_status__in=['SUBMITTED','APPROVED']).order_by('-created_at').values('id','requisition_no'))
             return requisitions
+        except Exception:
+            raise
+
+    def _get_requisition_lines(self,requisition_id):
+        try:
+            requisition = Requisition.objects.get(id=requisition_id)
+            return LineItemListSerializer(requisition.line_items.all(),many=True).data
+        except Exception:
+            raise
+        
+    def _get_requisition_raised_for_po(self,company_id):
+        try:
+            data = []
+            raised_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
+                                                                                                   status='PENDING').order_by('-created_at')
+            for item in raised_for_po:
+                data.append({
+                    'id':item.pk,
+                    'requisition_no':item.requisition_no.requisition_no
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_requisition_lines_from_raised_for_po(self,requisition_raised_for_po_pk):
+        try:
+            requisitions = RequisitionRaisedForPO.objects.get(id=requisition_raised_for_po_pk).requisition_line_items.all()
+            return LineItemListSerializer(requisitions,many=True).data
         except Exception:
             raise
 
@@ -333,39 +378,54 @@ class PurchaseOrderUtils:
         return self._get_po(pk)
 
     @transaction.atomic
-    def create_direct_po(self, payload):
+    def create_po(self, payload):
         SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         employee = self._get_employee_snapshot()
+        creation_type = payload.get('po_creation_type','direct')
 
-        raised_for_po_id = payload.get('raised_for_po_id')
-        if not raised_for_po_id:
-            return Response(
-                {'error': 'raised_for_po_id is required.'},
-                status=STATUS.HTTP_400_BAD_REQUEST,
-            )
+        raised_for_po_id = payload.get('raised_for_po_id', None)
+        raised_for_po = None
+        valid_raised_po_line_ids = None
 
-        try:
-            raised_for_po = RequisitionRaisedForPO.objects.select_for_update().get(
-                pk=raised_for_po_id
-            )
-        except RequisitionRaisedForPO.DoesNotExist:
-            return Response(
-                {'error': 'Raised Requisition for PO not found.'},
-                status=STATUS.HTTP_404_NOT_FOUND,
-            )
-
-        if raised_for_po.status not in ('PENDING', 'RFQ'):
-            return Response({
-                'error': (
-                    f'A direct PO can only be created from a PENDING or RFQ '
-                    f'Raised Requisition. Current status: {raised_for_po.get_status_display()}.'
+        if creation_type == 'from_raised_po':
+            if not raised_for_po_id:
+                return Response(
+                    {'error': 'raised_for_po_id is required for from_raised_po creation type.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
                 )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
+            try:
+                raised_for_po = RequisitionRaisedForPO.objects.select_for_update().get(
+                    pk=raised_for_po_id
+                )
+            except RequisitionRaisedForPO.DoesNotExist:
+                return Response(
+                    {'error': 'Raised Requisition for PO not found.'},
+                    status=STATUS.HTTP_404_NOT_FOUND,
+                )
+
+            if raised_for_po.status not in ('PENDING', 'RFQ'):
+                return Response({
+                    'error': (
+                        f'A PO can only be created from a PENDING or RFQ '
+                        f'Raised Requisition. Current status: {raised_for_po.get_status_display()}.'
+                    )
+                }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+            valid_raised_po_line_ids = set(
+                str(pk) for pk in raised_for_po.requisition_line_items.values_list('id', flat=True)
+            )
 
         supplier_id = payload.get('supplier_id')
-        if not supplier_id:
+        if not supplier_id and creation_type == 'direct':
             return Response(
                 {'error': 'supplier_id is required for a direct Purchase Order.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+        
+        line_items_data = payload.get('line_items', [])
+        if not line_items_data:
+            return Response(
+                {'error': 'At least one line item is required.'},
                 status=STATUS.HTTP_400_BAD_REQUEST,
             )
 
@@ -373,9 +433,9 @@ class PurchaseOrderUtils:
         purchase_currency_id = payload.get('purchase_currency_id')
         exchange_currency_id = payload.get('exchange_currency_id')
         value_added_tax_percentage = payload.get('value_added_tax_percentage')
-        value_added_tax_amount = payload.get('value_added_tax_amount')
+        # value_added_tax_amount = payload.get('value_added_tax_amount')
         advance_income_tax_percentage = payload.get('advance_income_tax_percentage')
-        advance_income_tax_amount = payload.get('advance_income_tax_amount')
+        # advance_income_tax_amount = payload.get('advance_income_tax_amount')
         discount_amount = payload.get('discount_amount')
         others_additional_particulars = payload.get('others_additional_particulars')
         others_additional_particulars_amount = payload.get('others_additional_particulars_amount')
@@ -395,6 +455,8 @@ class PurchaseOrderUtils:
         expected_delivery_date = payload.get('expected_delivery_date')
         delivery_address = payload.get('delivery_address', '')
         delivery_contact_person = payload.get('delivery_contact_person')
+        if delivery_contact_person:
+            delivery_contact_person = EmployeeModelSnapshot.objects.get(employee_id=delivery_contact_person)
         delivery_contact_person_contact_no = payload.get('delivery_contact_person_contact_no')
         remarks=payload.get('remarks', '')
         terms_and_conditions_id=payload.get('terms_and_conditions_id')
@@ -414,9 +476,9 @@ class PurchaseOrderUtils:
                 exchange_currency_id=exchange_currency_id,
                 exchange_rate=exchange_rate,
                 value_added_tax_percentage=value_added_tax_percentage,
-                value_added_tax_amount=value_added_tax_amount,
+                # value_added_tax_amount=value_added_tax_amount,
                 advance_income_tax_percentage=advance_income_tax_percentage,
-                advance_income_tax_amount=advance_income_tax_amount,
+                # advance_income_tax_amount=advance_income_tax_amount,
                 discount_amount=discount_amount,
                 others_additional_particulars=others_additional_particulars,
                 others_additional_particulars_amount=others_additional_particulars_amount,
@@ -430,12 +492,59 @@ class PurchaseOrderUtils:
                 created_by=employee,
             )
             po.save()
+            for idx, li_data in enumerate(line_items_data, start=1):
+                item_id = li_data.get('item_id')
+                order_unit_id = li_data.get('order_unit_id')
+                ordered_quantity = li_data.get('ordered_quantity', 0)
+                unit_price = li_data.get('unit_price', 0)
+
+                if not item_id or not order_unit_id:
+                    raise ValidationError(
+                        f'Line {idx}: item_id and order_unit_id are required.'
+                    )
+
+                tagged_req_line_id = li_data.get('tagged_requisition_line_id')
+
+                if creation_type == 'from_requisition' and not tagged_req_line_id:
+                    raise ValidationError(
+                        f'Line {idx}: tagged_requisition_line_id is required for from_requisition creation type.'
+                    )
+
+                if creation_type == 'from_raised_po':
+                    if not tagged_req_line_id:
+                        raise ValidationError(
+                            f'Line {idx}: tagged_requisition_line_id is required for from_raised_po creation type.'
+                        )
+                    if str(tagged_req_line_id) not in valid_raised_po_line_ids:
+                        raise ValidationError(
+                            f'Line {idx}: tagged_requisition_line_id {tagged_req_line_id} does not belong to the selected Raised PO.'
+                        )
+
+                PurchaseOrderLineItems.objects.create(
+                    purchase_order=po,
+                    line_no=idx,
+                    item_id=item_id,
+                    description=li_data.get('description', ''),
+                    ordered_quantity=Decimal(str(ordered_quantity)),
+                    order_unit_id=order_unit_id,
+                    unit_price=Decimal(str(unit_price)),
+                    value_added_tax_percentage=Decimal(
+                        str(li_data.get('value_added_tax_percentage', 0))
+                    ),
+                    advance_income_tax_percentage=Decimal(
+                        str(li_data.get('advance_income_tax_percentage', 0))
+                    ),
+                    discount_amount=Decimal(str(li_data.get('discount_amount', 0))),
+                    tagged_requisition_line_id=tagged_req_line_id,
+                    created_by=employee,
+                )
             recalculate_po_totals(po)
 
             # Transition raised_for_po.status â†’ PO_CREATED
-            raised_for_po.status = 'PO_CREATED'
-            raised_for_po.last_updated_by = employee
-            raised_for_po.save(update_fields=['status', 'last_updated_at', 'last_updated_by'])
+            if creation_type == 'from_raised_po':
+                raised_for_po.status = 'PO_CREATED'
+                raised_for_po.last_updated_by = employee
+                raised_for_po.save(update_fields=['status', 'last_updated_at', 'last_updated_by'])
 
             AuditLogMixin().log_action(
                 request=self.request,
@@ -443,16 +552,18 @@ class PurchaseOrderUtils:
                 instance=po,
                 changes={'po_no': po.po_no, 'supplier': str(supplier_id)},
             )
+            _tx_descriptions = {
+                'direct': f'Purchase Order {po.po_no} created directly.',
+                'from_raised_po': f'Purchase Order {po.po_no} created from Raised PO {raised_for_po}.',
+                'from_requisition': f'Purchase Order {po.po_no} created from requisition line items.',
+            }
             TransactionLogUtils.log(
                 transaction_type=TransactionType.PO_CREATED_DIRECT,
-                description=(
-                    f'Direct Purchase Order {po.po_no} created from '
-                    f'{raised_for_po}.'
-                ),
+                description=_tx_descriptions.get(creation_type, f'Purchase Order {po.po_no} created.'),
                 request=self.request,
                 raised_for_po=raised_for_po,
                 purchase_order=po,
-                metadata={'po_no': po.po_no},
+                metadata={'po_no': po.po_no, 'creation_type': creation_type},
                 performed_by=employee,
             )
 

@@ -116,12 +116,12 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
             logger.error('PO detail pk=%s failed: %s', pk, e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # ── Create Direct PO ──────────────────────────────────────────────────────
+    # ── Create PO ──────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['POST'], url_path='create-direct',
+    @action(detail=False, methods=['POST'], url_path='create',
             permission_classes=[IsAuthenticated])
-    def create_direct(self, request):
-        return self.utils.create_direct_po(request.data)
+    def create_po(self, request):
+        return self.utils.create_po(request.data)
 
     # ── Update ────────────────────────────────────────────────────────────────
 
