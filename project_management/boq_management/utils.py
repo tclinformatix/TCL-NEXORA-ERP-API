@@ -61,7 +61,11 @@ def generate_boq_header_code(boq_header_instance):
     next_sequence = max(sequence_numbers) + 1 if sequence_numbers else 1
     
     # Generate the complete code
-    # Format: BOQH-{YYMM}-{seq:04d}-V{version:02d}
-    boq_code = f"BOQH-{year_month}-{next_sequence:04d}"
-    
+    # Format: BOQH-{YYMM}-{seq:04d}-1
+    boq_code = f"BOQH-{year_month}-{next_sequence:04d}-"
+    increment = 1
+    while BOQHeader.objects.filter(code=f"{boq_code}-{increment}").exists():
+        increment += 1
+    boq_code = f"{boq_code}-{increment}"
+
     return boq_code
