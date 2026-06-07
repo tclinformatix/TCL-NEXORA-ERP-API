@@ -1,5 +1,5 @@
 from rest_framework import serializers
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderStatusChoices
 from .purchase_order_line_item_serializers import POLineItemSerializer
 
@@ -80,6 +80,8 @@ class PODetailSerializer(POListSerializer):
     )
     can_submit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta(POListSerializer.Meta):
         fields = POListSerializer.Meta.fields + [
@@ -107,6 +109,7 @@ class PODetailSerializer(POListSerializer):
             'last_updated_by', 'last_updated_by_name',
             # actions
             'can_submit', 'can_cancel',
+            'signatory_details','signatory_history',
         ]
 
     def get_can_submit(self, obj):
@@ -117,3 +120,11 @@ class PODetailSerializer(POListSerializer):
             PurchaseOrderStatusChoices.DRAFT,
             PurchaseOrderStatusChoices.PENDING_APPROVAL,
         )
+    
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)

@@ -334,11 +334,6 @@ class PurchaseOrderUtils:
 
     @transaction.atomic
     def create_direct_po(self, payload):
-        """
-        Flow 1: Create a direct PO from a RequisitionRaisedForPO.
-        Supplier is required. At least one line item must be provided.
-        Sets raised_for_po.status = PO_CREATED.
-        """
         SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         employee = self._get_employee_snapshot()
 
@@ -374,16 +369,22 @@ class PurchaseOrderUtils:
                 status=STATUS.HTTP_400_BAD_REQUEST,
             )
 
-        line_items_data = payload.get('line_items', [])
-        if not line_items_data:
-            return Response(
-                {'error': 'At least one line item is required.'},
-                status=STATUS.HTTP_400_BAD_REQUEST,
-            )
-
         # Resolve required FK fields
         purchase_currency_id = payload.get('purchase_currency_id')
         exchange_currency_id = payload.get('exchange_currency_id')
+        value_added_tax_percentage = payload.get('value_added_tax_percentage')
+        value_added_tax_amount = payload.get('value_added_tax_amount')
+        advance_income_tax_percentage = payload.get('advance_income_tax_percentage')
+        advance_income_tax_amount = payload.get('advance_income_tax_amount')
+        discount_amount = payload.get('discount_amount')
+        others_additional_particulars = payload.get('others_additional_particulars')
+        others_additional_particulars_amount = payload.get('others_additional_particulars_amount')
+
+        if others_additional_particulars and not others_additional_particulars_amount:
+            return Response(
+                {'error': 'others_additional_particulars_amount is required.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
 
         if not purchase_currency_id or not exchange_currency_id:
             return Response(
@@ -393,6 +394,11 @@ class PurchaseOrderUtils:
 
         expected_delivery_date = payload.get('expected_delivery_date')
         delivery_address = payload.get('delivery_address', '')
+        delivery_contact_person = payload.get('delivery_contact_person')
+        delivery_contact_person_contact_no = payload.get('delivery_contact_person_contact_no')
+        remarks=payload.get('remarks', '')
+        terms_and_conditions_id=payload.get('terms_and_conditions_id')
+        exchange_rate=Decimal(str(payload.get('exchange_rate', '1')))
         if not expected_delivery_date:
             return Response(
                 {'error': 'expected_delivery_date is required.'},
@@ -406,47 +412,24 @@ class PurchaseOrderUtils:
                 supplier_id=supplier_id,
                 purchase_currency_id=purchase_currency_id,
                 exchange_currency_id=exchange_currency_id,
-                exchange_rate=Decimal(str(payload.get('exchange_rate', '1'))),
+                exchange_rate=exchange_rate,
+                value_added_tax_percentage=value_added_tax_percentage,
+                value_added_tax_amount=value_added_tax_amount,
+                advance_income_tax_percentage=advance_income_tax_percentage,
+                advance_income_tax_amount=advance_income_tax_amount,
+                discount_amount=discount_amount,
+                others_additional_particulars=others_additional_particulars,
+                others_additional_particulars_amount=others_additional_particulars_amount,
                 expected_delivery_date=expected_delivery_date,
                 delivery_address=delivery_address,
-                terms_and_conditions_id=payload.get('terms_and_conditions_id'),
-                remarks=payload.get('remarks', ''),
+                delivery_contact_person=delivery_contact_person,
+                delivery_contact_person_contact_no=delivery_contact_person_contact_no,
+                terms_and_conditions_id=terms_and_conditions_id,
+                remarks=remarks,
                 purchaser=employee,
                 created_by=employee,
             )
             po.save()
-
-            # Create line items
-            for idx, li_data in enumerate(line_items_data, start=1):
-                item_id = li_data.get('item_id')
-                order_unit_id = li_data.get('order_unit_id')
-                ordered_quantity = li_data.get('ordered_quantity', 0)
-                unit_price = li_data.get('unit_price', 0)
-
-                if not item_id or not order_unit_id:
-                    raise ValidationError(
-                        f'Line {idx}: item_id and order_unit_id are required.'
-                    )
-
-                PurchaseOrderLineItems.objects.create(
-                    purchase_order=po,
-                    line_no=idx,
-                    item_id=item_id,
-                    description=li_data.get('description', ''),
-                    ordered_quantity=Decimal(str(ordered_quantity)),
-                    order_unit_id=order_unit_id,
-                    unit_price=Decimal(str(unit_price)),
-                    value_added_tax_percentage=Decimal(
-                        str(li_data.get('value_added_tax_percentage', 0))
-                    ),
-                    advance_income_tax_percentage=Decimal(
-                        str(li_data.get('advance_income_tax_percentage', 0))
-                    ),
-                    discount_amount=Decimal(str(li_data.get('discount_amount', 0))),
-                    tagged_requisition_line_id=li_data.get('tagged_requisition_line_id'),
-                    created_by=employee,
-                )
-
             recalculate_po_totals(po)
 
             # Transition raised_for_po.status â†’ PO_CREATED
@@ -481,7 +464,7 @@ class PurchaseOrderUtils:
             )
             return Response({
                 'message': f'Purchase Order {po.po_no} created successfully.',
-                'data': PODetailSerializer(po).data,
+                'data': PODetailSerializer(po,context={'request':self.request}).data,
             }, status=STATUS.HTTP_201_CREATED)
 
         except ValidationError as e:
@@ -521,14 +504,13 @@ class PurchaseOrderUtils:
             )
             return Response({
                 'message': f'Purchase Order {instance.po_no} updated.',
-                'data': PODetailSerializer(instance).data,
+                'data': PODetailSerializer(instance,context={'request':self.request}).data,
             }, status=STATUS.HTTP_200_OK)
 
         except Exception as e:
             logger.error('update_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Submit â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @transaction.atomic
     def submit_po(self, instance):
@@ -841,8 +823,12 @@ class PurchaseOrderUtils:
                 changes_made=[]
                 if log_entry.changes:
                     for field_name,change_data in log_entry.changes.items():
-                        old_value=change_data.get('old','N/A')
-                        new_value=change_data.get('new','N/A')
+                        if not isinstance(change_data, dict):
+                            old_value = 'N/A'
+                            new_value = str(change_data)
+                        else:
+                            old_value=change_data.get('old','N/A')
+                            new_value=change_data.get('new','N/A')
                         
                         change_item = {
                             "field": field_name,
@@ -882,7 +868,7 @@ class PurchaseOrderUtils:
             response_data = {
                 "po_pk":po.id,
                 "po_no":po.po_no,
-                "requisition_no":po.requisition.requisition_no,
+                "requisition_no":po.requisition.requisition_no.requisition_no if po.requisition and po.requisition.requisition_no else None,
                 "supplier":po.supplier.supplier_name,
                 "terms_and_conditions":po.terms_and_conditions,
                 "purchaser":f"{po.purchaser.employee_full_name} ({po.purchaser.employee_id})",
@@ -901,7 +887,7 @@ class PurchaseOrderUtils:
                 "status":po.get_status_display(),
                 "expected_delivery_date":po.expected_delivery_date,
                 "delivery_address":po.delivery_address,
-                "delivery_contact_person":f"{po.delivery_contact_person.employee_full_name} ({po.delivery_contact_person.employee_id})",
+                "delivery_contact_person":f"{po.delivery_contact_person.employee_full_name} ({po.delivery_contact_person.employee_id})" if po.delivery_contact_person else None,
                 "delivery_contact_person_contact_no":po.delivery_contact_person_contact_no,
                 "remarks":po.remarks,
                 "total_changes": history_queryset.count(),

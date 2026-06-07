@@ -162,7 +162,7 @@ class PurchaseOrder(models.Model):
     )
 
     # Financials
-    subtotal = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    subtotal = models.DecimalField(max_digits=18, decimal_places=3, default=0) # line item total
 
     value_added_tax_percentage = models.DecimalField(
         max_digits=6, decimal_places=3, default=0,
@@ -183,7 +183,7 @@ class PurchaseOrder(models.Model):
         max_digits=18, decimal_places=3, default=0
     )
 
-    grand_total = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    grand_total = models.DecimalField(max_digits=18, decimal_places=3, default=0) # all including line item
 
     # Status
     status = models.CharField(
