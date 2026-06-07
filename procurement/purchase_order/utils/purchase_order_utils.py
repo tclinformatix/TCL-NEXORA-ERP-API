@@ -36,6 +36,7 @@ from django.db import DatabaseError
 from supplier_management.models import Supplier
 from accounting.models import Currency
 from accounting.serializers import CurrencyListSerializer
+from django.db.models import Q
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -371,6 +372,12 @@ class PurchaseOrderUtils:
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
             qs = qs.filter(created_at__date__lte=params['date_to'])
+        if params.get('search'):
+            search = params.get('search')
+            qs = qs.filter(
+                Q(po_no__icontains=search)|
+                Q(requisition__requisition_no__requisition_no__icontains=search)
+            )
 
         return qs.order_by('-created_at')
 
