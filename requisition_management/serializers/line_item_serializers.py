@@ -12,8 +12,10 @@ class LineItemListSerializer(serializers.ModelSerializer):
     requisition_no = serializers.CharField(source='requisition.requisition_no', read_only=True)
     item_name = serializers.CharField(source='requisition_item.name', read_only=True)
     item_sku = serializers.CharField(source='requisition_item.sku', read_only=True)
+    item_id = serializers.CharField(source='requisition_item.pk',read_only=True)
     item_category = serializers.CharField(source='requisition_item.sub_category.category.name', read_only=True)
     item_sub_category = serializers.CharField(source='requisition_item.sub_category.name', read_only=True)
+    uom_id = serializers.CharField(source='unit.pk',read_only=True)
     unit_name = serializers.CharField(source='unit.name', read_only=True)
     unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
     project_work_name = serializers.CharField(source='project_work.project_work_name', read_only=True, allow_null=True)
@@ -28,6 +30,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'id', 'line_no',
             'requisition', 'requisition_no',
             'requisition_item', 'item_name', 'item_sku',
+            'item_id','uom_id',
             'item_category', 'item_sub_category',
             'requisition_item_type', 'item_type_display',
             'project_work', 'project_work_name',
