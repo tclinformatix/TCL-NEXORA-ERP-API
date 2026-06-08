@@ -636,7 +636,7 @@ class PurchaseOrderUtils:
         employee = self._get_employee_snapshot()
         try:
             updatable = [
-                'supplier_id', 'terms_and_conditions_id', 'expected_delivery_date',
+                'supplier_id', 'terms_and_conditions_id', 'terms_and_conditions_text','expected_delivery_date',
                 'delivery_address', 'remarks', 'exchange_rate',
                 'purchase_currency_id', 'exchange_currency_id',
                 'others_additional_particulars', 'others_additional_particulars_amount',
