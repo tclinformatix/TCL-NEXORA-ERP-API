@@ -60,7 +60,11 @@ class POListSerializer(serializers.ModelSerializer):
     def get_requisition_no(self,obj):
         if obj.requisition:
             return obj.requisition.requisition_no.requisition_no
-        return None
+        elif obj.line_items:
+            first_item = obj.line_items.all().first()
+            return first_item.tagged_requisition_line.requisition.requisition_no if first_item.tagged_requisition_line else None
+        else:
+            return None
 
 
 class PODetailSerializer(POListSerializer):
