@@ -30,7 +30,7 @@ from system_manager.signatory_layer.models import ERPSignatoryApproval
 class ProjectTypeAdmin(admin.ModelAdmin):
     """Admin for Project Types"""
     
-    list_display = ['id_short', 'type_name', 'company_name', 'projects_count']
+    list_display = ['id_short', 'type_name', 'company_name', 'projects_count','created_at']
     list_filter = [('company', admin.RelatedOnlyFieldListFilter)]
     search_fields = ['type_name', 'company__company_name']
     ordering = ['type_name']
