@@ -243,7 +243,7 @@ class PurchaseOrderUtils:
         try:
             informations = {}
             company_id = self.request.query_params.get('company_id')
-            po_creation_type = self.request.query_params.get('po_creation_type','direct')
+            po_creation_type = self.request.query_params.get('po_creation_type',None)
             raised_for_po = self.request.query_params.get('raised_for_po_id')
             requisition_pk = self.request.query_params.get('requisition_pk')
 
@@ -293,15 +293,12 @@ class PurchaseOrderUtils:
         except PurchaseOrder.DoesNotExist:
             return None, 'Purchase Order not found.'
         
-    def _get_requisitions(self,company_id,search):
+    def _get_requisitions(self,company_id):
         try:
-            if search:
-                requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
                                                         requisition_status__in=['SUBMITTED','APPROVED'])
-                                                        .filter(Q(requisition_no__icontains=search))
                                                         .order_by('-created_at').values('id','requisition_no'))
-                return requisitions
-            return []
+            return requisitions
         except Exception:
             raise
 
