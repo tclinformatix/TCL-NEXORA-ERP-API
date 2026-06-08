@@ -384,7 +384,7 @@ class PurchaseOrderUtils:
         company_id = params.get('company_id')
         qs = PurchaseOrder.objects.select_related(
             'supplier', 'requisition', 'source_rfq', 'purchase_currency'
-        ).filter(requisition__requisition_no__project__project_type__company__id=company_id)
+        ).filter(purchase_currency__company__id=company_id)
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])
@@ -493,6 +493,11 @@ class PurchaseOrderUtils:
         delivery_contact_person_contact_no = payload.get('delivery_contact_person_contact_no')
         remarks=payload.get('remarks', '')
         terms_and_conditions_id=payload.get('terms_and_conditions_id')
+        terms_and_conditions_text = payload.get('terms_and_conditions_text')
+        terms_and_condition = TermsandConditions.objects.get(id=terms_and_conditions_id)
+        if not terms_and_conditions_text:
+            terms_and_conditions_text = terms_and_condition.terms_and_conditions
+
         exchange_rate=Decimal(str(payload.get('exchange_rate', '1')))
         if not expected_delivery_date:
             return Response(
@@ -509,9 +514,7 @@ class PurchaseOrderUtils:
                 exchange_currency_id=exchange_currency_id,
                 exchange_rate=exchange_rate,
                 value_added_tax_percentage=value_added_tax_percentage,
-                # value_added_tax_amount=value_added_tax_amount,
                 advance_income_tax_percentage=advance_income_tax_percentage,
-                # advance_income_tax_amount=advance_income_tax_amount,
                 discount_amount=discount_amount,
                 others_additional_particulars=others_additional_particulars,
                 others_additional_particulars_amount=others_additional_particulars_amount,
@@ -519,7 +522,8 @@ class PurchaseOrderUtils:
                 delivery_address=delivery_address,
                 delivery_contact_person=delivery_contact_person,
                 delivery_contact_person_contact_no=delivery_contact_person_contact_no,
-                terms_and_conditions_id=terms_and_conditions_id,
+                terms_and_conditions=terms_and_condition,
+                terms_and_conditions_text=terms_and_conditions_text,
                 remarks=remarks,
                 purchaser=employee,
                 created_by=employee,
