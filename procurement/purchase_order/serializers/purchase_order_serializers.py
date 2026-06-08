@@ -117,6 +117,7 @@ class PODetailSerializer(POListSerializer):
             'delivery_contact_person_contact_no',
             # terms
             'terms_and_conditions_id',
+            'terms_and_conditions_text',
             'remarks',
             # purchaser
             'purchaser', 'purchaser_name',
