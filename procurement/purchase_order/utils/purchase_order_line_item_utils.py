@@ -282,7 +282,7 @@ class PurchaseOrderLineItemUtils:
         
     def get_po_line_item_history(self,pk):
         try:
-            po_line_item = SystemManager.validate_user_access(PurchaseOrderLineItems,pk,self.user_companies,{"purchase_order__requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            po_line_item = SystemManager.validate_user_access(PurchaseOrderLineItems,pk,self.user_companies,{"purchase_order__purchase_currency__company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(po_line_item).order_by('-timestamp')
 
             if not history_queryset.exists():

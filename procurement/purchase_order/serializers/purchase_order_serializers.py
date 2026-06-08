@@ -2,6 +2,7 @@ from rest_framework import serializers
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderStatusChoices
 from .purchase_order_line_item_serializers import POLineItemSerializer
+from requisition_management.serializers.line_item_serializers import LineItemListSerializer
 
 
 class POListSerializer(serializers.ModelSerializer):
@@ -96,6 +97,8 @@ class PODetailSerializer(POListSerializer):
     can_submit = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
+    excluded_lines = serializers.SerializerMethodField()
+    
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
 
@@ -129,6 +132,7 @@ class PODetailSerializer(POListSerializer):
             'po_creation_mode',
             'can_submit', 'can_cancel','can_resubmit',
             'signatory_details','signatory_history',
+            'excluded_lines',
         ]
 
     def get_can_submit(self, obj):
@@ -145,6 +149,32 @@ class PODetailSerializer(POListSerializer):
             PurchaseOrderStatusChoices.REJECTED
         )
     
+    def get_excluded_lines(self, obj):
+        if obj.po_creation_mode not in ('from_requisition', 'from_raised_po'):
+            return []
+
+        included_ids = set(
+            obj.line_items
+            .filter(tagged_requisition_line__isnull=False)
+            .values_list('tagged_requisition_line_id', flat=True)
+        )
+
+        if obj.po_creation_mode == 'from_raised_po':
+            if not obj.requisition_id:
+                return []
+            excluded_qs = obj.requisition.requisition_line_items.exclude(id__in=included_ids)
+
+        else:  # from_requisition
+            if not included_ids:
+                return []
+            from requisition_management.models import RequisitionLineItem
+            first = RequisitionLineItem.objects.filter(id__in=included_ids).select_related('requisition').first()
+            if not first:
+                return []
+            excluded_qs = first.requisition.line_items.exclude(id__in=included_ids)
+
+        return LineItemListSerializer(excluded_qs, many=True).data
+
     def get_signatory_details(self,obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
