@@ -627,7 +627,8 @@ class PurchaseOrderUtils:
     @transaction.atomic
     def update_po(self, instance, payload):
         """Update DRAFT PO header fields."""
-        SystemManager._check_user_company_permission(self.user_companies,instance.requisition.requisition_no.project.project_type.company.pk)
+        
+        SystemManager._check_user_company_permission(self.user_companies,instance.exchange_currency.company.id)
         if instance.status not in [PurchaseOrderStatusChoices.DRAFT,PurchaseOrderStatusChoices.REJECTED]:
             return Response({
                 'error': f'Only DRAFT/REJECTED purchase orders can be updated. Current status: {instance.get_status_display()}.'
