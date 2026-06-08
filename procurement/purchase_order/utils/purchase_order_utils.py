@@ -449,9 +449,9 @@ class PurchaseOrderUtils:
             )
 
         supplier_id = payload.get('supplier_id')
-        if not supplier_id and creation_type == 'direct':
+        if not supplier_id:
             return Response(
-                {'error': 'supplier_id is required for a direct Purchase Order.'},
+                {'error': 'supplier_id is required.'},
                 status=STATUS.HTTP_400_BAD_REQUEST,
             )
         
