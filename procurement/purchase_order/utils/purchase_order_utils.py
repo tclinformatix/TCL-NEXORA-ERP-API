@@ -36,6 +36,8 @@ from django.db import DatabaseError
 from supplier_management.models import Supplier
 from accounting.models import Currency
 from accounting.serializers import CurrencyListSerializer
+from django.db.models import Q
+from inventory_management.models import Item,UnitOfMeasure
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -241,7 +243,7 @@ class PurchaseOrderUtils:
         try:
             informations = {}
             company_id = self.request.query_params.get('company_id')
-            po_creation_type = self.request.query_params.get('po_creation_type','direct')
+            po_creation_type = self.request.query_params.get('po_creation_type',None)
             raised_for_po = self.request.query_params.get('raised_for_po_id')
             requisition_pk = self.request.query_params.get('requisition_pk')
 
@@ -253,6 +255,7 @@ class PurchaseOrderUtils:
                 informations['suppliers'] = self._get_suppliers(company_id)
                 informations['employees'] = self._get_employees(company_id)
                 informations['currencies'] = self._get_currency(company_id)
+                informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
                 informations['rfq'] = [] # TODO
                 if po_creation_type:
                     if po_creation_type == 'from_requisition':
@@ -260,11 +263,11 @@ class PurchaseOrderUtils:
                         if requisition_pk:
                             informations['requisition_lines'] = self._get_requisition_lines(requisition_pk)
                     elif po_creation_type == 'from_raised_po':
-                        informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
                         if raised_for_po:
                             informations['requisition_lines'] = self._get_requisition_lines_from_raised_for_po(raised_for_po)
                     else:
-                        pass
+                        informations['items'] = self._get_items(company_id)
+                        informations['uom'] = self._get_uom(company_id)
 
             return informations
         except Exception as e:
@@ -293,7 +296,8 @@ class PurchaseOrderUtils:
     def _get_requisitions(self,company_id):
         try:
             requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
-                                                     requisition_status__in=['SUBMITTED','APPROVED']).order_by('-created_at').values('id','requisition_no'))
+                                                        requisition_status__in=['SUBMITTED','APPROVED'])
+                                                        .order_by('-created_at').values('id','requisition_no'))
             return requisitions
         except Exception:
             raise
@@ -348,6 +352,20 @@ class PurchaseOrderUtils:
         except Exception:
             raise
 
+    def _get_items(self,company_id):
+        try:
+            items = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
+            return items
+        except Exception:
+            raise
+
+    def _get_uom(self,company_id):
+        try:
+            uoms = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
+            return uoms
+        except Exception:
+            raise
+
 
     def fetch_pos(self, params):
         """Return filtered queryset of PurchaseOrders."""
@@ -366,11 +384,17 @@ class PurchaseOrderUtils:
         if params.get('rfq'):
             qs = qs.filter(source_rfq_id=params['rfq'])
         if params.get('raised_for_po'):
-            qs = qs.filter(requisition_id=params['raised_for_po'])
+            qs = qs.filter(requisition__id=params['raised_for_po'])
         if params.get('date_from'):
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
             qs = qs.filter(created_at__date__lte=params['date_to'])
+        if params.get('search'):
+            search = params.get('search')
+            qs = qs.filter(
+                Q(po_no__icontains=search)|
+                Q(requisition__requisition_no__requisition_no__icontains=search)
+            )
 
         return qs.order_by('-created_at')
 
