@@ -84,7 +84,8 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
                 'raised_for_po': request.query_params.get('raised_for_po'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
-                'search':request.query_params.get('search')
+                'search':request.query_params.get('search'),
+                'po_creation_type':request.query_params.get('po_creation_type')
             }.items() if v is not None}
 
             queryset = self.utils.fetch_pos(params)
