@@ -15,7 +15,7 @@ class POListSerializer(serializers.ModelSerializer):
         source='supplier.supplier_code', read_only=True, allow_null=True
     )
     purchase_currency_code = serializers.CharField(
-        source='purchase_currency.currency_code', read_only=True, allow_null=True
+        source='purchase_currency.code', read_only=True, allow_null=True
     )
     requisition_no = serializers.SerializerMethodField()
     requisition_id = serializers.UUIDField(
@@ -82,10 +82,10 @@ class PODetailSerializer(POListSerializer):
         source='purchaser.employee_full_name', read_only=True, allow_null=True
     )
     purchase_currency_code = serializers.CharField(
-        source='purchase_currency.currency_code', read_only=True, allow_null=True
+        source='purchase_currency.code', read_only=True, allow_null=True
     )
     exchange_currency_code = serializers.CharField(
-        source='exchange_currency.currency_code', read_only=True, allow_null=True
+        source='exchange_currency.code', read_only=True, allow_null=True
     )
     terms_and_conditions_id = serializers.IntegerField(
         read_only=True, allow_null=True
