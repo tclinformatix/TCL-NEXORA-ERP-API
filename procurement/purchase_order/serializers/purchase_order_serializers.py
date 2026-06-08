@@ -17,6 +17,7 @@ class POListSerializer(serializers.ModelSerializer):
     purchase_currency_code = serializers.CharField(
         source='purchase_currency.currency_code', read_only=True, allow_null=True
     )
+    requisition_no = serializers.SerializerMethodField()
     requisition_id = serializers.UUIDField(
         read_only=True, allow_null=True
     )
@@ -36,6 +37,7 @@ class POListSerializer(serializers.ModelSerializer):
             'status', 'status_display',
             # source
             'requisition', 'requisition_id',
+            'requisition_no',
             'source_rfq', 'source_rfq_no',
             # supplier
             'supplier', 'supplier_name', 'supplier_code',
@@ -54,6 +56,11 @@ class POListSerializer(serializers.ModelSerializer):
 
     def get_line_items_count(self, obj):
         return obj.line_items.count()
+    
+    def get_requisition_no(self,obj):
+        if obj.requisition:
+            return obj.requisition.requisition_no.requisition_no
+        return None
 
 
 class PODetailSerializer(POListSerializer):
