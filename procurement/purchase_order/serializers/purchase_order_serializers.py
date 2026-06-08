@@ -79,6 +79,7 @@ class PODetailSerializer(POListSerializer):
         source='delivery_contact_person.employee_full_name', read_only=True, allow_null=True
     )
     can_submit = serializers.SerializerMethodField()
+    can_resubmit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
@@ -108,7 +109,7 @@ class PODetailSerializer(POListSerializer):
             # update
             'last_updated_by', 'last_updated_by_name',
             # actions
-            'can_submit', 'can_cancel',
+            'can_submit', 'can_cancel','can_resubmit',
             'signatory_details','signatory_history',
         ]
 
@@ -119,6 +120,11 @@ class PODetailSerializer(POListSerializer):
         return obj.status in (
             PurchaseOrderStatusChoices.DRAFT,
             PurchaseOrderStatusChoices.PENDING_APPROVAL,
+        )
+    
+    def get_can_resubmit(self, obj):
+        return obj.status in (
+            PurchaseOrderStatusChoices.REJECTED
         )
     
     def get_signatory_details(self,obj):
