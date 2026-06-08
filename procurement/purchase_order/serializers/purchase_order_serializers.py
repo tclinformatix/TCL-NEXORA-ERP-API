@@ -59,14 +59,17 @@ class POListSerializer(serializers.ModelSerializer):
     def get_line_items_count(self, obj):
         return obj.line_items.count()
     
-    def get_requisition_no(self,obj):
-        if obj.requisition:
-            return obj.requisition.requisition_no.requisition_no
-        elif obj.line_items:
-            first_item = obj.line_items.all().first()
-            return first_item.tagged_requisition_line.requisition.requisition_no if first_item.tagged_requisition_line else None
-        else:
+    def get_requisition_no(self, obj):
+        if obj.po_creation_mode == 'from_raised_po':
+            if obj.requisition_id:
+                return obj.requisition.requisition_no.requisition_no
             return None
+        if obj.po_creation_mode == 'from_requisition':
+            first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
+            if first:
+                return first.tagged_requisition_line.requisition.requisition_no
+            return None
+        return None  # direct
 
 
 class PODetailSerializer(POListSerializer):
@@ -98,6 +101,7 @@ class PODetailSerializer(POListSerializer):
     can_resubmit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
     excluded_lines = serializers.SerializerMethodField()
+    requisition_detail = serializers.SerializerMethodField()
     
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
@@ -133,6 +137,7 @@ class PODetailSerializer(POListSerializer):
             'can_submit', 'can_cancel','can_resubmit',
             'signatory_details','signatory_history',
             'excluded_lines',
+            'requisition_detail',
         ]
 
     def get_can_submit(self, obj):
@@ -149,6 +154,30 @@ class PODetailSerializer(POListSerializer):
             PurchaseOrderStatusChoices.REJECTED
         )
     
+    def get_requisition_detail(self, obj):
+        if obj.po_creation_mode == 'from_raised_po':
+            if not obj.requisition_id:
+                return None
+            req = obj.requisition.requisition_no
+            return {
+                'requisition_id': str(req.id),
+                'requisition_no': req.requisition_no,
+                'raised_for_po_id': str(obj.requisition.id),
+                'raised_for_po_status_display': obj.requisition.get_status_display(),
+            }
+        if obj.po_creation_mode == 'from_requisition':
+            first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
+            if not first:
+                return None
+            req = first.tagged_requisition_line.requisition
+            return {
+                'requisition_id': str(req.id),
+                'requisition_no': req.requisition_no,
+                'raised_for_po_id': None,
+                'raised_for_po_status_display': None,
+            }
+        return None  # direct
+
     def get_excluded_lines(self, obj):
         if obj.po_creation_mode not in ('from_requisition', 'from_raised_po'):
             return []
