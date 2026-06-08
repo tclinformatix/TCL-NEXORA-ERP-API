@@ -136,6 +136,7 @@ class PurchaseOrder(models.Model):
         on_delete=models.PROTECT,
         related_name='purchase_orders'
     )
+    terms_and_conditions_text = models.TextField(null=True,blank=True)
 
     # Purchaser
     purchaser = models.ForeignKey(

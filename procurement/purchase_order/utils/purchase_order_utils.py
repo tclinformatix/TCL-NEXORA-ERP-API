@@ -493,6 +493,11 @@ class PurchaseOrderUtils:
         delivery_contact_person_contact_no = payload.get('delivery_contact_person_contact_no')
         remarks=payload.get('remarks', '')
         terms_and_conditions_id=payload.get('terms_and_conditions_id')
+        terms_and_conditions_text = payload.get('terms_and_conditions_text')
+        terms_and_condition = TermsandConditions.objects.get(id=terms_and_conditions_id)
+        if not terms_and_conditions_text:
+            terms_and_conditions_text = terms_and_condition.terms_and_conditions
+            
         exchange_rate=Decimal(str(payload.get('exchange_rate', '1')))
         if not expected_delivery_date:
             return Response(
@@ -519,7 +524,8 @@ class PurchaseOrderUtils:
                 delivery_address=delivery_address,
                 delivery_contact_person=delivery_contact_person,
                 delivery_contact_person_contact_no=delivery_contact_person_contact_no,
-                terms_and_conditions_id=terms_and_conditions_id,
+                terms_and_conditions=terms_and_condition,
+                terms_and_conditions_text=terms_and_conditions_text,
                 remarks=remarks,
                 purchaser=employee,
                 created_by=employee,
