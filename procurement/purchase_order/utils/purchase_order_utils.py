@@ -38,6 +38,7 @@ from accounting.models import Currency
 from accounting.serializers import CurrencyListSerializer
 from django.db.models import Q
 from inventory_management.models import Item,UnitOfMeasure
+from procurement.terms_and_conditions.models import TermsandConditions
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -252,6 +253,7 @@ class PurchaseOrderUtils:
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
 
             if company_id:
+                informations['terms_and_conditions'] = self._get_terms_and_condition(company_id)
                 informations['suppliers'] = self._get_suppliers(company_id)
                 informations['employees'] = self._get_employees(company_id)
                 informations['currencies'] = self._get_currency(company_id)
@@ -272,6 +274,13 @@ class PurchaseOrderUtils:
             return informations
         except Exception as e:
             logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
+            raise
+
+    def _get_terms_and_condition(self,company_id):
+        try:
+            terms_and_condition = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title'))
+            return terms_and_condition
+        except Exception:
             raise
 
     def _get_employee_snapshot(self):

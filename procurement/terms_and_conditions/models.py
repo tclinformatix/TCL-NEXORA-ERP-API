@@ -1,8 +1,10 @@
 from django.db import models
 from supplier_management.models import Supplier
-from snapshot.models import EmployeeModelSnapshot
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
 
 class TermsandConditions(models.Model):
+    company = models.ForeignKey(CompanyModelSnapShot,on_delete=models.PROTECT)
+    title = models.CharField(max_length=200,null=False,blank=False)
     terms_and_conditions = models.TextField(null=False, blank=False)
     for_supplier = models.ManyToManyField(
         Supplier, blank=True,
