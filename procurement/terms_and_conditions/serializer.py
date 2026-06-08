@@ -6,3 +6,6 @@ class TermsandConditionsListSerializer(serializers.ModelSerializer):
     class Meta:
         model = TermsandConditions
         fields = ['id','company_name','title']
+
+class TermsandConditionsDetailSerializer(serializers.ModelSerializer):
+    pass
