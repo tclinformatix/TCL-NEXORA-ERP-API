@@ -278,7 +278,7 @@ class PurchaseOrderUtils:
 
     def _get_terms_and_condition(self,company_id):
         try:
-            terms_and_condition = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title'))
+            terms_and_condition = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title','terms_and_conditions'))
             return terms_and_condition
         except Exception:
             raise
