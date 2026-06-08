@@ -312,8 +312,12 @@ class PurchaseOrderLineItemUtils:
                 changes_made=[]
                 if log_entry.changes:
                     for field_name,change_data in log_entry.changes.items():
-                        old_value=change_data.get('old','N/A')
-                        new_value=change_data.get('new','N/A')
+                        if not isinstance(change_data, dict):
+                            old_value = 'N/A'
+                            new_value = str(change_data)
+                        else:
+                            old_value=change_data.get('old','N/A')
+                            new_value=change_data.get('new','N/A')
                         
                         change_item = {
                             "field": field_name,
@@ -357,7 +361,7 @@ class PurchaseOrderLineItemUtils:
                 "item":po_line_item.item.name,
                 "description":po_line_item.description,
                 "ordered_quantity":po_line_item.ordered_quantity,
-                "order_unit":po_line_item.order_unit,
+                "order_unit":str(po_line_item.order_unit),
                 "unit_price":po_line_item.unit_price,
                 "value_added_tax_percentage":po_line_item.value_added_tax_percentage,
                 "value_added_tax_amount":po_line_item.value_added_tax_amount,
