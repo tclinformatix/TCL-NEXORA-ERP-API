@@ -37,6 +37,7 @@ from supplier_management.models import Supplier
 from accounting.models import Currency
 from accounting.serializers import CurrencyListSerializer
 from django.db.models import Q
+from inventory_management.models import Item,UnitOfMeasure
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -242,30 +243,34 @@ class PurchaseOrderUtils:
         try:
             informations = {}
             company_id = self.request.query_params.get('company_id')
-            po_creation_type = self.request.query_params.get('po_creation_type','direct')
+            po_creation_type = self.request.query_params.get('po_creation_type',None)
             raised_for_po = self.request.query_params.get('raised_for_po_id')
             requisition_pk = self.request.query_params.get('requisition_pk')
+            requisition_search = self.request.query_params.get('requisition_search',None)
+            required_all = self.request.query_params.get('required_all','true')
 
             informations['po_creation_type'] = {'direct':'Direct','from_raised_po':'From Raised PO','from_requisition':'From Requisition'}
             informations['purchase_order_status'] = dict(PurchaseOrderStatusChoices.choices)
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
 
             if company_id:
-                informations['suppliers'] = self._get_suppliers(company_id)
-                informations['employees'] = self._get_employees(company_id)
-                informations['currencies'] = self._get_currency(company_id)
-                informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
-                informations['rfq'] = [] # TODO
+                if required_all.lower() == 'true':
+                    informations['suppliers'] = self._get_suppliers(company_id)
+                    informations['employees'] = self._get_employees(company_id)
+                    informations['currencies'] = self._get_currency(company_id)
+                    informations['rfq'] = [] # TODO
                 if po_creation_type:
                     if po_creation_type == 'from_requisition':
-                        informations['requisition'] = self._get_requisitions(company_id)
+                        informations['requisition'] = self._get_requisitions(company_id,requisition_search)
                         if requisition_pk:
                             informations['requisition_lines'] = self._get_requisition_lines(requisition_pk)
                     elif po_creation_type == 'from_raised_po':
+                        informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
                         if raised_for_po:
                             informations['requisition_lines'] = self._get_requisition_lines_from_raised_for_po(raised_for_po)
                     else:
-                        pass
+                        informations['items'] = self._get_items(company_id)
+                        informations['uom'] = self._get_uom(company_id)
 
             return informations
         except Exception as e:
@@ -291,11 +296,15 @@ class PurchaseOrderUtils:
         except PurchaseOrder.DoesNotExist:
             return None, 'Purchase Order not found.'
         
-    def _get_requisitions(self,company_id):
+    def _get_requisitions(self,company_id,search):
         try:
-            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
-                                                     requisition_status__in=['SUBMITTED','APPROVED']).order_by('-created_at').values('id','requisition_no'))
-            return requisitions
+            if search:
+                requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+                                                        requisition_status__in=['SUBMITTED','APPROVED'])
+                                                        .filter(Q(requisition_no__icontains=search))
+                                                        .order_by('-created_at').values('id','requisition_no'))
+                return requisitions
+            return []
         except Exception:
             raise
 
@@ -346,6 +355,20 @@ class PurchaseOrderUtils:
         try:
             currencies = Currency.objects.filter(company__id=company_id).order_by('-created_at')
             return CurrencyListSerializer(currencies,many=True).data
+        except Exception:
+            raise
+
+    def _get_items(self,company_id):
+        try:
+            items = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
+            return items
+        except Exception:
+            raise
+
+    def _get_uom(self,company_id):
+        try:
+            uoms = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
+            return uoms
         except Exception:
             raise
 
