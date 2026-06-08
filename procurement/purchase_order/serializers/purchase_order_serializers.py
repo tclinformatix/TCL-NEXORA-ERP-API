@@ -49,6 +49,7 @@ class POListSerializer(serializers.ModelSerializer):
             # counts
             'line_items_count',
             # audit
+            'po_creation_mode',
             'created_by', 'created_by_name',
             'created_at',
             'last_updated_at',
@@ -120,6 +121,7 @@ class PODetailSerializer(POListSerializer):
             # update
             'last_updated_by', 'last_updated_by_name',
             # actions
+            'po_creation_mode',
             'can_submit', 'can_cancel','can_resubmit',
             'signatory_details','signatory_history',
         ]

@@ -527,6 +527,7 @@ class PurchaseOrderUtils:
                 remarks=remarks,
                 purchaser=employee,
                 created_by=employee,
+                po_creation_mode = creation_type
             )
             po.save()
             for idx, li_data in enumerate(line_items_data, start=1):
