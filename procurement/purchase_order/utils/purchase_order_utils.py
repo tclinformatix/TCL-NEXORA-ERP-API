@@ -398,6 +398,8 @@ class PurchaseOrderUtils:
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
             qs = qs.filter(created_at__date__lte=params['date_to'])
+        if params.get('po_creation_type'):
+            qs = qs.filter(po_creation_mode=params.get('po_creation_type'))
         if params.get('search'):
             search = params.get('search')
             qs = qs.filter(
