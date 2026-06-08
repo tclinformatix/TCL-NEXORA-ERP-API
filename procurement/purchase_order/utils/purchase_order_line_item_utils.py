@@ -118,6 +118,24 @@ class PurchaseOrderLineItemUtils:
                 status=STATUS.HTTP_400_BAD_REQUEST,
             )
 
+        tagged_req_line_id = payload.get('tagged_requisition_line_id')
+
+        if po.po_creation_mode in ('from_requisition', 'from_raised_po'):
+            if not tagged_req_line_id:
+                return Response(
+                    {'error': 'tagged_requisition_line_id is required when adding a line item to a requisition-based PO.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            if po.po_creation_mode == 'from_raised_po' and po.requisition_id:
+                valid_ids = set(
+                    str(pk) for pk in po.requisition.requisition_line_items.values_list('id', flat=True)
+                )
+                if str(tagged_req_line_id) not in valid_ids:
+                    return Response(
+                        {'error': f'tagged_requisition_line_id {tagged_req_line_id} does not belong to the raised requisition for this PO.'},
+                        status=STATUS.HTTP_400_BAD_REQUEST,
+                    )
+
         employee = self._get_employee_snapshot()
         try:
             po = PurchaseOrder.objects.select_for_update().get(pk=po.pk)
@@ -140,7 +158,7 @@ class PurchaseOrderLineItemUtils:
                     str(payload.get('advance_income_tax_percentage', 0))
                 ),
                 discount_amount=Decimal(str(payload.get('discount_amount', 0))),
-                tagged_requisition_line_id=payload.get('tagged_requisition_line_id'),
+                tagged_requisition_line_id=tagged_req_line_id,
                 created_by=employee,
             )
             line_item.save()
