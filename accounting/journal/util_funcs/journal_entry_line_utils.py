@@ -81,7 +81,8 @@ class JournalEntryLineUtils:
                         Q(name__icontains=account_search)
                     )
                 else:
-                    accounts = Account.objects.filter(company=company).filter(
+                    coa_entity_id = self.request.query_params.get('coa_entity_id')
+                    accounts = Account.objects.filter(company=company,coa_entity_id=coa_entity_id).filter(
                         Q(code__icontains=account_search)|
                         Q(name__icontains=account_search)
                     )
