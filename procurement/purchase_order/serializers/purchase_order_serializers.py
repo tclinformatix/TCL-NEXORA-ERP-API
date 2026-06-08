@@ -81,6 +81,9 @@ class PODetailSerializer(POListSerializer):
     purchaser_name = serializers.CharField(
         source='purchaser.employee_full_name', read_only=True, allow_null=True
     )
+    purchase_currency_code = serializers.CharField(
+        source='purchase_currency.currency_code', read_only=True, allow_null=True
+    )
     exchange_currency_code = serializers.CharField(
         source='exchange_currency.currency_code', read_only=True, allow_null=True
     )
@@ -107,6 +110,7 @@ class PODetailSerializer(POListSerializer):
             # currency
             'exchange_currency', 'exchange_currency_code',
             'exchange_rate',
+            'purchase_currency_code',
             # delivery
             'delivery_address',
             'delivery_contact_person', 'delivery_contact_person_name',

@@ -23,6 +23,7 @@ from procurement.rfq.views.quotation_comparison_views import QuotationComparison
 
 # ── Transaction Log ───────────────────────────────────────────────────────────
 from procurement.transaction_log.views.transaction_log_views import TransactionLogViewSet
+from procurement.terms_and_conditions.views import TermsandConditionsViewset
 
 
 from .utility_views.utility_views import ProcurementManagementUtilityViewset
@@ -82,11 +83,19 @@ router.register(
     basename='transaction-log',
 )
 
+# Terms and Conditions
+router.register(
+    r'terms-and-conditions',
+    TermsandConditionsViewset,
+    basename='terms-and-conditions'
+)
+
 router.register(
     r'utils',
     ProcurementManagementUtilityViewset,
     basename='procurement_management_utility'
 )
+
 
 urlpatterns = [
     path('', include(router.urls)),
