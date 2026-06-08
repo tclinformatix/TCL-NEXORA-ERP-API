@@ -134,17 +134,12 @@ class JournalLineSerializer(serializers.ModelSerializer):
 class JournalEntryDetailSerializer(serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
     journal_name = serializers.CharField(source='journal.name', read_only=True)
-
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name = serializers.CharField(source='period.name', read_only=True)
-
     company_name = serializers.CharField(source='company.company_name', read_only=True)
-
     lines = JournalLineSerializer(many=True, read_only=True)
-
     total_debit = serializers.SerializerMethodField()
     total_credit = serializers.SerializerMethodField()
-
     external_model_name = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
