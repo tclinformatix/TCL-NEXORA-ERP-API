@@ -665,7 +665,7 @@ class RFQUtils:
                 )
 
                 for supplier in new_suppliers:
-                    instance, created = SupplierQuotation.objects.get_or_create(
+                    instance, updated = SupplierQuotation.objects.update_or_create(
                         rfq=instance,
                         supplier=supplier
                     )
