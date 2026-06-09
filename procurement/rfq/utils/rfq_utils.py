@@ -12,7 +12,7 @@ from snapshot.models import EmployeeModelSnapshot
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
 
-from procurement.purchase_order.models import RequisitionRaisedForPO, PurchaseOrder
+from procurement.purchase_order.models import RequisitionRaisedForPO, PurchaseOrder,PurchaseOrderStatusChoices
 from procurement.quotation.models import (
     RequestForQuotation, RFQLineItem, SupplierQuotation, RFQStatus
 )
@@ -68,7 +68,8 @@ class RFQUtils:
     def _get_raised_requisitions_for_po(self,company_id):
         try:
             data = []
-            raised_rquisitions_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id).order_by('-created_at')
+            raised_rquisitions_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
+                                                                                                               status__in=['RFQ','PENDING']).order_by('-created_at')
             for item in raised_rquisitions_for_po:
                 data.append({
                     'id':item.pk,
@@ -81,7 +82,8 @@ class RFQUtils:
     def _get_po(self,company_id):
         try:
             data = []
-            pos = PurchaseOrder.objects.filter(requisition__requisition_no__project__project_type__company__id=company_id).order_by('-created_at')
+            pos = PurchaseOrder.objects.filter(requisition__requisition_no__project__project_type__company__id=company_id,
+                                               status=PurchaseOrderStatusChoices.PENDING_APPROVAL).order_by('-created_at')
             for item in pos:
                 data.append({
                     'id':item.id,
@@ -130,7 +132,7 @@ class RFQUtils:
                 Q(po__requisition__requisition_no__project__project_type__company__id=company_id)
             ).distinct().select_related(
                 'raised_requisition_for_po',
-                'raised_requisition_for_po__requisition_no'
+                'raised_requisition_for_po__requisition_no',
                 'po',
                 'created_by',
                 'last_updated_by',
@@ -345,7 +347,6 @@ class RFQUtils:
         item_required_delivery_date = payload.get('item_required_delivery_date')
         terms_and_conditions_id = payload.get('terms_and_conditions_id')
 
-        # â”€â”€ Validations â”€â”€
         if not po_id:
             return Response({'error': 'po_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
         if not selected_supplier_ids:
@@ -828,7 +829,7 @@ class RFQUtils:
                 "deadline":rfq.deadline,
                 "notes":rfq.notes,
                 "item_required_delivery_date":rfq.item_required_delivery_date,
-                "terms_and_conditions_id":str(rfq.terms_and_conditions.id),
+                "terms_and_conditions_id":str(rfq.terms_and_conditions),
                 "status":rfq.get_status_display(),
                 "delivery_location":rfq.delivery_location,
                 "selected_suppliers": ", ".join(

@@ -6,6 +6,7 @@ from system_manager.error_flattener import flatten_error
 from ..purchase_order.utils.requisition_raised_for_po_utils import RequisitionRaisedForPOUtils
 from ..purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
 from ..terms_and_conditions.utils import TermsandConditionsUtils
+from ..rfq.utils.rfq_utils import RFQUtils
 import logging
 
 logger=logging.getLogger(__name__)
@@ -22,6 +23,10 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
     @property
     def terms_and_conditions(self):
         return TermsandConditionsUtils(self.request)
+    
+    @property
+    def rfq(self):
+        return RFQUtils(self.request)
     
     @action(detail=False,methods=['GET'],url_path='requisition-raised-for-po/utils',permission_classes=[IsAuthenticated])
     def get_requisition_raised_for_po_utility_informations(self,request):
@@ -64,3 +69,13 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Error fetching terms and conditions utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching terms and conditions utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='rfq/utils',permission_classes=[IsAuthenticated])
+    def get_rfq_utility_informations(self,request):
+        try:
+            informations=self.rfq.utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching rfq utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching rfq utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)

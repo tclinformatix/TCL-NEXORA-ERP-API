@@ -68,7 +68,7 @@ class RFQViewSet(viewsets.ViewSet):
                 'po': request.query_params.get('po'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
-                'search':request.quert_params.get('search')
+                'search':request.query_params.get('search')
             }.items() if v is not None}
 
             queryset = self.utils.fetch_rfqs(params)
