@@ -73,7 +73,6 @@ class RFQDetailSerializer(RFQListSerializer):
     """
 
     line_items = RFQLineItemSerializer(source='rfq_line_items', many=True, read_only=True)
-
     selected_suppliers_info = serializers.SerializerMethodField()
     active_comparison_id = serializers.SerializerMethodField()
     submitted_quotation_count = serializers.SerializerMethodField()
