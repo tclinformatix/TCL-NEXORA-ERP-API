@@ -62,12 +62,12 @@ class COAEntityUtils:
 
             elif coa_entity_type == 'Project':
                 return list(Project.objects.all()
-                            .annotate(coa_entity_id=F('id'), coa_entity_name=F('name'))
+                            .annotate(coa_entity_id=F('project_code'), coa_entity_name=F('project_name'))
                             .values('coa_entity_id', 'coa_entity_name'))
 
             elif coa_entity_type == 'Cost Center':
                 return list(CostCenter.objects.all()
-                            .annotate(coa_entity_id=F('id'), coa_entity_name=F('name'))
+                            .annotate(coa_entity_id=F('id'), coa_entity_name=F('cost_center_name'))
                             .values('coa_entity_id', 'coa_entity_name'))
 
             return []
