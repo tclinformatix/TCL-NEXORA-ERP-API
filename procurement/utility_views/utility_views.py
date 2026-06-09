@@ -42,6 +42,18 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Error fetching po utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching po utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='po-requisition-list/utils',permission_classes=[IsAuthenticated])
+    def get_po_requisition_list_utility_informations(self,request):
+        try:
+            company_id = self.request.query_params.get('company_id')
+            requisition_no = self.request.query_params.get('search')
+            informations=self.po._get_requisitions(company_id,requisition_no)
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching po utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching po utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @action(detail=False,methods=['GET'],url_path='terms-and-conditions/utils',permission_classes=[IsAuthenticated])
     def get_terms_and_conditions_utility_informations(self,request):
