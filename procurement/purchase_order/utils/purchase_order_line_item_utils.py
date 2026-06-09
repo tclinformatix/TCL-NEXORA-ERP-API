@@ -193,6 +193,112 @@ class PurchaseOrderLineItemUtils:
             logger.error('create_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @transaction.atomic
+    def bulk_create_line_items(self, po_id, items):
+        """Add multiple line items to a DRAFT PO in one request."""
+        po, error = self._get_po(po_id)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+
+        if po.status != PurchaseOrderStatusChoices.DRAFT:
+            return Response({
+                'error': f'Line items can only be added to DRAFT purchase orders. Current status: {po.get_status_display()}.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        if not isinstance(items, list) or not items:
+            return Response(
+                {'error': 'A non-empty list of line items is required.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+
+        is_requisition_based = po.po_creation_mode in ('from_requisition', 'from_raised_po')
+        valid_raised_po_ids = None
+        if po.po_creation_mode == 'from_raised_po' and po.requisition_id:
+            valid_raised_po_ids = set(
+                str(pk) for pk in po.requisition.requisition_line_items.values_list('id', flat=True)
+            )
+
+        # Validate all items before writing anything
+        errors = {}
+        for idx, item in enumerate(items):
+            item_errors = []
+            if not item.get('item_id'):
+                item_errors.append('item_id is required.')
+            if not item.get('order_unit_id'):
+                item_errors.append('order_unit_id is required.')
+            if item.get('ordered_quantity') is None:
+                item_errors.append('ordered_quantity is required.')
+
+            tagged_req_line_id = item.get('tagged_requisition_line_id')
+            if is_requisition_based:
+                if not tagged_req_line_id:
+                    item_errors.append('tagged_requisition_line_id is required for requisition-based POs.')
+                elif valid_raised_po_ids is not None and str(tagged_req_line_id) not in valid_raised_po_ids:
+                    item_errors.append(
+                        f'tagged_requisition_line_id {tagged_req_line_id} does not belong to the raised requisition for this PO.'
+                    )
+
+            if item_errors:
+                errors[f'item_{idx}'] = item_errors
+
+        if errors:
+            return Response({'error': 'Validation failed.', 'details': errors}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee_snapshot()
+        try:
+            po = PurchaseOrder.objects.select_for_update().get(pk=po.pk)
+            line_no = self._next_line_no(po)
+            created_items = []
+
+            for item in items:
+                line_item = PurchaseOrderLineItems(
+                    purchase_order=po,
+                    line_no=line_no,
+                    item_id=item['item_id'],
+                    description=item.get('description', ''),
+                    ordered_quantity=Decimal(str(item['ordered_quantity'])),
+                    order_unit_id=item['order_unit_id'],
+                    unit_price=Decimal(str(item.get('unit_price', 0))),
+                    vat_tax_code_id=item.get('vat_tax_code_id'),
+                    value_added_tax_percentage=Decimal(str(item.get('value_added_tax_percentage', 0))),
+                    ait_tax_code_id=item.get('ait_tax_code_id'),
+                    advance_income_tax_percentage=Decimal(str(item.get('advance_income_tax_percentage', 0))),
+                    discount_amount=Decimal(str(item.get('discount_amount', 0))),
+                    tagged_requisition_line_id=item.get('tagged_requisition_line_id'),
+                    created_by=employee,
+                )
+                line_item.save()
+                created_items.append(line_item)
+                AuditLogMixin().log_action(
+                    request=self.request,
+                    action='CREATE',
+                    instance=line_item,
+                    changes={'line_no': line_no, 'po': po.po_no},
+                )
+                line_no += 1
+
+            recalculate_po_totals(po)
+
+            warnings = []
+            violations = _check_requisition_quantity_ceiling(po, include_self=False)
+            if violations:
+                warnings = [_format_req_qty_violation(v) for v in violations]
+
+            from procurement.purchase_order.serializers.purchase_order_line_item_serializers import (
+                POLineItemSerializer
+            )
+            response_body = {
+                'message': f'{len(created_items)} line item(s) added to PO {po.po_no}.',
+                'data': POLineItemSerializer(created_items, many=True).data,
+            }
+            if warnings:
+                response_body['warnings'] = warnings
+            return Response(response_body, status=STATUS.HTTP_201_CREATED)
+
+        except Exception as e:
+            logger.error('bulk_create_line_items failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
     # ── Update ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
