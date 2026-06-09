@@ -1064,18 +1064,18 @@ class PurchaseOrderUtils:
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
             
-            logger.info(f"Retrieved {len(formatted_history)} history records for PO Line Item")
+            logger.info(f"Retrieved {len(formatted_history)} history records for PO")
             
             return response_data
         
         except PurchaseOrderLineItems.DoesNotExist:
-            logger.warning(f"PO Line Item with ID {pk} does not exist.")
-            raise ValidationError(f"PO Line Item with ID {pk} does not exist.")
+            logger.warning(f"PO with ID {pk} does not exist.")
+            raise ValidationError(f"PO with ID {pk} does not exist.")
         except DatabaseError as e:
-            logger.error(f"Database error fetching PO Line Item history: {str(e)}", exc_info=True)
+            logger.error(f"Database error fetching PO history: {str(e)}", exc_info=True)
             raise
         except Exception as e:
-            logger.error(f"Unexpected error fetching PO Line Item history: {str(e)}", exc_info=True)
+            logger.error(f"Unexpected error fetching PO history: {str(e)}", exc_info=True)
             raise
 
     # ── Signatory hooks ──────────────────────────────────────────────────────

@@ -12,6 +12,9 @@ from procurement.rfq.utils.rfq_utils import RFQUtils
 from procurement.rfq.serializers.rfq_serializers import (
     RFQListSerializer, RFQDetailSerializer
 )
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +48,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['GET'], url_path='fetch',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_rfqs(self, request):
         """
         List RFQs with optional filters.
@@ -60,11 +62,13 @@ class RFQViewSet(viewsets.ViewSet):
         """
         try:
             params = {k: v for k, v in {
+                'company_id':request.query_params.get('company_id'),
                 'status': request.query_params.get('status'),
                 'raised_for_po': request.query_params.get('raised_for_po'),
                 'po': request.query_params.get('po'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
+                'search':request.quert_params.get('search')
             }.items() if v is not None}
 
             queryset = self.utils.fetch_rfqs(params)
@@ -85,8 +89,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['GET'], url_path='detail',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         """Return full RFQ detail including line items, suppliers, and comparison status."""
         try:
@@ -112,8 +115,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Create (Flow 2) ───────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['POST'], url_path='raise-from-requisition',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['POST'], url_path='raise-from-requisition',permission_classes=[IsAuthenticated])
     def raise_from_requisition(self, request):
         """
         Flow 2: Raise an RFQ from a RequisitionRaisedForPO.
@@ -132,8 +134,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Create (Flow 3) ───────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['POST'], url_path='raise-from-po',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['POST'], url_path='raise-from-po',permission_classes=[IsAuthenticated])
     def raise_from_po(self, request):
         """
         Flow 3: Raise an RFQ from a PENDING_APPROVAL PurchaseOrder.
@@ -152,8 +153,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Publish ───────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='publish',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='publish',permission_classes=[IsAuthenticated])
     def publish(self, request, pk=None):
         """Transition DRAFT → PUBLISHED (requires ≥1 RFQ line item, ≥1 supplier, deadline ≥ today)."""
         try:
@@ -168,8 +168,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Cancel ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='cancel',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='cancel',permission_classes=[IsAuthenticated])
     def cancel(self, request, pk=None):
         """Cancel an RFQ. Reverts raised_for_po.status → PENDING if no other active RFQs remain."""
         try:
@@ -182,8 +181,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Update ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',permission_classes=[IsAuthenticated])
     def update_rfq(self, request, pk=None):
         """
         Update a DRAFT RFQ's header fields.
@@ -205,19 +203,47 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Status History ────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['GET'], url_path='status-history',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['GET'], url_path='status-history',permission_classes=[IsAuthenticated])
     def status_history(self, request, pk=None):
         """Return CRUDLog + TransactionLog history for this RFQ."""
         return self.utils.get_rfq_status_history(pk)
-
-    # ── Utility information ───────────────────────────────────────────────────
-
-    @action(detail=False, methods=['GET'], url_path='utility-information',
-            permission_classes=[IsAuthenticated])
-    def utility_information(self, request):
-        """Return reference data needed to create/update an RFQ."""
+    
+    @action(detail=True, methods=["GET"], url_path="get-rfq-history", permission_classes=[IsAuthenticated])
+    def get_rfq_history(self, request, pk=None):
         try:
-            return self.utils.utility_informations()
+            audit_history = self.utils.get_rfq_history(pk)
+            return Response(audit_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting RFQ history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching RFQ history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
         except Exception as e:
-            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting RFQ history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-rfq-model-history', permission_classes=[IsAuthenticated])
+    def get_rfq_model_history(self,request):
+        try:
+            rfq_model_history = get_model_class_history(RequestForQuotation)
+            return Response(rfq_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get RFQ model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching RFQ model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get RFQ model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
