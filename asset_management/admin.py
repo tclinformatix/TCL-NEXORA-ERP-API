@@ -179,6 +179,22 @@ class AssetReturnRequestAdmin(admin.ModelAdmin):
     list_filter = ("status",)
     readonly_fields = ("created_at", "updated_at")
 
+    def delete_model(self, request, obj):
+        ERPSignatoryApproval.objects.filter(
+            task_object_id=obj.id
+        ).delete()
+        super().delete_model(request, obj)
+
+
+    def delete_queryset(self, request, queryset):
+
+        for obj in queryset:
+            ERPSignatoryApproval.objects.filter(
+                task_object_id=obj.id
+            ).delete()
+
+        super().delete_queryset(request, queryset)
+
 
 @admin.register(AssetMeterReading)
 class AssetMeterReadingAdmin(admin.ModelAdmin):

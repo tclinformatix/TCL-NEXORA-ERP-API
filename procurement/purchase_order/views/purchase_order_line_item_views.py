@@ -79,6 +79,38 @@ class PurchaseOrderLineItemViewSet(viewsets.ViewSet):
             )
         return self.utils.create_line_item(po_id, request.data)
 
+    @action(detail=False, methods=['POST'], url_path='bulk-create',permission_classes=[IsAuthenticated])
+    def bulk_create_line_items(self, request):
+        """
+        Add multiple line items to a DRAFT PO in one request.
+
+        Body:
+            purchase_order_id   (uuid, required)
+            line_items          (list, required) — each item:
+                item_id                         (uuid, required)
+                order_unit_id                   (uuid, required)
+                ordered_quantity                (decimal, required)
+                unit_price                      (decimal, default 0)
+                description                     (string, optional)
+                value_added_tax_percentage      (decimal, default 0)
+                advance_income_tax_percentage   (decimal, default 0)
+                discount_amount                 (decimal, default 0)
+                tagged_requisition_line_id      (uuid, required for requisition-based POs)
+        """
+        po_id = request.data.get('purchase_order_id')
+        if not po_id:
+            return Response(
+                {'error': 'purchase_order_id is required.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+        items = request.data.get('line_items')
+        if not isinstance(items, list) or not items:
+            return Response(
+                {'error': 'line_items must be a non-empty list.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+        return self.utils.bulk_create_line_items(po_id, items)
+
     # ── Update ────────────────────────────────────────────────────────────────
 
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',

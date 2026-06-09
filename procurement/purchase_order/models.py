@@ -136,6 +136,7 @@ class PurchaseOrder(models.Model):
         on_delete=models.PROTECT,
         related_name='purchase_orders'
     )
+    terms_and_conditions_text = models.TextField(null=True,blank=True)
 
     # Purchaser
     purchaser = models.ForeignKey(
@@ -205,6 +206,7 @@ class PurchaseOrder(models.Model):
     # Remarks
     remarks = models.TextField(null=True, blank=True)
 
+    po_creation_mode = models.CharField(max_length=100,null=True,blank=True)
     # Audit — creation
     created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
     created_by = models.ForeignKey(

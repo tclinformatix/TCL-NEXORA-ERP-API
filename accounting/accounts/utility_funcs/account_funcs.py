@@ -19,6 +19,8 @@ from system_manager.utils.system_manager_utils import SystemManager
 from audit.utils import _format_field_name,_format_change_display
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from project_management.models import Project
+from cost_center.models import CostCenter
 
 logger = logging.getLogger(__name__)
 
@@ -75,11 +77,13 @@ class AccountUtils:
             elif entity_type in ['SISTER_CONCERN', 'Sister Concern']:
                 pass
             elif entity_type in ['PROJECT', 'Project']:
-                pass
+                entity = Project.objects.filter(project_type__company__in=self.user_access_service_utils.get_user_company()[1])
+                data = self.get_structured_hierarcy(entity,'PROJECT')
             elif entity_type in ['DEPARTMENT', 'Department']:
                 pass
             elif entity_type in ['COST_CENTER', 'Cost Center']:
-                pass
+                entity = CostCenter.objects.filter(cost_center_type__company__in=self.user_access_service_utils.get_user_company()[1])
+                data = self.get_structured_hierarcy(entity,'COST_CENTER')
             else:
                 pass
 
@@ -719,6 +723,17 @@ class AccountUtils:
                     result.append({
                         'id':_.id,
                         'name':_.location_name
+                    })
+                elif entity_type == 'PROJECT':
+                    result.append({
+                        'id':_.id,
+                        'name':_.project_name,
+                        'code':_.project_code
+                    })
+                elif entity_type == 'COST_CENTER':
+                    result.append({
+                        'id':_.id,
+                        'cost_center_name':_.cost_center_name
                     })
             return result
         except Exception as e:
