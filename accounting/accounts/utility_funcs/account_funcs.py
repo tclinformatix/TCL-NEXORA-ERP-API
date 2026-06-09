@@ -726,9 +726,8 @@ class AccountUtils:
                     })
                 elif entity_type == 'PROJECT':
                     result.append({
-                        'id':_.id,
-                        'name':_.project_name,
-                        'code':_.project_code
+                        'id':_.project_code,
+                        'name':_.project_name
                     })
                 elif entity_type == 'COST_CENTER':
                     result.append({
