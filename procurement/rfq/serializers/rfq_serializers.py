@@ -107,6 +107,8 @@ class RFQDetailSerializer(RFQListSerializer):
         ).exists()
         if active_cs:
             return False
+        if obj.status == RFQStatus.CANCELLED:
+            return False
         return True
 
     def get_selected_suppliers_info(self, obj):
