@@ -20,6 +20,20 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Goods Receipt Note | [inventory_management/good_reciept_note/GRN_workflow.md](inventory_management/good_reciept_note/GRN_workflow.md) | ✅ current (receive-to-quarantine) |
 | ↳ QC Inspection + Debit Note | [inventory_management/quality_control/qc_and_debit_note_workflow.md](inventory_management/quality_control/qc_and_debit_note_workflow.md) | ✅ current |
 | **Asset Management** (depreciation) | [asset-management/asset_depreciation_module.md](asset-management/asset_depreciation_module.md) | ✅ |
+| **Bank & Treasury** (accounts, payments, receipts, cheques, reconciliation) | [bank_treasury/README.md](bank_treasury/README.md) | ✅ current (Phase 1 + cheques) |
+| ↳ Bank Transaction engine | [bank_treasury/bank_transactions/bank_transaction_engine.md](bank_treasury/bank_transactions/bank_transaction_engine.md) | ✅ current |
+| ↳ Payments (AP-integrated, maker-checker) | [bank_treasury/payments/payment_workflow.md](bank_treasury/payments/payment_workflow.md) | ✅ current |
+| ↳ Receipts (customer / advance / deposit) | [bank_treasury/receipts/receipt_workflow.md](bank_treasury/receipts/receipt_workflow.md) | ✅ current |
+| ↳ Cheque management (two-stage clearing) | [bank_treasury/cheque_management/cheque_two_stage_workflow.md](bank_treasury/cheque_management/cheque_two_stage_workflow.md) | ✅ current |
+| ↳ Bank reconciliation (import + match + close) | [bank_treasury/bank_reconciliation/reconciliation_workflow.md](bank_treasury/bank_reconciliation/reconciliation_workflow.md) | ✅ current |
+| ↳ Electronic banking (EFT files + settlement) | [bank_treasury/electronic_banking/electronic_banking_workflow.md](bank_treasury/electronic_banking/electronic_banking_workflow.md) | ✅ current |
+| ↳ Cash management (positions, restricted cash) | [bank_treasury/cash_management/cash_management_workflow.md](bank_treasury/cash_management/cash_management_workflow.md) | ✅ current |
+| ↳ Treasury management (FD/TBILL/bond/MM) | [bank_treasury/treasury_management/treasury_workflow.md](bank_treasury/treasury_management/treasury_workflow.md) | ✅ current |
+| ↳ Loan management (schedule, accrual, repay) | [bank_treasury/loan_management/loan_workflow.md](bank_treasury/loan_management/loan_workflow.md) | ✅ current |
+| ↳ Trade finance (LC + Bank Guarantee) | [bank_treasury/trade_finance/lc_bg_workflow.md](bank_treasury/trade_finance/lc_bg_workflow.md) | ✅ current |
+| ↳ Cash forecasting | [bank_treasury/cash_forecasting/cash_forecasting_workflow.md](bank_treasury/cash_forecasting/cash_forecasting_workflow.md) | ✅ current |
+| ↳ FX revaluation | [bank_treasury/fx_management/fx_revaluation_workflow.md](bank_treasury/fx_management/fx_revaluation_workflow.md) | ✅ current |
+| ↳ Bank & Treasury reporting | [bank_treasury/reporting/reporting.md](bank_treasury/reporting/reporting.md) | ✅ current |
 | **Signatory Layer** (approval engine) | [system_manager/signatory_layer/models/documentation_signatory_models.md](system_manager/signatory_layer/models/documentation_signatory_models.md) | ✅ |
 
 ---
