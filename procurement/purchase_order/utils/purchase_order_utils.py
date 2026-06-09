@@ -261,7 +261,6 @@ class PurchaseOrderUtils:
                 informations['rfq'] = [] # TODO
                 if po_creation_type:
                     if po_creation_type == 'from_requisition':
-                        informations['requisition'] = self._get_requisitions(company_id)
                         if requisition_pk:
                             informations['requisition_lines'] = self._get_requisition_lines(requisition_pk)
                     elif po_creation_type == 'from_raised_po':
@@ -302,12 +301,19 @@ class PurchaseOrderUtils:
         except PurchaseOrder.DoesNotExist:
             return None, 'Purchase Order not found.'
         
-    def _get_requisitions(self,company_id):
+    def _get_requisitions(self,company_id,requisition_no):
         try:
-            requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
-                                                        requisition_status__in=['SUBMITTED','APPROVED'])
-                                                        .order_by('-created_at').values('id','requisition_no'))
-            return requisitions
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            if requisition_no:
+                requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+                                                            requisition_status__in=['SUBMITTED','APPROVED'])
+                                                            .filter(
+                                                                Q(requisition_no__icontains=requisition_no)
+                                                            )
+                                                            .order_by('-created_at').values('id','requisition_no'))
+                return requisitions
+            return []
         except Exception:
             raise
 
