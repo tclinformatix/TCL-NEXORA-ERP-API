@@ -9,7 +9,7 @@ from procurement.purchase_order.models import (
     RequisitionRaisedForPO,
 )
 from requisition_management.models import RequisitionLineItem
-
+from system_manager.signatory_layer.models import ERPSignatoryApproval
 
 STATUS_COLOUR = {
     'PENDING':     '#f59e0b',
@@ -535,6 +535,22 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
                 f"{skipped} PO(s) skipped — only DRAFT or PENDING_APPROVAL POs can be cancelled.",
                 level='WARNING',
             )
+
+    def delete_model(self, request, obj):
+        ERPSignatoryApproval.objects.filter(
+            task_object_id=obj.id
+        ).delete()
+        super().delete_model(request, obj)
+
+
+    def delete_queryset(self, request, queryset):
+
+        for obj in queryset:
+            ERPSignatoryApproval.objects.filter(
+                task_object_id=obj.id
+            ).delete()
+
+        super().delete_queryset(request, queryset)
 
 
 # ── Purchase Order Line Item (standalone) ──────────────────────────────────────

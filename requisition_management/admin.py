@@ -3,10 +3,9 @@ from django.db.models import Sum, Count, F
 from django.utils.html import format_html
 from django.urls import reverse
 from django.utils import timezone
-
 from .models import Requisition, RequisitionLineItem
 from .requisition_summary.models import DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem
-
+from system_manager.signatory_layer.models import ERPSignatoryApproval
 
 class RequisitionLineItemInline(admin.TabularInline):
     """Inline for viewing/editing line items within requisition"""
@@ -221,6 +220,22 @@ class RequisitionAdmin(admin.ModelAdmin):
         for req in queryset:
             req.calculate_total_amount()
         self.message_user(request, f'Recalculated totals for {queryset.count()} requisition(s).')
+
+    def delete_model(self, request, obj):
+        ERPSignatoryApproval.objects.filter(
+            task_object_id=obj.id
+        ).delete()
+        super().delete_model(request, obj)
+
+
+    def delete_queryset(self, request, queryset):
+
+        for obj in queryset:
+            ERPSignatoryApproval.objects.filter(
+                task_object_id=obj.id
+            ).delete()
+
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(RequisitionLineItem)
