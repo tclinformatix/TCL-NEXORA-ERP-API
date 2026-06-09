@@ -183,7 +183,7 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
             'id', 'company', 'journal', 'date', 'period', 'currency',
             'reference', 'narration', 
             'external_model_content_type', 'external_id', 'external_object_display',  # Updated
-            'coa_entity_type', 'coa_entity_id', 'reference_id',
+            'coa_entity_type', 'coa_entity_id', 'coa_entity_name','reference_id',
         ]
         read_only_fields = ['id']
 
