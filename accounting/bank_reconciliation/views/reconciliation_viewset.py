@@ -1,0 +1,138 @@
+import logging
+
+from rest_framework import viewsets, status as STATUS
+from rest_framework.decorators import action
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+from rest_framework.response import Response
+
+from authentication.permissions import IsAuthenticated
+from requisition_management.pagination import CustomPageNumberPagination
+from system_manager.error_flattener import flatten_error
+
+from accounting.bank_reconciliation.models import BankStatement, Reconciliation
+from accounting.bank_reconciliation.serializers.reconciliation_serializers import (
+    BankStatementListSerializer, BankStatementDetailSerializer, ReconciliationSerializer,
+)
+from accounting.bank_reconciliation.utils.reconciliation_service import ReconciliationService
+from accounting.bank_management.utils.request_context import get_acting_employee
+
+logger = logging.getLogger(__name__)
+
+
+class ReconciliationViewSet(viewsets.ViewSet):
+    pagination_class = CustomPageNumberPagination
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+
+    @property
+    def _service(self):
+        return ReconciliationService()
+
+    # ── statements ──────────────────────────────────────────────────────────
+    @action(detail=False, methods=['POST'], url_path='import-statement')
+    def import_statement(self, request):
+        try:
+            file_obj = request.FILES.get('file')
+            if not file_obj:
+                return Response({'error': 'file is required (multipart upload).'},
+                                status=STATUS.HTTP_400_BAD_REQUEST)
+            statement = self._service.import_statement(
+                request.data, file_obj, get_acting_employee(request))
+            return Response(BankStatementDetailSerializer(statement).data, status=STATUS.HTTP_201_CREATED)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['GET'], url_path='fetch-statements')
+    def fetch_statements(self, request):
+        qs = BankStatement.objects.select_related('bank_account').order_by('-statement_date')
+        if request.query_params.get('bank_account'):
+            qs = qs.filter(bank_account_id=request.query_params['bank_account'])
+        if request.query_params.get('status'):
+            qs = qs.filter(status=request.query_params['status'])
+        page = self.paginator.paginate_queryset(qs, request)
+        return self.paginator.get_paginated_response(BankStatementListSerializer(page, many=True).data)
+
+    @action(detail=True, methods=['GET'], url_path='get-statement')
+    def get_statement(self, request, pk=None):
+        try:
+            stmt = BankStatement.objects.prefetch_related('lines').get(pk=pk)
+            return Response(BankStatementDetailSerializer(stmt).data)
+        except BankStatement.DoesNotExist:
+            return Response({'error': 'Statement not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+
+    # ── matching ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['POST'], url_path='auto-match')
+    def auto_match(self, request, pk=None):
+        try:
+            stmt = BankStatement.objects.get(pk=pk)
+            result = self._service.auto_match(stmt)
+            return Response(result)
+        except BankStatement.DoesNotExist:
+            return Response({'error': 'Statement not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['GET'], url_path='suggest-matches')
+    def suggest_matches(self, request):
+        try:
+            line_id = request.query_params.get('statement_line')
+            if not line_id:
+                return Response({'error': 'statement_line is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+            return Response({'suggestions': self._service.suggest(line_id)})
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['POST'], url_path='manual-match')
+    def manual_match(self, request):
+        try:
+            sline = self._service.manual_match(
+                request.data['statement_line'], request.data['journal_line'],
+                get_acting_employee(request))
+            return Response({'message': 'Matched.', 'statement_line': str(sline.pk)})
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['POST'], url_path='unmatch')
+    def unmatch(self, request):
+        try:
+            self._service.unmatch(request.data['statement_line'])
+            return Response({'message': 'Unmatched.'})
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['POST'], url_path='create-adjustment')
+    def create_adjustment(self, request):
+        try:
+            txn = self._service.create_adjustment(
+                request.data['statement_line'], request.data, get_acting_employee(request))
+            return Response({'message': 'Adjustment posted.', 'bank_transaction': str(txn.pk)},
+                            status=STATUS.HTTP_201_CREATED)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── reconciliations ────────────────────────────────────────────────────────
+    @action(detail=False, methods=['GET'], url_path='fetch')
+    def fetch(self, request):
+        qs = Reconciliation.objects.select_related('bank_account', 'statement').order_by('-created_at')
+        if request.query_params.get('bank_account'):
+            qs = qs.filter(bank_account_id=request.query_params['bank_account'])
+        if request.query_params.get('status'):
+            qs = qs.filter(status=request.query_params['status'])
+        page = self.paginator.paginate_queryset(qs, request)
+        return self.paginator.get_paginated_response(ReconciliationSerializer(page, many=True).data)
+
+    @action(detail=True, methods=['POST'], url_path='close')
+    def close(self, request, pk=None):
+        try:
+            recon = self._service.close(pk, get_acting_employee(request))
+            return Response(ReconciliationSerializer(recon).data)
+        except Reconciliation.DoesNotExist:
+            return Response({'error': 'Reconciliation not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

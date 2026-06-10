@@ -1,6 +1,19 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .asset_management.urls import router as asset_router
+from .bank_management.urls import router as bank_router
+from .payment_management.urls import router as payment_router
+from .receipt_management.urls import router as receipt_router
+from .bank_reconciliation.urls import router as reconciliation_router
+from .cheque_management.urls import router as cheque_router
+from .electronic_banking.urls import router as eft_router
+from .cash_management.urls import router as cash_mgmt_router
+from .treasury_management.urls import router as treasury_router
+from .loan_management.urls import router as loan_router
+from .trade_finance.urls import router as trade_finance_router
+from .cash_forecasting.urls import router as forecast_router
+from .fx_management.urls import router as fx_router
+from .reports.bank_treasury.urls import router as bt_report_router
 from .configuration.views.currency_viewset import CurrencyViewSet
 from .configuration.views.fx_rate_viewset import FxRateViewset
 from .utility_funcs.utility_views import AccountingUtilityViewset
@@ -183,4 +196,17 @@ router.register(r'tax-codes', TaxCodeViewSet, basename='tax-code')
 urlpatterns = [
     path('', include(router.urls)),
     path('', include(asset_router.urls)),
+    path('', include(bank_router.urls)),
+    path('', include(payment_router.urls)),
+    path('', include(receipt_router.urls)),
+    path('', include(reconciliation_router.urls)),
+    path('', include(cheque_router.urls)),
+    path('', include(eft_router.urls)),
+    path('', include(cash_mgmt_router.urls)),
+    path('', include(treasury_router.urls)),
+    path('', include(loan_router.urls)),
+    path('', include(trade_finance_router.urls)),
+    path('', include(forecast_router.urls)),
+    path('', include(fx_router.urls)),
+    path('', include(bt_report_router.urls)),
 ]

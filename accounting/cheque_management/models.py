@@ -152,7 +152,15 @@ class Cheque(models.Model):
     remarks = models.TextField(blank=True, default="")
     
     # Accounting posting references (to prevent duplicates)
-    posted_journal_id = models.ForeignKey(JournalEntry,null=True, blank=True, db_index=True,on_delete=models.PROTECT)   # your JournalEntry id
+    # Stage-1 entry: outgoing issue (Dr AP / Cr outstanding-clearing) or incoming receipt
+    # (Dr cheques-in-hand / Cr AR). Stage-2 entry: clearing (moves clearing <-> Bank).
+    posted_journal_id = models.ForeignKey(JournalEntry,null=True, blank=True, db_index=True,on_delete=models.PROTECT)   # stage-1 (issue/receipt) entry
+    clearing_journal_entry = models.ForeignKey(
+        JournalEntry, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='cheque_clearing_entries')   # stage-2 (clear) entry
+    bounce_fee_txn = models.ForeignKey(
+        'bank_management.BankTransaction', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='cheque_bounce_fees')
     posted_at = models.DateTimeField(null=True, blank=True)
     
     print_count=models.IntegerField(null=False,blank=False,default=0)
@@ -200,7 +208,8 @@ class ChequeStatusHistory(models.Model):
     action_note = models.TextField(blank=True, default="")
 
     acted_at = models.DateTimeField(auto_now_add=True)
-    acted_by = models.ForeignKey(ERPUserModel, on_delete=models.PROTECT)
+    acted_by = models.ForeignKey(ERPUserModel, null=True, blank=True, on_delete=models.PROTECT)
+    acted_by_name = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
         indexes = [models.Index(fields=["cheque", "acted_at"])]

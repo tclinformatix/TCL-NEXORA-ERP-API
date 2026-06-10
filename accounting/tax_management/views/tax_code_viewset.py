@@ -20,8 +20,9 @@ class TaxCodeViewSet(viewsets.ViewSet):
 
     @property
     def _company(self):
-        company, _ = UserAccessServiceUtils(self.request).get_user_company()
-        return company
+        # Honors ?company_uuid= (or company / company_id) for multi-company
+        # access; falls back to the user's own company.
+        return UserAccessServiceUtils(self.request).get_scoped_company()
 
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):
