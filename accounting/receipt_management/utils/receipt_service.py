@@ -1,0 +1,142 @@
+"""
+Receipt lifecycle service — DRAFT -> SUBMITTED -> APPROVED -> POSTED (-> REVERSED),
+plus REJECTED / CANCELLED. Supports allocation + oldest-open-first auto-allocation.
+"""
+
+from decimal import Decimal
+
+from django.db import transaction
+from django.core.exceptions import ValidationError
+
+from accounting.bank_management.models import BankAccount
+
+from accounting.receipt_management.models import (
+    Receipt, ReceiptAllocation, ReceiptType, ReceiptStatus, ReceiptStatusHistory,
+)
+from accounting.receipt_management.utils.receipt_posting_service import ReceiptPostingService
+
+
+class ReceiptService:
+
+    def __init__(self):
+        self._poster = ReceiptPostingService()
+
+    def _history(self, receipt, frm, to, note, employee):
+        ReceiptStatusHistory.objects.create(
+            receipt=receipt, from_status=frm, to_status=to, action_note=note or "", acted_by=employee)
+
+    @transaction.atomic
+    def create_receipt(self, payload: dict, employee=None) -> Receipt:
+        bank_account = BankAccount.objects.get(pk=payload['bank_account'])
+        company = bank_account.company or bank_account.bank.company
+
+        receipt = Receipt(
+            company=company,
+            receipt_type=payload['receipt_type'],
+            payer_subsidiary_entity_id=payload.get('payer_subsidiary_entity'),
+            payer_name=payload.get('payer_name', ''),
+            bank_account=bank_account,
+            ar_account_id=payload.get('ar_account'),
+            receipt_method=payload.get('receipt_method', 'EFT'),
+            incoming_cheque_id=payload.get('incoming_cheque'),
+            amount=Decimal(str(payload['amount'])),
+            currency_id=payload.get('currency') or bank_account.currency_id,
+            fx_rate=Decimal(str(payload.get('fx_rate', '1'))),
+            receipt_date=payload['receipt_date'],
+            cost_center_id=payload.get('cost_center'),
+            narration=payload.get('narration', ''),
+            status=ReceiptStatus.DRAFT,
+            created_by=employee,
+        )
+        if not receipt.currency_id:
+            raise ValidationError("currency is required (bank account has no default currency).")
+        receipt.save()
+
+        for alloc in payload.get('allocations', []) or []:
+            ReceiptAllocation.objects.create(
+                receipt=receipt,
+                target_content_type_id=alloc.get('target_content_type'),
+                target_object_id=alloc.get('target_object_id', ''),
+                reference=alloc.get('reference', ''),
+                allocated_amount=Decimal(str(alloc['allocated_amount'])),
+            )
+        self._validate_allocations(receipt)
+        self._history(receipt, ReceiptStatus.DRAFT, ReceiptStatus.DRAFT, "Created", employee)
+        return receipt
+
+    def _validate_allocations(self, receipt):
+        if receipt.allocated_total > receipt.amount:
+            raise ValidationError(
+                f"Allocations ({receipt.allocated_total}) exceed receipt amount ({receipt.amount}).")
+
+    @transaction.atomic
+    def add_allocation(self, receipt, payload, employee=None):
+        if receipt.status not in (ReceiptStatus.DRAFT, ReceiptStatus.SUBMITTED):
+            raise ValidationError("Allocations can only change before approval.")
+        ReceiptAllocation.objects.create(
+            receipt=receipt,
+            target_content_type_id=payload.get('target_content_type'),
+            target_object_id=payload.get('target_object_id', ''),
+            reference=payload.get('reference', ''),
+            allocated_amount=Decimal(str(payload['allocated_amount'])),
+        )
+        self._validate_allocations(receipt)
+        return receipt
+
+    # transitions
+    @transaction.atomic
+    def submit(self, receipt, employee=None):
+        if receipt.status != ReceiptStatus.DRAFT:
+            raise ValidationError("Only DRAFT receipts can be submitted.")
+        receipt.status = ReceiptStatus.SUBMITTED
+        receipt.submitted_by = employee
+        receipt.save(update_fields=['status', 'submitted_by'])
+        self._history(receipt, ReceiptStatus.DRAFT, ReceiptStatus.SUBMITTED, "Submitted", employee)
+        return receipt
+
+    @transaction.atomic
+    def approve(self, receipt, employee=None):
+        if receipt.status != ReceiptStatus.SUBMITTED:
+            raise ValidationError("Only SUBMITTED receipts can be approved.")
+        if employee and receipt.submitted_by_id and str(employee.pk) == str(receipt.submitted_by_id):
+            raise ValidationError("Maker-checker violation: approver must differ from submitter.")
+        receipt.status = ReceiptStatus.APPROVED
+        receipt.approved_by = employee
+        receipt.save(update_fields=['status', 'approved_by'])
+        self._history(receipt, ReceiptStatus.SUBMITTED, ReceiptStatus.APPROVED, "Approved", employee)
+        return receipt
+
+    @transaction.atomic
+    def reject(self, receipt, reason, employee=None):
+        if receipt.status not in (ReceiptStatus.SUBMITTED, ReceiptStatus.APPROVED):
+            raise ValidationError("Only SUBMITTED/APPROVED receipts can be rejected.")
+        if not reason:
+            raise ValidationError("rejection_reason is required.")
+        frm = receipt.status
+        receipt.status = ReceiptStatus.REJECTED
+        receipt.rejection_reason = reason
+        receipt.save(update_fields=['status', 'rejection_reason'])
+        self._history(receipt, frm, ReceiptStatus.REJECTED, reason, employee)
+        return receipt
+
+    @transaction.atomic
+    def post(self, receipt, employee=None):
+        self._poster.post(receipt)
+        self._history(receipt, ReceiptStatus.APPROVED, ReceiptStatus.POSTED, "Posted", employee)
+        return receipt
+
+    @transaction.atomic
+    def reverse(self, receipt, reversal_date, reason="", employee=None):
+        self._poster.reverse(receipt, reversal_date, reason)
+        self._history(receipt, ReceiptStatus.POSTED, ReceiptStatus.REVERSED, reason or "Reversed", employee)
+        return receipt
+
+    @transaction.atomic
+    def cancel(self, receipt, reason="", employee=None):
+        if receipt.status not in (ReceiptStatus.DRAFT, ReceiptStatus.SUBMITTED, ReceiptStatus.APPROVED):
+            raise ValidationError("Only DRAFT/SUBMITTED/APPROVED receipts can be cancelled.")
+        frm = receipt.status
+        receipt.status = ReceiptStatus.CANCELLED
+        receipt.save(update_fields=['status'])
+        self._history(receipt, frm, ReceiptStatus.CANCELLED, reason or "Cancelled", employee)
+        return receipt

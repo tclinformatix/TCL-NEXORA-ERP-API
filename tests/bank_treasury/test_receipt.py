@@ -1,0 +1,66 @@
+from decimal import Decimal
+
+from accounting.receipt_management.models import Receipt, ReceiptType, ReceiptStatus
+from accounting.receipt_management.utils.receipt_service import ReceiptService
+from tests.bank_treasury.base import BankTreasuryBase, TODAY
+
+
+class TestReceipt(BankTreasuryBase):
+
+    def setUp(self):
+        self.svc = ReceiptService()
+
+    def _customer_receipt(self, amount, allocations=None, rtype=ReceiptType.CUSTOMER):
+        return self.svc.create_receipt({
+            'receipt_type': rtype,
+            'payer_subsidiary_entity': str(self.customer_entity.pk),
+            'bank_account': str(self.bank_account.pk),
+            'amount': amount,
+            'receipt_date': TODAY.isoformat(),
+            'allocations': allocations or [],
+        }, self.employee)
+
+    def _run_to_posted(self, receipt):
+        self.svc.submit(receipt, self.employee)
+        self.svc.approve(receipt, self.employee2)
+        self.svc.post(receipt, self.employee2)
+
+    def test_customer_collection_full(self):
+        r = self._customer_receipt("5000.000", [
+            {'reference': 'INV-1', 'allocated_amount': '5000.000'}])
+        self._run_to_posted(r)
+        r.refresh_from_db()
+        self.assertEqual(r.status, ReceiptStatus.POSTED)
+        self.assertEqual(self.gl_balance(), Decimal("5000.000"))
+        self.assertEqual(r.unapplied_amount, Decimal("0.000"))
+
+    def test_overpayment_goes_to_advance(self):
+        r = self._customer_receipt("8000.000", [
+            {'reference': 'INV-1', 'allocated_amount': '5000.000'}])
+        self._run_to_posted(r)
+        # bank +8000; AR credited 5000; advance credited 3000
+        self.assertEqual(self.gl_balance(), Decimal("8000.000"))
+        lines = r.journal_entry.lines.all()
+        self.assertEqual(lines.count(), 3)
+
+    def test_advance_collection(self):
+        r = self._customer_receipt("2000.000", rtype=ReceiptType.ADVANCE)
+        self._run_to_posted(r)
+        self.assertEqual(self.gl_balance(), Decimal("2000.000"))
+
+    def test_security_deposit(self):
+        r = self._customer_receipt("3000.000", rtype=ReceiptType.SECURITY_DEPOSIT)
+        self._run_to_posted(r)
+        self.assertEqual(self.gl_balance(), Decimal("3000.000"))
+
+    def test_reverse_restores_balance(self):
+        r = self._customer_receipt("5000.000", [{'allocated_amount': '5000.000'}])
+        self._run_to_posted(r)
+        self.svc.reverse(r, TODAY, "error", self.employee2)
+        r.refresh_from_db()
+        self.assertEqual(r.status, ReceiptStatus.REVERSED)
+        self.assertEqual(self.gl_balance(), Decimal("0.000"))
+
+    def test_unapplied_amount_derived(self):
+        r = self._customer_receipt("5000.000", [{'allocated_amount': '2000.000'}])
+        self.assertEqual(r.unapplied_amount, Decimal("3000.000"))
