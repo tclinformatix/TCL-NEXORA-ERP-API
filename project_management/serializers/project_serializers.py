@@ -122,9 +122,9 @@ class ProjectCreateSerializer(serializers.ModelSerializer):
     
     def validate_project_value(self, value):
         """Validate project value"""
-        if value <= 0:
+        if value and value <= 0:
             raise serializers.ValidationError("Project value must be greater than 0.")
-        if value > Decimal('99999999999999.9999'):
+        if value and value > Decimal('99999999999999.9999'):
             raise serializers.ValidationError("Project value exceeds maximum allowed value.")
         return value
     
