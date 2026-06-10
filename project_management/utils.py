@@ -33,7 +33,11 @@ def generate_project_code(project_instance:Project):
     
     # Join with hyphens
     project_code = '-'.join(code_parts)
-    
+    increment = 0
+    while Project.objects.filter(project_code=project_code).exists():
+        increment += 1
+    if increment > 0:
+        project_code = f"{project_code}-{increment}"
     return project_code
 
 
