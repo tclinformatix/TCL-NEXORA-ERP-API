@@ -22,7 +22,7 @@ class ProjectType(models.Model):
 
 class Project(models.Model):
     project_code = models.CharField(
-        primary_key=True, max_length=20, null=False, blank=False, default='', unique=True
+        primary_key=True, max_length=100, null=False, blank=False, default='', unique=True
     )
     project_type = models.ForeignKey(ProjectType, on_delete=models.DO_NOTHING, null=True, blank=True)
     project_location = models.ForeignKey(LocationModelSnapshot, on_delete=models.SET_NULL, null=True, blank=True)
