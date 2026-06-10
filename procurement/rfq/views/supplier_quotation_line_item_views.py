@@ -5,8 +5,11 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
-
+from procurement.quotation.models import SupplierQuotationLineItems
 from procurement.rfq.utils.supplier_quotation_line_item_utils import SupplierQuotationLineItemUtils
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -95,3 +98,39 @@ class SupplierQuotationLineItemViewSet(viewsets.ViewSet):
     def delete_line_item(self, request, pk=None):
         """Remove a quotation line item (blocked if awarded in an active CS)."""
         return self.utils.delete_line_item(pk)
+
+    # ── History ───────────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['GET'], url_path='get-supplier-quotation-line-item-history',permission_classes=[IsAuthenticated])
+    def get_line_item_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Supplier Quotation Line Item."""
+        try:
+            history = self.utils.get_line_item_history(pk)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = str(e)
+            logger.error(f"Unexpected error in get_line_item_history: {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching line item history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-supplier-quotation-line-item-model-history', permission_classes=[IsAuthenticated])
+    def get_supplier_quotation_line_item_model_history(self,request):
+        try:
+            model_history = get_model_class_history(SupplierQuotationLineItems)
+            return Response(model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting Supplier Quotation Line Items model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Supplier Quotation Line Items model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting Supplier Quotation Line Items model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
