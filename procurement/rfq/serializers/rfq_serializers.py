@@ -90,26 +90,14 @@ class RFQDetailSerializer(RFQListSerializer):
         ]
 
     def get_can_publish(self,obj):
-        if obj.status != RFQStatus.DRAFT:
-            return False
-        if not obj.rfq_line_items.exists():
-            return False
-        if not obj.selected_suppliers.exists():
-            return False
-        if not obj.deadline < timezone.now().date():
-            return False
-        return True
+        if obj.status == RFQStatus.DRAFT:
+            return True
+        return False
     
     def get_can_cancel(self,obj):
-        active_cs = SupplierQuotationComparison.objects.filter(
-            rfq=obj,
-            comparison_status__in=('DRAFT', 'PENDING_APPROVAL')
-        ).exists()
-        if active_cs:
-            return False
-        if obj.status == RFQStatus.CANCELLED:
-            return False
-        return True
+        if obj.status == RFQStatus.PUBLISHED:
+            return True
+        return False
 
     def get_selected_suppliers_info(self, obj):
         return [
