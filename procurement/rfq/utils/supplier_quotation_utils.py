@@ -1,21 +1,29 @@
 import logging
-from django.db import transaction
+from django.db import transaction, DatabaseError
 from django.utils import timezone
+from django.utils.timezone import localtime
 
 from rest_framework.response import Response
 from rest_framework import status as STATUS
-
+from django.core.exceptions import ValidationError
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.models import EmployeeModelSnapshot
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
-
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from django.db.models import Q
 from procurement.quotation.models import (
     RequestForQuotation, SupplierQuotation, SupplierQuotationStatus, RFQStatus
 )
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
+from system_manager.utils.system_manager_utils import SystemManager
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from supplier_management.models import Supplier
+from accounting.models import Currency
+from procurement.terms_and_conditions.models import TermsandConditions
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +33,56 @@ class SupplierQuotationUtils:
 
     def __init__(self, request):
         self.request = request
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+
+            information['status'] = dict(SupplierQuotationStatus.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['terms_and_conditions'] = self._get_terms_and_condition(company_id)
+                information['currencies'] = self._get_currencies(company_id)
+                information['rfqs'] = self._get_rfq(company_id)
+                information['suppliers'] = self._get_suppliers(company_id)
+    
+            return information
+        except Exception:
+            raise
+
+    def _get_rfq(self,company_id):
+        try:
+            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id).order_by('-created_at ').values('id','rfq_no'))
+            return rfqs
+        except Exception:
+            raise
+    
+    def _get_suppliers(self,company_id):
+        try:
+            suppliers = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
+            return suppliers
+        except Exception:
+            raise
+
+    def _get_currencies(self,company_id):
+        try:
+            currencies = list(Currency.objects.filter(company__id=company_id).values('id','code','symbol'))
+            return currencies
+        except Exception:
+            raise
+
+    def _get_terms_and_condition(self,company_id):
+        try:
+            terms_and_conditions = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title'))
+            return terms_and_conditions
+        except Exception:
+            raise
 
     def _get_employee_snapshot(self):
         try:
@@ -40,19 +98,24 @@ class SupplierQuotationUtils:
 
     def _get_quotation(self, pk):
         try:
-            return SupplierQuotation.objects.select_related(
-                'rfq', 'supplier', 'created_by', 'submitted_by'
-            ).prefetch_related('line_items').get(pk=pk), None
-        except SupplierQuotation.DoesNotExist:
-            return None, 'Supplier Quotation not found.'
+            instance = SystemManager.validate_user_access(SupplierQuotation,pk,self.user_companies,{"rfq__raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
+            return instance, None
+        except RequestForQuotation.DoesNotExist:
+            return None, 'Supplier Quotation No Found.'
 
     # ── Fetch & Detail ────────────────────────────────────────────────────────────
 
     def fetch_quotations(self, params):
         """Return filtered queryset of SupplierQuotations."""
+
+        if not params.get('company_id'):
+            raise ValidationError("Company ID is required")
+        
+        company_id = params.get('company_id')
+        
         qs = SupplierQuotation.objects.select_related(
             'rfq', 'supplier', 'created_by'
-        ).prefetch_related('line_items')
+        ).prefetch_related('line_items').filter(rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
 
         if params.get('rfq'):
             qs = qs.filter(rfq_id=params['rfq'])
@@ -64,6 +127,12 @@ class SupplierQuotationUtils:
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
             qs = qs.filter(created_at__date__lte=params['date_to'])
+        if params.get('search'):
+            search = params.get('search')
+            qs = qs.filter(Q(quotation_no__icontains=search)|
+                           Q(rfq__raised_requisition_for_po__requisition_no__requisition_no__icontains=search)|
+                           Q(quotation_status__icontains=search)
+                           )
 
         return qs.order_by('-created_at')
 
@@ -242,6 +311,113 @@ class SupplierQuotationUtils:
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── History ───────────────────────────────────────────────────────────────────
 
+    def get_quotation_history(self, pk):
+        """Return CRUDLog audit history for a SupplierQuotation."""
+        try:
+            instance = SystemManager.validate_user_access(
+                SupplierQuotation, pk, self.user_companies,
+                {"rfq__raised_requisition_for_po__requisition_no__project__project_type__company__in": self.user_companies}
+            )
+            history_queryset = CRUDLog.objects.for_object(instance).order_by('-timestamp')
 
+            if not history_queryset.exists():
+                return {
+                    "quotation_id": str(instance.id),
+                    "total_changes": 0,
+                    "message": "No history available for this Supplier Quotation",
+                    "history": []
+                }
+
+            formatted_history = []
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        if not isinstance(change_data, dict):
+                            old_value = 'N/A'
+                            new_value = str(change_data)
+                        else:
+                            old_value = change_data.get('old', 'N/A')
+                            new_value = change_data.get('new', 'N/A')
+
+                        changes_made.append({
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        })
+
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Supplier Quotation created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Supplier Quotation deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+
+            response_data = {
+                "quotation_id": str(instance.id),
+                "quotation_no": instance.quotation_no,
+                "rfq_no": instance.rfq.rfq_no,
+                "supplier": instance.supplier.supplier_name,
+                "quotation_status": instance.get_quotation_status_display(),
+                "grand_total": str(instance.grand_total),
+                "submitted_at": instance.submitted_at.isoformat() if instance.submitted_at else None,
+                "notes": instance.notes,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history,
+            }
+
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+
+            logger.info(f"Retrieved {len(formatted_history)} history records for Supplier Quotation {instance.quotation_no}")
+            return response_data
+
+        except SupplierQuotation.DoesNotExist:
+            logger.warning(f"Supplier Quotation with ID {pk} does not exist.")
+            raise ValidationError(f"Supplier Quotation with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Supplier Quotation history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Supplier Quotation history: {str(e)}", exc_info=True)
+            raise
 

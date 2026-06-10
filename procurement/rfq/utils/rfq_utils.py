@@ -128,8 +128,7 @@ class RFQUtils:
         company_id = params.get('company_id')
         
         qs = RequestForQuotation.objects.filter(
-                Q(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id) |
-                Q(po__requisition__requisition_no__project__project_type__company__id=company_id)
+                Q(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
             ).distinct().select_related(
                 'raised_requisition_for_po',
                 'raised_requisition_for_po__requisition_no',
@@ -163,10 +162,7 @@ class RFQUtils:
     def get_rfq_detail(self, pk):
         """Return a single RFQ instance with prefetched relations."""
         try:
-            try:
-                instance = SystemManager.validate_user_access(RequestForQuotation,pk,self.user_companies,{"raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
-            except Exception:
-                instance = SystemManager.validate_user_access(RequestForQuotation,pk,self.user_companies,{"po__requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            instance = SystemManager.validate_user_access(RequestForQuotation,pk,self.user_companies,{"raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
             return instance, None
         except RequestForQuotation.DoesNotExist:
             return None, 'RFQ not found.'
@@ -748,10 +744,7 @@ class RFQUtils:
 
     def get_rfq_history(self,pk):
         try:
-            try:
-                rfq = SystemManager.validate_user_access(RequestForQuotation,pk,self.user_companies,{"raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
-            except Exception:
-                rfq = SystemManager.validate_user_access(RequestForQuotation,pk,self.user_companies,{"po__requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            rfq = SystemManager.validate_user_access(RequestForQuotation,pk,self.user_companies,{"raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(rfq).order_by('-timestamp')
 
             if not history_queryset.exists():
