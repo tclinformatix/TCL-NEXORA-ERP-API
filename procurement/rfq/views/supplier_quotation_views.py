@@ -13,6 +13,9 @@ from procurement.rfq.serializers.supplier_quotation_serializers import (
     SupplierQuotationListSerializer,
     SupplierQuotationDetailSerializer,
 )
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +46,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['GET'], url_path='fetch',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_quotations(self, request):
         """
         List supplier quotations.
@@ -58,11 +60,13 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
         """
         try:
             params = {k: v for k, v in {
+                'company_id':request.query_params.get('company_id'),
                 'rfq': request.query_params.get('rfq'),
                 'supplier': request.query_params.get('supplier'),
                 'status': request.query_params.get('status'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
+                'search': request.query_params.get('search')
             }.items() if v is not None}
 
             queryset = self.utils.fetch_quotations(params)
@@ -80,8 +84,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['GET'], url_path='detail',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         """Return full quotation detail with line items."""
         try:
@@ -98,8 +101,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── Mark Viewed ───────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='mark-viewed',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='mark-viewed',permission_classes=[IsAuthenticated])
     def mark_viewed(self, request, pk=None):
         """Transition PENDING → VIEWED."""
         try:
@@ -110,8 +112,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── Submit ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='submit',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='submit',permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
         """
         Transition PENDING/VIEWED → SUBMITTED.
@@ -129,8 +130,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── Cancel ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='cancel',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='cancel',permission_classes=[IsAuthenticated])
     def cancel(self, request, pk=None):
         """Cancel a supplier quotation (blocked if included in active CS)."""
         try:
@@ -138,3 +138,39 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
             return self.utils.cancel_quotation(sq)
         except SupplierQuotation.DoesNotExist:
             return Response({'error': 'Supplier Quotation not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+
+    # ── History ───────────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=['GET'], url_path='get-supplier-quotation-history',permission_classes=[IsAuthenticated])
+    def get_quotation_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Supplier Quotation."""
+        try:
+            history = self.utils.get_quotation_history(pk)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = str(e)
+            logger.error(f"Unexpected error in get_quotation_history: {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Supplier Quotation history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-supplier-quotation-model-history', permission_classes=[IsAuthenticated])
+    def get_supplier_quotation_model_history(self,request):
+        try:
+            model_history = get_model_class_history(SupplierQuotation)
+            return Response(model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get Supplier Quotation model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Supplier Quotation model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Supplier Quotation model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

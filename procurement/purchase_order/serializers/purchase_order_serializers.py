@@ -144,8 +144,6 @@ class PODetailSerializer(POListSerializer):
         ]
 
     def get_can_raise_for_rfq(self,obj):
-        if RequestForQuotation.objects.filter(po=obj).exists():
-            return False
         return True
 
     def get_can_submit(self, obj):

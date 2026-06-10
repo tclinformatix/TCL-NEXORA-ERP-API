@@ -6,6 +6,7 @@ from system_manager.signatory_layer.models import ERPSignatoryApproval
 from django.utils.timezone import localtime
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from .util_funcs.journal_entry_utils import JournalEntryUtils
+from django.contrib.contenttypes.models import ContentType
 
 ################################## JournalLine Create Serializer ############################################
 class JournalSerializer(serializers.ModelSerializer):
@@ -143,6 +144,7 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
     external_model_name = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    can_resubmit = serializers.SerializerMethodField()
 
     class Meta:
         model = JournalEntry
@@ -152,9 +154,20 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
             'currency_code','external_model_content_type',
             'external_id','external_object_display','external_model_name','reversal_of','coa_entity_type',
             'coa_entity_id','coa_entity_name','reference_id',
-            'total_debit','total_credit',
+            'total_debit','total_credit','can_resubmit',
             'lines','signatory_details','signatory_history',
         ]
+
+    def get_can_resubmit(self,obj):
+        try:
+            if obj.status.lower() in ['submitted','resubmitted','posted','reversed','archived']: 
+                return False
+            elif obj.can_resubmit:
+                return True
+            else:
+                return False
+        except ContentType.DoesNotExist:
+            return False
 
     def get_total_debit(self, obj):
         return sum(line.debit for line in obj.lines.all())
@@ -328,6 +341,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     lines = JournalLineSerializer(many=True, read_only=True)
+    can_resubmit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
 
@@ -344,6 +358,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'reversal_of',
             'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
+            'can_resubmit',
             'lines','signatory_details','signatory_history'
         ]
         read_only_fields = [
@@ -365,3 +380,14 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     def get_signatory_history(self, obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
+    
+    def get_can_resubmit(self,obj):
+        try:
+            if obj.status.lower() in ['submitted','resubmitted','posted','reversed','archived']: 
+                return False
+            elif obj.can_resubmit:
+                return True
+            else:
+                return False
+        except ContentType.DoesNotExist:
+            return False

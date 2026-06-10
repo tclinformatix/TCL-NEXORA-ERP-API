@@ -676,7 +676,7 @@ class PurchaseOrderUtils:
         Transition DRAFT â†’ PENDING_APPROVAL.
         Requires: supplier set, â‰¥1 line item.
         """
-        SystemManager._check_user_company_permission(self.user_companies,instance.requisition.requisition_no.project.project_type.company.pk)
+        SystemManager._check_user_company_permission(self.user_companies,instance.purchase_currency.company.pk)
         if instance.status not in [PurchaseOrderStatusChoices.DRAFT,PurchaseOrderStatusChoices.REJECTED]:
             return Response({
                 'error': (

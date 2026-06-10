@@ -120,8 +120,6 @@ class RequisitionRaisedForPODetailSerializer(serializers.ModelSerializer):
         ]
 
     def get_can_raise_for_rfq(self,obj):
-        if RequestForQuotation.objects.filter(raised_requisition_for_po=obj).exists():
-            return False
         return True
 
     def get_can_edit(self, obj):
