@@ -58,7 +58,7 @@ class SupplierQuotationUtils:
 
     def _get_rfq(self,company_id):
         try:
-            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id).order_by('-created_at ').values('id','rfq_no'))
+            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id).order_by('-created_at').values('id','rfq_no'))
             return rfqs
         except Exception:
             raise
