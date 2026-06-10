@@ -96,7 +96,10 @@ class AccountViewSet(viewsets.ViewSet):
             
             if request.query_params.get('reference_id'):
                 filters['reference_id'] = request.query_params.get('reference_id')
-            
+
+            if request.query_params.get('lazy') == 'true':
+                filters['lazy'] = True
+
             all_accounts = self.account_utils.get_accounts(filters=filters)
             return Response(
                 data=all_accounts,
@@ -117,6 +120,43 @@ class AccountViewSet(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('chart-of-accounts', 'view')
+    @action(detail=False, methods=['GET'], url_path='search-accounts', permission_classes=[IsAuthenticated])
+    def search_accounts(self, request):
+        """
+        Server-side search for the lazy tree.
+        Query params: q (required), company_uuid, reference_id
+        Returns matching accounts plus their ancestor chain (flat list) so the
+        frontend can expand the path to each match.
+        """
+        try:
+            q = (request.query_params.get('q') or '').strip()
+            if not q:
+                return Response(data=[], status=status.HTTP_200_OK)
+
+            filters = {}
+            if request.query_params.get('company_uuid'):
+                filters['company_uuid'] = request.query_params.get('company_uuid')
+            if request.query_params.get('reference_id'):
+                filters['reference_id'] = request.query_params.get('reference_id')
+
+            results = self.account_utils.search_accounts(filters=filters, q=q)
+            return Response(data=results, status=status.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error searching accounts: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while searching accounts. {message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error searching accounts: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred {message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=True, methods=['GET'], url_path='get-account', permission_classes=[IsAuthenticated])
     def get_account(self, request, pk):

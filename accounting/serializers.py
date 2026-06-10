@@ -263,6 +263,34 @@ class AccountListSerializer(serializers.ModelSerializer):
             'full_path', 'level','normal_balance'
         ]
 
+class AccountTreeNodeSerializer(serializers.ModelSerializer):
+    """
+    Lightweight serializer for lazy tree loading.
+
+    Deliberately avoids ``get_level`` / ``get_full_path`` (which walk the parent
+    chain and cause N+1 queries). ``has_children`` is read from a queryset
+    annotation (Exists subquery), so a whole level serializes in a single query.
+    ``is_match`` is only populated by the search endpoint.
+    """
+    parent_name = serializers.CharField(source='parent.name', read_only=True)
+    # `child_exists` is a queryset annotation (the model's own `has_children`
+    # property would trigger a query per row, so we don't use it here).
+    has_children = serializers.BooleanField(source='child_exists', read_only=True)
+    is_match = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Account
+        fields = [
+            'id', 'code', 'name', 'account_type', 'normal_balance',
+            'parent', 'parent_name', 'coa_entity_type', 'coa_entity_id',
+            'coa_entity_name', 'reference_id', 'description',
+            'is_active', 'is_header', 'has_children', 'is_match'
+        ]
+
+    def get_is_match(self, obj):
+        # Only the search endpoint sets this on the instance; defaults to False.
+        return bool(getattr(obj, 'is_match', False))
+
 class AccountDetailSerializer(serializers.ModelSerializer):
     """Detailed serializer for account with all relations"""
     parent_details = AccountListSerializer(source='parent', read_only=True)
