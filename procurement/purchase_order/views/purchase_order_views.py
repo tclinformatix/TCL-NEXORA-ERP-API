@@ -84,6 +84,8 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
                 'raised_for_po': request.query_params.get('raised_for_po'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
+                'search':request.query_params.get('search'),
+                'po_creation_type':request.query_params.get('po_creation_type')
             }.items() if v is not None}
 
             queryset = self.utils.fetch_pos(params)
@@ -110,36 +112,18 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
 
         try:
-            serializer = PODetailSerializer(po)
+            serializer = PODetailSerializer(po,context={'request':self.request})
             return Response({'data': serializer.data}, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('PO detail pk=%s failed: %s', pk, e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # ── Create Direct PO ──────────────────────────────────────────────────────
+    # ── Create PO ──────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['POST'], url_path='create-direct',
+    @action(detail=False, methods=['POST'], url_path='create',
             permission_classes=[IsAuthenticated])
-    def create_direct(self, request):
-        """
-        Flow 1: Create a direct PO from a RequisitionRaisedForPO.
-
-        Body:
-            raised_for_po_id        (uuid, required)
-            supplier_id             (uuid, required)
-            purchase_currency_id    (uuid, required)
-            exchange_currency_id    (uuid, required)
-            exchange_rate           (decimal, default 1)
-            expected_delivery_date  (YYYY-MM-DD, required)
-            delivery_address        (string, required)
-            terms_and_conditions_id (int|null)
-            remarks                 (string, optional)
-            line_items              (list, required — ≥1)
-                item_id, order_unit_id, ordered_quantity, unit_price,
-                [value_added_tax_percentage, advance_income_tax_percentage,
-                 discount_amount, description, tagged_requisition_line_id]
-        """
-        return self.utils.create_direct_po(request.data)
+    def create_po(self, request):
+        return self.utils.create_po(request.data)
 
     # ── Update ────────────────────────────────────────────────────────────────
 

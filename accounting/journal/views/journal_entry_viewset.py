@@ -154,6 +154,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                     'narration': data.get('narration'),
                     'coa_entity_type': data.get('coa_entity_type') or '',
                     'coa_entity_id': data.get('coa_entity_id') or '',
+                    'coa_entity_name':data.get('coa_entity_name') or '',
                     'reference_id': data.get('reference_id') or '',
                     'status': 'DRAFT',
                 }

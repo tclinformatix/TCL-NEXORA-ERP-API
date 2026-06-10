@@ -1,7 +1,8 @@
 import logging
 from decimal import Decimal
-from django.db import transaction
+from django.db import transaction, DatabaseError
 from django.db.models import Max
+from django.utils.timezone import localtime
 
 from rest_framework.response import Response
 from rest_framework import status as STATUS
@@ -10,6 +11,8 @@ from system_manager.error_flattener import flatten_error
 from snapshot.models import EmployeeModelSnapshot
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
 
 from procurement.quotation.models import (
     SupplierQuotation, SupplierQuotationLineItems, SupplierQuotationStatus, RFQLineItem
@@ -36,12 +39,6 @@ class SupplierQuotationLineItemUtils:
             pass
         return None
 
-    def _get_quotation(self, sq_id):
-        try:
-            return SupplierQuotation.objects.select_related('rfq').get(pk=sq_id), None
-        except SupplierQuotation.DoesNotExist:
-            return None, 'Supplier Quotation not found.'
-
     def _get_line_item(self, pk):
         try:
             return SupplierQuotationLineItems.objects.select_related(
@@ -57,10 +54,7 @@ class SupplierQuotationLineItemUtils:
     # ── Fetch ─────────────────────────────────────────────────────────────────────
 
     def fetch_line_items(self, sq_id):
-        sq, error = self._get_quotation(sq_id)
-        if error:
-            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-
+        sq = SupplierQuotation.objects.select_related('rfq').get(pk=sq_id)
         qs = SupplierQuotationLineItems.objects.filter(supplier_quotation=sq).select_related(
             'rfq_line_item__tagged_requisition_line__requisition_item',
             'rfq_line_item__tagged_po_line__item',
@@ -83,9 +77,7 @@ class SupplierQuotationLineItemUtils:
         The rfq_line_item_id is required and must belong to the SQ's RFQ.
         tagged_requisition_line / tagged_po_line are auto-derived from rfq_line_item.
         """
-        sq, error = self._get_quotation(sq_id)
-        if error:
-            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        sq = SupplierQuotation.objects.select_related('rfq').get(pk=sq_id)
 
         if sq.quotation_status in (SupplierQuotationStatus.SUBMITTED, SupplierQuotationStatus.CANCELLED):
             return Response({
@@ -244,6 +236,116 @@ class SupplierQuotationLineItemUtils:
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── History ───────────────────────────────────────────────────────────────────
 
+    def get_line_item_history(self, pk):
+        """Return CRUDLog audit history for a SupplierQuotationLineItem."""
+        try:
+            line_item, error = self._get_line_item(pk)
+            if error:
+                from django.core.exceptions import ValidationError
+                raise ValidationError(error)
 
+            history_queryset = CRUDLog.objects.for_object(line_item).order_by('-timestamp')
 
+            if not history_queryset.exists():
+                return {
+                    "line_item_id": str(line_item.id),
+                    "total_changes": 0,
+                    "message": "No history available for this Supplier Quotation Line Item",
+                    "history": []
+                }
+
+            formatted_history = []
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        if not isinstance(change_data, dict):
+                            old_value = 'N/A'
+                            new_value = str(change_data)
+                        else:
+                            old_value = change_data.get('old', 'N/A')
+                            new_value = change_data.get('new', 'N/A')
+
+                        changes_made.append({
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        })
+
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Line item created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Line item deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+
+            sq = line_item.supplier_quotation
+            response_data = {
+                "line_item_id": str(line_item.id),
+                "line_no": line_item.line_no,
+                "quotation_no": sq.quotation_no,
+                "rfq_no": sq.rfq.rfq_no,
+                "supplier": sq.supplier.supplier_name,
+                "rfq_line_item_no": line_item.rfq_line_item.line_no if line_item.rfq_line_item else None,
+                "unit_price": str(line_item.unit_price),
+                "line_total": str(line_item.line_total),
+                "notes": line_item.notes,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history,
+            }
+
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+
+            logger.info(f"Retrieved {len(formatted_history)} history records for line item {line_item.id}")
+            return response_data
+
+        except SupplierQuotationLineItems.DoesNotExist:
+            logger.warning(f"Supplier Quotation Line Item with ID {pk} does not exist.")
+            from django.core.exceptions import ValidationError
+            raise ValidationError(f"Supplier Quotation Line Item with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching line item history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching line item history: {str(e)}", exc_info=True)
+            raise

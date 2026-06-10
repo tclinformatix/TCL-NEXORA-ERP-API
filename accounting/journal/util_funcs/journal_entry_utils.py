@@ -1,8 +1,7 @@
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum,F
-from django.db.models.functions import Coalesce
+from django.db.models import F
 from decimal import Decimal
 from dateutil import parser as dateparser
 from audit.models import CRUDLog
@@ -602,7 +601,7 @@ class JournalEntryUtils:
             SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             get_all_lines_for_journal=JournalLine.objects.filter(
                 entry=entry
-            ).order_by('line_no').all()
+            ).order_by('created_at').all()
             debit_total,credit_total = self.posting_engine._sum_sides(entry)
             if get_all_lines_for_journal:
                 data=JournalLineSerializer(get_all_lines_for_journal,many=True).data

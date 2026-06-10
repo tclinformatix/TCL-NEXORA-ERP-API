@@ -9,7 +9,7 @@ from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 from .utils import  BOQHeaderLineItemsUtils
-from ..models import BOQHeader,BOQHeaderLineItem
+from ..models import BOQHeaderLineItem
 from django.db import DatabaseError
 from audit.utils import get_model_class_history
 

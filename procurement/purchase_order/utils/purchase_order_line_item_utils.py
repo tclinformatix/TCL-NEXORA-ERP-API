@@ -2,15 +2,12 @@ import logging
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Max
-
 from rest_framework.response import Response
 from rest_framework import status as STATUS
-
 from system_manager.error_flattener import flatten_error
 from snapshot.models import EmployeeModelSnapshot
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
-
 from procurement.purchase_order.models import (
     PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices
 )
@@ -25,7 +22,7 @@ from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError 
+from django.db import DatabaseError
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +32,7 @@ class PurchaseOrderLineItemUtils:
 
     def __init__(self, request):
         self.request = request
-        self.user_companies = UserAccessServiceUtils(self.request).get_user_company()[1]
+        self.user_company,self.user_companies = UserAccessServiceUtils(self.request).get_user_company()
 
     def _get_employee_snapshot(self):
         try:
@@ -121,6 +118,24 @@ class PurchaseOrderLineItemUtils:
                 status=STATUS.HTTP_400_BAD_REQUEST,
             )
 
+        tagged_req_line_id = payload.get('tagged_requisition_line_id')
+
+        if po.po_creation_mode in ('from_requisition', 'from_raised_po'):
+            if not tagged_req_line_id:
+                return Response(
+                    {'error': 'tagged_requisition_line_id is required when adding a line item to a requisition-based PO.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            if po.po_creation_mode == 'from_raised_po' and po.requisition_id:
+                valid_ids = set(
+                    str(pk) for pk in po.requisition.requisition_line_items.values_list('id', flat=True)
+                )
+                if str(tagged_req_line_id) not in valid_ids:
+                    return Response(
+                        {'error': f'tagged_requisition_line_id {tagged_req_line_id} does not belong to the raised requisition for this PO.'},
+                        status=STATUS.HTTP_400_BAD_REQUEST,
+                    )
+
         employee = self._get_employee_snapshot()
         try:
             po = PurchaseOrder.objects.select_for_update().get(pk=po.pk)
@@ -143,7 +158,7 @@ class PurchaseOrderLineItemUtils:
                     str(payload.get('advance_income_tax_percentage', 0))
                 ),
                 discount_amount=Decimal(str(payload.get('discount_amount', 0))),
-                tagged_requisition_line_id=payload.get('tagged_requisition_line_id'),
+                tagged_requisition_line_id=tagged_req_line_id,
                 created_by=employee,
             )
             line_item.save()
@@ -176,6 +191,112 @@ class PurchaseOrderLineItemUtils:
 
         except Exception as e:
             logger.error('create_line_item failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def bulk_create_line_items(self, po_id, items):
+        """Add multiple line items to a DRAFT PO in one request."""
+        po, error = self._get_po(po_id)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+
+        if po.status != PurchaseOrderStatusChoices.DRAFT:
+            return Response({
+                'error': f'Line items can only be added to DRAFT purchase orders. Current status: {po.get_status_display()}.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        if not isinstance(items, list) or not items:
+            return Response(
+                {'error': 'A non-empty list of line items is required.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+
+        is_requisition_based = po.po_creation_mode in ('from_requisition', 'from_raised_po')
+        valid_raised_po_ids = None
+        if po.po_creation_mode == 'from_raised_po' and po.requisition_id:
+            valid_raised_po_ids = set(
+                str(pk) for pk in po.requisition.requisition_line_items.values_list('id', flat=True)
+            )
+
+        # Validate all items before writing anything
+        errors = {}
+        for idx, item in enumerate(items):
+            item_errors = []
+            if not item.get('item_id'):
+                item_errors.append('item_id is required.')
+            if not item.get('order_unit_id'):
+                item_errors.append('order_unit_id is required.')
+            if item.get('ordered_quantity') is None:
+                item_errors.append('ordered_quantity is required.')
+
+            tagged_req_line_id = item.get('tagged_requisition_line_id')
+            if is_requisition_based:
+                if not tagged_req_line_id:
+                    item_errors.append('tagged_requisition_line_id is required for requisition-based POs.')
+                elif valid_raised_po_ids is not None and str(tagged_req_line_id) not in valid_raised_po_ids:
+                    item_errors.append(
+                        f'tagged_requisition_line_id {tagged_req_line_id} does not belong to the raised requisition for this PO.'
+                    )
+
+            if item_errors:
+                errors[f'item_{idx}'] = item_errors
+
+        if errors:
+            return Response({'error': 'Validation failed.', 'details': errors}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee_snapshot()
+        try:
+            po = PurchaseOrder.objects.select_for_update().get(pk=po.pk)
+            line_no = self._next_line_no(po)
+            created_items = []
+
+            for item in items:
+                line_item = PurchaseOrderLineItems(
+                    purchase_order=po,
+                    line_no=line_no,
+                    item_id=item['item_id'],
+                    description=item.get('description', ''),
+                    ordered_quantity=Decimal(str(item['ordered_quantity'])),
+                    order_unit_id=item['order_unit_id'],
+                    unit_price=Decimal(str(item.get('unit_price', 0))),
+                    vat_tax_code_id=item.get('vat_tax_code_id'),
+                    value_added_tax_percentage=Decimal(str(item.get('value_added_tax_percentage', 0))),
+                    ait_tax_code_id=item.get('ait_tax_code_id'),
+                    advance_income_tax_percentage=Decimal(str(item.get('advance_income_tax_percentage', 0))),
+                    discount_amount=Decimal(str(item.get('discount_amount', 0))),
+                    tagged_requisition_line_id=item.get('tagged_requisition_line_id'),
+                    created_by=employee,
+                )
+                line_item.save()
+                created_items.append(line_item)
+                AuditLogMixin().log_action(
+                    request=self.request,
+                    action='CREATE',
+                    instance=line_item,
+                    changes={'line_no': line_no, 'po': po.po_no},
+                )
+                line_no += 1
+
+            recalculate_po_totals(po)
+
+            warnings = []
+            violations = _check_requisition_quantity_ceiling(po, include_self=False)
+            if violations:
+                warnings = [_format_req_qty_violation(v) for v in violations]
+
+            from procurement.purchase_order.serializers.purchase_order_line_item_serializers import (
+                POLineItemSerializer
+            )
+            response_body = {
+                'message': f'{len(created_items)} line item(s) added to PO {po.po_no}.',
+                'data': POLineItemSerializer(created_items, many=True).data,
+            }
+            if warnings:
+                response_body['warnings'] = warnings
+            return Response(response_body, status=STATUS.HTTP_201_CREATED)
+
+        except Exception as e:
+            logger.error('bulk_create_line_items failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── Update ────────────────────────────────────────────────────────────────
@@ -285,7 +406,7 @@ class PurchaseOrderLineItemUtils:
         
     def get_po_line_item_history(self,pk):
         try:
-            po_line_item = SystemManager.validate_user_access(PurchaseOrderLineItems,pk,self.user_companies,{"purchase_order__requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            po_line_item = SystemManager.validate_user_access(PurchaseOrderLineItems,pk,self.user_companies,{"purchase_order__purchase_currency__company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(po_line_item).order_by('-timestamp')
 
             if not history_queryset.exists():
@@ -315,8 +436,12 @@ class PurchaseOrderLineItemUtils:
                 changes_made=[]
                 if log_entry.changes:
                     for field_name,change_data in log_entry.changes.items():
-                        old_value=change_data.get('old','N/A')
-                        new_value=change_data.get('new','N/A')
+                        if not isinstance(change_data, dict):
+                            old_value = 'N/A'
+                            new_value = str(change_data)
+                        else:
+                            old_value=change_data.get('old','N/A')
+                            new_value=change_data.get('new','N/A')
                         
                         change_item = {
                             "field": field_name,
@@ -360,7 +485,7 @@ class PurchaseOrderLineItemUtils:
                 "item":po_line_item.item.name,
                 "description":po_line_item.description,
                 "ordered_quantity":po_line_item.ordered_quantity,
-                "order_unit":po_line_item.order_unit,
+                "order_unit":str(po_line_item.order_unit),
                 "unit_price":po_line_item.unit_price,
                 "value_added_tax_percentage":po_line_item.value_added_tax_percentage,
                 "value_added_tax_amount":po_line_item.value_added_tax_amount,

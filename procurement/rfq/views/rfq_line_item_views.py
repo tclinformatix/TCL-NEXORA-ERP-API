@@ -1,11 +1,15 @@
 import logging
 
+from django.db import DatabaseError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from audit.utils import get_model_class_history
+from system_manager.error_flattener import flatten_error
 
+from procurement.quotation.models import RFQLineItem
 from procurement.rfq.utils.rfq_line_item_utils import RFQLineItemUtils
 
 logger = logging.getLogger(__name__)
@@ -28,8 +32,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['GET'], url_path='fetch',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_line_items(self, request):
         """
         Fetch RFQ line items.
@@ -47,8 +50,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── Create ────────────────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['POST'], url_path='create',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['POST'], url_path='create',permission_classes=[IsAuthenticated])
     def create_line_item(self, request):
         """
         Add a line item to a DRAFT RFQ.
@@ -70,8 +72,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── Update ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',permission_classes=[IsAuthenticated])
     def update_line_item(self, request, pk=None):
         """
         Update quantity or description (DRAFT RFQ only).
@@ -84,8 +85,49 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── Delete ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['DELETE'], url_path='delete',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_line_item(self, request, pk=None):
         """Remove a line item from a DRAFT RFQ (blocked if SQ lines reference it)."""
         return self.utils.delete_line_item(pk)
+
+    # ── History ───────────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=["GET"], url_path="get-rfq-line-item-history", permission_classes=[IsAuthenticated])
+    def get_rfq_line_itemhistory(self, request, pk=None):
+        try:
+            return self.utils.get_rfq_line_item_history(pk)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting RFQ Line Item history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching RFQ Line Item history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting RFQ Line Item history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-rfq-line-item-model-history', permission_classes=[IsAuthenticated])
+    def get_line_item_model_history(self, request):
+        """Return model-level CRUDLog history for the RFQLineItem model."""
+        try:
+            model_history = get_model_class_history(RFQLineItem)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error('Database error in get RFQ line item model history: %s', message, exc_info=True)
+            return Response(
+                {'error': f'Database error occurred while fetching RFQ line item model history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error('Unexpected error in get RFQ line item model history: %s', message, exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )

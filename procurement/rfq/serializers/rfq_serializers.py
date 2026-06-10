@@ -2,7 +2,8 @@ from rest_framework import serializers
 
 from procurement.quotation.models import RequestForQuotation, RFQStatus
 from .rfq_line_item_serializers import RFQLineItemSerializer
-
+from django.utils import timezone
+from procurement.quotation.models import SupplierQuotationComparison
 
 class RFQListSerializer(serializers.ModelSerializer):
     """
@@ -73,10 +74,11 @@ class RFQDetailSerializer(RFQListSerializer):
     """
 
     line_items = RFQLineItemSerializer(source='rfq_line_items', many=True, read_only=True)
-
     selected_suppliers_info = serializers.SerializerMethodField()
     active_comparison_id = serializers.SerializerMethodField()
     submitted_quotation_count = serializers.SerializerMethodField()
+    can_publish = serializers.SerializerMethodField()
+    can_cancel = serializers.SerializerMethodField()
 
     class Meta(RFQListSerializer.Meta):
         fields = RFQListSerializer.Meta.fields + [
@@ -84,7 +86,18 @@ class RFQDetailSerializer(RFQListSerializer):
             'selected_suppliers_info',
             'active_comparison_id',
             'submitted_quotation_count',
+            'can_publish','can_cancel'
         ]
+
+    def get_can_publish(self,obj):
+        if obj.status == RFQStatus.DRAFT:
+            return True
+        return False
+    
+    def get_can_cancel(self,obj):
+        if obj.status in [RFQStatus.DRAFT,RFQStatus.PUBLISHED]:
+            return True
+        return False
 
     def get_selected_suppliers_info(self, obj):
         return [

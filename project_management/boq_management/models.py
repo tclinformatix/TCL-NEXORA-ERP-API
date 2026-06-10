@@ -37,7 +37,6 @@ class BOQHeader(models.Model):
     )
     
     title = models.CharField(null=False, blank=False, max_length=100)
-    version = models.IntegerField(null=False, blank=False, default=1)
     
     created_at = models.DateTimeField(null=True, blank=True, auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
@@ -58,8 +57,8 @@ class BOQHeader(models.Model):
             models.Index(fields=['status']),
             models.Index(fields=['created_at']),
         ]
-        # Ensure unique combination of project, work, and version
-        unique_together = [['project', 'project_work', 'version']]
+        # Ensure unique combination of project, work
+        unique_together = [['project', 'project_work']]
     
     def clean(self):
         """Validate BOQ Header data"""
@@ -69,12 +68,7 @@ class BOQHeader(models.Model):
                 raise ValidationError({
                     'project_work': 'Project work must belong to the selected project.'
                 })
-        
-        # Validate version is positive
-        if self.version and self.version < 1:
-            raise ValidationError({
-                'version': 'Version must be a positive integer.'
-            })
+
     
     def save(self, *args, **kwargs):
         """Auto-generate code if not provided"""
@@ -85,7 +79,7 @@ class BOQHeader(models.Model):
         super().save(*args, **kwargs)
     
     def __str__(self):
-        return f"BOQ Header | {self.code} | {self.title} | Version: {self.version} | Status: {self.get_status_display()}"
+        return f"BOQ Header | {self.code} | {self.title} | Status: {self.get_status_display()}"
 
 class BOQHeaderLineItem(models.Model):
     boq_header=models.ForeignKey(BOQHeader,null=False,blank=False,on_delete=models.PROTECT,related_name='boq_header_lineitems')

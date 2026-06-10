@@ -40,14 +40,14 @@ class AccountingMovementUtils:
 
             if not company_id:
                 raise ValidationError("Company ID is required")
-            if not start_date:
-                raise ValidationError("Start Date is required")
             if not account_id:
                 raise ValidationError("Account ID is required")
             
             account = Account.objects.get(id=account_id)
             if not account.has_children:
                 raise ValidationError("Account has no children. Try fetching its journal lines for information")
+            if not start_date:
+                start_date = account.created_at.date().strftime("%Y-%m-%d")
             
             accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=company_id,
                                                            start_date=start_date,

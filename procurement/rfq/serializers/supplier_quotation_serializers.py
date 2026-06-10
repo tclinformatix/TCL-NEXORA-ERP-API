@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from procurement.quotation.models import SupplierQuotation
+from procurement.quotation.models import SupplierQuotation,SupplierQuotationStatus
 from .supplier_quotation_line_item_serializers import SupplierQuotationLineItemSerializer
 
 
@@ -68,6 +68,9 @@ class SupplierQuotationDetailSerializer(SupplierQuotationListSerializer):
     quotation_currency_code = serializers.CharField(
         source='quotation_currency.currency_code', read_only=True, allow_null=True
     )
+    can_mark_viewed = serializers.SerializerMethodField()
+    can_submit = serializers.SerializerMethodField()
+    can_cancel = serializers.SerializerMethodField()
 
     class Meta(SupplierQuotationListSerializer.Meta):
         fields = SupplierQuotationListSerializer.Meta.fields + [
@@ -81,4 +84,20 @@ class SupplierQuotationDetailSerializer(SupplierQuotationListSerializer):
             'notes',
             'line_items',
             'last_updated_by', 'last_updated_by_name',
+            'can_mark_viewed','can_submit','can_cancel'
         ]
+
+    def get_can_mark_viewed(self,obj):
+        if obj.quotation_status == SupplierQuotationStatus.PENDING:
+            return True
+        return False
+
+    def get_can_submit(self,obj):
+        if obj.quotation_status in [SupplierQuotationStatus.PENDING, SupplierQuotationStatus.VIEWED]:
+            return True
+        return False
+    
+    def get_can_cancel(self,obj):
+        if obj.quotation_status == SupplierQuotationStatus.CANCELLED:
+            return True
+        return False

@@ -9,8 +9,8 @@ class ProjectType(models.Model):
     company = models.ForeignKey(CompanyModelSnapShot, null=False, blank=False, on_delete=models.DO_NOTHING)
     type_name = models.CharField(max_length=100, null=False, blank=False)
 
-    created_at = models.DateTimeField(auto_now_add=True,null=True,blank=True)
-    updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
     
     class Meta:
         verbose_name = "Project Type"

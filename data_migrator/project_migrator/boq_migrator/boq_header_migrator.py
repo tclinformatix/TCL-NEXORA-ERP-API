@@ -152,7 +152,6 @@ class BOQHeaderMigrator:
                 project=project_obj,
                 project_work=work_obj,
                 title=boq_title,
-                version=1,
                 status='draft',
             )
             header.save()  # calls full_clean(): validates work.project == project

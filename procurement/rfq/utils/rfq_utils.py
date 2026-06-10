@@ -5,19 +5,28 @@ from django.utils import timezone
 
 from rest_framework.response import Response
 from rest_framework import status as STATUS
-
+from django.core.exceptions import ValidationError
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.models import EmployeeModelSnapshot
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
 
-from procurement.purchase_order.models import RequisitionRaisedForPO, PurchaseOrder
+from procurement.purchase_order.models import RequisitionRaisedForPO, PurchaseOrder,PurchaseOrderStatusChoices
 from procurement.quotation.models import (
     RequestForQuotation, RFQLineItem, SupplierQuotation, RFQStatus
 )
+from procurement.purchase_order.models import (RequisitionRaisedForPO,PurchaseOrder)
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
+from system_manager.utils.system_manager_utils import SystemManager
+from django.utils.timezone import localtime
+from audit.utils import _format_field_name,_format_change_display
+from audit.models import CRUDLog
+from django.db import DatabaseError
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from supplier_management.models import Supplier
+from procurement.terms_and_conditions.models import TermsandConditions
 
 logger = logging.getLogger(__name__)
 
@@ -33,13 +42,70 @@ class RFQUtils:
 
     def __init__(self, request):
         self.request = request
-        self._user_access_service_utils = None
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     @property
     def user_access_service_utils(self):
-        if self._user_access_service_utils is None:
-            self._user_access_service_utils = UserAccessServiceUtils(self.request)
-        return self._user_access_service_utils
+        return UserAccessServiceUtils(self.request)
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            information['status'] = dict(RFQStatus.choices)
+            if company_id:
+                information['suppliers'] = self._get_suppliers(company_id)
+                information['raised_requisitions_for_po'] = self._get_raised_requisitions_for_po(company_id)
+                information['purchase_orders'] = self._get_po(company_id) 
+                information['terms_and_conditions'] = self._get_terms_and_conditions(company_id)
+
+            return information
+        except Exception:
+            raise
+
+    def _get_raised_requisitions_for_po(self,company_id):
+        try:
+            data = []
+            raised_rquisitions_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
+                                                                                                               status__in=['RFQ','PENDING']).order_by('-created_at')
+            for item in raised_rquisitions_for_po:
+                data.append({
+                    'id':item.pk,
+                    'requisition_no':item.requisition_no.requisition_no
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_po(self,company_id):
+        try:
+            data = []
+            pos = PurchaseOrder.objects.filter(requisition__requisition_no__project__project_type__company__id=company_id,
+                                               status=PurchaseOrderStatusChoices.PENDING_APPROVAL).order_by('-created_at')
+            for item in pos:
+                data.append({
+                    'id':item.id,
+                    'po_no':item.po_no
+                })
+            return data
+        except Exception:
+            raise
+
+    def _get_suppliers(self,company_id):
+        try:
+            suppliers = list(Supplier.objects.filter(company__id=company_id).order_by('-created_at').values('id','supplier_name'))
+            return suppliers
+        except Exception:
+            raise
+
+    def _get_terms_and_conditions(self,company_id):
+        try:
+            terms_and_conditions = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title'))
+            return terms_and_conditions
+        except Exception:
+            raise
 
     def _get_employee_snapshot(self):
         try:
@@ -53,33 +119,24 @@ class RFQUtils:
             pass
         return None
 
-    def _get_user_company(self):
-        company, _ = self.user_access_service_utils.get_user_company()
-        return company
-
-    def _get_base_queryset(self):
-        """Company-scoped queryset for RFQs via either source path."""
-        try:
-            company = self._get_user_company()
-        except Exception:
-            return RequestForQuotation.objects.none()
-
-        return RequestForQuotation.objects.filter(
-            Q(raised_requisition_for_po__requisition_no__project__project_type__company=company)
-            | Q(po__requisition__requisition_no__project__project_type__company=company)
-        ).distinct().select_related(
-            'raised_requisition_for_po',
-            'po',
-            'created_by',
-            'last_updated_by',
-            'terms_and_conditions',
-        ).prefetch_related('selected_suppliers', 'rfq_line_items', 'supplier_quotations')
-
-    # â”€â”€ Fetch & Detail â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     def fetch_rfqs(self, params):
         """Return filtered queryset of RFQs for the current company."""
-        qs = self._get_base_queryset()
+
+        if not params.get('company_id'):
+            raise ValidationError("Company ID is required")
+        company_id = params.get('company_id')
+        
+        qs = RequestForQuotation.objects.filter(
+                Q(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
+            ).distinct().select_related(
+                'raised_requisition_for_po',
+                'raised_requisition_for_po__requisition_no',
+                'po',
+                'created_by',
+                'last_updated_by',
+                'terms_and_conditions',
+            ).prefetch_related('selected_suppliers', 'rfq_line_items', 'supplier_quotations')
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])
@@ -93,13 +150,20 @@ class RFQUtils:
             qs = qs.filter(created_at__date__lte=params['date_to'])
         if params.get('supplier'):
             qs = qs.filter(selected_suppliers__id=params['supplier'])
+        if params.get('search'):
+            search = params.get('search')
+            qs = qs.filter(Q(rfq_no__icontains=search)|
+                           Q(raised_requisition_for_po__requisition_no__requisition_no=search)|
+                           Q(po__po_no__icontains=search)|
+                           Q(status__icontains=search))
 
         return qs.order_by('-created_at')
 
     def get_rfq_detail(self, pk):
         """Return a single RFQ instance with prefetched relations."""
         try:
-            return self._get_base_queryset().get(pk=pk), None
+            instance = SystemManager.validate_user_access(RequestForQuotation,pk,self.user_companies,{"raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
+            return instance, None
         except RequestForQuotation.DoesNotExist:
             return None, 'RFQ not found.'
 
@@ -116,7 +180,6 @@ class RFQUtils:
             },
         }
 
-    # â”€â”€ Create â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @transaction.atomic
     def raise_rfq_from_requisition(self, payload):
@@ -280,7 +343,6 @@ class RFQUtils:
         item_required_delivery_date = payload.get('item_required_delivery_date')
         terms_and_conditions_id = payload.get('terms_and_conditions_id')
 
-        # â”€â”€ Validations â”€â”€
         if not po_id:
             return Response({'error': 'po_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
         if not selected_supplier_ids:
@@ -406,7 +468,6 @@ class RFQUtils:
             logger.error('raise_rfq_from_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Publish â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @transaction.atomic
     def publish_rfq(self, instance):
@@ -468,7 +529,6 @@ class RFQUtils:
             logger.error('publish_rfq failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Cancel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @transaction.atomic
     def cancel_rfq(self, instance, cancellation_reason=None):
@@ -560,7 +620,6 @@ class RFQUtils:
             logger.error('cancel_rfq failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ Update â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @transaction.atomic
     def update_rfq(self, instance, payload):
@@ -602,11 +661,11 @@ class RFQUtils:
                 )
 
                 for supplier in new_suppliers:
-                    SupplierQuotation.objects.create(
+                    instance, updated = SupplierQuotation.objects.update_or_create(
                         rfq=instance,
-                        supplier=supplier,
-                        created_by=employee,
+                        supplier=supplier
                     )
+                    instance.created_by = employee
                     TransactionLogUtils.log(
                         transaction_type=TransactionType.QUOTATION_CREATED,
                         description=f'Supplier quotation created for {supplier.supplier_name} on RFQ {instance.rfq_no}.',
@@ -636,7 +695,6 @@ class RFQUtils:
             logger.error('update_rfq failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    # â”€â”€ History â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     def get_rfq_status_history(self, pk):
         """Return CRUDLog history + TransactionLog entries for an RFQ."""
@@ -684,19 +742,121 @@ class RFQUtils:
             logger.error('get_rfq_status_history failed for pk=%s: %s', pk, e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # â”€â”€ Utility Info â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    def utility_informations(self):
+    def get_rfq_history(self,pk):
         try:
-            company, companies = self.user_access_service_utils.get_user_company()
-            return Response({
-                'message': 'Utility information fetched successfully.',
-                'data': {
-                    'companies': [{'id': c.id, 'company_name': str(c)} for c in companies]
-                }
-            }, status=STATUS.HTTP_200_OK)
-        except Exception as e:
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+            rfq = SystemManager.validate_user_access(RequestForQuotation,pk,self.user_companies,{"raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
+            history_queryset = CRUDLog.objects.for_object(rfq).order_by('-timestamp')
 
+            if not history_queryset.exists():
+                return{
+                    "rfq_id":str(rfq.id),
+                    "total_changes":0,
+                    "message":"No history available for this RFQ",
+                    "history":[]
+                }
+            
+            # formatted history
+            formatted_history=[]
+            
+            for log_entry in history_queryset:
+                # format each history entry
+                entry={
+                    "id":str(log_entry.id),
+                    "timestamp":localtime(log_entry.timestamp).isoformat(),
+                    "action":log_entry.action,
+                    "action_type":log_entry.get_action_display(),
+                    "performed_by":log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or f"{log_entry.get_action_display()}",
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+                # Process changes if any
+                changes_made=[]
+                if log_entry.changes:
+                    for field_name,change_data in log_entry.changes.items():
+                        if not isinstance(change_data, dict):
+                            old_value = 'N/A'
+                            new_value = str(change_data)
+                        else:
+                            old_value=change_data.get('old','N/A')
+                            new_value=change_data.get('new','N/A')
+                        
+                        change_item = {
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value)
+                        }
+                        changes_made.append(change_item)
+                
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+                
+                # Create summary
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "RFQ created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "RFQ deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry["summary"] = f"Updated {changed_fields[0]}"
+                        else:
+                            entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+                
+                formatted_history.append(entry)
+            # Get creation and last modification info
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+            
+            # Build response
+            response_data = {
+                "rfq_id":rfq.id,
+                "rfq_no":rfq.rfq_no,
+                "deadline":rfq.deadline,
+                "notes":rfq.notes,
+                "item_required_delivery_date":rfq.item_required_delivery_date,
+                "terms_and_conditions_id":str(rfq.terms_and_conditions),
+                "status":rfq.get_status_display(),
+                "delivery_location":rfq.delivery_location,
+                "selected_suppliers": ", ".join(
+                    rfq.selected_suppliers.values_list("supplier_name", flat=True)
+                ),
+                "requisition_no":rfq.raised_requisition_for_po.requisition_no.requisition_no if rfq.raised_requisition_for_po else rfq.po.requisition.requisition_no.requisition_no,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history
+            }
+            
+            # Add creation info if available
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+            
+            # Add last modification info if available
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+            
+            logger.info(f"Retrieved {len(formatted_history)} history records for RFQ")
+            
+            return response_data
+        
+        except RequestForQuotation.DoesNotExist:
+            logger.warning(f"RFQ with ID {pk} does not exist.")
+            raise ValidationError(f"RFQ with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching RFQ history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching RFQ history: {str(e)}", exc_info=True)
+            raise
 
 

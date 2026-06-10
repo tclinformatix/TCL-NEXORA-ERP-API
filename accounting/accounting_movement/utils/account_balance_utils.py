@@ -1,6 +1,6 @@
 from decimal import Decimal
 from datetime import date
-from typing import Optional, Dict, Any, Set
+from typing import Dict, Any, Set
 
 from django.db.models import Sum, DecimalField
 from django.db.models.functions import Coalesce
@@ -11,6 +11,7 @@ from snapshot.models import CompanyModelSnapShot
 from datetime import timedelta,datetime
 from num2words import num2words
 from urllib.parse import urlencode
+import os
 
 
 class AccountBalanceUtils:
@@ -199,7 +200,6 @@ class AccountBalanceUtils:
         total_debit, total_credit = self._calculate_period_movements(descendant_ids)
         closing_balance = opening_balance + total_debit - total_credit
         immediate_child_account_balances = self._get_immediate_child_account_balances(descendant_ids)
-
         return {
             'main_account_information':
                 {
@@ -207,7 +207,7 @@ class AccountBalanceUtils:
                     'account_code': account.code if account else '',
                     'account_name': account.name if account else 'All Accounts',
                     'from': datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
-                    'to':datetime.strptime(self.end_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
+                    'to': self.end_date.strftime("%d/%m/%Y"),
                     'company_name': self.company.company_name
                 },
             'main_account_balances_total':
@@ -310,7 +310,8 @@ class AccountBalanceUtils:
             {
                 'total_debit':total_debit,
                 'total_credit':total_credit,
-                'amount_in_words':num2words(total_debit).title() + " Only"
+                'debit_amount_in_words':num2words(total_debit,lang='en_IN').replace(',', '').title() + " Only",
+                'credit_amount_in_words':num2words(total_credit,lang='en_IN').replace(',', '').title(    ) + " Only"
             }
 
         }
@@ -339,6 +340,7 @@ class AccountBalanceUtils:
                         'account_code': account.code,
                         'account_name': account.name,
                         'child_account_link':self._build_export_link_for_account(account.pk),
+                        'child_account_link_ui':self._build_ui_link_for_account(account.pk),
                         'has_children':account.has_children,
                         'journal_lines_link':self._build_export_link_for_journal_lines(account.pk) if not account.has_children else ''
                         
@@ -359,6 +361,29 @@ class AccountBalanceUtils:
         }
             
         return (result,total_balances)
+    
+    def _build_ui_link_for_account(self, account_id) -> str:
+        params = self.request.query_params.copy()
+
+        params['account_id'] = account_id
+        if not params.get('company_reference_id'):
+            params['company_reference_id'] = self.company.reference_id
+        if not params.get('start_date'):
+            params['start_date'] = self.start_date
+        if not params.get('end_date'):
+            params['end_date'] = self.end_date
+
+        if os.environ.get('PROJECT_ENVIRONMENT') == 'development':
+            base_link = os.environ.get('DEVELOPMENT_BASE_LINK')
+        else:
+            base_link = os.environ.get('PRODUCTION_BASE_LINK')
+        
+        # Build base URL
+        # Change to frontend url later
+        base_url = f"{base_link}api/accounting/report/movement/export-accounting-movement/"
+        
+        # Combine URL + params
+        return f"{base_url}?{urlencode(params)}"
     
     def _build_export_link_for_account(self, account_id) -> str:
         """

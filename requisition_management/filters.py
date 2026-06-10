@@ -222,6 +222,11 @@ class RequisitionFilter:
             #   word_similarity('AWT', 'ST2-GREQ-260224-1')   = 0.00  ✓
             token = tokens[0]
 
+            exact_match = self.queryset.filter(requisition_no__iexact=token)
+            if exact_match.exists():
+                self.queryset = exact_match
+                return
+
             self.queryset = self.queryset.annotate(
                 _req_no_sim=TrigramWordSimilarity(token, 'requisition_no'),
                 _desc_word_sim=TrigramWordSimilarity(

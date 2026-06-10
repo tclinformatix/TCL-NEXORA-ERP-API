@@ -5,6 +5,9 @@ from authentication.permissions import (IsAuthenticated)
 from system_manager.error_flattener import flatten_error
 from ..purchase_order.utils.requisition_raised_for_po_utils import RequisitionRaisedForPOUtils
 from ..purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
+from ..terms_and_conditions.utils import TermsandConditionsUtils
+from ..rfq.utils.rfq_utils import RFQUtils
+from ..rfq.utils.supplier_quotation_utils import SupplierQuotationUtils
 import logging
 
 logger=logging.getLogger(__name__)
@@ -17,6 +20,18 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
     @property
     def po(self):
         return PurchaseOrderUtils(self.request)
+    
+    @property
+    def terms_and_conditions(self):
+        return TermsandConditionsUtils(self.request)
+    
+    @property
+    def rfq(self):
+        return RFQUtils(self.request)
+    
+    @property
+    def supplier_quotation(self):
+        return SupplierQuotationUtils(self.request)
     
     @action(detail=False,methods=['GET'],url_path='requisition-raised-for-po/utils',permission_classes=[IsAuthenticated])
     def get_requisition_raised_for_po_utility_informations(self,request):
@@ -37,3 +52,45 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Error fetching po utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching po utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='po-requisition-list/utils',permission_classes=[IsAuthenticated])
+    def get_po_requisition_list_utility_informations(self,request):
+        try:
+            company_id = self.request.query_params.get('company_id')
+            requisition_no = self.request.query_params.get('search')
+            informations=self.po._get_requisitions(company_id,requisition_no)
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching po utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching po utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=False,methods=['GET'],url_path='terms-and-conditions/utils',permission_classes=[IsAuthenticated])
+    def get_terms_and_conditions_utility_informations(self,request):
+        try:
+            informations=self.terms_and_conditions.utility_informations()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching terms and conditions utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching terms and conditions utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='rfq/utils',permission_classes=[IsAuthenticated])
+    def get_rfq_utility_informations(self,request):
+        try:
+            informations=self.rfq.utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching rfq utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching rfq utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='supplier-quotation/utils',permission_classes=[IsAuthenticated])
+    def get_supplier_quotation_utility_informations(self,request):
+        try:
+            informations=self.supplier_quotation.utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching supplier quotation utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching supplier quotation utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)

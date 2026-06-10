@@ -1,6 +1,7 @@
 import logging
-from django.db import transaction
+from django.db import transaction, DatabaseError
 from django.db.models import Max
+from django.utils.timezone import localtime
 
 from rest_framework.response import Response
 from rest_framework import status as STATUS
@@ -10,6 +11,9 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from snapshot.models import EmployeeModelSnapshot
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from snapshot.serializers  import CompanyModelSnapshotListSerializer
 
 from procurement.quotation.models import RequestForQuotation, RFQLineItem, RFQStatus
 
@@ -21,6 +25,11 @@ class RFQLineItemUtils:
 
     def __init__(self, request):
         self.request = request
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee_snapshot(self):
         try:
@@ -236,6 +245,111 @@ class RFQLineItemUtils:
             logger.error('delete_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── History ───────────────────────────────────────────────────────────────────
 
+    def get_rfq_line_item_history(self, pk):
+        """Return CRUDLog history for a single RFQ line item."""
+        try:
+            line_item, error = self._get_line_item(pk)
+            if error:
+                return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
 
+            history_queryset = CRUDLog.objects.for_object(line_item).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return Response({
+                    'line_item_id': str(line_item.id),
+                    'total_changes': 0,
+                    'message': 'No history available for this RFQ line item.',
+                    'history': [],
+                }, status=STATUS.HTTP_200_OK)
+
+            formatted_history = []
+            for log_entry in history_queryset:
+                entry = {
+                    'id': str(log_entry.id),
+                    'timestamp': localtime(log_entry.timestamp).isoformat(),
+                    'action': log_entry.action,
+                    'action_type': log_entry.get_action_display(),
+                    'performed_by': log_entry.user_display_name,
+                    'user_type': log_entry.get_user_type_display_verbose(),
+                    'description': log_entry.operation or log_entry.get_action_display(),
+                    'ip_address': log_entry.ip_address or 'Unknown',
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        if not isinstance(change_data, dict):
+                            old_value = 'N/A'
+                            new_value = str(change_data)
+                        else:
+                            old_value = change_data.get('old', 'N/A')
+                            new_value = change_data.get('new', 'N/A')
+
+                        changes_made.append({
+                            'field': field_name,
+                            'field_name': _format_field_name(field_name),
+                            'old_value': str(old_value),
+                            'new_value': str(new_value),
+                            'display': _format_change_display(field_name, old_value, new_value),
+                        })
+
+                entry['changes_made'] = changes_made
+                entry['changes_count'] = len(changes_made)
+
+                if log_entry.action == 'CREATE':
+                    entry['summary'] = 'RFQ line item created'
+                elif log_entry.action == 'DELETE':
+                    entry['summary'] = 'RFQ line item deleted'
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry['summary'] = f'Updated {changed_fields[0]}'
+                        else:
+                            entry['summary'] = f'Updated {len(changed_fields)} fields: {", ".join(changed_fields)}'
+                    else:
+                        entry['summary'] = 'Updated (no changes recorded)'
+                else:
+                    entry['summary'] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+
+            response_data = {
+                'line_item_id': str(line_item.id),
+                'line_no': line_item.line_no,
+                'rfq_no': str(line_item.rfq.rfq_no),
+                'quantity': str(line_item.quantity),
+                'description': line_item.description,
+                'total_changes': history_queryset.count(),
+                'history': formatted_history,
+            }
+
+            if creation_log:
+                response_data['created_at'] = localtime(creation_log.timestamp).isoformat()
+                response_data['created_by'] = creation_log.user_display_name
+                response_data['created_by_type'] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data['last_modified_at'] = localtime(last_modification.timestamp).isoformat()
+                response_data['last_modified_by'] = last_modification.user_display_name
+                response_data['last_modified_by_type'] = last_modification.get_user_type_display_verbose()
+
+            logger.info('Retrieved %d history records for RFQ line item %s', len(formatted_history), pk)
+
+            return Response(response_data, status=STATUS.HTTP_200_OK)
+
+        except RFQLineItem.DoesNotExist:
+            logger.warning('RFQ line item with ID %s does not exist.', pk)
+            return Response({'error': f'RFQ line item with ID {pk} does not exist.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        except DatabaseError as e:
+            logger.error('Database error fetching RFQ line item history: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception as e:
+            logger.error('Unexpected error fetching RFQ line item history: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 

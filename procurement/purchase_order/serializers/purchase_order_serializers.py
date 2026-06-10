@@ -1,7 +1,9 @@
 from rest_framework import serializers
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderStatusChoices
 from .purchase_order_line_item_serializers import POLineItemSerializer
+from requisition_management.serializers.line_item_serializers import LineItemListSerializer
+from procurement.quotation.models import RequestForQuotation
 
 
 class POListSerializer(serializers.ModelSerializer):
@@ -15,8 +17,9 @@ class POListSerializer(serializers.ModelSerializer):
         source='supplier.supplier_code', read_only=True, allow_null=True
     )
     purchase_currency_code = serializers.CharField(
-        source='purchase_currency.currency_code', read_only=True, allow_null=True
+        source='purchase_currency.code', read_only=True, allow_null=True
     )
+    requisition_no = serializers.SerializerMethodField()
     requisition_id = serializers.UUIDField(
         read_only=True, allow_null=True
     )
@@ -36,6 +39,7 @@ class POListSerializer(serializers.ModelSerializer):
             'status', 'status_display',
             # source
             'requisition', 'requisition_id',
+            'requisition_no',
             'source_rfq', 'source_rfq_no',
             # supplier
             'supplier', 'supplier_name', 'supplier_code',
@@ -47,6 +51,7 @@ class POListSerializer(serializers.ModelSerializer):
             # counts
             'line_items_count',
             # audit
+            'po_creation_mode',
             'created_by', 'created_by_name',
             'created_at',
             'last_updated_at',
@@ -54,6 +59,18 @@ class POListSerializer(serializers.ModelSerializer):
 
     def get_line_items_count(self, obj):
         return obj.line_items.count()
+    
+    def get_requisition_no(self, obj):
+        if obj.po_creation_mode == 'from_raised_po':
+            if obj.requisition_id:
+                return obj.requisition.requisition_no.requisition_no
+            return None
+        if obj.po_creation_mode == 'from_requisition':
+            first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
+            if first:
+                return first.tagged_requisition_line.requisition.requisition_no
+            return None
+        return None  # direct
 
 
 class PODetailSerializer(POListSerializer):
@@ -69,8 +86,11 @@ class PODetailSerializer(POListSerializer):
     purchaser_name = serializers.CharField(
         source='purchaser.employee_full_name', read_only=True, allow_null=True
     )
+    purchase_currency_code = serializers.CharField(
+        source='purchase_currency.code', read_only=True, allow_null=True
+    )
     exchange_currency_code = serializers.CharField(
-        source='exchange_currency.currency_code', read_only=True, allow_null=True
+        source='exchange_currency.code', read_only=True, allow_null=True
     )
     terms_and_conditions_id = serializers.IntegerField(
         read_only=True, allow_null=True
@@ -79,7 +99,14 @@ class PODetailSerializer(POListSerializer):
         source='delivery_contact_person.employee_full_name', read_only=True, allow_null=True
     )
     can_submit = serializers.SerializerMethodField()
+    can_resubmit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
+    can_raise_for_rfq = serializers.SerializerMethodField()
+    excluded_lines = serializers.SerializerMethodField()
+    requisition_detail = serializers.SerializerMethodField()
+    
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta(POListSerializer.Meta):
         fields = POListSerializer.Meta.fields + [
@@ -92,12 +119,14 @@ class PODetailSerializer(POListSerializer):
             # currency
             'exchange_currency', 'exchange_currency_code',
             'exchange_rate',
+            'purchase_currency_code',
             # delivery
             'delivery_address',
             'delivery_contact_person', 'delivery_contact_person_name',
             'delivery_contact_person_contact_no',
             # terms
             'terms_and_conditions_id',
+            'terms_and_conditions_text',
             'remarks',
             # purchaser
             'purchaser', 'purchaser_name',
@@ -106,8 +135,16 @@ class PODetailSerializer(POListSerializer):
             # update
             'last_updated_by', 'last_updated_by_name',
             # actions
-            'can_submit', 'can_cancel',
+            'po_creation_mode',
+            'can_submit', 'can_cancel','can_resubmit',
+            'can_raise_for_rfq',
+            'signatory_details','signatory_history',
+            'excluded_lines',
+            'requisition_detail',
         ]
+
+    def get_can_raise_for_rfq(self,obj):
+        return True
 
     def get_can_submit(self, obj):
         return obj.status == PurchaseOrderStatusChoices.DRAFT and bool(obj.supplier_id)
@@ -117,3 +154,66 @@ class PODetailSerializer(POListSerializer):
             PurchaseOrderStatusChoices.DRAFT,
             PurchaseOrderStatusChoices.PENDING_APPROVAL,
         )
+    
+    def get_can_resubmit(self, obj):
+        return obj.status in (
+            PurchaseOrderStatusChoices.REJECTED
+        )
+    
+    def get_requisition_detail(self, obj):
+        if obj.po_creation_mode == 'from_raised_po':
+            if not obj.requisition_id:
+                return None
+            req = obj.requisition.requisition_no
+            return {
+                'requisition_id': str(req.id),
+                'requisition_no': req.requisition_no,
+                'raised_for_po_id': str(obj.requisition.id),
+                'raised_for_po_status_display': obj.requisition.get_status_display(),
+            }
+        if obj.po_creation_mode == 'from_requisition':
+            first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
+            if not first:
+                return None
+            req = first.tagged_requisition_line.requisition
+            return {
+                'requisition_id': str(req.id),
+                'requisition_no': req.requisition_no,
+                'raised_for_po_id': None,
+                'raised_for_po_status_display': None,
+            }
+        return None  # direct
+
+    def get_excluded_lines(self, obj):
+        if obj.po_creation_mode not in ('from_requisition', 'from_raised_po'):
+            return []
+
+        included_ids = set(
+            obj.line_items
+            .filter(tagged_requisition_line__isnull=False)
+            .values_list('tagged_requisition_line_id', flat=True)
+        )
+
+        if obj.po_creation_mode == 'from_raised_po':
+            if not obj.requisition_id:
+                return []
+            excluded_qs = obj.requisition.requisition_line_items.exclude(id__in=included_ids)
+
+        else:  # from_requisition
+            if not included_ids:
+                return []
+            from requisition_management.models import RequisitionLineItem
+            first = RequisitionLineItem.objects.filter(id__in=included_ids).select_related('requisition').first()
+            if not first:
+                return []
+            excluded_qs = first.requisition.line_items.exclude(id__in=included_ids)
+
+        return LineItemListSerializer(excluded_qs, many=True).data
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)

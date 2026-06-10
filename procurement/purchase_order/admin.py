@@ -3,9 +3,13 @@ from django.http import JsonResponse
 from django.urls import path,reverse
 from django.utils.html import format_html, format_html_join
 
-from procurement.purchase_order.models import RequisitionRaisedForPO
+from procurement.purchase_order.models import (
+    PurchaseOrder,
+    PurchaseOrderLineItems,
+    RequisitionRaisedForPO,
+)
 from requisition_management.models import RequisitionLineItem
-
+from system_manager.signatory_layer.models import ERPSignatoryApproval
 
 STATUS_COLOUR = {
     'PENDING':     '#f59e0b',
@@ -13,6 +17,20 @@ STATUS_COLOUR = {
     'PO_CREATED':  '#8b5cf6',
     'PO_APPROVED': '#10b981',
     'CANCELLED':   '#ef4444',
+}
+
+PO_STATUS_COLOUR = {
+    'DRAFT':              '#6b7280',
+    'PENDING_APPROVAL':   '#f59e0b',
+    'REJECTED':           '#ef4444',
+    'APPROVED':           '#10b981',
+    'SENT_TO_VENDOR':     '#3b82f6',
+    'PARTIALLY_RECEIVED': '#f97316',
+    'FULLY_RECEIVED':     '#14b8a6',
+    'PARTIALLY_BILLED':   '#8b5cf6',
+    'FULLY_BILLED':       '#6366f1',
+    'CANCELLED':          '#ef4444',
+    'CLOSED':             '#374151',
 }
 
 
@@ -293,3 +311,341 @@ class RequisitionRaisedForPOAdmin(admin.ModelAdmin):
                 f"{non_pending} record(s) skipped — only PENDING records can be cancelled.",
                 level='WARNING',
             )
+
+
+# ── Purchase Order ─────────────────────────────────────────────────────────────
+
+class PurchaseOrderLineItemInline(admin.TabularInline):
+    model = PurchaseOrderLineItems
+    extra = 0
+    min_num = 0
+    fields = [
+        'line_no',
+        'item',
+        'description',
+        'ordered_quantity',
+        'order_unit',
+        'unit_price',
+        'vat_tax_code',
+        'value_added_tax_percentage',
+        'value_added_tax_amount',
+        'ait_tax_code',
+        'advance_income_tax_percentage',
+        'advance_income_tax_amount',
+        'discount_amount',
+        'line_total',
+        'received_quantity',
+        'billed_quantity',
+        'tagged_requisition_line',
+        'source_comparison_award',
+    ]
+    readonly_fields = [
+        'line_no',
+        'value_added_tax_amount',
+        'advance_income_tax_amount',
+        'line_total',
+        'received_quantity',
+        'billed_quantity',
+    ]
+    autocomplete_fields = ['item']
+    raw_id_fields = ['tagged_requisition_line', 'source_comparison_award', 'order_unit',
+                     'vat_tax_code', 'ait_tax_code']
+    show_change_link = True
+
+    def get_queryset(self, request):
+        return (
+            super().get_queryset(request)
+            .select_related('item', 'order_unit', 'vat_tax_code', 'ait_tax_code')
+        )
+
+
+@admin.register(PurchaseOrder)
+class PurchaseOrderAdmin(admin.ModelAdmin):
+
+    inlines = [PurchaseOrderLineItemInline]
+
+    # ── List view ─────────────────────────────────────────────────────────────
+
+    list_display = [
+        'po_no',
+        'supplier_display',
+        'requisition_link',
+        'status_badge',
+        'grand_total_display',
+        'expected_delivery_date',
+        'purchaser_display',
+        'created_at',
+    ]
+    list_display_links = ['po_no']
+    list_filter = ['status', 'purchase_currency', 'created_at', 'expected_delivery_date']
+    search_fields = [
+        'po_no',
+        'supplier__supplier_name',
+        'purchaser__employee_full_name',
+        'requisition__requisition_no__requisition_no',
+        'remarks',
+    ]
+    ordering = ['-created_at']
+    date_hierarchy = 'created_at'
+    list_per_page = 25
+
+    # ── Form ──────────────────────────────────────────────────────────────────
+
+    readonly_fields = [
+        'id',
+        'po_no',
+        'subtotal',
+        'value_added_tax_amount',
+        'advance_income_tax_amount',
+        'grand_total',
+        'created_at',
+        'created_by',
+        'last_updated_at',
+        'last_updated_by',
+        'approved_at',
+        'approved_by',
+    ]
+
+    fieldsets = (
+        ('Purchase Order', {
+            'fields': ('id', 'po_no', 'requisition', 'source_rfq', 'status'),
+        }),
+        ('Supplier & Terms', {
+            'fields': ('supplier', 'terms_and_conditions', 'purchaser'),
+        }),
+        ('Currency & Exchange', {
+            'fields': ('purchase_currency', 'exchange_rate', 'exchange_currency'),
+        }),
+        ('Financials', {
+            'fields': (
+                'subtotal',
+                'value_added_tax_percentage', 'value_added_tax_amount',
+                'advance_income_tax_percentage', 'advance_income_tax_amount',
+                'discount_amount',
+                'others_additional_particulars', 'others_additional_particulars_amount',
+                'grand_total',
+            ),
+        }),
+        ('Delivery', {
+            'fields': (
+                'expected_delivery_date',
+                'delivery_address',
+                'delivery_contact_person',
+                'delivery_contact_person_contact_no',
+            ),
+        }),
+        ('Remarks', {
+            'fields': ('remarks',),
+        }),
+        ('Approval', {
+            'fields': ('approved_by', 'approved_at'),
+            'classes': ('collapse',),
+        }),
+        ('Audit', {
+            'fields': (
+                'created_by', 'created_at',
+                'last_updated_by', 'last_updated_at',
+            ),
+            'classes': ('collapse',),
+        }),
+    )
+
+    raw_id_fields = ['requisition', 'source_rfq', 'supplier', 'purchaser',
+                     'delivery_contact_person', 'approved_by']
+
+    def get_queryset(self, request):
+        return (
+            super().get_queryset(request)
+            .select_related(
+                'supplier',
+                'purchaser',
+                'purchase_currency',
+                'exchange_currency',
+                'terms_and_conditions',
+                'delivery_contact_person',
+                'created_by',
+                'last_updated_by',
+                'approved_by',
+                'requisition__requisition_no',
+                'source_rfq',
+            )
+        )
+
+    # ── Custom display columns ─────────────────────────────────────────────────
+
+    @admin.display(description='Supplier', ordering='supplier__supplier_name')
+    def supplier_display(self, obj):
+        if obj.supplier:
+            return obj.supplier.supplier_name
+        return format_html('<span style="color:#9ca3af;font-style:italic;">Not assigned</span>')
+
+    @admin.display(description='Requisition', ordering='requisition__requisition_no__requisition_no')
+    def requisition_link(self, obj):
+        req_raised = obj.requisition
+        if not req_raised:
+            return '—'
+        req = req_raised.requisition_no
+        if not req:
+            return str(req_raised.pk)
+        url = reverse(
+            'admin:procurement_requisitionraisedforpo_change',
+            args=[req_raised.pk],
+        )
+        return format_html('<a href="{}">{}</a>', url, req.requisition_no)
+
+    @admin.display(description='Status')
+    def status_badge(self, obj):
+        colour = PO_STATUS_COLOUR.get(obj.status, '#6b7280')
+        return format_html(
+            '<span style="background:{};color:#fff;padding:2px 8px;'
+            'border-radius:4px;font-size:11px;font-weight:600;">{}</span>',
+            colour,
+            obj.get_status_display(),
+        )
+
+    @admin.display(description='Grand Total', ordering='grand_total')
+    def grand_total_display(self, obj):
+        currency = obj.purchase_currency.code if obj.purchase_currency_id else ''
+        return format_html(
+            '<strong>{} {}</strong>',
+            currency,
+            f'{obj.grand_total:,.3f}',
+        )
+
+    @admin.display(description='Purchaser', ordering='purchaser__employee_full_name')
+    def purchaser_display(self, obj):
+        if obj.purchaser:
+            return obj.purchaser.employee_full_name
+        return '—'
+
+    # ── Admin actions ──────────────────────────────────────────────────────────
+
+    actions = ['action_cancel']
+
+    @admin.action(description='Cancel selected POs (DRAFT / PENDING_APPROVAL only)')
+    def action_cancel(self, request, queryset):
+        cancellable = queryset.filter(status__in=['DRAFT', 'PENDING_APPROVAL'])
+        updated = cancellable.update(status='CANCELLED')
+        skipped = queryset.exclude(status__in=['DRAFT', 'PENDING_APPROVAL']).count()
+        if updated:
+            self.message_user(request, f"{updated} PO(s) cancelled.")
+        if skipped:
+            self.message_user(
+                request,
+                f"{skipped} PO(s) skipped — only DRAFT or PENDING_APPROVAL POs can be cancelled.",
+                level='WARNING',
+            )
+
+    def delete_model(self, request, obj):
+        ERPSignatoryApproval.objects.filter(
+            task_object_id=obj.id
+        ).delete()
+        super().delete_model(request, obj)
+
+
+    def delete_queryset(self, request, queryset):
+
+        for obj in queryset:
+            ERPSignatoryApproval.objects.filter(
+                task_object_id=obj.id
+            ).delete()
+
+        super().delete_queryset(request, queryset)
+
+
+# ── Purchase Order Line Item (standalone) ──────────────────────────────────────
+
+@admin.register(PurchaseOrderLineItems)
+class PurchaseOrderLineItemsAdmin(admin.ModelAdmin):
+
+    # ── List view ─────────────────────────────────────────────────────────────
+
+    list_display = [
+        'line_no',
+        'po_link',
+        'item_display',
+        'ordered_quantity',
+        'order_unit',
+        'unit_price',
+        'line_total',
+        'received_quantity',
+        'billed_quantity',
+    ]
+    list_display_links = ['line_no', 'po_link']
+    list_filter = ['order_unit', 'vat_tax_code', 'ait_tax_code', 'created_at']
+    search_fields = [
+        'purchase_order__po_no',
+        'item__name',
+        'description',
+    ]
+    ordering = ['purchase_order', 'line_no']
+    list_per_page = 50
+
+    # ── Form ──────────────────────────────────────────────────────────────────
+
+    readonly_fields = [
+        'line_no',
+        'value_added_tax_amount',
+        'advance_income_tax_amount',
+        'line_total',
+        'received_quantity',
+        'billed_quantity',
+        'created_at',
+        'created_by',
+        'last_updated_at',
+        'last_updated_by',
+    ]
+
+    fieldsets = (
+        ('Purchase Order', {
+            'fields': ('purchase_order', 'line_no', 'tagged_requisition_line', 'source_comparison_award'),
+        }),
+        ('Item', {
+            'fields': ('item', 'description'),
+        }),
+        ('Quantity & Pricing', {
+            'fields': ('ordered_quantity', 'order_unit', 'unit_price'),
+        }),
+        ('Taxes & Discounts', {
+            'fields': (
+                'vat_tax_code', 'value_added_tax_percentage', 'value_added_tax_amount',
+                'ait_tax_code', 'advance_income_tax_percentage', 'advance_income_tax_amount',
+                'discount_amount',
+            ),
+        }),
+        ('Totals & Fulfillment', {
+            'fields': ('line_total', 'received_quantity', 'billed_quantity'),
+        }),
+        ('Audit', {
+            'fields': (
+                'created_by', 'created_at',
+                'last_updated_by', 'last_updated_at',
+            ),
+            'classes': ('collapse',),
+        }),
+    )
+
+    raw_id_fields = ['purchase_order', 'tagged_requisition_line', 'source_comparison_award']
+    autocomplete_fields = ['item']
+
+    def get_queryset(self, request):
+        return (
+            super().get_queryset(request)
+            .select_related('purchase_order', 'item', 'order_unit', 'vat_tax_code', 'ait_tax_code')
+        )
+
+    # ── Custom display columns ─────────────────────────────────────────────────
+
+    @admin.display(description='Purchase Order', ordering='purchase_order__po_no')
+    def po_link(self, obj):
+        po = obj.purchase_order
+        if not po:
+            return '—'
+        url = reverse('admin:procurement_purchaseorder_change', args=[po.pk])
+        return format_html('<a href="{}">{}</a>', url, po.po_no)
+
+    @admin.display(description='Item', ordering='item__name')
+    def item_display(self, obj):
+        if obj.item:
+            return obj.item.name
+        return '—'
