@@ -10,6 +10,7 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from rest_framework.exceptions import ValidationError
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.pagination_utils import Pagination
 
 logger=logging.getLogger(__name__)
 class FxRateUtils:
@@ -106,17 +107,18 @@ class FxRateUtils:
                 raise
     
     def get_fxRates(self):
-        try:
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            if user_companies:
-                queryset = self.queryset.filter(company__in=user_companies)
-            
-            company_uuid = self.request.query_params.get('company_uuid',None)
-            if company_uuid:
-                queryset = self.queryset.filter(company__id=company_uuid)
+        try:            
+            company_id = self.request.query_params.get('company_id',None)
+            if not company_id:
+                raise ValidationError("Company ID is required")
 
-            serializer = FxRateSerializer(queryset, many=True)
-            return serializer.data
+            queryset = self.queryset.filter(company__id=company_id)
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer=FxRateSerializer(page,many=True,context={'request':self.request})
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except DatabaseError as e:
             logger.error(f"Database error fetching FxRates: {str(e)}", exc_info=True)
             raise
