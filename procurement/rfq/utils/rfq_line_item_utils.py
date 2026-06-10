@@ -322,7 +322,7 @@ class RFQLineItemUtils:
             response_data = {
                 'line_item_id': str(line_item.id),
                 'line_no': line_item.line_no,
-                'rfq_no': line_item.rfq.rfq_no,
+                'rfq_no': str(line_item.rfq.rfq_no),
                 'quantity': str(line_item.quantity),
                 'description': line_item.description,
                 'total_changes': history_queryset.count(),
@@ -341,7 +341,7 @@ class RFQLineItemUtils:
 
             logger.info('Retrieved %d history records for RFQ line item %s', len(formatted_history), pk)
 
-            return response_data
+            return Response(response_data, status=STATUS.HTTP_200_OK)
 
         except RFQLineItem.DoesNotExist:
             logger.warning('RFQ line item with ID %s does not exist.', pk)

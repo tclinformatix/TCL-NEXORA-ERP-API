@@ -103,8 +103,31 @@ class RFQLineItemAdmin(admin.ModelAdmin):
 
 @admin.register(SupplierQuotationLineItems)
 class SupplierQuotationLineItemsAdmin(admin.ModelAdmin):
-    search_fields = ('supplier_quotation__quotation_no', 'supplier_quotation__rfq__rfq_no')
-    list_display = ('__str__', 'supplier_quotation', 'line_no')
+    search_fields = (
+        'supplier_quotation__quotation_no',
+        'supplier_quotation__rfq__rfq_no'
+    )
+
+    list_display = (
+        'id',
+        'supplier_quotation',
+        'line_no',
+        'unit_price',
+        'line_total',
+    )
+
+    autocomplete_fields = (
+        'supplier_quotation',
+        'rfq_line_item',
+        'tagged_requisition_line',
+        'tagged_po_line',
+    )
+
+    list_select_related = (
+        'supplier_quotation',
+        'supplier_quotation__rfq',
+        'rfq_line_item',
+    )
 
 
 class RFQLineItemInline(admin.TabularInline):
@@ -162,19 +185,34 @@ class RequestForQuotationAdmin(admin.ModelAdmin):
 class SupplierQuotationLineItemsInline(admin.TabularInline):
     model = SupplierQuotationLineItems
     extra = 0
-    readonly_fields = ('line_no', 'source_quantity', 'value_added_tax_amount', 'advance_income_tax_amount', 'line_total')
-    fields = (
-        'line_no', 'rfq_line_item', 'unit_price',
-        'value_added_tax_percentage', 'value_added_tax_amount',
-        'advance_income_tax_percentage', 'advance_income_tax_amount',
-        'discount_amount', 'line_total', 'notes',
+    readonly_fields = (
+        'line_no',
+        'source_quantity',
+        'value_added_tax_amount',
+        'advance_income_tax_amount',
+        'line_total'
     )
+
+    fields = (
+        'line_no',
+        'rfq_line_item',
+        'unit_price',
+        'value_added_tax_percentage',
+        'value_added_tax_amount',
+        'advance_income_tax_percentage',
+        'advance_income_tax_amount',
+        'discount_amount',
+        'line_total',
+        'notes',
+    )
+
     autocomplete_fields = ('rfq_line_item',)
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related(
-            'rfq_line_item__tagged_requisition_line__requisition_item',
-            'rfq_line_item__tagged_po_line__item',
+        return (
+            super()
+            .get_queryset(request)
+            .select_related('rfq_line_item')
         )
 
 

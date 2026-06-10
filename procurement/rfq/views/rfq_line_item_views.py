@@ -95,8 +95,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["GET"], url_path="get-rfq-line-item-history", permission_classes=[IsAuthenticated])
     def get_rfq_line_itemhistory(self, request, pk=None):
         try:
-            audit_history = self.utils.get_rfq_line_item_history(pk)
-            return Response(audit_history,status=STATUS.HTTP_200_OK)
+            return self.utils.get_rfq_line_item_history(pk)
         except DatabaseError as e:
             message=flatten_error(e)
             logger.error(f"Database error in getting RFQ Line Item history: {message}", exc_info=True)

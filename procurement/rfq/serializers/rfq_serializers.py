@@ -95,7 +95,7 @@ class RFQDetailSerializer(RFQListSerializer):
         return False
     
     def get_can_cancel(self,obj):
-        if obj.status == RFQStatus.PUBLISHED:
+        if obj.status in [RFQStatus.DRAFT,RFQStatus.PUBLISHED]:
             return True
         return False
 
