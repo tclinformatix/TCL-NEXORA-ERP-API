@@ -1,4 +1,5 @@
 from django.db import DatabaseError, IntegrityError, transaction
+from django.db.models import Exists, OuterRef, Q
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
@@ -9,6 +10,7 @@ from django.forms import ValidationError
 from audit.mixins import AuditLogMixin
 from ...serializers import (
     AccountListSerializer,
+    AccountTreeNodeSerializer,
     AccountDetailSerializer,
     AccountCreateUpdateSerializer,
 )
@@ -155,6 +157,11 @@ class AccountUtils:
         return Account.objects.all().select_related(
             'company', 'parent', 'mother_account',
             'coa_entity_content_type'
+        ).annotate(
+            # Named to avoid clashing with the model's `has_children` property.
+            child_exists=Exists(
+                Account.objects.filter(parent=OuterRef('pk'))
+            )
         )
     
     def get_accounts(self, filters=None):
@@ -193,7 +200,16 @@ class AccountUtils:
                 
                 if filters.get('reference_id'):
                     queryset = queryset.filter(reference_id=filters['reference_id'])
-            
+
+            # Lazy tree loading: return only one level at a time.
+            if filters and filters.get('lazy'):
+                if filters.get('parent_id'):
+                    # Direct children of a node (parent_id filter already applied above).
+                    return AccountTreeNodeSerializer(queryset, many=True).data
+                # Root level: top of every tree, grouped into mother / entity COAs.
+                queryset = queryset.filter(parent__isnull=True)
+                return self.get_grouped_tree_nodes(queryset)
+
             account_hierarchy = self.get_all_account_hierarchy(queryset)
             return account_hierarchy
         except DatabaseError as e:
@@ -684,29 +700,75 @@ class AccountUtils:
             logger.error(f"Error fetching entity COA: {str(e)}", exc_info=True)
             raise
 
+    def get_grouped_tree_nodes(self, queryset):
+        """
+        Serialize a queryset once (no per-row loop / no N+1) and group the rows
+        into mother COA vs entity COA buckets by ``reference_id`` — same shape the
+        frontend already consumes: ``{ 'mother_coa': [...], 'entity_coa': {...} }``.
+        """
+        rows = AccountTreeNodeSerializer(queryset, many=True).data
+        mother_coa = []
+        entity_coa = {}
+        for data in rows:
+            reference_id = data.get('reference_id')
+            if reference_id:
+                entity_coa.setdefault(str(reference_id), []).append(data)
+            else:
+                mother_coa.append(data)
+        return {'mother_coa': mother_coa, 'entity_coa': entity_coa}
+
+    def search_accounts(self, filters, q):
+        """
+        Server-side search for the lazy tree. Returns matching accounts plus every
+        ancestor (so the frontend can expand the path to each match) as a flat list.
+        Matches carry ``is_match=True``; ancestors are included so the tree connects.
+
+        Ancestors are gathered iteratively from the parent chain — one batched query
+        per depth level (bounded by ``max_hierarchy_depth``), not one per account.
+        """
+        user_companies = self.user_access_service_utils.get_user_company()[1]
+        base_qs = self.get_queryset()
+        if user_companies:
+            base_qs = base_qs.filter(company__in=user_companies)
+        if filters and filters.get('company_uuid'):
+            base_qs = base_qs.filter(company__id=filters['company_uuid'])
+        if filters and filters.get('reference_id'):
+            base_qs = base_qs.filter(reference_id=filters['reference_id'])
+
+        matches = list(
+            base_qs.filter(Q(name__icontains=q) | Q(code__icontains=q))
+        )
+
+        collected = {acc.id: acc for acc in matches}
+        match_ids = set(collected.keys())
+
+        # Walk up the parent chain in batches until no new ancestors appear.
+        frontier = {acc.parent_id for acc in matches if acc.parent_id}
+        while frontier:
+            missing = frontier - set(collected.keys())
+            if not missing:
+                break
+            ancestors = list(base_qs.filter(id__in=missing))
+            for acc in ancestors:
+                collected[acc.id] = acc
+            frontier = {acc.parent_id for acc in ancestors if acc.parent_id}
+
+        # Flag the actual matches (ancestors are included only to connect the tree).
+        accounts = list(collected.values())
+        for acc in accounts:
+            acc.is_match = acc.id in match_ids
+        return AccountTreeNodeSerializer(accounts, many=True).data
+
     def get_all_account_hierarchy(self,account_queryset):
-        """Get all account queryset"""
+        """
+        Group a full account queryset into mother / entity COA buckets.
+
+        Serializes once with the lightweight tree-node serializer (no per-row
+        ``get_level`` / ``get_full_path`` walk), so even the non-lazy full load
+        avoids the previous N+1 query explosion.
+        """
         try:
-            account_hierarchy = {}
-            entity_coa = {}
-            mother_coa = []
-            for account in account_queryset:
-                reference_id = account.reference_id
-                data = AccountListSerializer(account).data
-                if reference_id:
-                    if str(reference_id) in entity_coa:
-                        entity_coa[reference_id].append(data)
-                    else:
-                        entity_coa[str(reference_id)] = []
-                        entity_coa[str(reference_id)].append(data)
-                else:
-                    mother_coa.append(data)
-
-            account_hierarchy['mother_coa'] = mother_coa
-            account_hierarchy['entity_coa'] = entity_coa   
-
-            return account_hierarchy
-
+            return self.get_grouped_tree_nodes(account_queryset)
         except Exception as e:
             logger.error(f"Error fetching account hierarchy: {str(e)}",exc_info=True)
             raise
