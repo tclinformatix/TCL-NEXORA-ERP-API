@@ -665,11 +665,11 @@ class RFQUtils:
                 )
 
                 for supplier in new_suppliers:
-                    SupplierQuotation.objects.create(
+                    instance, updated = SupplierQuotation.objects.update_or_create(
                         rfq=instance,
-                        supplier=supplier,
-                        created_by=employee,
+                        supplier=supplier
                     )
+                    instance.created_by = employee
                     TransactionLogUtils.log(
                         transaction_type=TransactionType.QUOTATION_CREATED,
                         description=f'Supplier quotation created for {supplier.supplier_name} on RFQ {instance.rfq_no}.',

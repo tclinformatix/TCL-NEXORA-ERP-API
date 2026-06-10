@@ -3,6 +3,7 @@ from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSigna
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderStatusChoices
 from .purchase_order_line_item_serializers import POLineItemSerializer
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
+from procurement.quotation.models import RequestForQuotation
 
 
 class POListSerializer(serializers.ModelSerializer):
@@ -100,6 +101,7 @@ class PODetailSerializer(POListSerializer):
     can_submit = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
+    can_raise_for_rfq = serializers.SerializerMethodField()
     excluded_lines = serializers.SerializerMethodField()
     requisition_detail = serializers.SerializerMethodField()
     
@@ -135,10 +137,16 @@ class PODetailSerializer(POListSerializer):
             # actions
             'po_creation_mode',
             'can_submit', 'can_cancel','can_resubmit',
+            'can_raise_for_rfq',
             'signatory_details','signatory_history',
             'excluded_lines',
             'requisition_detail',
         ]
+
+    def get_can_raise_for_rfq(self,obj):
+        if RequestForQuotation.objects.filter(po=obj).exists():
+            return False
+        return True
 
     def get_can_submit(self, obj):
         return obj.status == PurchaseOrderStatusChoices.DRAFT and bool(obj.supplier_id)

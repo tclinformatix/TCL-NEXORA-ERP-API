@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from procurement.purchase_order.models import RequisitionRaisedForPO
 from requisition_management.models import Requisition, RequisitionLineItem
-
+from procurement.quotation.models import RequestForQuotation
 
 class RequisitionLineItemBriefSerializer(serializers.ModelSerializer):
     item_name = serializers.CharField(source='requisition_item.name', read_only=True)
@@ -102,6 +102,7 @@ class RequisitionRaisedForPODetailSerializer(serializers.ModelSerializer):
     )
     can_edit = serializers.SerializerMethodField()
     can_delete = serializers.SerializerMethodField()
+    can_raise_for_rfq = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionRaisedForPO
@@ -115,8 +116,13 @@ class RequisitionRaisedForPODetailSerializer(serializers.ModelSerializer):
             'created_by', 'created_by_name', 'created_by_employee_id',
             'created_at',
             'last_updated_by', 'last_updated_by_name', 'last_updated_at',
-            'can_edit', 'can_delete',
+            'can_edit', 'can_delete','can_raise_for_rfq',
         ]
+
+    def get_can_raise_for_rfq(self,obj):
+        if RequestForQuotation.objects.filter(raised_requisition_for_po=obj).exists():
+            return False
+        return True
 
     def get_can_edit(self, obj):
         return obj.status == 'PENDING'
