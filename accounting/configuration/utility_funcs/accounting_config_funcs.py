@@ -75,14 +75,11 @@ class CompanyAccountingConfigUtils:
     
     def get_configs(self):
         """Get all configs for user's company"""
-        try:
-            user_companies = self.user_access_service_utils.get_user_company()[1]      
-            if user_companies:
-                queryset = self.get_queryset().filter(company__in=user_companies)
-            
-            company_uuid = self.request.query_params.get('company_uuid',None)
-            if company_uuid:
-                queryset = self.get_queryset().filter(company__id= company_uuid)
+        try:            
+            company_id = self.request.query_params.get('company_id',None)
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            queryset = self.get_queryset().filter(company__id= company_id)
 
             serializer = CompanyAccountingConfigSerializer(queryset, many=True)
             return serializer.data

@@ -12,7 +12,7 @@ from snapshot.serializers import CompanyModelSnapshotSerializer
 from snapshot.models import CompanyModelSnapShot
 from audit.utils import _format_field_name,_format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
+from system_manager.utils.pagination_utils import Pagination
 
 logger = logging.getLogger(__name__)
 
@@ -36,17 +36,17 @@ class FiscalYearUtils:
 
     def get_all_fiscal_years(self):
         try:
-            queryset = self.queryset
-            user_companies = self.user_access_service_utils.get_user_company()[1]
-            if user_companies:
-                queryset = self.queryset.filter(company__in=user_companies)
+            company_id = self.request.query_params.get('company_id',None)
+            if not company_id:
+                raise ValidationError("Company ID is required")
             
-            company_uuid = self.request.query_params.get('company_uuid',None)
-            if company_uuid:
-                queryset = self.queryset.filter(company__id=company_uuid)
+            queryset = self.queryset.filter(company__id=company_id)
 
-            serializer = FiscalYearSerializer(queryset, many=True)
-            return serializer.data
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer=FiscalYearSerializer(page,many=True,context={'request':self.request})
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except DatabaseError as e:
             logger.error(f"Database error fetching fiscal years: {str(e)}", exc_info=True)
             raise
