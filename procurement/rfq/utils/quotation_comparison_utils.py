@@ -57,11 +57,13 @@ class QuotationComparisonUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            rfq_id = self.request.query_params.get('rfq_id')
             information['status'] = dict(QuotationComparisonStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['request_for_quotations'] = self._get_rfqs(company_id)
-                information['supplier_quotations'] = self._get_supplier_quotations(company_id)
+                if rfq_id:
+                    information['supplier_quotations'] = self._get_supplier_quotations(company_id,rfq_id)
 
             return information
         except Exception:
@@ -75,9 +77,9 @@ class QuotationComparisonUtils:
         except Exception:
             raise
 
-    def _get_supplier_quotations(self,company_id):
+    def _get_supplier_quotations(self,company_id,rfq_id):
         try:
-            sq = list(SupplierQuotation.objects.filter(rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
+            sq = list(SupplierQuotation.objects.filter(rfq__id=rfq_id,rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
                                                        quotation_status=SupplierQuotationStatus.SUBMITTED).order_by('-created_at').values('id','quotation_no'))
             return sq
         except Exception:
