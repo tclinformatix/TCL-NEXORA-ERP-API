@@ -17,6 +17,9 @@ from audit.utils import _format_field_name, _format_change_display
 from procurement.quotation.models import (
     SupplierQuotation, SupplierQuotationLineItems, SupplierQuotationStatus, RFQLineItem
 )
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers  import CompanyModelSnapshotListSerializer
+from ..serializers.rfq_line_item_serializers import RFQLineItemSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,33 @@ class SupplierQuotationLineItemUtils:
 
     def __init__(self, request):
         self.request = request
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            rfq_id = self.request.query_params.get('rfq_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                if rfq_id:
+                    information['rfq_lines'] = self._get_rfq_specific_lines(company_id,rfq_id)
+
+            return information
+        except Exception:
+            raise
+
+    def _get_rfq_specific_lines(self,company_id,rfq_id):
+        try:
+            rfqs = RFQLineItem.objects.filter(rfq__id=rfq_id,rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
+            return RFQLineItemSerializer(rfqs,many=True).data
+        except Exception:
+            raise
+
 
     def _get_employee_snapshot(self):
         try:

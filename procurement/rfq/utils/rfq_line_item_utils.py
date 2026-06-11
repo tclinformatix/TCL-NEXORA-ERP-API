@@ -13,7 +13,6 @@ from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
-from snapshot.serializers  import CompanyModelSnapshotListSerializer
 
 from procurement.quotation.models import RequestForQuotation, RFQLineItem, RFQStatus
 
