@@ -39,6 +39,8 @@ from accounting.serializers import CurrencyListSerializer
 from django.db.models import Q
 from inventory_management.models import Item,UnitOfMeasure
 from procurement.terms_and_conditions.models import TermsandConditions
+from procurement.quotation.models import RequestForQuotation
+
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -247,6 +249,7 @@ class PurchaseOrderUtils:
             po_creation_type = self.request.query_params.get('po_creation_type',None)
             raised_for_po = self.request.query_params.get('raised_for_po_id')
             requisition_pk = self.request.query_params.get('requisition_pk')
+            rfq_id = self.request.query_params.get('rfq_id')
 
             informations['po_creation_type'] = {'direct':'Direct','from_raised_po':'From Raised PO','from_requisition':'From Requisition'}
             informations['purchase_order_status'] = dict(PurchaseOrderStatusChoices.choices)
@@ -258,7 +261,9 @@ class PurchaseOrderUtils:
                 informations['employees'] = self._get_employees(company_id)
                 informations['currencies'] = self._get_currency(company_id)
                 informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
-                informations['rfq'] = [] # TODO
+                informations['rfqs'] = self._get_rfq_for_pos()
+                if rfq_id:
+                    informations['pos'] = self._get_po_for_rfq(rfq_id)
                 if po_creation_type:
                     if po_creation_type == 'from_requisition':
                         if requisition_pk:
@@ -301,6 +306,14 @@ class PurchaseOrderUtils:
         except PurchaseOrder.DoesNotExist:
             return None, 'Purchase Order not found.'
         
+    def _get_rfq_for_pos(self):
+        try:
+            rfq = list(RequestForQuotation.objects.filter(Q(po__isnull=False),raised_requisition_for_po__status__in=['PO Created']).values('id','rfq_no'))
+            return rfq
+        except Exception:
+            raise
+
+        
     def _get_requisitions(self,company_id,requisition_no):
         try:
             if not company_id:
@@ -342,6 +355,13 @@ class PurchaseOrderUtils:
         try:
             requisitions = RequisitionRaisedForPO.objects.get(id=requisition_raised_for_po_pk).requisition_line_items.all()
             return LineItemListSerializer(requisitions,many=True).data
+        except Exception:
+            raise
+
+    def _get_po_for_rfq(self,rfq_id):
+        try:
+            pos = list(PurchaseOrder.objects.filter(source_rfq__id=rfq_id.values('id','po_no')))
+            return pos
         except Exception:
             raise
 
