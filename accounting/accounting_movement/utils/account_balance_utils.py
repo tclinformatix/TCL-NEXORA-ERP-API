@@ -35,7 +35,34 @@ class AccountBalanceUtils:
     """
     
     POSTED_STATUS = 'POSTED'
-    
+
+    @staticmethod
+    def _parse_date(value):
+        """
+        Coerce a reporting date to a ``date``.
+
+        Accepts either a ``date``/``datetime`` (e.g. the ``timezone.now().date()``
+        default) or a 'YYYY-MM-DD' string (e.g. an ``end_date`` query param), so
+        callers never have to guarantee the type up front. Returns ``None`` for
+        empty/unparseable input.
+        """
+        if not value:
+            return None
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        try:
+            return datetime.strptime(str(value), "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    @classmethod
+    def _to_display_date(cls, value):
+        """Format a date-or-'YYYY-MM-DD'-string as 'DD/MM/YYYY' (blank if empty)."""
+        parsed = cls._parse_date(value)
+        return parsed.strftime("%d/%m/%Y") if parsed else ''
+
     def __init__(self, request,company_id, start_date: date = None, end_date: date = None,
                  coa_entity_type: str = '', coa_entity_id: str = '', 
                  reference_id: str = ''):
@@ -51,7 +78,7 @@ class AccountBalanceUtils:
             reference_id: Reference ID filter (empty for mother COA)
         """
         self.request = request
-        self.company = CompanyModelSnapShot.objects.get(reference_id=company_id)
+        self.company = CompanyModelSnapShot.objects.get(id=company_id)
         self.start_date = start_date
         self.end_date = end_date
         self.coa_entity_type = coa_entity_type or ''
@@ -206,8 +233,8 @@ class AccountBalanceUtils:
                     'title':'Accounting Movement Report',
                     'account_code': account.code if account else '',
                     'account_name': account.name if account else 'All Accounts',
-                    'from': datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
-                    'to': self.end_date.strftime("%d/%m/%Y"),
+                    'from': self._to_display_date(self.start_date),
+                    'to': self._to_display_date(self.end_date),
                     'company_name': self.company.company_name
                 },
             'main_account_balances_total':
@@ -240,13 +267,13 @@ class AccountBalanceUtils:
                 'title': 'Journal Entries',
                 'account_code': account.code,
                 'account_name':account.name,
-                'from':datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
-                'to':datetime.strptime(self.end_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
+                'from':self._to_display_date(self.start_date),
+                'to':self._to_display_date(self.end_date),
                 'company_name': self.company.company_name.title()
             },
             'main_account_balance_information':
             {
-                'opening_date':(datetime.strptime(self.start_date,"%Y-%m-%d") - timedelta(days=1)).strftime("%d %b %Y"),
+                'opening_date':(self._parse_date(self.start_date) - timedelta(days=1)).strftime("%d %b %Y"),
                 'opening_balance':account_opening_balance,
                 'total_debit':total_debit,
                 'total_credit':total_credit,
