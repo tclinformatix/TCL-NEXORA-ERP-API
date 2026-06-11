@@ -29,11 +29,13 @@ class CompanyAccountingConfigUtils:
         """Helper functions to fetch utility informations"""
         informations = {}
         try:
+            company_id = self.request.query_params.get('company_id')
             all_companies = self.user_access_service_utils.get_user_company()[1]
-            fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years()
-            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
-            informations['fiscal_years'] = fiscal_years_data
             informations['entity_types'] = CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES
+            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            if company_id:
+                fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years(company_id)
+                informations['fiscal_years'] = fiscal_years_data
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils: {str(e)}",exc_info=True)

@@ -341,6 +341,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     lines = JournalLineSerializer(many=True, read_only=True)
+    can_submit = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
@@ -358,7 +359,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'reversal_of',
             'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
-            'can_resubmit',
+            'can_submit','can_resubmit',
             'lines','signatory_details','signatory_history'
         ]
         read_only_fields = [
@@ -366,6 +367,11 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'journal_code', 'journal_name', 'currency_code', 'period_name',
             'external_model_name',  
         ]
+
+    def get_can_submit(self,obj):
+        if obj.status.lower() == 'draft':
+            return True
+        return False
     
     def get_external_model_name(self, obj):
         """Get human-readable name of external model"""

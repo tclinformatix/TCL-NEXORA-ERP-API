@@ -1,9 +1,11 @@
 import logging
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
-from django.db import transaction
+from django.db import transaction, DatabaseError
 from django.db.models import Max
 from django.utils import timezone
+from django.utils.timezone import localtime
+from django.core.exceptions import ValidationError
 
 from rest_framework.response import Response
 from rest_framework import status as STATUS
@@ -13,6 +15,8 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from snapshot.models import EmployeeModelSnapshot
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
 
 from procurement.quotation.models import (
     RequestForQuotation, SupplierQuotation, SupplierQuotationStatus,
@@ -877,6 +881,118 @@ class QuotationComparisonUtils:
 
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── History ───────────────────────────────────────────────────────────────────
+
+    def get_comparison_history(self, pk):
+        """Return CRUDLog audit history for a SupplierQuotationComparison."""
+        try:
+            try:
+                instance = SupplierQuotationComparison.objects.select_related(
+                    'rfq', 'created_by', 'approved_by', 'rejected_by'
+                ).get(pk=pk)
+            except SupplierQuotationComparison.DoesNotExist:
+                raise ValidationError(f'Comparative Statement with ID {pk} does not exist.')
+
+            history_queryset = CRUDLog.objects.for_object(instance).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return {
+                    'comparison_id': str(instance.id),
+                    'total_changes': 0,
+                    'message': 'No history available for this Comparative Statement.',
+                    'history': [],
+                }
+
+            formatted_history = []
+            for log_entry in history_queryset:
+                entry = {
+                    'id': str(log_entry.id),
+                    'timestamp': localtime(log_entry.timestamp).isoformat(),
+                    'action': log_entry.action,
+                    'action_type': log_entry.get_action_display(),
+                    'performed_by': log_entry.user_display_name,
+                    'user_type': log_entry.get_user_type_display_verbose(),
+                    'description': log_entry.operation or log_entry.get_action_display(),
+                    'ip_address': log_entry.ip_address or 'Unknown',
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        if not isinstance(change_data, dict):
+                            old_value = 'N/A'
+                            new_value = str(change_data)
+                        else:
+                            old_value = change_data.get('old', 'N/A')
+                            new_value = change_data.get('new', 'N/A')
+
+                        changes_made.append({
+                            'field': field_name,
+                            'field_name': _format_field_name(field_name),
+                            'old_value': str(old_value),
+                            'new_value': str(new_value),
+                            'display': _format_change_display(field_name, old_value, new_value),
+                        })
+
+                entry['changes_made'] = changes_made
+                entry['changes_count'] = len(changes_made)
+
+                if log_entry.action == 'CREATE':
+                    entry['summary'] = 'Comparative Statement created'
+                elif log_entry.action == 'DELETE':
+                    entry['summary'] = 'Comparative Statement deleted'
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        if len(changed_fields) == 1:
+                            entry['summary'] = f'Updated {changed_fields[0]}'
+                        else:
+                            entry['summary'] = f'Updated {len(changed_fields)} fields: {", ".join(changed_fields)}'
+                    else:
+                        entry['summary'] = 'Updated (no changes recorded)'
+                else:
+                    entry['summary'] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+
+            response_data = {
+                'comparison_id': str(instance.id),
+                'comparison_no': instance.comparison_no,
+                'rfq_no': instance.rfq.rfq_no,
+                'comparison_status': instance.get_comparison_status_display(),
+                'recommendation_notes': instance.recommendation_notes,
+                'approved_at': instance.approved_at.isoformat() if instance.approved_at else None,
+                'rejected_at': instance.rejected_at.isoformat() if instance.rejected_at else None,
+                'rejection_reason': instance.rejection_reason,
+                'total_changes': history_queryset.count(),
+                'history': formatted_history,
+            }
+
+            if creation_log:
+                response_data['created_at'] = localtime(creation_log.timestamp).isoformat()
+                response_data['created_by'] = creation_log.user_display_name
+                response_data['created_by_type'] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data['last_modified_at'] = localtime(last_modification.timestamp).isoformat()
+                response_data['last_modified_by'] = last_modification.user_display_name
+                response_data['last_modified_by_type'] = last_modification.get_user_type_display_verbose()
+
+            logger.info('Retrieved %d history records for Comparative Statement %s', len(formatted_history), instance.comparison_no)
+            return response_data
+
+        except ValidationError:
+            raise
+        except DatabaseError as e:
+            logger.error('Database error fetching CS history: %s', e, exc_info=True)
+            raise
+        except Exception as e:
+            logger.error('Unexpected error fetching CS history: %s', e, exc_info=True)
+            raise
 
     # ── Cancel ────────────────────────────────────────────────────────────────────
 
