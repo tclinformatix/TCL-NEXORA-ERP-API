@@ -38,28 +38,24 @@ class AccountUtils:
         """Helper functions to fetch utility informations"""
         informations = {}
         try:
+            company_id = self.request.query_params.get('company_id')
             all_companies = self.user_access_service_utils.get_user_company()[1]
             all_account_types = list(map(lambda x: x[1], Account.ACCOUNT_TYPES))
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             informations['account_types'] = all_account_types
-            informations['accouting_configuration_info'] = self.get_accounting_configs()
-            informations['account_count_per_company'] = self.get_account_counts_per_company(all_companies)
+            if company_id:
+                informations['accouting_configuration_info'] = self.get_accounting_configs(company_id)
+                informations['account_count_per_company'] = self.get_account_counts_per_company(company_id)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from AccountUtils: {str(e)}",exc_info=True)
             raise
 
-    def get_account_counts_per_company(self,companies):
+    def get_account_counts_per_company(self,company_id):
         """Returns a dictionary of number of accounts each company has"""
         try:
             result = {}
-            company_uuid = self.request.query_params.get('company_uuid',None)
-            if company_uuid:
-                result[str(company_uuid)] = Account.objects.filter(company__id=company_uuid).count()
-            else:
-                for company in companies:
-                    account_count = Account.objects.filter(company=company).count()
-                    result[str(company_uuid)] = account_count
+            result[str(company_id)] = Account.objects.filter(company__id=company_id).count()
             return result
         except Exception as e:
             logger.error(f"Error getting number of accounts per company in AccountUtils: {str(e)}",exc_info=True)
@@ -97,22 +93,14 @@ class AccountUtils:
             logger.error(f"Error getting entities: {str(e)}",exc_info=True)
             raise 
     
-    def get_accounting_configs(self):
+    def get_accounting_configs(self,company_id):
         """Get required accounting configurations for company"""
         try:
-            data = {}
-            company_uuid = self.request.query_params.get('company_uuid',None)
-            if company_uuid:
-                user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
-                SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
-                try:
-                    config = CompanyAccountingConfig.objects.select_related('company', 'currency').get(company__id=company_uuid)
-                except CompanyAccountingConfig.DoesNotExist:
-                    raise DatabaseError("No Company Accouting Configuration found with this UUID")
-                data = {
-                    'coa_type': config.coa_type,
-                    'coa_entity_type': config.coa_entity_type
-                }
+            config = CompanyAccountingConfig.objects.select_related('company', 'currency').get(company__id=company_id)
+            data = {
+                'coa_type': config.coa_type,
+                'coa_entity_type': config.coa_entity_type
+            }
             return data
         
         except DatabaseError as e:
