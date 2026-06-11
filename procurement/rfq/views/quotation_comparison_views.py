@@ -105,7 +105,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
 
         try:
-            serializer = ComparisonDetailSerializer(cs)
+            serializer = ComparisonDetailSerializer(cs,context = {'request':request})
             return Response({'data': serializer.data}, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('CS detail pk=%s failed: %s', pk, e, exc_info=True)
