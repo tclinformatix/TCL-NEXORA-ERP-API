@@ -6,6 +6,9 @@ from django.db.models import Max
 from django.utils import timezone
 from django.utils.timezone import localtime
 from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 
 from rest_framework.response import Response
 from rest_framework import status as STATUS
@@ -26,6 +29,7 @@ from procurement.quotation.models import (
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
+from system_manager.utils.system_manager_utils import SystemManager
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,7 @@ class QuotationComparisonUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            information['status'] = dict(SupplierQuotationStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['request_for_quotations'] = self._get_rfqs(company_id)
@@ -90,13 +95,8 @@ class QuotationComparisonUtils:
 
     def _get_comparison(self, pk):
         try:
-            return SupplierQuotationComparison.objects.select_related(
-                'rfq', 'created_by', 'last_updated_by', 'approved_by', 'rejected_by'
-            ).prefetch_related(
-                'compared_quotations__supplier',
-                'line_awards__rfq_line_item',
-                'line_awards__awarded_quotation_line__supplier_quotation__supplier',
-            ).get(pk=pk), None
+            instance = SystemManager.validate_user_access(SupplierQuotationComparison,pk,self.user_companies,{"rfq__raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
+            return instance,None
         except SupplierQuotationComparison.DoesNotExist:
             return None, 'Comparative Statement not found.'
 
@@ -241,6 +241,7 @@ class QuotationComparisonUtils:
 
         Side effect: Auto-creates one ComparisonLineAward per RFQLineItem (all null initially).
         """
+        SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         employee = self._get_employee_snapshot()
 
         rfq_id = payload.get('rfq_id')
@@ -536,6 +537,27 @@ class QuotationComparisonUtils:
             instance.last_updated_by = employee
             instance.save(update_fields=['comparison_status', 'last_updated_at', 'last_updated_by'])
 
+            # Signatory Approval
+            content_type = ContentType.objects.get_for_model(instance)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Approval Required for {model_name}.'
+            description = f'{model_name} requires approval.'
+
+            has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(instance.pk),
+            ).exists()
+
+            if has_previous_approvals:
+                ERPSignatoryApproval.reset_all_approvals(instance)
+                ERPSignatoryApproval.notify_current_layer(instance, title, description, model_name)
+            else:
+                engine = ERPSignatoryEngine.objects.get(
+                    task_content_type=content_type,
+                    company__reference_id=instance.created_by.company_reference_id,
+                )
+                ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
+
             AuditLogMixin().log_action(
                 request=self.request, action='UPDATE', instance=instance,
                 changes={'status': {'old': old_status, 'new': QuotationComparisonStatus.PENDING_APPROVAL}},
@@ -619,7 +641,7 @@ class QuotationComparisonUtils:
             )
 
             # Generate POs
-            generated_pos = self._generate_pos_from_cs(instance, employee)
+            generated_pos = QuotationComparisonUtils._generate_pos_from_cs(instance, employee, self.request)
 
             return Response({
                 'message': f'CS {instance.comparison_no} approved. {len(generated_pos)} Purchase Order(s) generated.',
@@ -638,7 +660,8 @@ class QuotationComparisonUtils:
             logger.error('approve_comparison failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    def _generate_pos_from_cs(self, comparison, employee):
+    @staticmethod
+    def _generate_pos_from_cs(comparison, employee, request=None):
         """
         Internal: Generate POs from a fully-awarded CS.
 
@@ -690,7 +713,7 @@ class QuotationComparisonUtils:
                     TransactionLogUtils.log(
                         transaction_type=TransactionType.PO_SUPPLIER_ASSIGNED,
                         description=f'Supplier {supplier.supplier_name} assigned to PO {existing_po.po_no} via CS {comparison.comparison_no}.',
-                        request=self.request,
+                        request=request,
                         rfq=rfq, comparison=comparison,
                         purchase_order=existing_po,
                         raised_for_po=existing_po.requisition,
@@ -719,7 +742,7 @@ class QuotationComparisonUtils:
                         TransactionLogUtils.log(
                             transaction_type=TransactionType.PO_SUPPLIER_ASSIGNED,
                             description=f'Supplier {supplier.supplier_name} assigned to existing PO {existing_po.po_no}.',
-                            request=self.request, rfq=rfq, comparison=comparison,
+                            request=request, rfq=rfq, comparison=comparison,
                             purchase_order=existing_po, raised_for_po=existing_po.requisition,
                             metadata={'supplier_name': supplier.supplier_name, 'po_no': existing_po.po_no},
                             performed_by=employee,
@@ -727,13 +750,14 @@ class QuotationComparisonUtils:
                         generated_pos.append(existing_po)
                     else:
                         # Additional supplier groups → create new POs
-                        new_po = self._create_po_from_awards(
+                        new_po = QuotationComparisonUtils._create_po_from_awards(
                             raised_for_po=existing_po.requisition,
                             supplier=supplier,
                             awards=supplier_awards,
                             rfq=rfq,
                             employee=employee,
                             comparison=comparison,
+                            request=request,
                         )
                         generated_pos.append(new_po)
 
@@ -741,13 +765,14 @@ class QuotationComparisonUtils:
             # ── Flow 2: RFQ raised from RequisitionRaisedForPO ──
             raised_for_po = rfq.raised_requisition_for_po
             for supplier, supplier_awards in supplier_to_awards.items():
-                new_po = self._create_po_from_awards(
+                new_po = QuotationComparisonUtils._create_po_from_awards(
                     raised_for_po=raised_for_po,
                     supplier=supplier,
                     awards=supplier_awards,
                     rfq=rfq,
                     employee=employee,
                     comparison=comparison,
+                    request=request,
                 )
                 generated_pos.append(new_po)
 
@@ -759,7 +784,8 @@ class QuotationComparisonUtils:
 
         return generated_pos
 
-    def _create_po_from_awards(self, raised_for_po, supplier, awards, rfq, employee, comparison):
+    @staticmethod
+    def _create_po_from_awards(raised_for_po, supplier, awards, rfq, employee, comparison, request=None):
         """Create a new PurchaseOrder (DRAFT) from a supplier's group of CS line awards."""
         from procurement.purchase_order.utils.purchase_order_utils import _resolve_default_currency
 
@@ -825,7 +851,7 @@ class QuotationComparisonUtils:
         TransactionLogUtils.log(
             transaction_type=TransactionType.PO_CREATED_FROM_CS,
             description=f'PO {po.po_no} created for supplier {supplier.supplier_name} from CS {comparison.comparison_no}.',
-            request=self.request,
+            request=request,
             rfq=rfq,
             comparison=comparison,
             purchase_order=po,
@@ -916,13 +942,7 @@ class QuotationComparisonUtils:
     def get_comparison_history(self, pk):
         """Return CRUDLog audit history for a SupplierQuotationComparison."""
         try:
-            try:
-                instance = SupplierQuotationComparison.objects.select_related(
-                    'rfq', 'created_by', 'approved_by', 'rejected_by'
-                ).get(pk=pk)
-            except SupplierQuotationComparison.DoesNotExist:
-                raise ValidationError(f'Comparative Statement with ID {pk} does not exist.')
-
+            instance = SystemManager.validate_user_access(SupplierQuotationComparison,pk,self.user_companies,{"rfq__raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(instance).order_by('-timestamp')
 
             if not history_queryset.exists():
@@ -1059,7 +1079,67 @@ class QuotationComparisonUtils:
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── Signatory hooks ───────────────────────────────────────────────────────
 
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(task_object_id):
+        """Called by signatory engine when all layers approve the CS."""
+        cs = SupplierQuotationComparison.objects.select_related(
+            'rfq__raised_requisition_for_po', 'created_by'
+        ).prefetch_related(
+            'line_awards__awarded_quotation_line__supplier_quotation__supplier',
+            'line_awards__rfq_line_item__tagged_requisition_line',
+            'line_awards__rfq_line_item__tagged_po_line',
+        ).get(pk=task_object_id)
+
+        final_approver = ERPSignatoryApproval.get_final_approver(cs)
+        approver_employee = final_approver.action_by if final_approver else cs.created_by
+
+        cs.comparison_status = QuotationComparisonStatus.APPROVED
+        cs.approved_at = timezone.now()
+        cs.approved_by = approver_employee
+        cs.last_updated_by = approver_employee
+        cs.save(update_fields=['comparison_status', 'approved_at', 'approved_by', 'last_updated_at', 'last_updated_by'])
+
+        TransactionLogUtils.log(
+            transaction_type=TransactionType.CS_APPROVED,
+            description=f'CS {cs.comparison_no} approved via signatory workflow.',
+            rfq=cs.rfq,
+            comparison=cs,
+            raised_for_po=cs.rfq.raised_requisition_for_po,
+            purchase_order=cs.rfq.po,
+            metadata={'comparison_no': cs.comparison_no},
+            performed_by=approver_employee,
+        )
+
+        QuotationComparisonUtils._generate_pos_from_cs(cs, approver_employee)
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(task_object_id):
+        """Called by signatory engine when any layer rejects the CS."""
+        cs = SupplierQuotationComparison.objects.select_related('rfq__raised_requisition_for_po').get(pk=task_object_id)
+
+        cs.comparison_status = QuotationComparisonStatus.REJECTED
+        cs.rejected_at = timezone.now()
+        cs.last_updated_by = cs.created_by
+        cs.save(update_fields=['comparison_status', 'rejected_at', 'last_updated_at', 'last_updated_by'])
+
+        TransactionLogUtils.log(
+            transaction_type=TransactionType.CS_REJECTED,
+            description=f'CS {cs.comparison_no} rejected via signatory workflow.',
+            rfq=cs.rfq,
+            comparison=cs,
+            raised_for_po=cs.rfq.raised_requisition_for_po,
+            metadata={'comparison_no': cs.comparison_no},
+            performed_by=cs.created_by,
+        )
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        cs = SupplierQuotationComparison.objects.get(pk=task_object_id)
+        return cs.comparison_status.lower()
 
 
 
