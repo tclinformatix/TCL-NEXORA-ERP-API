@@ -40,18 +40,22 @@ class SupplierQuotationLineItemUtils:
             information = {}
             company_id = self.request.query_params.get('company_id')
             rfq_id = self.request.query_params.get('rfq_id')
+            supplier_quotation_id = self.request.query_params.get('supplier_quotation_id')
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                if rfq_id:
-                    information['rfq_lines'] = self._get_rfq_specific_lines(company_id,rfq_id)
+                if rfq_id and supplier_quotation_id:
+                    information['rfq_lines'] = self._get_rfq_specific_lines(company_id,rfq_id,supplier_quotation_id)
 
             return information
         except Exception:
             raise
 
-    def _get_rfq_specific_lines(self,company_id,rfq_id):
+    def _get_rfq_specific_lines(self,company_id,rfq_id,supplier_quotation_id):
         try:
-            rfqs = RFQLineItem.objects.filter(rfq__id=rfq_id,rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
+            rfqs = RFQLineItem.objects.filter(
+                rfq__id=rfq_id,
+                rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id
+            ).exclude(supplier_quotation_lines__supplier_quotation__id=supplier_quotation_id)
             return RFQLineItemSerializer(rfqs,many=True).data
         except Exception:
             raise
