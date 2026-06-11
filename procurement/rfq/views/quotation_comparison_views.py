@@ -62,8 +62,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['GET'], url_path='fetch',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_comparisons(self, request):
         """
         List Comparative Statements.
@@ -75,6 +74,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
         """
         try:
             params = {k: v for k, v in {
+                'company_id':request.query_params.get('company_id'),
                 'rfq': request.query_params.get('rfq'),
                 'status': request.query_params.get('status'),
                 'date_from': request.query_params.get('date_from'),
