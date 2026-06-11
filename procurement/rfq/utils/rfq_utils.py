@@ -366,13 +366,13 @@ class RFQUtils:
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
         # Check for existing active RFQ on this PO
-        active_rfq_exists = RequestForQuotation.objects.filter(
+        active_rfq = RequestForQuotation.objects.filter(
             po=po
-        ).exclude(status=RFQStatus.CANCELLED).exists()
-        if active_rfq_exists:
+        ).exclude(status=RFQStatus.CANCELLED)
+        if active_rfq:
             return Response({
                 'error': (
-                    'An active RFQ already exists for this Purchase Order. '
+                    f'An active RFQ already exists for this Purchase Order. RFQ No: {active_rfq.first().rfq_no}'
                     'Cancel the existing RFQ before raising a new one.'
                 )
             }, status=STATUS.HTTP_400_BAD_REQUEST)
