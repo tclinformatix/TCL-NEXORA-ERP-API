@@ -77,7 +77,8 @@ class QuotationComparisonUtils:
 
     def _get_supplier_quotations(self,company_id):
         try:
-            sq = list(SupplierQuotation.objects.filter(rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id).order_by('-created_at').values('id','quotation_no'))
+            sq = list(SupplierQuotation.objects.filter(rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
+                                                       quotation_status=SupplierQuotationStatus.SUBMITTED).order_by('-created_at').values('id','quotation_no'))
             return sq
         except Exception:
             raise
