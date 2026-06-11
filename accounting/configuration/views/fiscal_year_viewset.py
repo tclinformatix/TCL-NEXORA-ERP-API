@@ -33,7 +33,10 @@ class FiscalYearViewSet(BaseViewSet):
     @require_hrm_permission('accounting-configuration', 'view')
     def list(self, request, *args, **kwargs):
         try:
-            all_fiscal_years = self.fiscal_year_utils.get_all_fiscal_years()
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                return Response({'error':'Company ID is required'},status=status.HTTP_400_BAD_REQUEST)
+            all_fiscal_years = self.fiscal_year_utils.get_all_fiscal_years(company_id)
             return Response(all_fiscal_years, status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
