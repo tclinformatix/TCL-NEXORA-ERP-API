@@ -1,5 +1,6 @@
 from ...utils import AccountingReportUtils
 from ....accounting_movement.utils.account_balance_utils import AccountBalanceUtils
+from .accounting_movement_report_journal_line_utils import AccountingMovementJournalLineReportUtils
 from django.core.exceptions import ValidationError
 from ....models import Account
 from django.utils import timezone
@@ -337,12 +338,17 @@ class AccountingMovementReportUtils:
             account = None
             if account_id:
                 account = Account.objects.get(id=account_id)
+
+            if account and not account.has_children:
+                journal_line_utils = AccountingMovementJournalLineReportUtils(self.request, inline_pdf=self.inline_pdf)
+                return journal_line_utils.export_accounting_movement_journal_lines()
+
             accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=company_id,
                                                            start_date=start_date,
                                                            end_date=end_date)
-            
+
             movement_data = accounting_balance_utils._get_account_balance_information(account=account)
-            
+
             # export method call
             if export_type == "pdf":
                 return self._generate_pdf(movement_data)
