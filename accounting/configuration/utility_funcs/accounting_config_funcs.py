@@ -36,6 +36,7 @@ class CompanyAccountingConfigUtils:
             if company_id:
                 fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years(company_id)
                 informations['fiscal_years'] = fiscal_years_data
+                informations['account_counts'] = Account.objects.filter(company__id=company_id).count()
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils: {str(e)}",exc_info=True)

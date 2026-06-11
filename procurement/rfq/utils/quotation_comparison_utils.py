@@ -13,6 +13,7 @@ from rest_framework import status as STATUS
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.models import EmployeeModelSnapshot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
@@ -42,13 +43,38 @@ class QuotationComparisonUtils:
 
     def __init__(self, request):
         self.request = request
-        self._user_access_service_utils = None
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     @property
     def user_access_service_utils(self):
-        if self._user_access_service_utils is None:
-            self._user_access_service_utils = UserAccessServiceUtils(self.request)
-        return self._user_access_service_utils
+        return UserAccessServiceUtils(self.request)
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['request_for_quotations'] = self._get_rfqs(company_id)
+                information['supplier_quotations'] = self._get_supplier_quotations(company_id)
+
+            return information
+        except Exception:
+            raise
+
+    def _get_rfqs(self,company_id):
+        try:
+            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id).order_by('-created_at').values('id','rfq_no'))
+            return rfqs
+        except Exception:
+            raise
+
+    def _get_supplier_quotations(self,company_id):
+        try:
+            sq = list(SupplierQuotation.objects.filter(rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id).order_by('-created_at').values('id','quotation_no'))
+            return sq
+        except Exception:
+            raise
 
     def _get_employee_snapshot(self):
         try:
@@ -81,9 +107,12 @@ class QuotationComparisonUtils:
     # ── Fetch & Detail ────────────────────────────────────────────────────────────
 
     def fetch_comparisons(self, params):
+        if not params.get('company_id'):
+            raise ValidationError("Company ID is required")
+        company_id = params.get('company_id')
         qs = SupplierQuotationComparison.objects.select_related(
             'rfq', 'created_by'
-        ).prefetch_related('compared_quotations', 'line_awards')
+        ).prefetch_related('compared_quotations', 'line_awards').filter(rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
 
         if params.get('rfq'):
             qs = qs.filter(rfq_id=params['rfq'])
