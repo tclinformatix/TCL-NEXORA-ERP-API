@@ -1,7 +1,6 @@
 from rest_framework import serializers
-
-from procurement.quotation.models import SupplierQuotationComparison, ComparisonLineAward
-
+from procurement.quotation.models import SupplierQuotationComparison, ComparisonLineAward,SupplierQuotationStatus,QuotationComparisonStatus
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 class ComparisonLineAwardSerializer(serializers.ModelSerializer):
     """Per-line award — shows which supplier won this RFQ line."""
@@ -142,8 +141,13 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
     last_updated_by_name = serializers.CharField(
         source='last_updated_by.employee_full_name', read_only=True, allow_null=True
     )
-
+    can_submit = serializers.SerializerMethodField()
+    can_re_draft = serializers.SerializerMethodField()
+    can_re_submit = serializers.SerializerMethodField()
     compared_quotations_info = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
+
 
     class Meta(ComparisonListSerializer.Meta):
         fields = ComparisonListSerializer.Meta.fields + [
@@ -154,8 +158,25 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
             'rejection_reason',
             'approved_at', 'approved_by', 'approved_by_name',
             'rejected_at', 'rejected_by', 'rejected_by_name',
+            'can_submit','can_re_draft','can_re_submit',
             'last_updated_by', 'last_updated_by_name',
+            'signatory_details','signatory_history',
         ]
+
+    def get_can_submit(self,obj):
+        if obj.comparison_status == QuotationComparisonStatus.DRAFT:
+            return True
+        return False
+    
+    def get_can_re_draft(self,obj):
+        if obj.comparison_status == QuotationComparisonStatus.REJECTED:
+            return True
+        return False
+    
+    def get_can_re_submit(self,obj):
+        if obj.comparison_status == QuotationComparisonStatus.DRAFT:
+            return True
+        return False
 
     def get_compared_quotations_info(self, obj):
         return [
@@ -312,3 +333,12 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
                 'awarded_grand_total': str(entry['awarded_grand_total']),
             })
         return result
+    
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
+
