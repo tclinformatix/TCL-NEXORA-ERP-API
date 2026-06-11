@@ -34,14 +34,9 @@ class FiscalYearUtils:
         except Exception as e:
             logger.error(f"Unexpected Error Occured: {str(e)}",exc_info=True)
 
-    def get_all_fiscal_years(self):
+    def get_all_fiscal_years(self,company_id):
         try:
-            company_id = self.request.query_params.get('company_id',None)
-            if not company_id:
-                raise ValidationError("Company ID is required")
-            
             queryset = self.queryset.filter(company__id=company_id)
-
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer=FiscalYearSerializer(page,many=True,context={'request':self.request})

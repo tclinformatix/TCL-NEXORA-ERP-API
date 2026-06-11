@@ -13,7 +13,9 @@ from procurement.rfq.serializers.quotation_comparison_serializers import (
     ComparisonListSerializer,
     ComparisonDetailSerializer,
 )
-
+from django.db import DatabaseError
+from audit.utils import get_model_class_history
+from system_manager.error_flattener import flatten_error
 logger = logging.getLogger(__name__)
 
 
@@ -225,3 +227,43 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.cancel_comparison(cs)
+    
+    # @action(detail=True, methods=["GET"], url_path="get-rfq-history", permission_classes=[IsAuthenticated])
+    # def get_rfq_history(self, request, pk=None):
+    #     try:
+    #         audit_history = self.utils.get_rfq_history(pk)
+    #         return Response(audit_history,status=STATUS.HTTP_200_OK)
+    #     except DatabaseError as e:
+    #         message=flatten_error(e)
+    #         logger.error(f"Database error in getting RFQ history: {message}", exc_info=True)
+    #         return Response(
+    #             {"error": f"Database error occurred while fetching RFQ history.{message}"},
+    #             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+    #         )
+    #     except Exception as e:
+    #         message=flatten_error(e)
+    #         logger.error(f"Unexpected error in getting RFQ history: {message}", exc_info=True)
+    #         return Response(
+    #             {"error": f"An unexpected error occurred.{message}"},
+    #             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+    #         )
+        
+    # @action(detail=False,methods=['GET'],url_path='get-rfq-model-history', permission_classes=[IsAuthenticated])
+    # def get_rfq_model_history(self,request):
+    #     try:
+    #         rfq_model_history = get_model_class_history(RequestForQuotation)
+    #         return Response(rfq_model_history,status=STATUS.HTTP_200_OK)
+    #     except DatabaseError as e:
+    #         message=flatten_error(e)
+    #         logger.error(f"Database error in get RFQ model history: {message}", exc_info=True)
+    #         return Response(
+    #             {"error": f"Database error occurred while fetching RFQ model history.{message}"},
+    #             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+    #         )
+    #     except Exception as e:
+    #         message=flatten_error(e)
+    #         logger.error(f"Unexpected error in get RFQ model history: {message}", exc_info=True)
+    #         return Response(
+    #             {"error": f"An unexpected error occurred.{message}"},
+    #             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+    #         )
