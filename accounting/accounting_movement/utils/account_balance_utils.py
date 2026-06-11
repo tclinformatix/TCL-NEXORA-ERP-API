@@ -11,6 +11,7 @@ from snapshot.models import CompanyModelSnapShot
 from datetime import timedelta,datetime
 from num2words import num2words
 from urllib.parse import urlencode
+from authentication.report_token_utils import create_report_token
 import os
 
 
@@ -207,7 +208,7 @@ class AccountBalanceUtils:
                     'account_code': account.code if account else '',
                     'account_name': account.name if account else 'All Accounts',
                     'from': datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
-                    'to': self.end_date.strftime("%d/%m/%Y"),
+                    'to': datetime.strptime(self.end_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
                     'company_name': self.company.company_name
                 },
             'main_account_balances_total':
@@ -385,6 +386,15 @@ class AccountBalanceUtils:
         # Combine URL + params
         return f"{base_url}?{urlencode(params)}"
     
+    def _get_report_token(self) -> str:
+        """Generate a short-lived report token from the current request JWT."""
+        auth_header = self.request.META.get('HTTP_AUTHORIZATION', '')
+        if auth_header.startswith('Bearer '):
+            jwt = auth_header[7:].strip()
+            if jwt:
+                return create_report_token(jwt)
+        return ''
+
     def _build_export_link_for_account(self, account_id) -> str:
         """
         Build export link keeping current params but replacing account_id
@@ -400,14 +410,14 @@ class AccountBalanceUtils:
             params['end_date'] = self.end_date
         if not params.get('export_type'):
             params['export_type'] = 'pdf'
-        
-        # Build base URL
-        # Change to frontend url later
+
+        report_token = self._get_report_token()
+        if report_token:
+            params['report_token'] = report_token
+
         base_url = f"{self.request.scheme}://{self.request.get_host()}/api/accounting/report/movement/export-accounting-movement/"
-        
-        # Combine URL + params
         return f"{base_url}?{urlencode(params)}"
-    
+
     def _build_export_link_for_journal_lines(self, account_id) -> str:
         """
         Build export link keeping current params but replacing account_id
@@ -423,15 +433,15 @@ class AccountBalanceUtils:
             params['end_date'] = self.end_date
         if not params.get('export_type'):
             params['export_type'] = 'pdf'
-        
-        # Build base URL
-        # Change to frontend url later
+
+        report_token = self._get_report_token()
+        if report_token:
+            params['report_token'] = report_token
+
         base_url = f"{self.request.scheme}://{self.request.get_host()}/api/accounting/report/movement/export-accounting-movement/"
-        
-        # Combine URL + params
         return f"{base_url}?{urlencode(params)}"
-    
-    def _build_export_link_for_journal_entry(self,journal_entry_id):
+
+    def _build_export_link_for_journal_entry(self, journal_entry_id):
         """
         Build export link keeping current params but replacing account_id with journal_entry_id
         """
@@ -449,10 +459,10 @@ class AccountBalanceUtils:
             params['end_date'] = self.end_date
         if not params.get('export_type'):
             params['export_type'] = 'pdf'
-        
-        # Build base URL
-        # Change to frontend url later
+
+        report_token = self._get_report_token()
+        if report_token:
+            params['report_token'] = report_token
+
         base_url = f"{self.request.scheme}://{self.request.get_host()}/api/accounting/report/movement/journal-entry/export-accounting-movement-journal_entry/"
-        
-        # Combine URL + params
         return f"{base_url}?{urlencode(params)}"

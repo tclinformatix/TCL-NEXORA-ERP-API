@@ -57,7 +57,7 @@ class QuotationComparisonUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
-            information['status'] = dict(SupplierQuotationStatus.choices)
+            information['status'] = dict(QuotationComparisonStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['request_for_quotations'] = self._get_rfqs(company_id)
