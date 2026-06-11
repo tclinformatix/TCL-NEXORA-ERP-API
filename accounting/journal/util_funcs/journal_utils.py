@@ -13,6 +13,7 @@ import logging
 from django.db import DatabaseError
 from django.utils.timezone import localtime
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger=logging.getLogger(__name__)
@@ -104,9 +105,14 @@ class JournalUtils:
             user_companies=self.user_access_service_utils.get_user_company()[1]
             SystemManager._check_user_company_permission(user_companies,company_id)
             queryset = self.get_queryset().filter(company__pk=company_id).order_by('-created_at')
-            
-            serializer=JournalSerializer(queryset,many=True)
-            return serializer.data
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer=JournalSerializer(page,many=True,context={'request':self.request})
+
+            data = paginator.get_paginated_response(serializer.data)
+
+            return data
         except Exception as e:
             logger.error("Exception occured while fetching vouchers.",exc_info=True)
             raise

@@ -13,7 +13,9 @@ from procurement.rfq.serializers.quotation_comparison_serializers import (
     ComparisonListSerializer,
     ComparisonDetailSerializer,
 )
-
+from django.db import DatabaseError
+from audit.utils import get_model_class_history
+from system_manager.error_flattener import flatten_error
 logger = logging.getLogger(__name__)
 
 
@@ -60,8 +62,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['GET'], url_path='fetch',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_comparisons(self, request):
         """
         List Comparative Statements.
@@ -73,6 +74,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
         """
         try:
             params = {k: v for k, v in {
+                'company_id':request.query_params.get('company_id'),
                 'rfq': request.query_params.get('rfq'),
                 'status': request.query_params.get('status'),
                 'date_from': request.query_params.get('date_from'),
@@ -103,7 +105,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
 
         try:
-            serializer = ComparisonDetailSerializer(cs)
+            serializer = ComparisonDetailSerializer(cs,context = {'request':request})
             return Response({'data': serializer.data}, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('CS detail pk=%s failed: %s', pk, e, exc_info=True)
@@ -225,3 +227,43 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.cancel_comparison(cs)
+    
+    @action(detail=True, methods=["GET"], url_path="get-comparision-history", permission_classes=[IsAuthenticated])
+    def get_comparision_history(self, request, pk=None):
+        try:
+            audit_history = self.utils.get_comparison_history(pk)
+            return Response(audit_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting Comparision history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Comparision history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting Comparision history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=False,methods=['GET'],url_path='get-comparision-model-history', permission_classes=[IsAuthenticated])
+    def get_comparision_model_history(self,request):
+        try:
+            model_history = get_model_class_history(SupplierQuotationComparison)
+            return Response(model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in getting Comparision model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Comparision model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in get Comparision model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

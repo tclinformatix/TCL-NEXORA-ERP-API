@@ -3,7 +3,6 @@ from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSigna
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderStatusChoices
 from .purchase_order_line_item_serializers import POLineItemSerializer
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
-from procurement.quotation.models import RequestForQuotation
 
 
 class POListSerializer(serializers.ModelSerializer):

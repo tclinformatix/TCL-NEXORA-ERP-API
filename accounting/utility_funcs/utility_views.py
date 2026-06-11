@@ -14,7 +14,7 @@ from system_manager.error_flattener import flatten_error
 
 logger=logging.getLogger(__name__)
 class AccountingUtilityViewset(viewsets.ViewSet):
-    
+
     @property
     def accounting_config_utils(self):
         return CompanyAccountingConfigUtils(self.request)

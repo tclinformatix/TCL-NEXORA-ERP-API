@@ -3,11 +3,15 @@ from django.forms import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError as DRFValidationError
 import logging
 
-from accounting.models import Account, CompanyAccountingConfig
+from accounting.models import Account, CompanyAccountingConfig,Currency, FxRate,FiscalYear,FiscalPeriod,Journal
+from cost_center.models import CostCenter
 from audit.mixins import AuditLogMixin
 from snapshot.serializers import CompanyModelSnapshotSerializer
 from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,
-                            FiscalYearSerializer)
+                            )
+from accounting.subsidiary_ledger_management.models import (AccountSubLedgerPolicy,SubsidiaryEntity)
+from accounting.tax_management.models import TaxCode
+
 from ..utility_funcs.fiscal_year_funcs import FiscalYearUtils
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
@@ -29,11 +33,25 @@ class CompanyAccountingConfigUtils:
         """Helper functions to fetch utility informations"""
         informations = {}
         try:
+            company_id = self.request.query_params.get('company_id')
             all_companies = self.user_access_service_utils.get_user_company()[1]
-            fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years()
-            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
-            informations['fiscal_years'] = fiscal_years_data
             informations['entity_types'] = CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES
+            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
+            if company_id:
+                fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years(company_id)
+                informations['fiscal_years'] = fiscal_years_data
+                informations['statistics'] = {
+                    'account_count':Account.objects.filter(company__id=company_id).count(),
+                    'currency_count': Currency.objects.filter(company__id=company_id).count(),
+                    'fxrate_count': FxRate.objects.filter(company__id=company_id).count(),
+                    'fiscal_year_count':FiscalYear.objects.filter(company__id=company_id).count(),
+                    'fiscal_period_count':FiscalPeriod.objects.filter(fiscal_year__company__id=company_id).count(),
+                    'journal_counts': Journal.objects.filter(company__id=company_id).count(),
+                    'cost_center_counts':CostCenter.objects.filter(cost_center_type__company__id=company_id).count(),
+                    'sub_ledger_policies_count':AccountSubLedgerPolicy.objects.filter(company__id=company_id).count(),
+                    'sub_ledger_entities_count': SubsidiaryEntity.objects.filter(company__id=company_id).count(),
+                    'tax_codes_count':TaxCode.objects.filter(company__id=company_id).count()
+                }
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils: {str(e)}",exc_info=True)
@@ -75,14 +93,11 @@ class CompanyAccountingConfigUtils:
     
     def get_configs(self):
         """Get all configs for user's company"""
-        try:
-            user_companies = self.user_access_service_utils.get_user_company()[1]      
-            if user_companies:
-                queryset = self.get_queryset().filter(company__in=user_companies)
-            
-            company_uuid = self.request.query_params.get('company_uuid',None)
-            if company_uuid:
-                queryset = self.get_queryset().filter(company__id= company_uuid)
+        try:            
+            company_id = self.request.query_params.get('company_id',None)
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            queryset = self.get_queryset().filter(company__id= company_id)
 
             serializer = CompanyAccountingConfigSerializer(queryset, many=True)
             return serializer.data
