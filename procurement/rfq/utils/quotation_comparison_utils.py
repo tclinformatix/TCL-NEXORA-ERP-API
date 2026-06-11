@@ -26,6 +26,7 @@ from procurement.quotation.models import (
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
+from system_manager.utils.system_manager_utils import SystemManager
 
 logger = logging.getLogger(__name__)
 
@@ -90,13 +91,8 @@ class QuotationComparisonUtils:
 
     def _get_comparison(self, pk):
         try:
-            return SupplierQuotationComparison.objects.select_related(
-                'rfq', 'created_by', 'last_updated_by', 'approved_by', 'rejected_by'
-            ).prefetch_related(
-                'compared_quotations__supplier',
-                'line_awards__rfq_line_item',
-                'line_awards__awarded_quotation_line__supplier_quotation__supplier',
-            ).get(pk=pk), None
+            instance = SystemManager.validate_user_access(SupplierQuotationComparison,pk,self.user_companies,{"rfq__raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
+            return instance,None
         except SupplierQuotationComparison.DoesNotExist:
             return None, 'Comparative Statement not found.'
 
@@ -241,6 +237,7 @@ class QuotationComparisonUtils:
 
         Side effect: Auto-creates one ComparisonLineAward per RFQLineItem (all null initially).
         """
+        SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         employee = self._get_employee_snapshot()
 
         rfq_id = payload.get('rfq_id')
@@ -916,13 +913,7 @@ class QuotationComparisonUtils:
     def get_comparison_history(self, pk):
         """Return CRUDLog audit history for a SupplierQuotationComparison."""
         try:
-            try:
-                instance = SupplierQuotationComparison.objects.select_related(
-                    'rfq', 'created_by', 'approved_by', 'rejected_by'
-                ).get(pk=pk)
-            except SupplierQuotationComparison.DoesNotExist:
-                raise ValidationError(f'Comparative Statement with ID {pk} does not exist.')
-
+            instance = SystemManager.validate_user_access(SupplierQuotationComparison,pk,self.user_companies,{"rfq__raised_requisition_for_po__requisition_no__project__project_type__company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(instance).order_by('-timestamp')
 
             if not history_queryset.exists():
