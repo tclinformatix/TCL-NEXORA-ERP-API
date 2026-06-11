@@ -189,6 +189,10 @@ class AccountUtils:
                 if filters.get('reference_id'):
                     queryset = queryset.filter(reference_id=filters['reference_id'])
 
+            # expand_all: return complete nested hierarchy in a single response.
+            if filters and filters.get('expand_all'):
+                return self.get_all_account_hierarchy(queryset)
+
             # Lazy tree loading: return only one level at a time.
             if filters and filters.get('lazy'):
                 if filters.get('parent_id'):

@@ -17,7 +17,8 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Asset Return Request': 'asset-management/all-asset-return-requests/{id}?company={company_id}',
     'Requisition':          'requisition-management/requisitions/{id}?company_id={company_id}',
     'Purchase Order':       'procurement/purchase-orders/{id}?company_id={company_id}',
-    'Goods Receipt Note':   'inventory/receiving/grn/{id}/detail/?company_id={company_id}',
+    'Goods Receipt Note':             'inventory/receiving/grn/{id}/detail/?company_id={company_id}',
+    'Supplier Quotation Comparison':  'procurement/rfq/comparative-statement/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):
