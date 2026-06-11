@@ -41,16 +41,12 @@ class SubsidiaryEntityUtils:
         return UserAccessServiceUtils(self.request)
     
     def _get_user_company(self) -> CompanyModelSnapShot:
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
+        """
+        Resolve the company to scope to. Honors ?company_uuid= (or company /
+        company_id) for multi-company access; falls back to the user's own
+        company. Access to the requested company is validated.
+        """
+        return self.user_access_service_utils.get_scoped_company()
     
     def fetch_subsidiary_entities(self, filters: Optional[dict] = None):
         """

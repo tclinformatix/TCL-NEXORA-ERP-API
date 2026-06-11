@@ -1,6 +1,7 @@
 from authentication.user_handler import UserHandler
 from snapshot.models import (CompanyModelSnapShot,LocationModelSnapshot)
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 
 import logging
 
@@ -57,6 +58,46 @@ class UserAccessServiceUtils:
         except Exception as e:
             logger.error(f"Error getting user company: {str(e)}", exc_info=True)
             raise
+
+    def get_scoped_company(self):
+        '''
+        Resolve the company a request should be scoped to.
+
+        Honors an explicit company id supplied via the query params
+        (`company_uuid` / `company` / `company_id`) or the request body,
+        validating that the user is allowed to access it. Falls back to the
+        user's own company when none is supplied.
+
+        This enables true multi-company access for users (e.g. HRM/ERP super
+        users) whose own company resolves to None but who may operate across
+        several companies via the company selector.
+        '''
+        from system_manager.utils.system_manager_utils import SystemManager
+
+        company_id = (
+            self.request.query_params.get('company_uuid')
+            or self.request.query_params.get('company')
+            or self.request.query_params.get('company_id')
+        )
+        if not company_id:
+            data = getattr(self.request, 'data', None)
+            if isinstance(data, dict):
+                company_id = data.get('company') or data.get('company_uuid')
+
+        user_company, allowed_companies = self.get_user_company()
+
+        if company_id:
+            SystemManager._check_user_company_permission(allowed_companies, company_id)
+            try:
+                return CompanyModelSnapShot.objects.get(id=company_id)
+            except CompanyModelSnapShot.DoesNotExist:
+                raise ValidationError("Company not found for the provided id.")
+
+        if not user_company:
+            raise ValidationError(
+                "Company is required. Please select a company (company_uuid)."
+            )
+        return user_company
 
     def get_user_location(self):
         '''
