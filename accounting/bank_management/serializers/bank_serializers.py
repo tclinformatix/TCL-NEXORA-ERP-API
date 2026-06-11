@@ -52,12 +52,13 @@ class BankAccountDetailSerializer(serializers.ModelSerializer):
     bank_name = serializers.CharField(source='bank.name', read_only=True)
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     tagged_account_code = serializers.CharField(source='tagged_ledger_account.code', read_only=True)
-
+    tagged_account_name=serializers.CharField(source='tagged_ledger_account.name', read_only=True)
+    
     class Meta:
         model = BankAccount
         fields = [
             'id', 'bank', 'bank_name', 'company', 'branch', 'tagged_ledger_account',
-            'tagged_account_code', 'currency', 'currency_code', 'branch_name',
+            'tagged_account_code','tagged_account_name','currency', 'currency_code', 'branch_name',
             'account_number', 'account_name', 'iban', 'account_type',
             'address', 'city', 'zip_code', 'opening_date', 'closing_date',
             'status', 'last_reconciled_at', 'is_active', 'created_at',

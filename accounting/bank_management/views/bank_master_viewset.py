@@ -118,7 +118,7 @@ class BankAccountViewSet(viewsets.ViewSet):
     def fetch(self, request):
         qs = BankAccount.objects.select_related('bank', 'currency').order_by('-created_at')
         if request.query_params.get('company'):
-            qs = qs.filter(company_id=request.query_params['company'])
+            qs = qs.filter(company__id=request.query_params['company'])
         if request.query_params.get('bank'):
             qs = qs.filter(bank_id=request.query_params['bank'])
         if request.query_params.get('status'):
