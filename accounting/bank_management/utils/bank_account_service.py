@@ -23,22 +23,55 @@ BALANCE_STATUSES = ['POSTED', 'REVERSED']
 class BankAccountService:
 
     # ── derived balance ──────────────────────────────────────────────────────
-    def get_gl_balance(self, bank_account: BankAccount, as_of=None) -> Decimal:
-        """Derived balance = Σ(debit-credit) on POSTED/REVERSED lines for the tagged account."""
+    def _tagged_lines(self, bank_account: BankAccount):
+        """POSTED/REVERSED journal lines for the bank account's tagged ledger account."""
         if not bank_account.tagged_ledger_account_id:
             raise ValidationError("Bank account has no tagged ledger account.")
-        qs = JournalLine.objects.filter(
+        return JournalLine.objects.filter(
             entry__status__in=BALANCE_STATUSES,
             entry__company=bank_account.company,
             account_id=bank_account.tagged_ledger_account_id,
         )
-        if as_of:
-            qs = qs.filter(entry__date__lte=as_of)
+
+    @staticmethod
+    def _net(qs):
         agg = qs.aggregate(
             debit=Coalesce(Sum('debit'), Decimal('0'), output_field=DecimalField()),
             credit=Coalesce(Sum('credit'), Decimal('0'), output_field=DecimalField()),
         )
-        return agg['debit'] - agg['credit']
+        return agg['debit'], agg['credit']
+
+    def get_gl_balance(self, bank_account: BankAccount, as_of=None) -> Decimal:
+        """Derived balance = Σ(debit-credit) on POSTED/REVERSED lines for the tagged account."""
+        qs = self._tagged_lines(bank_account)
+        if as_of:
+            qs = qs.filter(entry__date__lte=as_of)
+        debit, credit = self._net(qs)
+        return debit - credit
+
+    def get_gl_balance_summary(self, bank_account: BankAccount, as_of=None) -> dict:
+        """
+        Opening / movement / closing for the tagged account around ``as_of``:
+          - opening_balance  = Σ(debit-credit) for lines dated BEFORE as_of
+          - period_debit/credit = movement ON as_of
+          - closing_balance  = balance up to and INCLUDING as_of
+        With no as_of, opening is 0 and closing is the all-time balance.
+        """
+        lines = self._tagged_lines(bank_account)
+        if as_of:
+            open_d, open_c = self._net(lines.filter(entry__date__lt=as_of))
+            day_d, day_c = self._net(lines.filter(entry__date=as_of))
+        else:
+            open_d = open_c = Decimal('0')
+            day_d, day_c = self._net(lines)
+        opening = open_d - open_c
+        closing = opening + (day_d - day_c)
+        return {
+            'opening_balance': opening,
+            'period_debit': day_d,
+            'period_credit': day_c,
+            'closing_balance': closing,
+        }
 
     # ── status machine ────────────────────────────────────────────────────────
     _ALLOWED = {

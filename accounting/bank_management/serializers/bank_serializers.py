@@ -14,7 +14,7 @@ class BankSerializer(serializers.ModelSerializer):
         model = Bank
         fields = [
             'id', 'company', 'company_name', 'name', 'short_name',
-            'swift_code', 'routing_number', 'country', 'address',
+            'swift_code', 'country', 'address',
             'contact_information', 'status', 'is_active', 'created_at',
         ]
         read_only_fields = ['id', 'created_at']
@@ -26,7 +26,7 @@ class BankBranchSerializer(serializers.ModelSerializer):
     class Meta:
         model = BankBranch
         fields = [
-            'id', 'bank', 'bank_name', 'branch_code', 'branch_name',
+            'id', 'bank', 'bank_name', 'branch_code', 'branch_name', 'bank_routing',
             'address', 'contact_information', 'is_active', 'created_at',
         ]
         read_only_fields = ['id', 'created_at']
@@ -53,7 +53,9 @@ class BankAccountDetailSerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     tagged_account_code = serializers.CharField(source='tagged_ledger_account.code', read_only=True)
     tagged_account_name=serializers.CharField(source='tagged_ledger_account.name', read_only=True)
-    
+    # Derived from a linked branch when present (see BankAccount.save()).
+    branch_name = serializers.CharField(required=False, allow_blank=True, max_length=100)
+
     class Meta:
         model = BankAccount
         fields = [
@@ -67,6 +69,10 @@ class BankAccountDetailSerializer(serializers.ModelSerializer):
 
 
 class BankAccountCreateSerializer(serializers.ModelSerializer):
+    # Optional here: when a registered branch is picked the model derives the
+    # branch name from it; a free-text name is only needed when no branch FK is set.
+    branch_name = serializers.CharField(required=False, allow_blank=True, max_length=100)
+
     class Meta:
         model = BankAccount
         fields = [
@@ -79,6 +85,10 @@ class BankAccountCreateSerializer(serializers.ModelSerializer):
         if not data.get('tagged_ledger_account'):
             raise serializers.ValidationError(
                 {'tagged_ledger_account': 'A tagged ledger (cash) account is required.'})
+        # Branch name is auto-derived from a linked branch; otherwise it is required.
+        if not data.get('branch') and not (data.get('branch_name') or '').strip():
+            raise serializers.ValidationError(
+                {'branch_name': 'Branch name is required when no registered branch is selected.'})
         return data
 
 

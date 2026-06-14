@@ -181,10 +181,24 @@ class BankAccountViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='gl-balance')
     def gl_balance(self, request, pk=None):
         try:
-            acc = BankAccount.objects.get(pk=pk)
+            acc = BankAccount.objects.select_related('tagged_ledger_account').get(pk=pk)
             as_of = request.query_params.get('as_of')
-            balance = self._service.get_gl_balance(acc, as_of=as_of)
-            return Response({'bank_account': str(acc.pk), 'as_of': as_of, 'gl_balance': str(balance)})
+            summary = self._service.get_gl_balance_summary(acc, as_of=as_of)
+            tla = acc.tagged_ledger_account
+            return Response({
+                'bank_account': str(acc.pk),
+                'as_of': as_of,
+                'company': str(acc.company_id) if acc.company_id else None,
+                'tagged_ledger_account': str(acc.tagged_ledger_account_id) if acc.tagged_ledger_account_id else None,
+                'tagged_account_code': tla.code if tla else None,
+                'tagged_account_name': tla.name if tla else None,
+                'opening_balance': str(summary['opening_balance']),
+                'period_debit': str(summary['period_debit']),
+                'period_credit': str(summary['period_credit']),
+                'closing_balance': str(summary['closing_balance']),
+                # Back-compat: callers that read a single figure.
+                'gl_balance': str(summary['closing_balance']),
+            })
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
