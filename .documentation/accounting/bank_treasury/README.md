@@ -43,7 +43,7 @@ All routers are mounted under the `accounting` URLconf — see [`accounting/urls
 | Bank Transaction engine (generic cash movements) | [bank_transactions/bank_transaction_engine.md](bank_transactions/bank_transaction_engine.md) |
 | Payments (vendor / AP settlement, maker-checker) | [payments/payment_workflow.md](payments/payment_workflow.md) |
 | Receipts (customer / advance / security deposit) | [receipts/receipt_workflow.md](receipts/receipt_workflow.md) |
-| Cheque management (two-stage clearing) | [cheque_management/cheque_two_stage_workflow.md](cheque_management/cheque_two_stage_workflow.md) |
+| Cheque management (two-stage clearing + industry-standard printing) | [cheque_management/cheque_two_stage_workflow.md](cheque_management/cheque_two_stage_workflow.md) |
 | Bank reconciliation (import + match + close) | [bank_reconciliation/reconciliation_workflow.md](bank_reconciliation/reconciliation_workflow.md) |
 | Electronic banking (EFT file generation + settlement) | [electronic_banking/electronic_banking_workflow.md](electronic_banking/electronic_banking_workflow.md) |
 | Cash management (positions, restricted/available) | [cash_management/cash_management_workflow.md](cash_management/cash_management_workflow.md) |
@@ -158,7 +158,7 @@ the project convention: `viewsets.ViewSet` + `@action`, a `utils`/service class,
 | Bank transactions | `bank-txn/` |
 | Payments | `payment/` |
 | Receipts | `receipt/` |
-| Cheques | `cheque-book/`, `cheque/`, `deposit-slip/` |
+| Cheques | `cheque-book/`, `cheque/` (incl. `print`/`reprint`/`print-preview`), `deposit-slip/`, `cheque-print-template/` |
 | Reconciliation | `reconciliation/` |
 
 ---

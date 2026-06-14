@@ -71,6 +71,24 @@ class ChequeBookViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
+    def update_book(self, request, pk=None):
+        """Edit a cheque book's descriptive fields. Page range / bank account are
+        immutable once leaves exist, so only safe fields are editable here."""
+        try:
+            book = ChequeBook.objects.get(pk=pk)
+        except ChequeBook.DoesNotExist:
+            return Response({'error': 'Cheque book not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            data = request.data
+            for f in ('cheque_book_no', 'cheque_book_name', 'prefix', 'description'):
+                if data.get(f) is not None:
+                    setattr(book, f, data.get(f))
+            book.save()
+            return Response(ChequeBookSerializer(book).data)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
     @action(detail=True, methods=['POST'], url_path='close')
     def close_book(self, request, pk=None):
         try:
@@ -147,6 +165,19 @@ class ChequeViewSet(viewsets.ViewSet):
             payload['direction'] = direction
             cheque = self._service.create_cheque(payload, **self._ctx(request))
             return Response(ChequeDetailSerializer(cheque).data, status=STATUS.HTTP_201_CREATED)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # update (unposted only)
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
+    def update_cheque(self, request, pk=None):
+        try:
+            cheque = Cheque.objects.get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            self._service.update(cheque, request.data.copy(), **self._ctx(request))
+            return Response(ChequeDetailSerializer(Cheque.objects.get(pk=pk)).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
