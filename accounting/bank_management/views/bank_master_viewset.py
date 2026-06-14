@@ -10,6 +10,7 @@ from system_manager.error_flattener import flatten_error
 from django.db.models import Q
 from accounting.bank_management.models import (
     Bank, BankBranch, BankAccount, TreasuryAccountingConfig,
+    BankStatus,BankAccountStatus
 )
 from accounting.bank_management.serializers.bank_serializers import (
     BankSerializer, BankBranchSerializer, BankAccountListSerializer,
@@ -32,24 +33,42 @@ class BankViewSet(viewsets.ViewSet):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
         return self._paginator
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utils(self,request):
+        information = {}
+        company_id = request.query_params.get('company_id')
+
+        information['status'] = dict(BankStatus.choices)
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        if company_id:
+            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+
+        return Response(information,status=STATUS.HTTP_200_OK)
 
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = Bank.objects.select_related('company').order_by('-created_at')
         company = request.query_params.get('company_id')
         if not company:
-            raise ValidationError("Company ID is required")
-        if request.query_params.get('company'):
-            qs = qs.filter(company_id=request.query_params['company'])
-        else:
-            return Response({'error':"company was not found in the request body."},status=STATUS.HTTP_400_BAD_REQUEST)
+            return Response({'error':"Company ID is required"},status=STATUS.HTTP_400_BAD_REQUEST)
+        if company:
+            qs = qs.filter(company__id=company)
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
         search = request.query_params.get('search',None)
         if search:
             qs = qs.filter(Q(name__icontains=search)|
                            Q(short_name__icontains=search)|
-                           Q(counter__icontains=search)|
+                           Q(country__icontains=search)|
                            Q(status__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankSerializer(page, many=True).data)
@@ -92,8 +111,9 @@ class BankViewSet(viewsets.ViewSet):
 class BankBranchViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
 
-    def __init__(self,request):
-        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
 
     @property
     def user_access_service_utils(self):
@@ -113,7 +133,7 @@ class BankBranchViewSet(viewsets.ViewSet):
     def fetch(self, request):
         company = request.query_params.get('company_id')
         if not company:
-            raise ValidationError("Company ID is required")
+            return Response({'error':"Company ID is required"})
         qs = BankBranch.objects.select_related('bank').filter(bank__company__id=company).order_by('bank', 'branch_name')
         if request.query_params.get('bank'):
             qs = qs.filter(bank_id=request.query_params['bank'])
@@ -140,6 +160,14 @@ class BankAccountViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
 
     @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+    @property
     def paginator(self):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
@@ -148,16 +176,33 @@ class BankAccountViewSet(viewsets.ViewSet):
     @property
     def _service(self):
         return BankAccountService()
+    
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utils(self,request):
+        information = {}
+        company_id = request.query_params.get('company_id')
+        information['status'] = dict(BankAccountStatus.choices)
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        if company_id:
+            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+
+        return Response(information,status=STATUS.HTTP_200_OK)
 
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = BankAccount.objects.select_related('bank', 'currency').order_by('-created_at')
-        if request.query_params.get('company'):
-            qs = qs.filter(company__id=request.query_params['company'])
+        company = request.query_params.get('company_id')
+        if not company:
+            return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = BankAccount.objects.select_related('bank', 'currency').filter(bank__company__id=company).order_by('-created_at')
         if request.query_params.get('bank'):
             qs = qs.filter(bank_id=request.query_params['bank'])
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
+        search = request.query_params.get('search')
+        if search:
+            qs = qs.filter(Q(branch_name__icontains=search)|
+                           Q(account_number__icontains=search)|
+                           Q(account_name__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankAccountListSerializer(page, many=True).data)
 
