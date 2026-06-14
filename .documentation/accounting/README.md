@@ -1,6 +1,6 @@
 # Accounting Module — Complete Workflow & Setup Documentation
 
-**Last reviewed:** 2026-06-09 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps covered:** `accounting` (core: Currency, FxRate, FiscalYear/Period, CompanyAccountingConfig, Account/COA, Journal, JournalEntry/Line, PostingEngine), `accounting.subsidiary_ledger_management`, `accounting.tax_management`, `accounting.accounting_movement`, `accounting.configuration`, with hand-offs to **every** ERP module that posts a GL entry (`procurement`, `inventory_management`, `asset_management`, `accounting.bank_management`/treasury).
 
 > _As a finance controller onboarding a new company, I want to define our chart of accounts,
@@ -196,12 +196,21 @@ tables live in each sub-doc.
 | FX rates | `fx-rate/` |
 | Fiscal year / period | `fiscal-year/`, `fiscal-period/` |
 | Company accounting config | `configuration/` |
-| Chart of accounts | `account/` |
+| Chart of accounts | `account/` (incl. `account/search-accounts/`) |
 | Journals | `journal/` |
 | Vouchers (journal entries) | `journal-entry/` |
 | Sub-ledger policy / entity / reports | `subledger-policy/`, `subsidiary-entity/`, `ledger/…` |
 | Tax codes | `tax-codes/` |
 | GL movement / ledger | `movement/`, `report/movement/…` |
+
+> **Company scoping (2026-06): `company_id` is now required** on the configuration list
+> endpoints — Currency, FX-rate, Fiscal-year, Fiscal-period and `configuration/get-configs/` all
+> **400 if `company_id` is missing** (they no longer silently fall back to the user's companies).
+> The COA / config *utility-info* endpoints likewise only return per-company stats when `company_id`
+> is supplied. Read-heavy list endpoints (currencies, FX rates, fiscal years/periods, journals/vouchers)
+> are now **paginated**. Tax-code, subsidiary-entity and sub-ledger-policy reads honour a
+> `?company_uuid=` (or `company`/`company_id`) override via `get_scoped_company()`, falling back to the
+> user's own company.
 
 ---
 
@@ -209,8 +218,10 @@ tables live in each sub-doc.
 
 - **Auto-assigning COA entity to entries** for multi-COA is partially manual (`create-journal-entry`
   has a `TODO: HANDLE AUTO ASSIGNING OF COA ENTITY TO ENTRIES`; entity fields are taken from the request body).
-- **Sister Concern / Project / Department / Cost Center** as COA entities resolve to `None` in
-  `Account.get_coa_entity_instance` — only `LOCATION` resolves to a real snapshot today.
+- **Sister Concern / Project / Department / Cost Center** as COA entities still resolve to `None` in
+  `Account.get_coa_entity_instance` — only `LOCATION` resolves to a real snapshot today. (The entity
+  *picker* used when creating an entity COA now lists `PROJECT` and `COST_CENTER` as well; Sister
+  Concern / Department remain unlisted.)
 - **Year-end close / retained-earnings roll-forward** is not yet automated (periods open/close/lock,
   but there is no opening-balance carry-forward command).
 - **No accounting seed command** for the core module (Bank & Treasury has `seed_bank_treasury_demo`;

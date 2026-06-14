@@ -1,6 +1,6 @@
 # Bank & Treasury Module — Complete Workflow Documentation
 
-**Last reviewed:** 2026-06-08 · branch `farhan_procurement_management`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps covered:** `accounting.bank_management`, `accounting.payment_management`, `accounting.receipt_management`, `accounting.cheque_management`, `accounting.bank_reconciliation`, with hand-offs to `procurement.purchase_payable`, `accounting.subsidiary_ledger_management`, `accounting.journal`, `snapshot`.
 
 > _As a treasury officer, I want to manage our bank accounts, pay suppliers, collect from
@@ -117,6 +117,12 @@ flowchart LR
   account balances directly.
 - **Derived balances** — `BankAccountService.get_gl_balance` = Σ(debit − credit) over `POSTED`/`REVERSED`
   journal lines on the bank's `tagged_ledger_account`. A REVERSED original and its POSTED mirror net to zero.
+  As of 2026-06 `get_gl_balance_summary(account, as_of)` also returns an **opening / period / closing**
+  breakdown (opening = balance strictly **before** `as_of`; `period_debit`/`period_credit` = movement
+  **on** `as_of`; closing = balance up to and **including** `as_of`; with no `as_of`, opening is 0 and
+  closing is the all-time balance). The `bank-account/{id}/gl-balance/` endpoint now returns this full
+  breakdown plus the tagged account code/name and company, keeping a back-compat `gl_balance` key equal
+  to the closing balance.
 - **Immutability** — posted documents are never edited/deleted; corrections create a reversal entry
   (`PostingEngine.reverse_entry`) + a mirror `BankTransaction`. `on_delete=PROTECT` throughout.
 - **Two-stage cheque clearing** — bank cash moves only at clearing (see the cheque doc).
@@ -143,6 +149,12 @@ the project convention: `viewsets.ViewSet` + `@action`, a `utils`/service class,
 |---|---|
 | Treasury config | `treasury-config/` |
 | Bank master | `bank/`, `bank-branch/`, `bank-account/` |
+
+> **Bank master change (2026-06):** the routing number moved off `Bank` onto the branch —
+> `BankBranch.bank_routing` (migration `0010`); `Bank.routing_number` was removed. On a `BankAccount`,
+> `branch_name` is **auto-derived from the linked branch** when a registered branch FK is selected, and
+> is only **required** (free-text) when no branch is chosen. The account detail serializer also now
+> returns `tagged_account_name` alongside `tagged_account_code`.
 | Bank transactions | `bank-txn/` |
 | Payments | `payment/` |
 | Receipts | `receipt/` |

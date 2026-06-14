@@ -1,6 +1,6 @@
 # Chart of Accounts — Workflow
 
-**Last reviewed:** 2026-06-09 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps touched:** `accounting` (`Account`, `CompanyAccountingConfig`, `AccountTemplate`, `TemplateAccount`), `accounting.accounts` (viewset, `coa_sync_funcs`), `snapshot` (`LocationModelSnapshot`).
 
 > _As a controller, I want a hierarchical chart of accounts — optionally split per location/branch —
@@ -62,6 +62,14 @@ flowchart TB
 - Root account: `{ref_prefix}{type_prefix}000`; children increment by spacing from siblings.
 - For MULTIPLE COA, the `reference_id` (e.g. `L1`) is prepended to the numeric code.
 
+> **Guaranteed-unique codes (2026-06).** Sibling/root candidates are now ranked by **numeric value**
+> (`_numeric_part`), not string order — string ordering put `"1020"` above `"10100"` and produced
+> duplicate codes. After picking a candidate, `_next_free_code` **probes forward** (stepping by the
+> level spacing) until it finds a `(company, code)` slot not already taken anywhere in the company's
+> chart — account codes are unique per `(company, code)` regardless of subtree, so a scope-local
+> candidate can still collide with an account in a different subtree. If no free slot is found it
+> raises *"Unable to auto-generate a unique account code. Please set the code manually."*
+
 ---
 
 ## 3. Create / sync flows
@@ -109,11 +117,32 @@ child-COA accounts; FKs are `PROTECT`, so an account used on any journal line ca
 
 ---
 
+## 4a. Tree loading & search (2026-06)
+
+The COA list is large, so `get-accounts/` now serves three shapes via query params, all serialized
+with the lightweight **`AccountTreeNodeSerializer`** (no `get_level` / `get_full_path` parent-walk —
+`has_children` comes from an `Exists` queryset annotation `child_exists`, so a whole level serializes
+in a single query, killing the previous N+1 explosion):
+
+| Mode | Query param | Response |
+|---|---|---|
+| **Lazy** (default UI mode) | `lazy=true` | one level at a time. With no `parent_id`: root nodes grouped `{ 'mother_coa': [...], 'entity_coa': {...} }`. With `parent_id`: the direct children of that node (flat list). |
+| **Full nested** | `expand_all=true` | the whole chart, grouped into mother / entity buckets in one call. |
+| **Flat (legacy)** | _(neither)_ | grouped mother / entity buckets via the same node serializer. |
+
+**Server-side search** — `GET account/search-accounts/?q=&company_uuid=&reference_id=` returns every
+matching account (`name`/`code` icontains, flagged `is_match=true`) **plus its full ancestor chain**
+(ancestors gathered iteratively, one batched query per depth level — not per account) so the frontend
+can expand the path to each hit. Empty `q` returns `[]`.
+
+---
+
 ## 5. API ([`accounts/views/account_viewset.py`](../../../accounting/accounts/views/account_viewset.py))
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `account/get-accounts/` | list/search accounts |
+| GET | `account/get-accounts/` | list accounts (`lazy` / `expand_all` / filters) |
+| GET | `account/search-accounts/` | search by name/code, returns matches + ancestor chain |
 | GET | `account/{id}/get-account/` | detail |
 | POST | `account/create-account/` | create (auto code) |
 | PUT | `account/{id}/update-account/` | update |
@@ -127,6 +156,9 @@ child-COA accounts; FKs are `PROTECT`, so an account used on any journal line ca
 ---
 
 ## 6. What's NOT built yet
-- Only `LOCATION` COA entities resolve to a live snapshot; sister-concern/project/department/cost-center return `None`.
+- Only `LOCATION` COA entities resolve to a live snapshot in `Account.get_coa_entity_instance`;
+  sister-concern/project/department/cost-center still return `None`. (The entity *picker* —
+  `get_entities` / `get_structured_hierarcy` — now lists `PROJECT` (`project_management.Project`) and
+  `COST_CENTER` (`cost_center.CostCenter`) candidates; Sister Concern / Department remain unlisted.)
 - Code generation assumes numeric codes after the prefix; non-numeric legacy codes fall back to `{prefix}{type}000`.
 - No bulk re-code / re-parent tool for an existing posted chart.
