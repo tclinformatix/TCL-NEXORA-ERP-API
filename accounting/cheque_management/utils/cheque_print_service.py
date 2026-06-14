@@ -46,8 +46,11 @@ class ChequePrintService:
         l1, l2 = _split_words(words)
         figures = f"**{Decimal(str(cheque.amount)):,.2f}**"
         the_date = cheque.cheque_date.strftime("%d   %m   %Y") if cheque.cheque_date else ""
+        # DDMMYYYY digits for the per-box date layout (Bangladeshi cheque style)
+        date_digits = cheque.cheque_date.strftime("%d%m%Y") if cheque.cheque_date else ""
         return {
             "date": the_date,
+            "date_digits": date_digits,
             "payee_name": (cheque.payee_name if issued else cheque.drawer_name) or "",
             "amount_words_line1": l1,
             "amount_words_line2": l2,
@@ -56,6 +59,26 @@ class ChequePrintService:
             "signatory": "",
             "memo": cheque.remarks or "",
         }
+
+    @staticmethod
+    def _date_box_positions(spec, digits, ox, oy):
+        """Per-digit positions for a boxed date (DDMMYYYY). `box_spacing` is the
+        mm step between boxes; `group_gap` adds extra mm after DD and after MM."""
+        base_x = float(spec.get("x_mm", 0)) + float(ox)
+        y = float(spec.get("y_mm", 0)) + float(oy)
+        spacing = float(spec.get("box_spacing", 0) or 0)
+        gap = float(spec.get("group_gap", 0) or 0)
+        out, x = [], base_x
+        for i, ch in enumerate(digits):
+            out.append((ch, x, y))
+            x += spacing
+            if i in (1, 3):  # after DD and after MM
+                x += gap
+        return out
+
+    @staticmethod
+    def _is_date_boxes(key, spec):
+        return key == "date" and float(spec.get("box_spacing", 0) or 0) > 0
 
     def _layout(self, template):
         fields = template.fields or {}
@@ -81,6 +104,21 @@ class ChequePrintService:
         out = []
         for key, spec in layout.items():
             if not spec.get("enabled"):
+                continue
+            if self._is_date_boxes(key, spec):
+                digits = values.get("date_digits", "")
+                if not digits:
+                    continue
+                out.append({
+                    "key": key, "mode": "boxes",
+                    "x_mm": float(spec.get("x_mm", 0)) + float(ox),
+                    "y_mm": float(spec.get("y_mm", 0)) + float(oy),
+                    "font_size": spec.get("font_size", 11),
+                    "align": "left",
+                    "text": digits,
+                    "box_spacing": float(spec.get("box_spacing", 0) or 0),
+                    "group_gap": float(spec.get("group_gap", 0) or 0),
+                })
                 continue
             text = template.crossing_text if key == "ac_payee_crossing" else values.get(key, "")
             if not text:
@@ -123,6 +161,13 @@ class ChequePrintService:
         for key, spec in layout.items():
             if not spec.get("enabled"):
                 continue
+            if self._is_date_boxes(key, spec):
+                digits = values.get("date_digits", "")
+                if digits:
+                    c.setFont("Helvetica", spec.get("font_size", 11))
+                    for ch, cx, cy in self._date_box_positions(spec, digits, ox, oy):
+                        c.drawString(cx * mm, (h - cy) * mm, ch)
+                continue
             text = template.crossing_text if key == "ac_payee_crossing" else values.get(key, "")
             if text:
                 self._draw_field(c, h, spec, text, ox, oy)
@@ -162,6 +207,7 @@ class ChequePrintService:
 
         samples = sample_cheque_values or {
             "date": "01   01   2026",
+            "date_digits": "01012026",
             "payee_name": "SAMPLE PAYEE NAME",
             "amount_words_line1": "Taka One Lakh Twenty Three Thousand Four Hundred",
             "amount_words_line2": "Fifty Six Only",
@@ -171,6 +217,11 @@ class ChequePrintService:
             "memo": "Calibration sample",
         }
         for key, spec in layout.items():
+            if self._is_date_boxes(key, spec):
+                c.setFont("Helvetica", spec.get("font_size", 11))
+                for ch, cx, cy in self._date_box_positions(spec, samples["date_digits"], ox, oy):
+                    c.drawString(cx * mm, (h - cy) * mm, ch)
+                continue
             text = samples.get(key, key)
             if spec.get("enabled") or key in ("signatory", "memo"):
                 self._draw_field(c, h, spec, text, ox, oy)

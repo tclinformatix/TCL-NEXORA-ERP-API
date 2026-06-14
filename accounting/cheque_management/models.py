@@ -252,16 +252,22 @@ class DepositSlipItem(models.Model):
 # =============================================================================
 
 # Default field layout in millimetres, measured from the TOP-LEFT of the cheque.
-# Tuned for a typical ~203 x 95 mm cheque; users calibrate per bank via the UI.
+# Tuned for a Bangladeshi bank cheque (191 x 90.5 mm, e.g. Trust Bank Limited);
+# users fine-tune per bank via the visual designer + calibration.
+#
+# The `date` field supports a per-digit "boxed" layout (DD MM YYYY in cells):
+#   box_spacing  = mm step between each digit cell (0 = print as one plain string)
+#   group_gap    = extra mm added after the DD and the MM groups
 DEFAULT_CHEQUE_FIELDS = {
-    "date":               {"x_mm": 165.0, "y_mm": 12.0, "font_size": 11, "align": "left",  "enabled": True},
-    "payee_name":         {"x_mm": 28.0,  "y_mm": 28.0, "font_size": 11, "align": "left",  "enabled": True},
-    "amount_words_line1": {"x_mm": 35.0,  "y_mm": 40.0, "font_size": 10, "align": "left",  "enabled": True},
-    "amount_words_line2": {"x_mm": 12.0,  "y_mm": 48.0, "font_size": 10, "align": "left",  "enabled": True},
-    "amount_figures":     {"x_mm": 165.0, "y_mm": 44.0, "font_size": 11, "align": "left",  "enabled": True},
-    "ac_payee_crossing":  {"x_mm": 20.0,  "y_mm": 8.0,  "font_size": 8,  "align": "left",  "enabled": True},
-    "signatory":          {"x_mm": 160.0, "y_mm": 72.0, "font_size": 9,  "align": "left",  "enabled": False},
-    "memo":               {"x_mm": 20.0,  "y_mm": 72.0, "font_size": 8,  "align": "left",  "enabled": False},
+    "date":               {"x_mm": 147.0, "y_mm": 23.0, "font_size": 11, "align": "left",  "enabled": True,
+                           "box_spacing": 5.5, "group_gap": 2.0},
+    "payee_name":         {"x_mm": 30.0,  "y_mm": 35.0, "font_size": 11, "align": "left",  "enabled": True},
+    "amount_words_line1": {"x_mm": 38.0,  "y_mm": 46.0, "font_size": 10, "align": "left",  "enabled": True},
+    "amount_words_line2": {"x_mm": 16.0,  "y_mm": 53.0, "font_size": 10, "align": "left",  "enabled": True},
+    "amount_figures":     {"x_mm": 152.0, "y_mm": 50.0, "font_size": 12, "align": "left",  "enabled": True},
+    "ac_payee_crossing":  {"x_mm": 18.0,  "y_mm": 14.0, "font_size": 8,  "align": "left",  "enabled": True},
+    "signatory":          {"x_mm": 150.0, "y_mm": 72.0, "font_size": 9,  "align": "left",  "enabled": False},
+    "memo":               {"x_mm": 18.0,  "y_mm": 64.0, "font_size": 8,  "align": "left",  "enabled": False},
 }
 
 
@@ -276,8 +282,8 @@ class ChequePrintTemplate(models.Model):
 
     name = models.CharField(max_length=120)
 
-    page_width_mm = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("203.00"))
-    page_height_mm = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("95.00"))
+    page_width_mm = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("191.00"))
+    page_height_mm = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("90.50"))
 
     # global printer alignment nudge (mm); +x = right, +y = down
     calibration_offset_x = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0.00"))

@@ -139,3 +139,41 @@ class ReconciliationMatch(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=['reconciliation']), models.Index(fields=['statement_line'])]
+
+
+class ReconcileSource(models.TextChoices):
+    MANUAL = "MANUAL", "Manual"
+    AUTO = "AUTO", "Auto (statement match)"
+
+
+class ReconciledLine(models.Model):
+    """A single GL bank-book line ticked as cleared/passed the bank — the unit of
+    classic 'tick & bash' manual reconciliation. It needs NO imported statement, so
+    a user can reconcile straight from the cash book by stamping a bank-pass date.
+    Auto-matching also writes a row here (source=AUTO) so the manual voucher screen
+    and the statement-matching engine share one source of truth for what's cleared.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    bank_account = models.ForeignKey(BankAccount, on_delete=models.CASCADE, related_name='reconciled_lines')
+    journal_line = models.OneToOneField(JournalLine, on_delete=models.CASCADE, related_name='bank_reconciliation')
+    reconciliation = models.ForeignKey(
+        Reconciliation, null=True, blank=True, on_delete=models.SET_NULL, related_name='reconciled_lines')
+    statement_line = models.ForeignKey(
+        BankStatementLine, null=True, blank=True, on_delete=models.SET_NULL, related_name='reconciled_lines')
+
+    bank_pass_date = models.DateField(null=True, blank=True, db_index=True)
+    source = models.CharField(max_length=10, choices=ReconcileSource.choices, default=ReconcileSource.MANUAL)
+
+    reconciled_at = models.DateTimeField(auto_now_add=True)
+    reconciled_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        ordering = ['-bank_pass_date']
+        indexes = [
+            models.Index(fields=['bank_account', 'bank_pass_date']),
+            models.Index(fields=['bank_account', 'source']),
+        ]
+
+    def __str__(self):
+        return f"ReconciledLine {self.journal_line_id} @ {self.bank_pass_date} [{self.source}]"
