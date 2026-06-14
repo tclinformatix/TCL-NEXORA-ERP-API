@@ -145,9 +145,10 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
     can_re_draft = serializers.SerializerMethodField()
     can_re_submit = serializers.SerializerMethodField()
     compared_quotations_info = serializers.SerializerMethodField()
+    requisition_no = serializers.CharField(source='rfq.raised_requisition_for_po.requisition_no.requisition_no',read_only=True)
+    po_no = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
-
 
     class Meta(ComparisonListSerializer.Meta):
         fields = ComparisonListSerializer.Meta.fields + [
@@ -156,12 +157,18 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
             'supplier_summary',
             'compared_quotations_info',
             'rejection_reason',
+            'requisition_no','po_no',
             'approved_at', 'approved_by', 'approved_by_name',
             'rejected_at', 'rejected_by', 'rejected_by_name',
             'can_submit','can_re_draft','can_re_submit',
             'last_updated_by', 'last_updated_by_name',
             'signatory_details','signatory_history',
         ]
+
+    def get_po_no(self,obj):
+        if obj.rfq.po:
+            return obj.rfq.po.po_no
+        return None
 
     def get_can_submit(self,obj):
         if obj.comparison_status == QuotationComparisonStatus.DRAFT:
