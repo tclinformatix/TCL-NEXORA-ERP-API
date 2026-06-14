@@ -39,6 +39,7 @@ from accounting.serializers import CurrencyListSerializer
 from django.db.models import Q
 from inventory_management.models import Item,UnitOfMeasure
 from procurement.terms_and_conditions.models import TermsandConditions
+from ..serializers.purchase_order_serializers import PODetailSerializer
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
@@ -275,6 +276,13 @@ class PurchaseOrderUtils:
             logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
             raise
 
+    def _get_po_supplier_detail(self,raised_for_po):
+        try:
+            po = PurchaseOrder.objects.get(source_rfq__id=raised_for_po)
+            return PODetailSerializer(po,many=True).data
+        except Exception:
+            raise
+
     def _get_terms_and_condition(self,company_id):
         try:
             terms_and_condition = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title','terms_and_conditions'))
@@ -328,7 +336,7 @@ class PurchaseOrderUtils:
         try:
             data = []
             raised_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
-                                                                                                   status='PENDING').order_by('-created_at')
+                                                                                                   status__in=['PENDING','PO_CREATED']).order_by('-created_at')
             for item in raised_for_po:
                 data.append({
                     'id':item.pk,

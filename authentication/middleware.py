@@ -36,6 +36,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.http import JsonResponse
 from .client import HRMAuthClient, AuthenticationError
 from .models import ERPUser
+from .report_token_utils import resolve_report_token
 
 # Configure loggers for different types of events
 logger = logging.getLogger(__name__)
@@ -131,7 +132,19 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
         
         # Step 2: Extract JWT token from Authorization header
         token = self._extract_token(request)
-        
+
+        # If a report_token was present but resolved to nothing, it has expired
+        if not token and request.GET.get('report_token'):
+            from django.http import HttpResponse
+            return HttpResponse(
+                "<html><body style='font-family:sans-serif;text-align:center;margin-top:80px'>"
+                "<h2>Report Link Expired</h2>"
+                "<p>This report link has expired. Please regenerate the report.</p>"
+                "</body></html>",
+                status=410,
+                content_type='text/html'
+            )
+
         if not token:
             # No token provided - set anonymous user and log
             request.user = AnonymousUser()
@@ -269,16 +282,17 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
         """
         # Get Authorization header from request META
         auth_header = request.META.get('HTTP_AUTHORIZATION', '')
-        
-        # Check if header uses Bearer token format
-        if not auth_header.startswith('Bearer '):
-            return None
-        
-        # Extract token by removing 'Bearer ' prefix (7 characters)
-        token = auth_header[7:].strip()
-        
-        # Return token if it's not empty
-        return token if token else None
+
+        if auth_header.startswith('Bearer '):
+            token = auth_header[7:].strip()
+            return token if token else None
+
+        # Fallback for PDF export hyperlinks: resolve short-lived report token
+        report_token_id = request.GET.get('report_token', '').strip()
+        if report_token_id:
+            return resolve_report_token(report_token_id)
+
+        return None
     
     def _get_client_ip(self, request):
         """

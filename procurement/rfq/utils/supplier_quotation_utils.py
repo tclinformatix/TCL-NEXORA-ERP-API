@@ -187,12 +187,6 @@ class SupplierQuotationUtils:
                 'error': f'The linked RFQ must be PUBLISHED. Current RFQ status: {instance.rfq.get_status_display()}.'
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
-        if not instance.line_items.exists():
-            return Response(
-                {'error': 'At least one line item must exist before submitting the quotation.'},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
-
         # Ensure all RFQ line items are covered
         rfq_line_ids = set(
             instance.rfq.rfq_line_items.values_list('id', flat=True)
