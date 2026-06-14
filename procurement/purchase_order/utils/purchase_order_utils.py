@@ -259,6 +259,7 @@ class PurchaseOrderUtils:
                 informations['employees'] = self._get_employees(company_id)
                 informations['currencies'] = self._get_currency(company_id)
                 informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
+                informations['rfq'] = [] # TODO
                 if po_creation_type:
                     if po_creation_type == 'from_requisition':
                         if requisition_pk:
@@ -266,7 +267,6 @@ class PurchaseOrderUtils:
                     elif po_creation_type == 'from_raised_po':
                         if raised_for_po:
                             informations['requisition_lines'] = self._get_requisition_lines_from_raised_for_po(raised_for_po)
-                            informations['po'] = self._get_po_supplier_detail(raised_for_po)
                     else:
                         informations['items'] = self._get_items(company_id)
                         informations['uom'] = self._get_uom(company_id)
