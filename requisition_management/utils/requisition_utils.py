@@ -64,6 +64,8 @@ class RequisitionUtils:
             if company_id:
                 informations['projects'] = self._get_projects(company_id)
                 informations['employees'] = self._get_employees(company_id)
+                if requisition_id:
+                    informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
@@ -71,7 +73,17 @@ class RequisitionUtils:
 
     def _get_requisition_line_items_list(self,requisition_id):
         try:
-            lines = RequisitionLineItem.objects.filter(requisition__id=requisition_id).order_by('-created_at')
+            data = []
+            lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id).order_by('-created_at')
+            for item in lines:
+                data.append({
+                    'pk':item.pk,
+                    'item_name':item.requisition_item.name,
+                    'requisition_quantity':item.requisition_quantity,
+                    'unit_price':item.unit_price,
+                    'total':item.line_total
+                })
+            return data
         except Exception:
             raise
 
