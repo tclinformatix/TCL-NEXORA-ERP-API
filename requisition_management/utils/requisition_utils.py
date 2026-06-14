@@ -65,7 +65,7 @@ class RequisitionUtils:
                 informations['projects'] = self._get_projects(company_id)
                 informations['employees'] = self._get_employees(company_id)
                 if requisition_id:
-                    informations['requiistion_lines'] = self._get_requisition_line_items_list(requisition_id)
+                    informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
