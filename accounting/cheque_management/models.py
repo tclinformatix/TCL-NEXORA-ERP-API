@@ -3,7 +3,7 @@ from authentication.models import ERPUserModel
 from cost_center.models import CostCenter
 from project_management.models import Project
 from accounting.models import Account, Journal, JournalEntry
-from accounting.bank_management.models import BankAccount
+from accounting.bank_management.models import BankAccount, Bank
 from accounting.subsidiary_ledger_management.models import SubsidiaryEntity,AccountSubLedgerPolicy,SubLedgerStrictness
 from snapshot.models import CompanyModelSnapShot
 from django.db import models
@@ -236,14 +236,101 @@ class DepositSlip(models.Model):
 
 
 class DepositSlipItem(models.Model):
-    
+
     deposit_slip = models.ForeignKey(DepositSlip, on_delete=models.CASCADE, related_name="items")
     cheque = models.OneToOneField(Cheque, on_delete=models.PROTECT, related_name="deposit_item")
 
     class Meta:
         indexes = [models.Index(fields=["deposit_slip"])]
-    
+
     def __str__(self):
         return f"Deposit Slip Item: {self.deposit_slip.slip_number} - Cheque: {self.cheque}"
+
+
+# =============================================================================
+# Cheque printing (industry-standard overlay onto pre-printed cheque stock)
+# =============================================================================
+
+# Default field layout in millimetres, measured from the TOP-LEFT of the cheque.
+# Tuned for a typical ~203 x 95 mm cheque; users calibrate per bank via the UI.
+DEFAULT_CHEQUE_FIELDS = {
+    "date":               {"x_mm": 165.0, "y_mm": 12.0, "font_size": 11, "align": "left",  "enabled": True},
+    "payee_name":         {"x_mm": 28.0,  "y_mm": 28.0, "font_size": 11, "align": "left",  "enabled": True},
+    "amount_words_line1": {"x_mm": 35.0,  "y_mm": 40.0, "font_size": 10, "align": "left",  "enabled": True},
+    "amount_words_line2": {"x_mm": 12.0,  "y_mm": 48.0, "font_size": 10, "align": "left",  "enabled": True},
+    "amount_figures":     {"x_mm": 165.0, "y_mm": 44.0, "font_size": 11, "align": "left",  "enabled": True},
+    "ac_payee_crossing":  {"x_mm": 20.0,  "y_mm": 8.0,  "font_size": 8,  "align": "left",  "enabled": True},
+    "signatory":          {"x_mm": 160.0, "y_mm": 72.0, "font_size": 9,  "align": "left",  "enabled": False},
+    "memo":               {"x_mm": 20.0,  "y_mm": 72.0, "font_size": 8,  "align": "left",  "enabled": False},
+}
+
+
+class ChequePrintTemplate(models.Model):
+    """Per-bank coordinate template for overlay-printing variable fields onto
+    pre-printed cheque stock. Coordinates are millimetres from the top-left; a
+    global calibration offset nudges the whole layout to match a given printer."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.DO_NOTHING, related_name='cheque_print_templates')
+    bank = models.ForeignKey(Bank, null=True, blank=True, on_delete=models.PROTECT, related_name='cheque_print_templates')
+
+    name = models.CharField(max_length=120)
+
+    page_width_mm = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("203.00"))
+    page_height_mm = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("95.00"))
+
+    # global printer alignment nudge (mm); +x = right, +y = down
+    calibration_offset_x = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0.00"))
+    calibration_offset_y = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0.00"))
+
+    fields = models.JSONField(default=dict, blank=True)
+    crossing_text = models.CharField(max_length=60, blank=True, default="A/C PAYEE ONLY")
+
+    is_default = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Cheque Print Template"
+        verbose_name_plural = "Cheque Print Templates"
+        ordering = ['-is_default', 'name']
+
+    def __str__(self):
+        return f"ChequePrintTemplate: {self.name} ({self.bank.name if self.bank else 'company-wide'})"
+
+    def save(self, *args, **kwargs):
+        if not self.fields:
+            self.fields = dict(DEFAULT_CHEQUE_FIELDS)
+        # Only one default per (company, bank) scope.
+        if self.is_default:
+            ChequePrintTemplate.objects.filter(
+                company=self.company, bank=self.bank, is_default=True
+            ).exclude(pk=self.pk).update(is_default=False)
+        super().save(*args, **kwargs)
+
+
+class ChequePrintLog(models.Model):
+    """Audit row written on every (re)print; drives Cheque.print_count."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    cheque = models.ForeignKey(Cheque, on_delete=models.CASCADE, related_name='print_logs')
+    template = models.ForeignKey(ChequePrintTemplate, null=True, blank=True, on_delete=models.SET_NULL, related_name='print_logs')
+
+    printed_at = models.DateTimeField(auto_now_add=True)
+    printed_by = models.ForeignKey(ERPUserModel, null=True, blank=True, on_delete=models.PROTECT)
+    printed_by_name = models.CharField(max_length=255, blank=True, default="")
+
+    is_reprint = models.BooleanField(default=False)
+    reason = models.TextField(blank=True, default="")
+    calibration_used = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        verbose_name = "Cheque Print Log"
+        verbose_name_plural = "Cheque Print Logs"
+        ordering = ['-printed_at']
+        indexes = [models.Index(fields=["cheque", "printed_at"])]
+
+    def __str__(self):
+        return f"ChequePrintLog: cheque={self.cheque_id} reprint={self.is_reprint} at={self.printed_at}"
 
     

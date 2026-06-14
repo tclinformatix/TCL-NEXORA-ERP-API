@@ -1,6 +1,7 @@
 import logging
 from decimal import Decimal
 
+from django.http import HttpResponse
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -12,17 +13,32 @@ from system_manager.error_flattener import flatten_error
 from accounting.bank_management.utils.request_context import get_user_display_name
 
 from accounting.cheque_management.models import (
-    ChequeBook, Cheque, ChequeDirection, ChequeStatus, DepositSlip,
+    ChequeBook, Cheque, ChequeDirection, ChequeStatus, DepositSlip, ChequePrintTemplate,
 )
 from accounting.cheque_management.serializers.cheque_serializers import (
     ChequeBookSerializer, ChequeLeafSerializer, ChequeListSerializer,
-    ChequeDetailSerializer, DepositSlipSerializer,
+    ChequeDetailSerializer, DepositSlipSerializer, ChequePrintLogSerializer,
 )
 from accounting.cheque_management.utils.cheque_book_service import ChequeBookService
 from accounting.cheque_management.utils.cheque_service import ChequeService
 from accounting.cheque_management.utils.deposit_slip_service import DepositSlipService
+from accounting.cheque_management.utils.cheque_print_service import ChequePrintService
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_template(cheque, template_id=None):
+    """Pick the print template: explicit id → bank default → company default → any active."""
+    company = cheque.company
+    bank = getattr(getattr(cheque, 'bank_account', None), 'bank', None)
+    if template_id:
+        return ChequePrintTemplate.objects.filter(pk=template_id, company=company).first()
+    qs = ChequePrintTemplate.objects.filter(company=company, is_active=True)
+    if bank:
+        tmpl = qs.filter(bank=bank, is_default=True).first() or qs.filter(bank=bank).first()
+        if tmpl:
+            return tmpl
+    return qs.filter(is_default=True).first() or qs.first()
 
 
 class ChequeBookViewSet(viewsets.ViewSet):
@@ -187,6 +203,81 @@ class ChequeViewSet(viewsets.ViewSet):
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── printing ───────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='print-preview')
+    def print_preview(self, request, pk=None):
+        """Positioned field payload for the on-screen preview — no count increment."""
+        try:
+            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        template = _resolve_template(cheque, request.query_params.get('template'))
+        if not template:
+            return Response({'error': 'No cheque print template configured. Create one first.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        return Response(ChequePrintService().preview_payload(cheque, template))
+
+    @action(detail=True, methods=['GET', 'POST'], url_path='print')
+    def print_cheque(self, request, pk=None):
+        """First print → returns the overlay PDF, increments print_count, logs it."""
+        try:
+            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        if (cheque.print_count or 0) > 0:
+            return Response({'error': 'Cheque already printed. Use reprint (a reason is required).'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        template_id = request.query_params.get('template') or request.data.get('template')
+        template = _resolve_template(cheque, template_id)
+        if not template:
+            return Response({'error': 'No cheque print template configured. Create one first.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            pdf, _log = ChequePrintService().render(
+                cheque, template, is_reprint=False, user=request.user,
+                user_name=get_user_display_name(request))
+            resp = HttpResponse(pdf, content_type='application/pdf')
+            resp['Content-Disposition'] = f'inline; filename="cheque-{cheque.cheque_number}.pdf"'
+            return resp
+        except Exception as e:
+            logger.error('cheque print failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['POST'], url_path='reprint')
+    def reprint_cheque(self, request, pk=None):
+        """Reprint → requires a reason; increments print_count and logs is_reprint."""
+        reason = (request.data.get('reason') or '').strip()
+        if not reason:
+            return Response({'error': 'A reason is required to reprint a cheque.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        template = _resolve_template(cheque, request.data.get('template'))
+        if not template:
+            return Response({'error': 'No cheque print template configured.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            pdf, _log = ChequePrintService().render(
+                cheque, template, is_reprint=True, reason=reason, user=request.user,
+                user_name=get_user_display_name(request))
+            resp = HttpResponse(pdf, content_type='application/pdf')
+            resp['Content-Disposition'] = f'inline; filename="cheque-{cheque.cheque_number}-reprint.pdf"'
+            return resp
+        except Exception as e:
+            logger.error('cheque reprint failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['GET'], url_path='print-log')
+    def print_log(self, request, pk=None):
+        try:
+            cheque = Cheque.objects.get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        logs = cheque.print_logs.all()
+        return Response({'results': ChequePrintLogSerializer(logs, many=True).data})
 
 
 class DepositSlipViewSet(viewsets.ViewSet):
