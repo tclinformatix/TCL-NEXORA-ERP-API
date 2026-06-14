@@ -3,11 +3,11 @@ import logging
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
-
+from django.core.exceptions import ValidationError
 from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
-
+from django.db.models import Q
 from accounting.bank_management.models import (
     Bank, BankBranch, BankAccount, TreasuryAccountingConfig,
 )
@@ -16,9 +16,10 @@ from accounting.bank_management.serializers.bank_serializers import (
     BankAccountDetailSerializer, BankAccountCreateSerializer,
     BankAccountStatusHistorySerializer, TreasuryAccountingConfigSerializer,
 )
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from accounting.bank_management.utils.bank_account_service import BankAccountService
 from accounting.bank_management.utils.request_context import get_acting_employee
-
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
 
 
@@ -35,12 +36,21 @@ class BankViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = Bank.objects.select_related('company').order_by('-created_at')
+        company = request.query_params.get('company_id')
+        if not company:
+            raise ValidationError("Company ID is required")
         if request.query_params.get('company'):
             qs = qs.filter(company_id=request.query_params['company'])
         else:
             return Response({'error':"company was not found in the request body."},status=STATUS.HTTP_400_BAD_REQUEST)
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
+        search = request.query_params.get('search',None)
+        if search:
+            qs = qs.filter(Q(name__icontains=search)|
+                           Q(short_name__icontains=search)|
+                           Q(counter__icontains=search)|
+                           Q(status__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankSerializer(page, many=True).data)
 
@@ -82,11 +92,36 @@ class BankViewSet(viewsets.ViewSet):
 class BankBranchViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
 
+    def __init__(self,request):
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utils(self,request):
+        information = {}
+        company_id = request.query_params.get('company_id')
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        if company_id:
+            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+
+        return Response(information,status=STATUS.HTTP_200_OK)
+
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = BankBranch.objects.select_related('bank').order_by('bank', 'branch_name')
+        company = request.query_params.get('company_id')
+        if not company:
+            raise ValidationError("Company ID is required")
+        qs = BankBranch.objects.select_related('bank').filter(bank__company__id=company).order_by('bank', 'branch_name')
         if request.query_params.get('bank'):
             qs = qs.filter(bank_id=request.query_params['bank'])
+        search = request.query_params.get('search',None)
+        if search:
+            qs = qs.filter(Q(branch_code__icontains=search)|
+                           Q(branch_name__icontains=search)|
+                           Q(bank_routing__icontains=search))
         return Response({'results': BankBranchSerializer(qs, many=True).data})
 
     @action(detail=False, methods=['POST'], url_path='create')
