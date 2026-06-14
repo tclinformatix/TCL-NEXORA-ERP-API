@@ -56,6 +56,7 @@ class RequisitionUtils:
         try:
             informations={}
             company_id = self.request.query_params.get('company_id')
+            requisition_id = self.request.query_params.get('requisition_id')
 
             informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
             informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
@@ -66,6 +67,12 @@ class RequisitionUtils:
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
+            raise
+
+    def _get_requisition_line_items_list(self,requisition_id):
+        try:
+            lines = RequisitionLineItem.objects.filter(requisition__id=requisition_id).order_by('-created_at')
+        except Exception:
             raise
 
     def _get_projects(self,company_id):

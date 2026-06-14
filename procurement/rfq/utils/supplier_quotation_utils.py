@@ -157,6 +157,17 @@ class SupplierQuotationUtils:
             return Response({'message': f'Quotation {instance.quotation_no} marked as viewed.'}, status=STATUS.HTTP_200_OK)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        
+    @transaction.atomic
+    def mark_as_viewed(self,instance):
+        try:
+            employee = self._get_employee_snapshot()
+            if instance.quotation_status == SupplierQuotationStatus.PENDING:
+                instance.quotation_status = SupplierQuotationStatus.VIEWED
+                instance.last_updated_by = employee
+                instance.save(update_fields=['quotation_status', 'last_updated_at', 'last_updated_by'])
+        except Exception:
+            raise
 
     # ── Submit ────────────────────────────────────────────────────────────────────
 
