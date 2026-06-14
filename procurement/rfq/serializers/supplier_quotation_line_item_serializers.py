@@ -16,6 +16,8 @@ class SupplierQuotationLineItemSerializer(serializers.ModelSerializer):
     item_id = serializers.SerializerMethodField()
     item_name = serializers.SerializerMethodField()
     item_sku = serializers.SerializerMethodField()
+    quoted_unit = serializers.CharField(source='tagged_requisition_line.unit.symbol',read_only=True)
+    line_sub_total = serializers.SerializerMethodField()
 
     # Effective quantity this line is priced against
     quoted_quantity = serializers.SerializerMethodField()
@@ -38,8 +40,10 @@ class SupplierQuotationLineItemSerializer(serializers.ModelSerializer):
             'item_sku',
             # quantity
             'quoted_quantity',
+            'quoted_unit',
             # pricing
             'unit_price',
+            'line_sub_total',
             'value_added_tax_percentage',
             'value_added_tax_amount',
             'advance_income_tax_percentage',
@@ -52,6 +56,9 @@ class SupplierQuotationLineItemSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'line_no', 'value_added_tax_amount',
                             'advance_income_tax_amount', 'line_total',
                             'tagged_requisition_line', 'tagged_po_line']
+        
+    def get_line_sub_total(self,obj):
+        return obj.source_quantity * obj.unit_price
 
     def get_rfq_line_item_line_no(self, obj):
         if obj.rfq_line_item_id:
