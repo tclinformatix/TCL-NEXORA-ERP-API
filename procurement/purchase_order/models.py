@@ -14,7 +14,7 @@ from snapshot.models import EmployeeModelSnapshot
 class RequisitionRaisedForPO(models.Model):
 
     RAISED_FOR_PO_STATUS = (
-        ('PENDING', 'Pending Approval'),
+        ('PENDING', 'Pending'),
         ('RFQ', 'On RFQ'),
         ('PO_CREATED', 'PO Created'),
         ('PO_APPROVED', 'PO Approved'),

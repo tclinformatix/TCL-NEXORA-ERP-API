@@ -91,7 +91,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
             sq, error = self.utils.get_quotation_detail(pk)
             if error:
                 return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-
+            self.utils.mark_as_viewed(sq)
             serializer = SupplierQuotationDetailSerializer(sq)
             return Response({'data': serializer.data}, status=STATUS.HTTP_200_OK)
 
