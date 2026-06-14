@@ -4,6 +4,7 @@ from typing import Dict, Any, Set
 
 from django.db.models import Sum, DecimalField
 from django.db.models.functions import Coalesce
+from django.core.exceptions import ValidationError
 from accounting.models import Account
 from accounting.models import (JournalLine,JournalEntry, JournalEntryDraftUpdateInfo,
                                JournalEntrySubmittedBy)
@@ -36,7 +37,34 @@ class AccountBalanceUtils:
     """
     
     POSTED_STATUS = 'POSTED'
-    
+
+    @staticmethod
+    def _parse_date(value):
+        """
+        Coerce a reporting date to a ``date``.
+
+        Accepts either a ``date``/``datetime`` (e.g. the ``timezone.now().date()``
+        default) or a 'YYYY-MM-DD' string (e.g. an ``end_date`` query param), so
+        callers never have to guarantee the type up front. Returns ``None`` for
+        empty/unparseable input.
+        """
+        if not value:
+            return None
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        try:
+            return datetime.strptime(str(value), "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    @classmethod
+    def _to_display_date(cls, value):
+        """Format a date-or-'YYYY-MM-DD'-string as 'DD/MM/YYYY' (blank if empty)."""
+        parsed = cls._parse_date(value)
+        return parsed.strftime("%d/%m/%Y") if parsed else ''
+
     def __init__(self, request,company_id, start_date: date = None, end_date: date = None,
                  coa_entity_type: str = '', coa_entity_id: str = '', 
                  reference_id: str = ''):
@@ -52,9 +80,17 @@ class AccountBalanceUtils:
             reference_id: Reference ID filter (empty for mother COA)
         """
         self.request = request
-        self.company = CompanyModelSnapShot.objects.get(reference_id=company_id)
+        self.company = CompanyModelSnapShot.objects.get(id=company_id)
         self.start_date = start_date
         self.end_date = end_date
+
+        # Reporting-window validation (central chokepoint — movement, ledger,
+        # journal-entry and export paths all construct this util).
+        _start = self._parse_date(start_date)
+        _end = self._parse_date(end_date)
+        if _start and _end and _start > _end:
+            raise ValidationError("'Date From' cannot be after 'Date To'.")
+
         self.coa_entity_type = coa_entity_type or ''
         self.coa_entity_id = coa_entity_id or ''
         self.reference_id = reference_id or ''
@@ -93,7 +129,9 @@ class AccountBalanceUtils:
             descendant_ids.update(child_descendants)
         
         self._descendant_cache[cache_key] = descendant_ids
-        return sorted(descendant_ids)
+        # Return the set consistently (cache-hit returns the set too) so callers
+        # get a stable type; `account_id__in` accepts any iterable.
+        return descendant_ids
     
     def _get_posted_journal_line_querysets(self, account_ids: Set[int]):
         """
@@ -186,29 +224,34 @@ class AccountBalanceUtils:
     def _get_account_balance_information(self, account=None) -> Dict[str, Any]:
 
         """
-        This method is used when an account has child accounts
+        Movement summary for a PARENT account.
+
+        Returns the account's own consolidated balances (itself + every
+        descendant) plus one row per IMMEDIATE child, each child consolidated
+        over its own subtree. Deeper levels are fetched lazily when the caller
+        drills into a child, so the first fetch never flattens the whole tree.
         """
 
-        # Get all descendant IDs (including self)
-        if account:
-            descendant_ids = self._get_all_descendant_ids(account)
-            descendant_ids.remove(account.id)
-        else:
-            descendant_ids = self._get_all_descendant_ids(Account.objects.order_by('code').first())
-        
-        # Calculate balances
-        opening_balance = self._calculate_opening_balance(descendant_ids)
-        total_debit, total_credit = self._calculate_period_movements(descendant_ids)
+        if account is None:
+            account = self._get_base_account_queryset().first()
+
+        # Consolidated balances for the selected account (itself + all descendants).
+        subtree_ids = self._get_all_descendant_ids(account)
+        opening_balance = self._calculate_opening_balance(subtree_ids)
+        total_debit, total_credit = self._calculate_period_movements(subtree_ids)
         closing_balance = opening_balance + total_debit - total_credit
-        immediate_child_account_balances = self._get_immediate_child_account_balances(descendant_ids)
+
+        # One row per immediate child only (lazy drill-down handles deeper levels).
+        child_rows, child_totals = self._get_immediate_child_account_balances(account)
+        immediate_child_account_balances = (child_rows, child_totals)
         return {
             'main_account_information':
                 {
                     'title':'Accounting Movement Report',
                     'account_code': account.code if account else '',
                     'account_name': account.name if account else 'All Accounts',
-                    'from': datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
-                    'to': datetime.strptime(self.end_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
+                    'from': self._to_display_date(self.start_date),
+                    'to': self._to_display_date(self.end_date),
                     'company_name': self.company.company_name
                 },
             'main_account_balances_total':
@@ -241,13 +284,13 @@ class AccountBalanceUtils:
                 'title': 'Journal Entries',
                 'account_code': account.code,
                 'account_name':account.name,
-                'from':datetime.strptime(self.start_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
-                'to':datetime.strptime(self.end_date,"%Y-%m-%d").strftime("%d/%m/%Y"),
+                'from':self._to_display_date(self.start_date),
+                'to':self._to_display_date(self.end_date),
                 'company_name': self.company.company_name.title()
             },
             'main_account_balance_information':
             {
-                'opening_date':(datetime.strptime(self.start_date,"%Y-%m-%d") - timedelta(days=1)).strftime("%d %b %Y"),
+                'opening_date':(self._parse_date(self.start_date) - timedelta(days=1)).strftime("%d %b %Y"),
                 'opening_balance':account_opening_balance,
                 'total_debit':total_debit,
                 'total_credit':total_credit,
@@ -317,16 +360,28 @@ class AccountBalanceUtils:
 
         }
 
-    def _get_immediate_child_account_balances(self,account_ids):
+    def _get_immediate_child_account_balances(self, parent_account):
+        """
+        Per-row balances for the IMMEDIATE children of ``parent_account``.
 
-        # total balance dictionary is used for cross checking if it 
-        # matches with main accounts total balances. Can be removed later on
-        result,total_balances = {}, {}
-        total_debit_balance,total_credit_balance,total_opening_balance,total_closing_balance = 0,0,0,0
-        for account_id in account_ids:
-            account = Account.objects.get(id=account_id)
-            opening_balance = self._calculate_opening_balance({account_id})
-            total_debit, total_credit = self._calculate_period_movements({account_id})
+        Each child's figures are CONSOLIDATED over the child's own subtree, so a
+        header child reflects all of its descendants' movement (not just lines
+        posted directly to it). Summing the rows therefore reconciles to the
+        parent's consolidated total. Deeper levels are not expanded here — the
+        caller drills into a child to fetch the next level on demand.
+        """
+        result = {}
+        total_opening_balance = Decimal('0.00')
+        total_debit_balance = Decimal('0.00')
+        total_credit_balance = Decimal('0.00')
+        total_closing_balance = Decimal('0.00')
+
+        children = self._get_base_account_queryset().filter(parent=parent_account)
+        for child in children:
+            # Consolidate over the child's own subtree (itself + its descendants).
+            child_subtree_ids = self._get_all_descendant_ids(child)
+            opening_balance = self._calculate_opening_balance(child_subtree_ids)
+            total_debit, total_credit = self._calculate_period_movements(child_subtree_ids)
             closing_balance = opening_balance + total_debit - total_credit
 
             total_opening_balance += opening_balance
@@ -334,17 +389,17 @@ class AccountBalanceUtils:
             total_credit_balance += total_credit
             total_closing_balance += closing_balance
 
-            result[f'{account.code}'] = {
+            result[f'{child.code}'] = {
                     'account_information':
                     {
-                        'account_pk':account.pk,
-                        'account_code': account.code,
-                        'account_name': account.name,
-                        'child_account_link':self._build_export_link_for_account(account.pk),
-                        'child_account_link_ui':self._build_ui_link_for_account(account.pk),
-                        'has_children':account.has_children,
-                        'journal_lines_link':self._build_export_link_for_journal_lines(account.pk) if not account.has_children else ''
-                        
+                        'account_pk':child.pk,
+                        'account_code': child.code,
+                        'account_name': child.name,
+                        'child_account_link':self._build_export_link_for_account(child.pk),
+                        'child_account_link_ui':self._build_ui_link_for_account(child.pk),
+                        'has_children':child.has_children,
+                        'journal_lines_link':self._build_export_link_for_journal_lines(child.pk) if not child.has_children else ''
+
                     },
                     'account_balances_total':
                     {
@@ -360,7 +415,7 @@ class AccountBalanceUtils:
             'total_credit_balance': total_credit_balance,
             'total_closing_balance': total_closing_balance
         }
-            
+
         return (result,total_balances)
     
     def _build_ui_link_for_account(self, account_id) -> str:
