@@ -156,7 +156,7 @@ class BankAccountAdmin(admin.ModelAdmin):
     
     fieldsets = (
         ('Bank Information', {
-            'fields': ('id', 'bank', 'tagged_ledger_account')
+            'fields': ('id','company','bank', 'tagged_ledger_account')
         }),
         ('Account Details', {
             'fields': ('branch_name', 'account_number', 'account_type')

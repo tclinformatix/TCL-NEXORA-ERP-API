@@ -40,7 +40,6 @@ class Bank(models.Model):
 
     # Master attributes (Module 1)
     swift_code = models.CharField(max_length=20, blank=True, default="")
-    routing_number = models.CharField(max_length=30, blank=True, default="")
     country = models.CharField(max_length=80, blank=True, default="")
     address = models.TextField(blank=True, default="")
     contact_information = models.TextField(blank=True, default="")
@@ -66,6 +65,7 @@ class BankBranch(models.Model):
 
     branch_code = models.CharField(max_length=30, blank=True, default="")
     branch_name = models.CharField(max_length=150, null=False, blank=False)
+    bank_routing = models.CharField(max_length=30, blank=True, default="")
     address = models.TextField(blank=True, default="")
     contact_information = models.TextField(blank=True, default="")
 
@@ -150,6 +150,10 @@ class BankAccount(models.Model):
         # Keep denormalised company in sync with the parent bank.
         if self.bank_id and not self.company_id:
             self.company = self.bank.company
+        # When a registered branch is linked, derive the branch name from it
+        # (a free-text branch_name is only used when no branch FK is selected).
+        if self.branch_id:
+            self.branch_name = self.branch.branch_name
         self.validate()
         return super().save(*args, **kwargs)
 
