@@ -20,17 +20,20 @@ class CostCenterType(models.Model):
 
 class CostCenter(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4)
+    company=models.ForeignKey(CompanyModelSnapShot,null=True,blank=True,on_delete=models.DO_NOTHING,related_name='cost_centers')
     cost_center_type=models.ForeignKey(CostCenterType,on_delete=models.SET_NULL,null=True,blank=True)
-    cost_center_location=models.ForeignKey(LocationModelSnapshot,on_delete=models.SET_NULL,null=True,blank=True)    
+    cost_center_location=models.ForeignKey(LocationModelSnapshot,on_delete=models.SET_NULL,null=True,blank=True)
     cost_center_project=models.ForeignKey(Project,null=True,blank=True,on_delete=models.PROTECT)
-    
+
     cost_center_name=models.CharField(null=False,blank=False,max_length=100)
     manager=models.ForeignKey(EmployeeModelSnapshot,on_delete=models.SET_NULL,null=True)
     short_name=models.CharField(null=True,blank=True,max_length=50)
-        
+
+    is_active=models.BooleanField(default=True)
+
     class Meta:
         verbose_name='Cost Center'
         verbose_name_plural='Cost Centers'
-        
+
     def __str__(self):
         return f"Cost Center: Name:{self.cost_center_name} Type: {self.cost_center_type,''} Location {self.cost_center_location} Manager: {self.manager.employee_full_name if self.manager else ''} ID: {self.id}"
