@@ -105,10 +105,111 @@ class ReconciliationService:
         self._refresh_status(recon)
         return sline
 
+    def suggest_split(self, statement_line_id, max_terms=4):
+        sline = BankStatementLine.objects.select_related('statement', 'statement__bank_account').get(
+            pk=statement_line_id)
+        return self._engine.suggest_split(sline, max_terms=int(max_terms or 4))
+
+    @transaction.atomic
+    def split_match(self, statement_line_id, journal_line_ids, employee=None):
+        """Match one statement line to several GL lines (split). The GL signed amounts
+        must total the statement line amount. Records a SPLIT ReconciliationMatch per
+        GL line and mirrors each into the shared cleared-lines store."""
+        sline = BankStatementLine.objects.select_related('statement').get(pk=statement_line_id)
+        if not journal_line_ids or len(journal_line_ids) < 2:
+            raise ValidationError("A split needs at least two GL lines.")
+        gls = list(JournalLine.objects.filter(pk__in=journal_line_ids).select_related('entry'))
+        if len(gls) != len(set(journal_line_ids)):
+            raise ValidationError("One or more GL lines could not be found.")
+        total = sum(((g.debit or Decimal('0')) - (g.credit or Decimal('0')) for g in gls), Decimal('0'))
+        if total != sline.amount:
+            raise ValidationError(
+                f"Split total {total} does not equal the statement line amount {sline.amount}.")
+
+        recon = self._get_or_create_reconciliation(sline.statement)
+        sline.matched_journal_line = gls[0]
+        sline.match_status = LineMatchStatus.MATCHED
+        sline.confidence = Decimal("1.0")
+        sline.save(update_fields=['matched_journal_line', 'match_status', 'confidence'])
+        for gl in gls:
+            ReconciliationMatch.objects.get_or_create(
+                reconciliation=recon, statement_line=sline, journal_line=gl,
+                defaults={'match_type': MatchType.SPLIT,
+                          'amount': (gl.debit or Decimal('0')) - (gl.credit or Decimal('0'))})
+            self._mark_cleared(sline.statement.bank_account, gl,
+                               bank_pass_date=sline.value_date or sline.line_date,
+                               source=ReconcileSource.AUTO, reconciliation=recon, statement_line=sline)
+        self._refresh_status(recon)
+        return {'matched': len(gls), 'statement_line': str(sline.pk)}
+
+    def suggest_group(self, statement_line_id, max_terms=4):
+        sline = BankStatementLine.objects.select_related('statement', 'statement__bank_account').get(
+            pk=statement_line_id)
+        return self._engine.suggest_group(sline, max_terms=int(max_terms or 4))
+
+    @transaction.atomic
+    def group_match(self, statement_line_ids, journal_line_id, employee=None):
+        """Match several statement lines to one GL line (reverse split). The statement
+        line amounts must total the GL line's signed amount. All statement lines must
+        belong to the same statement. Records a SPLIT ReconciliationMatch per statement
+        line and clears the single GL line once."""
+        if not statement_line_ids or len(statement_line_ids) < 2:
+            raise ValidationError("A group needs at least two statement lines.")
+        slines = list(BankStatementLine.objects.filter(pk__in=statement_line_ids).select_related('statement'))
+        if len(slines) != len(set(statement_line_ids)):
+            raise ValidationError("One or more statement lines could not be found.")
+        statements = {l.statement_id for l in slines}
+        if len(statements) != 1:
+            raise ValidationError("All statement lines must belong to the same statement.")
+        gl = JournalLine.objects.select_related('entry').get(pk=journal_line_id)
+        gl_signed = (gl.debit or Decimal('0')) - (gl.credit or Decimal('0'))
+        total = sum((l.amount for l in slines), Decimal('0'))
+        if total != gl_signed:
+            raise ValidationError(
+                f"Statement lines total {total} does not equal the GL line amount {gl_signed}.")
+
+        statement = slines[0].statement
+        recon = self._get_or_create_reconciliation(statement)
+        earliest = min(l.value_date or l.line_date for l in slines)
+        for sline in slines:
+            sline.matched_journal_line = gl
+            sline.match_status = LineMatchStatus.MATCHED
+            sline.confidence = Decimal("1.0")
+            sline.save(update_fields=['matched_journal_line', 'match_status', 'confidence'])
+            ReconciliationMatch.objects.get_or_create(
+                reconciliation=recon, statement_line=sline, journal_line=gl,
+                defaults={'match_type': MatchType.SPLIT, 'amount': sline.amount})
+        self._mark_cleared(statement.bank_account, gl, bank_pass_date=earliest,
+                           source=ReconcileSource.AUTO, reconciliation=recon, statement_line=slines[0])
+        self._refresh_status(recon)
+        return {'matched': len(slines), 'journal_line': str(gl.pk)}
+
+    @transaction.atomic
+    def reopen(self, reconciliation_id, employee=None):
+        """Un-close a CLOSED reconciliation so matching/ticking can resume. Works for
+        both statement-driven and manual reconciliations. The bank account's
+        `last_reconciled_at` history stamp is intentionally left untouched."""
+        recon = Reconciliation.objects.select_related('statement').get(pk=reconciliation_id)
+        if recon.status != ReconciliationStatus.CLOSED:
+            raise ValidationError("Only a closed reconciliation can be re-opened.")
+        recon.closed_at = None
+        recon.closed_by = None
+        if recon.statement_id:
+            recon.statement.status = StatementStatus.IN_PROGRESS
+            recon.statement.save(update_fields=['status'])
+            recon.save(update_fields=['closed_at', 'closed_by'])
+            self._refresh_status(recon)
+        else:
+            recon.save(update_fields=['closed_at', 'closed_by'])
+            self._refresh_manual_status(recon)
+        return recon
+
     @transaction.atomic
     def unmatch(self, statement_line_id):
         sline = BankStatementLine.objects.select_related('statement').get(pk=statement_line_id)
         ReconciliationMatch.objects.filter(statement_line=sline).delete()
+        # drop the auto-mirrored cleared marks (keep any independent MANUAL ticks)
+        ReconciledLine.objects.filter(statement_line=sline, source=ReconcileSource.AUTO).delete()
         sline.matched_journal_line = None
         sline.matched_bank_transaction = None
         sline.match_status = LineMatchStatus.UNMATCHED
@@ -158,23 +259,36 @@ class ReconciliationService:
         if recon.status == ReconciliationStatus.CLOSED:
             raise ValidationError("Reconciliation already closed.")
         statement = recon.statement
-        unmatched = statement.lines.exclude(
-            match_status__in=[LineMatchStatus.MATCHED, LineMatchStatus.IGNORED]).count()
-        if unmatched:
-            raise ValidationError(
-                f"{unmatched} statement line(s) still unmatched. Match or ignore them before closing.")
 
-        recon.gl_balance = self._account_service.get_gl_balance(recon.bank_account)
-        recon.statement_balance = statement.closing_balance
-        recon.reconciled_balance = recon.gl_balance
+        if statement is None:
+            # Manual (file-less) reconciliation: finalize the ticked cash-book lines.
+            cleared = ReconciledLine.objects.filter(reconciliation=recon)
+            if not cleared.exists():
+                raise ValidationError("Nothing to close — no vouchers have been reconciled yet.")
+            agg = cleared.aggregate(
+                d=Coalesce(Sum('journal_line__debit'), Decimal('0'), output_field=DecimalField()),
+                c=Coalesce(Sum('journal_line__credit'), Decimal('0'), output_field=DecimalField()))
+            recon.gl_balance = self._account_service.get_gl_balance(recon.bank_account)
+            recon.reconciled_balance = agg['d'] - agg['c']
+            recon.statement_balance = Decimal('0')
+        else:
+            unmatched = statement.lines.exclude(
+                match_status__in=[LineMatchStatus.MATCHED, LineMatchStatus.IGNORED]).count()
+            if unmatched:
+                raise ValidationError(
+                    f"{unmatched} statement line(s) still unmatched. Match or ignore them before closing.")
+            recon.gl_balance = self._account_service.get_gl_balance(recon.bank_account)
+            recon.statement_balance = statement.closing_balance
+            recon.reconciled_balance = recon.gl_balance
+            statement.status = StatementStatus.RECONCILED
+            statement.save(update_fields=['status'])
+
         recon.status = ReconciliationStatus.CLOSED
         recon.closed_at = timezone.now()
         recon.closed_by = employee
         recon.save(update_fields=['gl_balance', 'statement_balance', 'reconciled_balance',
                                   'status', 'closed_at', 'closed_by'])
 
-        statement.status = StatementStatus.RECONCILED
-        statement.save(update_fields=['status'])
         recon.bank_account.last_reconciled_at = timezone.now()
         recon.bank_account.save(update_fields=['last_reconciled_at'])
         return recon
@@ -236,6 +350,9 @@ class ReconciliationService:
             })
 
         total = qs.count()
+        open_recon = Reconciliation.objects.filter(
+            bank_account=bank_account, statement__isnull=True
+        ).exclude(status=ReconciliationStatus.CLOSED).first()
         return {
             'bank_account': str(bank_account.pk),
             'company': str(company.pk),
@@ -246,6 +363,11 @@ class ReconciliationService:
                 'pending': pending_count,
                 'new': total - reconciled_count - pending_count,
             },
+            'open_reconciliation': {
+                'id': str(open_recon.pk),
+                'status': open_recon.status,
+                'cleared_count': ReconciledLine.objects.filter(reconciliation=open_recon).count(),
+            } if open_recon else None,
             'rows': rows,
         }
 
