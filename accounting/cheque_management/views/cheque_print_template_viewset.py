@@ -37,6 +37,10 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
         return self.user_access_service_utils.get_user_company()[1]
     
     @property
+    def user_company(self):
+        return self.user_access_service_utils.get_user_company()[0]
+    
+    @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
@@ -76,7 +80,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self._company)
+            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
             return Response({'data': ChequePrintTemplateSerializer(obj).data})
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -86,7 +90,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
         try:
             serializer = ChequePrintTemplateSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
-            obj = serializer.save(company=self._company)
+            obj = serializer.save(company=self.user_company)
             return Response({'message': f'Template "{obj.name}" created.',
                              'data': ChequePrintTemplateSerializer(obj).data}, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
@@ -96,7 +100,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_template(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self._company)
+            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
@@ -112,7 +116,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['DELETE'], url_path='delete')
     def delete_template(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self._company)
+            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
@@ -125,7 +129,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='set-default')
     def set_default(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self._company)
+            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
             obj.is_default = True
             obj.save()  # model.save() unsets siblings within the same (company, bank) scope
             return Response({'message': 'Template set as default.',
@@ -136,7 +140,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='test-print')
     def test_print(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self._company)
+            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
