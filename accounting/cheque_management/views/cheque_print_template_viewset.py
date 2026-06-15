@@ -13,28 +13,62 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from accounting.cheque_management.models import ChequePrintTemplate
 from accounting.cheque_management.serializers.cheque_serializers import ChequePrintTemplateSerializer
 from accounting.cheque_management.utils.cheque_print_service import ChequePrintService
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.db.models import Q
+from requisition_management.pagination import CustomPageNumberPagination
+from ..models import Bank
 
 logger = logging.getLogger(__name__)
 
 
 class ChequePrintTemplateViewSet(viewsets.ViewSet):
     """CRUD for per-bank cheque print templates + a calibration test print."""
-
+    pagination_class = CustomPageNumberPagination
     permission_classes = [IsAuthenticated]
 
     @property
-    def _company(self):
-        return UserAccessServiceUtils(self.request).get_scoped_company()
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    @action(detail=False,methods=['GET'],url_name='utils')
+    def utils(self,request):
+        try:
+            information = {}
+            company_id = request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+
+            return Response(information,status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         try:
-            qs = ChequePrintTemplate.objects.filter(company=self._company).select_related('bank')
+            company_id = request.query_params.get('company_id')
+            if not company_id:
+                return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+            qs = ChequePrintTemplate.objects.filter(company__id=company_id).select_related('bank')
             if request.query_params.get('bank'):
                 qs = qs.filter(bank_id=request.query_params['bank'])
             if request.query_params.get('is_active') is not None:
                 qs = qs.filter(is_active=request.query_params['is_active'].lower() == 'true')
-            return Response({'data': ChequePrintTemplateSerializer(qs, many=True).data})
+            search = request.query_params.get('search')
+            if search:
+                qs = qs.filter(Q(name__icontains=search))
+            page = self.paginator.paginate_queryset(qs, request)
+            return self.paginator.get_paginated_response(ChequePrintTemplateSerializer(page, many=True).data)
         except Exception as e:
             logger.error('cheque print template fetch failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
