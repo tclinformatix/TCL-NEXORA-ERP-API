@@ -1,5 +1,7 @@
 import logging
 
+from django.http import HttpResponse
+
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -14,6 +16,7 @@ from accounting.bank_reconciliation.serializers.reconciliation_serializers impor
     BankStatementListSerializer, BankStatementDetailSerializer, ReconciliationSerializer,
 )
 from accounting.bank_reconciliation.utils.reconciliation_service import ReconciliationService
+from accounting.bank_reconciliation.utils.statement_export import export_statement
 from accounting.bank_management.utils.request_context import get_acting_employee
 
 logger = logging.getLogger(__name__)
@@ -66,6 +69,19 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except BankStatement.DoesNotExist:
             return Response({'error': 'Statement not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @action(detail=True, methods=['GET'], url_path='export-statement')
+    def export_statement(self, request, pk=None):
+        try:
+            stmt = BankStatement.objects.select_related('bank_account', 'bank_account__bank').get(pk=pk)
+            content, content_type, ext = export_statement(stmt, request.query_params.get('format', 'pdf'))
+            resp = HttpResponse(content, content_type=content_type)
+            resp['Content-Disposition'] = f'attachment; filename="reconciliation_{pk}.{ext}"'
+            return resp
+        except BankStatement.DoesNotExist:
+            return Response({'error': 'Statement not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
     # ── matching ──────────────────────────────────────────────────────────────
     @action(detail=True, methods=['POST'], url_path='auto-match')
     def auto_match(self, request, pk=None):
@@ -103,6 +119,48 @@ class ReconciliationViewSet(viewsets.ViewSet):
         try:
             self._service.unmatch(request.data['statement_line'])
             return Response({'message': 'Unmatched.'})
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['GET'], url_path='suggest-split')
+    def suggest_split(self, request):
+        try:
+            line_id = request.query_params.get('statement_line')
+            if not line_id:
+                return Response({'error': 'statement_line is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+            combos = self._service.suggest_split(line_id, request.query_params.get('max_terms', 4))
+            return Response({'combinations': combos})
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['POST'], url_path='split-match')
+    def split_match(self, request):
+        try:
+            result = self._service.split_match(
+                request.data['statement_line'], request.data.get('journal_lines') or [],
+                get_acting_employee(request))
+            return Response(result)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['GET'], url_path='suggest-group')
+    def suggest_group(self, request):
+        try:
+            line_id = request.query_params.get('statement_line')
+            if not line_id:
+                return Response({'error': 'statement_line is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+            combos = self._service.suggest_group(line_id, request.query_params.get('max_terms', 4))
+            return Response({'combinations': combos})
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['POST'], url_path='group-match')
+    def group_match(self, request):
+        try:
+            result = self._service.group_match(
+                request.data.get('statement_lines') or [], request.data['journal_line'],
+                get_acting_employee(request))
+            return Response(result)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -167,6 +225,16 @@ class ReconciliationViewSet(viewsets.ViewSet):
     def close(self, request, pk=None):
         try:
             recon = self._service.close(pk, get_acting_employee(request))
+            return Response(ReconciliationSerializer(recon).data)
+        except Reconciliation.DoesNotExist:
+            return Response({'error': 'Reconciliation not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['POST'], url_path='reopen')
+    def reopen(self, request, pk=None):
+        try:
+            recon = self._service.reopen(pk, get_acting_employee(request))
             return Response(ReconciliationSerializer(recon).data)
         except Reconciliation.DoesNotExist:
             return Response({'error': 'Reconciliation not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
