@@ -11,7 +11,7 @@ from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 
-from accounting.bank_reconciliation.models import BankStatement, Reconciliation,BankAccount
+from accounting.bank_reconciliation.models import BankStatement, Reconciliation,BankAccount,StatementStatus
 from accounting.bank_reconciliation.serializers.reconciliation_serializers import (
     BankStatementListSerializer, BankStatementDetailSerializer, ReconciliationSerializer,
 )
@@ -21,6 +21,7 @@ from accounting.bank_management.utils.request_context import get_acting_employee
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
+from django.db.models import F
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +54,15 @@ class ReconciliationViewSet(viewsets.ViewSet):
             information = {}
             company_id = self.request.query_params.get('company_id')
             
+            information['bank_statement_status'] = dict(StatementStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).values('id','branch_name','account_number','account_name'))
+                information['bank_accounts'] = list(
+                    BankAccount.objects.filter(bank__company__id=company_id)
+                    .order_by('-created_at')
+                    .annotate(bank_name=F('bank__name'))
+                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
+                )
 
             return information
         except Exception:
