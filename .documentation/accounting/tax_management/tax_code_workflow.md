@@ -1,6 +1,6 @@
 # Tax Management — Tax Code Workflow
 
-**Last reviewed:** 2026-06-09 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps touched:** `accounting.tax_management` (`TaxCode`), `procurement` (PO line, Vendor Bill line), `accounting` (`Account`).
 
 > _As a finance configurer, I want one master of tax rates — recoverable Input VAT vs. withholding
@@ -57,6 +57,11 @@ The procurement accounts these tie to (`input_vat_account`, `ait_payable_account
 3. Wire the same accounts into `ProcurementAccountingConfig`.
 
 `/accounting/tax-codes/…` ([`tax_management/views/tax_code_viewset.py`](../../../accounting/tax_management/views/tax_code_viewset.py)).
+
+> **Company scope (2026-06):** the viewset resolves its company via
+> `UserAccessServiceUtils.get_scoped_company()` — it honours a `?company_uuid=` (or `company`/
+> `company_id`) override for multi-company users and falls back to the user's own company (was
+> previously hard-locked to the user's company).
 
 ---
 

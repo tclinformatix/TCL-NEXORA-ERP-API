@@ -84,6 +84,44 @@ class ChequeService:
         self._history(cheque, "", cheque.status, "Created", user, user_name)
         return cheque
 
+    # ── update (only before posting) ──────────────────────────────────────────
+    @transaction.atomic
+    def update(self, cheque, payload: dict, user=None, user_name=""):
+        """Edit an unposted cheque. Only DRAFT (issued) / RECEIVED (incoming)
+        cheques that have not posted a GL entry yet can be edited."""
+        if cheque.posted_journal_id_id:
+            raise ValidationError("A posted cheque cannot be edited; reverse it instead.")
+        if cheque.status not in (ChequeStatus.DRAFT, ChequeStatus.RECEIVED):
+            raise ValidationError("Only DRAFT / RECEIVED (unposted) cheques can be edited.")
+
+        fk_fields = {
+            'account': 'account_id', 'cost_center': 'cost_center_id', 'project': 'project_id',
+            'subsidiary_entity': 'subsidiary_entity_id', 'journal_type': 'journal_type_id',
+            'bank_account': 'bank_account_id', 'cheque_book': 'cheque_book_id',
+        }
+        for key, attr in fk_fields.items():
+            if key in payload:
+                setattr(cheque, attr, payload.get(key) or None)
+
+        for f in ('cheque_number', 'payee_name', 'drawer_name', 'remarks', 'bank_reference'):
+            if payload.get(f) is not None:
+                setattr(cheque, f, payload.get(f))
+
+        if payload.get('amount') not in (None, ''):
+            from decimal import Decimal as _D
+            cheque.amount = _D(str(payload['amount']))
+
+        for d in ('cheque_date', 'received_or_issued_date', 'clearing_date'):
+            if payload.get(d):
+                setattr(cheque, d, payload[d])
+
+        if 'is_post_dated' in payload:
+            cheque.is_post_dated = bool(payload['is_post_dated'])
+
+        cheque.save()
+        self._history(cheque, cheque.status, cheque.status, "Edited", user, user_name)
+        return cheque
+
     # ── outgoing transitions ──────────────────────────────────────────────────
     @transaction.atomic
     def issue(self, cheque, user=None, user_name=""):

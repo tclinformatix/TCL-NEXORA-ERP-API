@@ -116,6 +116,42 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── manual / file-less reconciliation (cash-book voucher entry) ────────────
+    @action(detail=False, methods=['GET'], url_path='load-vouchers')
+    def load_vouchers(self, request):
+        try:
+            bank_account = request.query_params.get('bank_account')
+            if not bank_account:
+                return Response({'error': 'bank_account is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+            data = self._service.load_vouchers(
+                bank_account,
+                from_date=request.query_params.get('from_date'),
+                to_date=request.query_params.get('to_date'),
+                pending_only=request.query_params.get('pending_only') in ('1', 'true', 'True'),
+            )
+            return Response(data)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['POST'], url_path='reconcile-vouchers')
+    def reconcile_vouchers(self, request):
+        try:
+            result = self._service.reconcile_vouchers(
+                request.data.get('bank_account'), request.data.get('items') or [],
+                get_acting_employee(request))
+            return Response(result, status=STATUS.HTTP_201_CREATED)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=['POST'], url_path='unreconcile-vouchers')
+    def unreconcile_vouchers(self, request):
+        try:
+            result = self._service.unreconcile_vouchers(
+                request.data.get('bank_account'), request.data.get('journal_lines') or [])
+            return Response(result)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
     # ── reconciliations ────────────────────────────────────────────────────────
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):

@@ -1,6 +1,6 @@
 # Subsidiary Ledger — Workflow
 
-**Last reviewed:** 2026-06-09 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps touched:** `accounting.subsidiary_ledger_management` (`SubsidiaryEntity`, `AccountSubLedgerPolicy`, resolvers, signals), `accounting` (`JournalLine`).
 
 > _As a controller, I want control accounts (AP, AR, advances, deposits) to be sub-ledgered by party,
@@ -64,6 +64,11 @@ REQUIRED line can never reach POSTED.
 ---
 
 ## 5. API
+
+> **Company scope (2026-06):** both the policy and entity utils now resolve their company via
+> `UserAccessServiceUtils.get_scoped_company()` — honouring a `?company_uuid=` (or `company`/
+> `company_id`) override for multi-company users, falling back to the user's own company.
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET/POST | `subledger-policy/fetch-policies/` · `create-policy/` | policies |

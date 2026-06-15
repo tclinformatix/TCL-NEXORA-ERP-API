@@ -1,7 +1,13 @@
-# Cheque Management — Two-Stage Clearing Workflow
+# Cheque Management — Two-Stage Clearing + Industry-Standard Printing
 
-**Last reviewed:** 2026-06-08 · branch `farhan_procurement_management`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps touched:** `accounting.cheque_management`, `accounting.bank_management`, `accounting.payment_management`, `accounting.receipt_management`, `accounting.journal`.
+
+> **What's new since 2026-06-08:** the module now ships an **industry-standard cheque-printing engine**
+> — per-bank coordinate **print templates**, an overlay-PDF renderer onto pre-printed cheque stock,
+> a printer **calibration / test-print** sheet, currency-aware **amount-in-words**, and a tamper-evident
+> **print log** with first-print vs. reprint enforcement. See §8 (Cheque printing). The two-stage clearing
+> model in §1–§7 is unchanged.
 
 > _As a treasury officer, I want cheques tracked through their real lifecycle — issued, presented,
 > cleared (or bounced) for outgoing; received, deposited, cleared for incoming — with the bank balance
@@ -48,6 +54,11 @@ flowchart LR
 | **Cheque** | `direction` (ISSUED/RECEIVED), `company`, `project`, `cost_center`, `account` (AP or AR), `subsidiary_entity`, `journal_type`, `bank_account`, `cheque_book`/`cheque_leaf`, `cheque_number`, `amount`, `cheque_date`, `status`, `is_post_dated`, operational dates (`presented/deposited/cleared/bounced`), `bounce_reason`/`bounce_note`, `posted_journal_id` (stage-1), `clearing_journal_entry` (stage-2), `bounce_fee_txn` |
 | **DepositSlip / DepositSlipItem** | batch received cheques for deposit |
 | **ChequeStatusHistory** | transition audit (`acted_by` nullable + `acted_by_name`) |
+| **ChequePrintTemplate** | per-`(company, bank)` overlay layout: `name`, `page_width_mm`/`page_height_mm` (default 203×95), `calibration_offset_x`/`_y` (mm printer nudge), `fields` (JSON per-field `{x_mm, y_mm, font_size, align, enabled}`), `crossing_text`, `is_default` (one per scope, enforced in `save`), `is_active` |
+| **ChequePrintLog** | one row per (re)print: `cheque`, `template`, `printed_by`/`printed_by_name`, `is_reprint`, `reason`, `calibration_used` (snapshot). Drives `Cheque.print_count` |
+
+`Cheque` also carries `print_count` (incremented per render). Default field coordinates live in
+`DEFAULT_CHEQUE_FIELDS` (mm from top-left) and seed `ChequePrintTemplate.fields` on first save.
 
 Source: [`cheque_management/models.py`](../../../accounting/cheque_management/models.py).
 
@@ -167,7 +178,98 @@ A `CLEARED` cheque cannot bounce (reverse the clearing instead).
 
 ---
 
-## 8. API ([`views/cheque_viewset.py`](../../../accounting/cheque_management/views/cheque_viewset.py))
+## 8. Cheque printing (overlay onto pre-printed stock)
+
+The bank issues pre-printed cheque leaves (background art + MICR line already on the paper). The system
+prints **only the variable fields** — date, payee, amount in words/figures, A/C-payee crossing, optional
+signatory/memo — at exact millimetre coordinates, so the overlay lands inside the pre-printed boxes. This
+is the industry-standard approach: no attempt to reproduce the cheque face, only fill it.
+
+Source: [`utils/cheque_print_service.py`](../../../accounting/cheque_management/utils/cheque_print_service.py),
+[`utils/amount_to_words.py`](../../../accounting/cheque_management/utils/amount_to_words.py),
+[`views/cheque_print_template_viewset.py`](../../../accounting/cheque_management/views/cheque_print_template_viewset.py).
+
+### 8.1 Coordinate model & calibration
+
+A `ChequePrintTemplate` is scoped to `(company, bank)`. Each field carries `x_mm`/`y_mm` (from the
+**top-left**), `font_size`, `align`, and `enabled`. At render time the service flips Y to ReportLab's
+bottom-left origin (`y = page_h_mm − y_mm`) and adds the template's global `calibration_offset_x/_y` — a
+single printer nudge that shifts the whole layout without touching individual coordinates.
+
+`_layout()` merges `DEFAULT_CHEQUE_FIELDS` with the template's stored `fields` (template wins) and keeps any
+custom keys the user added. The page is sized to `page_width_mm × page_height_mm` (default 203×95 mm).
+
+**Calibration loop:** `GET cheque-print-template/{id}/test-print` returns a cheque-sized PDF with corner
+crop marks, a faint 1-cm grid, and every field filled with sample text. The operator prints it on real
+cheque paper, reads the misalignment off the grid, updates `calibration_offset_x/_y`, and repeats until the
+overlay lines up.
+
+```mermaid
+flowchart LR
+    T[Create/Edit template\n field coords + crossing_text] --> TP[test-print\n grid + crop marks + samples]
+    TP --> CHK{Aligned on\n real cheque paper?}
+    CHK -->|no| NUDGE[Adjust calibration_offset_x/_y]
+    NUDGE --> TP
+    CHK -->|yes| SD[set-default\n for company+bank]
+```
+
+### 8.2 Amount-in-words
+
+`amount_to_words(amount, currency_code)` is currency-aware (BDT→Taka/Paisa, USD→Dollars/Cents, etc. via
+`CURRENCY_WORDS`). It splits major/minor units, title-cases via `num2words`, and always appends `" Only"`
+— e.g. `Taka One Lakh Twenty Three Thousand Four Hundred Fifty Six Only`. The print service wraps the words
+across at most two cheque lines on a word boundary (`_split_words`, ~58 chars) for `amount_words_line1/2`,
+and renders figures bracketed (`**123,456.00**`).
+
+### 8.3 Template resolution
+
+`print-preview`, `print`, and `reprint` resolve a template with `_resolve_template()` in this order:
+
+1. explicit `?template=<id>` (must belong to the company), else
+2. bank default (`bank=cheque.bank, is_default=True`) → any active bank template, else
+3. company default (`is_default=True`) → any active company template.
+
+If none exists the endpoint returns `400 — No cheque print template configured.`
+
+### 8.4 Preview vs. print vs. reprint
+
+```mermaid
+sequenceDiagram
+    participant UI
+    participant V as ChequeViewSet
+    participant S as ChequePrintService
+    participant DB as ChequePrintLog
+    UI->>V: GET print-preview
+    V->>S: preview_payload(cheque, template)
+    S-->>UI: positioned field JSON (no side effects)
+    UI->>V: GET/POST print  (print_count == 0)
+    V->>S: render(is_reprint=False)
+    S->>DB: ChequePrintLog (is_reprint=False)
+    S-->>UI: overlay PDF (print_count → 1)
+    UI->>V: POST reprint  (reason REQUIRED)
+    V->>S: render(is_reprint=True, reason)
+    S->>DB: ChequePrintLog (is_reprint=True, reason)
+    S-->>UI: overlay PDF (print_count++)
+```
+
+- **`print-preview`** returns the positioned-field JSON for an on-screen render; **no** count increment, **no** log.
+- **`print`** is allowed **only while `print_count == 0`**; a second attempt returns `400 — already printed; use reprint`. It increments `print_count` and writes a `ChequePrintLog` with `is_reprint=False`.
+- **`reprint`** **requires a non-empty `reason`**, increments `print_count`, and logs `is_reprint=True` with the reason — making over-printing of cheque stock auditable.
+- Every render snapshots the calibration offsets used into `ChequePrintLog.calibration_used`. `print-log` lists the full history per cheque.
+
+### 8.5 Print validations
+
+| Rule | Enforced in |
+|---|---|
+| `print` only when `print_count == 0` | `print_cheque` |
+| `reprint` requires a non-empty `reason` | `reprint_cheque` |
+| A usable template must resolve (explicit/bank/company) | `_resolve_template` |
+| One `is_default` template per `(company, bank)` scope | `ChequePrintTemplate.save` / `set-default` |
+| In-use template can't be hard-deleted (deactivate instead) | `delete_template` (`ProtectedError`) |
+
+---
+
+## 9. API ([`views/cheque_viewset.py`](../../../accounting/cheque_management/views/cheque_viewset.py))
 
 | Method | Path | Body / notes |
 |---|---|---|
@@ -180,16 +282,35 @@ A `CLEARED` cheque cannot bounce (reverse the clearing instead).
 | POST | `cheque/{id}/deposit/` `receive-post/` | incoming |
 | POST | `cheque/{id}/clear/` | `{clear_date}` (both directions) |
 | POST | `cheque/{id}/bounce/` | `{reason, note, fee_amount}` |
+| GET | `cheque/{id}/print-preview/?template=` | positioned-field JSON; no count/log |
+| GET/POST | `cheque/{id}/print/?template=` | overlay PDF; only when `print_count == 0` |
+| POST | `cheque/{id}/reprint/` | `{reason*, template}` → overlay PDF (reason required) |
+| GET | `cheque/{id}/print-log/` | print/reprint history |
 | POST | `deposit-slip/create/` · `deposit-slip/{id}/add-cheques/` | `{company, bank_account, slip_number, deposit_date, cheques:[…]}` |
+
+### Print-template CRUD ([`views/cheque_print_template_viewset.py`](../../../accounting/cheque_management/views/cheque_print_template_viewset.py))
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET | `cheque-print-template/fetch/?bank=&is_active=` | company-scoped list |
+| GET | `cheque-print-template/{id}/get/` | single template |
+| POST | `cheque-print-template/create/` | `{bank, name, page_width_mm, page_height_mm, calibration_offset_x, calibration_offset_y, fields, crossing_text, is_default}` (`company` from scope) |
+| PUT/PATCH | `cheque-print-template/{id}/update/` | partial allowed |
+| DELETE | `cheque-print-template/{id}/delete/` | 400 if in use → deactivate instead |
+| POST | `cheque-print-template/{id}/set-default/` | unsets siblings in same `(company, bank)` scope |
+| GET | `cheque-print-template/{id}/test-print/` | calibration PDF (grid + crop marks + samples) |
 
 ---
 
-## 9. Audit
+## 10. Audit
 `ChequeStatusHistory` per transition; the two journal links (`posted_journal_id`, `clearing_journal_entry`)
-and `bounce_fee_txn` make the full cash trail traceable. Reversals never delete history.
+and `bounce_fee_txn` make the full cash trail traceable. **`ChequePrintLog`** records every (re)print with
+operator, reason, and the calibration offsets used, so re-issued cheque stock is fully traceable. Reversals
+never delete history.
 
-## 10. What's NOT built yet
+## 11. What's NOT built yet
 - No automatic stale-cheque expiry job (stale-dated cheques are handled manually via bounce/stop).
-- Cheque printing produces a `print_count` only; no PDF/MICR template.
 - Deposit slips group received cheques but don't yet post a consolidated single clearing entry (each cheque
   clears individually).
+- Cheque printing overlays variable fields onto pre-printed stock only — it does **not** generate the cheque
+  background or the MICR line (those come from the bank's pre-printed paper).
