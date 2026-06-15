@@ -179,7 +179,7 @@ class ChequeViewSet(viewsets.ViewSet):
             information['cheque_status'] = dict(ChequeStatus.choices)
             information['direction_status'] = dict(ChequeDirection.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            create_issued_cheque = request.query_params.get('create_issued_cheque',False)
+            create_issued_cheque = request.query_params.get('create',False)
             if company_id:
                 information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_number'))
 
