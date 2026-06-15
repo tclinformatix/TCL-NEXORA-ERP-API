@@ -14,6 +14,7 @@ from accounting.bank_management.utils.request_context import get_user_display_na
 
 from accounting.cheque_management.models import (
     ChequeBook, Cheque, ChequeDirection, ChequeStatus, DepositSlip, ChequePrintTemplate,
+    BankAccount
 )
 from accounting.cheque_management.serializers.cheque_serializers import (
     ChequeBookSerializer, ChequeLeafSerializer, ChequeListSerializer,
@@ -23,6 +24,14 @@ from accounting.cheque_management.utils.cheque_book_service import ChequeBookSer
 from accounting.cheque_management.utils.cheque_service import ChequeService
 from accounting.cheque_management.utils.deposit_slip_service import DepositSlipService
 from accounting.cheque_management.utils.cheque_print_service import ChequePrintService
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.db.models import Q
+from accounting.accounts.utility_funcs.account_funcs import AccountUtils
+from accounting.models import Account, Journal
+from cost_center.models import CostCenter
+from project_management.models import Project
+from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +116,18 @@ class ChequeViewSet(viewsets.ViewSet):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
         return self._paginator
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    @property
+    def account_utils(self):
+        return AccountUtils(self.request)
 
     @property
     def _service(self):
@@ -114,20 +135,57 @@ class ChequeViewSet(viewsets.ViewSet):
 
     def _ctx(self, request):
         return {'user': request.user, 'user_name': get_user_display_name(request)}
+    
+    @action(detail=False,methods=['GET'],url_name='utils')
+    def utils(self,request):
+        try:
+            information = {}
+            company_id = request.query_params.get('company_id')
+
+            information['cheque_status'] = dict(ChequeStatus.choices)
+            information['direction_status'] = dict(ChequeDirection.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            create_issued_cheque = request.query_params.get('create_issued_cheque',False)
+            if company_id:
+                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_number'))
+
+                if create_issued_cheque.lower() == 'true':
+                    bank_account_pk = request.query_params.get('bank_account_pk')
+                    if bank_account_pk:
+                        information['cheque_books'] = list(ChequeBook.objects.filter(bank_account__id=bank_account_pk).values('id','cheque_book_no','cheque_book_name'))
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','name','code'))
+                        information['journals'] = list(Journal.objects.filter(company__id=company_id).values('id','name','code'))
+                        information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
+                        information['project'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
+                        information['subsidiary'] = list(SubsidiaryEntity.objects.filter(company__id=company_id).values('id','code','display_name'))
+                    
+
+            return Response(information,status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
     # reads
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = Cheque.objects.select_related('bank_account').order_by('-created_at')
         p = request.query_params
-        if p.get('company'):
-            qs = qs.filter(company_id=p['company'])
+        if not p.get('company_id'):
+            return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        company = p.get('company_id')
+        qs = Cheque.objects.select_related('bank_account').filter(company__id=company).order_by('-created_at')
         if p.get('direction'):
             qs = qs.filter(direction=p['direction'])
         if p.get('status'):
             qs = qs.filter(status=p['status'])
         if p.get('bank_account'):
             qs = qs.filter(bank_account_id=p['bank_account'])
+        if p.get('search'):
+            search = p.get('search')
+            qs = qs.filter(Q(cheque_number__icontains=search)|
+                           Q(bank_account__account_number__icontains=search)|
+                           Q(subsidiary_entity__display_name__icontains=search)|
+                           Q(subsidiary_entity__code__icontains=search)|
+                           Q(payee_name__icontains=search)|
+                           Q(drawer_name__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(ChequeListSerializer(page, many=True).data)
 
