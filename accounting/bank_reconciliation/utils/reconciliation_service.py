@@ -27,7 +27,6 @@ from accounting.bank_reconciliation.models import (
 from accounting.bank_reconciliation.utils.importers import parse_statement
 from accounting.bank_reconciliation.utils.matching_engine import MatchingEngine
 
-
 class ReconciliationService:
 
     def __init__(self):
