@@ -1,6 +1,6 @@
 # Journals & Vouchers — Workflow
 
-**Last reviewed:** 2026-06-09 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps touched:** `accounting` (`Journal`, `JournalSequence`, `JournalEntry`, `JournalLine`), `accounting.journal` (viewsets, posting engine), `cost_center`, `accounting.subsidiary_ledger_management`.
 
 > _As an accountant, I want to raise a manual voucher with balanced debit/credit lines, route it
@@ -30,7 +30,14 @@ and `sequence_prefix` from the name and guarantees a sequence row.
 |---|---|
 | **Journal** | `company`, `code` (auto), `name`, `category`, `allow_manual`, `default_currency`, `sequence_prefix`, `required_fields(_values)` |
 | **JournalEntry** (Voucher) | `company`, `journal`, `date`, `period`, `doc_no`, `status`, `reference`, `narration`, `currency`, COA context (`coa_entity_type/id/name`, `reference_id`), `external_*` (integration), `reversal_of`, `can_resubmit` |
-| **JournalLine** | `entry`, `line_no` (auto), `account`, `subsidiary_entity` (+ snapshot), `cost_center` (**required**), `debit`, `credit`, `description` |
+| **JournalLine** | `entry`, `line_no` (auto), `account`, `subsidiary_entity` (+ snapshot), `cost_center` (**required**), `debit`, `credit`, `description`, `created_at` (auto, migration 0024 — lines are now read back **ordered by `created_at`** rather than `line_no`) |
+
+> **Serializer flags (2026-06).** `JournalEntrySerializer` / `JournalEntryDetailSerializer` now expose
+> `can_submit` (true only when `status == DRAFT`) and `can_resubmit` (true only when the entry is
+> resubmittable and **not** in `submitted/resubmitted/posted/reversed/archived`) so the UI can show the
+> right action buttons. `coa_entity_name` is now accepted on **create** (and stored on the header).
+> The voucher **list endpoint is paginated**. `Currency` also gained `created_at`/`updated_at`
+> timestamps (migration 0025).
 | **JournalEntryDraftUpdateInfo / JournalEntrySubmittedBy** | maker audit (generic FK to user) |
 
 ---
@@ -81,6 +88,11 @@ sequenceDiagram
 - **Lines** can be added one by one (`add-journal-line`), bulk-uploaded
   (`bulk-upload-journal-line` with `download-journal-line-template`), updated or deleted **while DRAFT**.
 - `line_no` auto-increments per entry.
+- **Line-form pickers are now search-driven (2026-06).** The line utility-info endpoint takes
+  `account_search` and `cost_center_search` query params (plus `company_id`, and `coa_entity_id` for
+  MULTIPLE COA) and returns matches **only when a search term is supplied** (`code`/`name` for
+  accounts, `cost_center_name`/`short_name` for cost centers) — no more dumping the entire account /
+  cost-center list per company.
 
 ---
 

@@ -87,6 +87,128 @@ class MatchingEngine:
         return {'matched': matched,
                 'unmatched': statement.lines.filter(match_status=LineMatchStatus.UNMATCHED).count()}
 
+    def suggest_split(self, statement_line, max_terms=4, max_combos=5):
+        """Subset-sum: find combinations of GL lines whose signed amounts total the
+        statement line amount — the one-statement-line ↔ many-GL-lines split case
+        (e.g. a single bank deposit batching several receipts). Returns ranked combos.
+
+        Candidates are restricted to the same sign as the target and within the fuzzy
+        date window, then a bounded DFS enumerates subsets of size 2..max_terms that
+        sum exactly to the target. Smaller, tighter-dated combos rank first.
+        """
+        target = statement_line.amount
+        if target == 0:
+            return []
+        gl_lines = [g for g in self._candidate_gl_lines(statement_line.statement)
+                    if _gl_signed(g) != 0 and (_gl_signed(g) > 0) == (target > 0)]
+        # tightest-dated first keeps the search focused and the best combos on top
+        gl_lines.sort(key=lambda g: abs((g.entry.date - statement_line.line_date).days))
+        gl_lines = gl_lines[:40]  # bound the search space
+
+        combos = []
+
+        def dfs(start, chosen, running):
+            if len(combos) >= max_combos:
+                return
+            if len(chosen) >= 2 and running == target:
+                combos.append(list(chosen))
+                return
+            if len(chosen) >= max_terms or running.copy_abs() > target.copy_abs():
+                return
+            for i in range(start, len(gl_lines)):
+                gl = gl_lines[i]
+                chosen.append(gl)
+                dfs(i + 1, chosen, running + _gl_signed(gl))
+                chosen.pop()
+
+        dfs(0, [], Decimal("0"))
+
+        out = []
+        for combo in combos:
+            gaps = [abs((g.entry.date - statement_line.line_date).days) for g in combo]
+            out.append({
+                'total': str(sum((_gl_signed(g) for g in combo), Decimal("0"))),
+                'avg_day_gap': round(sum(gaps) / len(gaps), 1),
+                'lines': [{
+                    'journal_line': str(g.id),
+                    'entry_date': g.entry.date.isoformat(),
+                    'doc_no': g.entry.doc_no,
+                    'description': g.description,
+                    'signed_amount': str(_gl_signed(g)),
+                } for g in combo],
+            })
+        out.sort(key=lambda c: (len(c['lines']), c['avg_day_gap']))
+        return out
+
+    def suggest_group(self, statement_line, max_terms=4, max_combos=5):
+        """Reverse split — several statement lines ↔ one GL line. Given a starting
+        unmatched statement line, find subsets of unmatched statement lines (on the
+        same statement, same sign, including the starting one) whose amounts total a
+        single candidate GL line's signed amount (e.g. the bank posted one ledger
+        payment as several statement entries). Returns ranked {journal_line, lines}.
+        """
+        from collections import defaultdict
+
+        target_sign = statement_line.amount
+        if target_sign == 0:
+            return []
+        statement = statement_line.statement
+        gl_by_amount = defaultdict(list)
+        for g in self._candidate_gl_lines(statement):
+            gl_by_amount[_gl_signed(g)].append(g)
+        if not gl_by_amount:
+            return []
+
+        # unmatched sibling statement lines with the same sign, starting line first
+        siblings = [
+            l for l in statement.lines.filter(match_status=LineMatchStatus.UNMATCHED)
+            if l.id != statement_line.id and l.amount != 0 and (l.amount > 0) == (target_sign > 0)
+        ]
+        siblings.sort(key=lambda l: abs((l.line_date - statement_line.line_date).days))
+        siblings = siblings[:40]
+
+        max_target = max(amt.copy_abs() for amt in gl_by_amount)  # prune past the biggest GL line
+        combos, seen = [], set()
+
+        def dfs(start, chosen, running):
+            if len(combos) >= max_combos:
+                return
+            if len(chosen) >= 2:
+                gls = gl_by_amount.get(running)
+                if gls:
+                    key = tuple(sorted(str(l.id) for l in chosen))
+                    if key not in seen:
+                        seen.add(key)
+                        combos.append((list(chosen), gls[0]))
+                        return
+            if len(chosen) >= max_terms or running.copy_abs() > max_target:
+                return
+            for i in range(start, len(siblings)):
+                sib = siblings[i]
+                chosen.append(sib)
+                dfs(i + 1, chosen, running + sib.amount)
+                chosen.pop()
+
+        dfs(0, [statement_line], statement_line.amount)
+
+        out = []
+        for lines, gl in combos:
+            out.append({
+                'journal_line': str(gl.id),
+                'gl_entry_date': gl.entry.date.isoformat(),
+                'gl_doc_no': gl.entry.doc_no,
+                'gl_signed_amount': str(_gl_signed(gl)),
+                'total': str(sum((l.amount for l in lines), Decimal("0"))),
+                'statement_lines': [{
+                    'id': str(l.id),
+                    'line_date': l.line_date.isoformat(),
+                    'description': l.description,
+                    'amount': str(l.amount),
+                } for l in lines],
+            })
+        out.sort(key=lambda c: len(c['statement_lines']))
+        return out
+
     def suggest(self, statement_line):
         """Ranked fuzzy suggestions for one unmatched statement line."""
         statement = statement_line.statement

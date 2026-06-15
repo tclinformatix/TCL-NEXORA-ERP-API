@@ -1,6 +1,7 @@
 import logging
 from decimal import Decimal
 
+from django.http import HttpResponse
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -12,28 +13,90 @@ from system_manager.error_flattener import flatten_error
 from accounting.bank_management.utils.request_context import get_user_display_name
 
 from accounting.cheque_management.models import (
-    ChequeBook, Cheque, ChequeDirection, ChequeStatus, DepositSlip,
+    ChequeBook, Cheque, ChequeDirection, ChequeStatus, DepositSlip, ChequePrintTemplate,
+    BankAccount, ChequeBookStatus
 )
 from accounting.cheque_management.serializers.cheque_serializers import (
     ChequeBookSerializer, ChequeLeafSerializer, ChequeListSerializer,
-    ChequeDetailSerializer, DepositSlipSerializer,
+    ChequeDetailSerializer, DepositSlipSerializer, ChequePrintLogSerializer,
 )
 from accounting.cheque_management.utils.cheque_book_service import ChequeBookService
 from accounting.cheque_management.utils.cheque_service import ChequeService
 from accounting.cheque_management.utils.deposit_slip_service import DepositSlipService
+from accounting.cheque_management.utils.cheque_print_service import ChequePrintService
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.db.models import Q
+from accounting.models import Account, Journal
+from cost_center.models import CostCenter
+from project_management.models import Project
+from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
 
 logger = logging.getLogger(__name__)
 
 
+def _resolve_template(cheque, template_id=None):
+    """Pick the print template: explicit id → bank default → company default → any active."""
+    company = cheque.company
+    bank = getattr(getattr(cheque, 'bank_account', None), 'bank', None)
+    if template_id:
+        return ChequePrintTemplate.objects.filter(pk=template_id, company=company).first()
+    qs = ChequePrintTemplate.objects.filter(company=company, is_active=True)
+    if bank:
+        tmpl = qs.filter(bank=bank, is_default=True).first() or qs.filter(bank=bank).first()
+        if tmpl:
+            return tmpl
+    return qs.filter(is_default=True).first() or qs.first()
+
+
 class ChequeBookViewSet(viewsets.ViewSet):
+    pagination_class = CustomPageNumberPagination
     permission_classes = [IsAuthenticated]
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    @action(detail=False,methods=['GET'],url_name='utils')
+    def utils(self,request):
+        try:
+            information = {}
+            company_id = request.query_params.get('company_id')
+            information['cheque_book_status'] = dict(ChequeBookStatus.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_number'))
+
+            return Response(information,status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = ChequeBook.objects.select_related('bank_account').order_by('-created_at')
+        company_id = request.query_params.get('company_id')
+        if not company_id:
+            return Response({'error':'Company Id is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = ChequeBook.objects.filter(bank_account__bank__company__id=company_id).select_related('bank_account').order_by('-created_at')
         if request.query_params.get('bank_account'):
             qs = qs.filter(bank_account_id=request.query_params['bank_account'])
-        return Response({'results': ChequeBookSerializer(qs, many=True).data})
+        search = request.query_params.get('search')
+        if search:
+            qs = qs.filter(Q(cheque_book_no__icontains=search)|
+                           Q(cheque_book_name__icontains=search)|
+                           Q(prefix__icontains=search))
+            
+        page = self.paginator.paginate_queryset(qs, request)
+        return self.paginator.get_paginated_response(ChequeBookSerializer(page, many=True).data)
 
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
@@ -55,6 +118,24 @@ class ChequeBookViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
+    def update_book(self, request, pk=None):
+        """Edit a cheque book's descriptive fields. Page range / bank account are
+        immutable once leaves exist, so only safe fields are editable here."""
+        try:
+            book = ChequeBook.objects.get(pk=pk)
+        except ChequeBook.DoesNotExist:
+            return Response({'error': 'Cheque book not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            data = request.data
+            for f in ('cheque_book_no', 'cheque_book_name', 'prefix', 'description'):
+                if data.get(f) is not None:
+                    setattr(book, f, data.get(f))
+            book.save()
+            return Response(ChequeBookSerializer(book).data)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
     @action(detail=True, methods=['POST'], url_path='close')
     def close_book(self, request, pk=None):
         try:
@@ -73,6 +154,14 @@ class ChequeViewSet(viewsets.ViewSet):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
         return self._paginator
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     @property
     def _service(self):
@@ -80,20 +169,57 @@ class ChequeViewSet(viewsets.ViewSet):
 
     def _ctx(self, request):
         return {'user': request.user, 'user_name': get_user_display_name(request)}
+    
+    @action(detail=False,methods=['GET'],url_name='utils')
+    def utils(self,request):
+        try:
+            information = {}
+            company_id = request.query_params.get('company_id')
+
+            information['cheque_status'] = dict(ChequeStatus.choices)
+            information['direction_status'] = dict(ChequeDirection.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            create_issued_cheque = request.query_params.get('create','false')
+            if company_id:
+                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_number'))
+
+                if create_issued_cheque.lower() == 'true':
+                    bank_account_pk = request.query_params.get('bank_account_pk')
+                    if bank_account_pk:
+                        information['cheque_books'] = list(ChequeBook.objects.filter(bank_account__id=bank_account_pk).values('id','cheque_book_no','cheque_book_name'))
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','name','code'))
+                        information['journals'] = list(Journal.objects.filter(company__id=company_id).values('id','name','code'))
+                        information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
+                        information['project'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
+                        information['subsidiary'] = list(SubsidiaryEntity.objects.filter(company__id=company_id).values('id','code','display_name'))
+                    
+
+            return Response(information,status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
     # reads
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = Cheque.objects.select_related('bank_account').order_by('-created_at')
         p = request.query_params
-        if p.get('company'):
-            qs = qs.filter(company_id=p['company'])
+        if not p.get('company_id'):
+            return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        company = p.get('company_id')
+        qs = Cheque.objects.select_related('bank_account').filter(company__id=company).order_by('-created_at')
         if p.get('direction'):
             qs = qs.filter(direction=p['direction'])
         if p.get('status'):
             qs = qs.filter(status=p['status'])
         if p.get('bank_account'):
             qs = qs.filter(bank_account_id=p['bank_account'])
+        if p.get('search'):
+            search = p.get('search')
+            qs = qs.filter(Q(cheque_number__icontains=search)|
+                           Q(bank_account__account_number__icontains=search)|
+                           Q(subsidiary_entity__display_name__icontains=search)|
+                           Q(subsidiary_entity__code__icontains=search)|
+                           Q(payee_name__icontains=search)|
+                           Q(drawer_name__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(ChequeListSerializer(page, many=True).data)
 
@@ -107,14 +233,24 @@ class ChequeViewSet(viewsets.ViewSet):
 
     @action(detail=False, methods=['GET'], url_path='pdc-register')
     def pdc_register(self, request):
-        qs = Cheque.objects.filter(is_post_dated=True).exclude(
+        company = request.query_params.get('company_id')
+        if not company:
+            return Response({'error':'Company Id is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = Cheque.objects.filter(is_post_dated=True,company__id=company).exclude(
             status__in=[ChequeStatus.CLEARED, ChequeStatus.CANCELLED, ChequeStatus.BOUNCED]
         ).order_by('cheque_date')
-        if request.query_params.get('company'):
-            qs = qs.filter(company_id=request.query_params['company'])
         if request.query_params.get('direction'):
             qs = qs.filter(direction=request.query_params['direction'])
-        return Response({'results': ChequeListSerializer(qs, many=True).data})
+        if request.query_params.get('search'):
+            search = request.query_params.get('search')
+            qs = qs.filter(Q(cheque_number__icontains=search)|
+                           Q(bank_account__account_number__icontains=search)|
+                           Q(subsidiary_entity__display_name__icontains=search)|
+                           Q(subsidiary_entity__code__icontains=search)|
+                           Q(payee_name__icontains=search)|
+                           Q(drawer_name__icontains=search))
+        page = self.paginator.paginate_queryset(qs, request)
+        return self.paginator.get_paginated_response(ChequeListSerializer(page, many=True).data)
 
     # create
     @action(detail=False, methods=['POST'], url_path='create-issued')
@@ -131,6 +267,19 @@ class ChequeViewSet(viewsets.ViewSet):
             payload['direction'] = direction
             cheque = self._service.create_cheque(payload, **self._ctx(request))
             return Response(ChequeDetailSerializer(cheque).data, status=STATUS.HTTP_201_CREATED)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # update (unposted only)
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
+    def update_cheque(self, request, pk=None):
+        try:
+            cheque = Cheque.objects.get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            self._service.update(cheque, request.data.copy(), **self._ctx(request))
+            return Response(ChequeDetailSerializer(Cheque.objects.get(pk=pk)).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -188,16 +337,120 @@ class ChequeViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── printing ───────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='print-preview')
+    def print_preview(self, request, pk=None):
+        """Positioned field payload for the on-screen preview — no count increment."""
+        try:
+            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        template = _resolve_template(cheque, request.query_params.get('template'))
+        if not template:
+            return Response({'error': 'No cheque print template configured. Create one first.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        return Response(ChequePrintService().preview_payload(cheque, template))
+
+    @action(detail=True, methods=['GET', 'POST'], url_path='print')
+    def print_cheque(self, request, pk=None):
+        """First print → returns the overlay PDF, increments print_count, logs it."""
+        try:
+            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        if (cheque.print_count or 0) > 0:
+            return Response({'error': 'Cheque already printed. Use reprint (a reason is required).'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        template_id = request.query_params.get('template') or request.data.get('template')
+        template = _resolve_template(cheque, template_id)
+        if not template:
+            return Response({'error': 'No cheque print template configured. Create one first.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            pdf, _log = ChequePrintService().render(
+                cheque, template, is_reprint=False, user=request.user,
+                user_name=get_user_display_name(request))
+            resp = HttpResponse(pdf, content_type='application/pdf')
+            resp['Content-Disposition'] = f'inline; filename="cheque-{cheque.cheque_number}.pdf"'
+            return resp
+        except Exception as e:
+            logger.error('cheque print failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['POST'], url_path='reprint')
+    def reprint_cheque(self, request, pk=None):
+        """Reprint → requires a reason; increments print_count and logs is_reprint."""
+        reason = (request.data.get('reason') or '').strip()
+        if not reason:
+            return Response({'error': 'A reason is required to reprint a cheque.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        template = _resolve_template(cheque, request.data.get('template'))
+        if not template:
+            return Response({'error': 'No cheque print template configured.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            pdf, _log = ChequePrintService().render(
+                cheque, template, is_reprint=True, reason=reason, user=request.user,
+                user_name=get_user_display_name(request))
+            resp = HttpResponse(pdf, content_type='application/pdf')
+            resp['Content-Disposition'] = f'inline; filename="cheque-{cheque.cheque_number}-reprint.pdf"'
+            return resp
+        except Exception as e:
+            logger.error('cheque reprint failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['GET'], url_path='print-log')
+    def print_log(self, request, pk=None):
+        try:
+            cheque = Cheque.objects.get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        logs = cheque.print_logs.all()
+        return Response({'results': ChequePrintLogSerializer(logs, many=True).data})
+
 
 class DepositSlipViewSet(viewsets.ViewSet):
+    pagination_class = CustomPageNumberPagination
     permission_classes = [IsAuthenticated]
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+    @action(detail=False,methods=['GET'],url_name='utils')
+    def utils(self,request):
+        try:
+            information = {}
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return Response(information,status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = DepositSlip.objects.order_by('-created_at')
-        if request.query_params.get('company'):
-            qs = qs.filter(company_id=request.query_params['company'])
-        return Response({'results': DepositSlipSerializer(qs, many=True).data})
+        company_id = request.query_params.get('company_id')
+        if not company_id:
+            return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = DepositSlip.objects.filter(company__id=company_id).order_by('-created_at')
+        search = request.query_params.get('search')
+        if search:
+            qs = qs.filter(Q(slip_number__icontains=search))
+        page = self.paginator.paginate_queryset(qs, request)
+        return self.paginator.get_paginated_response(DepositSlipSerializer(page, many=True).data)
 
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):

@@ -1,6 +1,6 @@
 # Fiscal Calendar — Workflow
 
-**Last reviewed:** 2026-06-09 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps touched:** `accounting` (`FiscalYear`, `FiscalPeriod`), `accounting.configuration`.
 
 > _As a controller, I want fiscal years and periods that gate every posting, so that financials are
@@ -70,9 +70,14 @@ FY and own date-range cover `on_date`.
 ---
 
 ## 5. API
+
+> **`company_id` is now required (2026-06)** on both list endpoints — `fiscal-year/` returns **400**
+> without it, and `fiscal-period/` raises *"Company ID is required"*. They no longer fall back to the
+> user's companies, and both responses are **paginated**.
+
 | Method | Path |
 |---|---|
-| GET | `fiscal-year/` · `fiscal-year/get-fiscal-year-history/{id}/` |
+| GET | `fiscal-year/?company_id=` · `fiscal-year/get-fiscal-year-history/{id}/` |
 | POST | `fiscal-year/create-fiscal-year/` |
 | PUT/DELETE | `fiscal-year/update-fiscal-year/{id}/` · `delete-fiscal-year/{id}/` |
 | GET | `fiscal-period/` |

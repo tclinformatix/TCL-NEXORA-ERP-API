@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from accounting.cheque_management.models import (
     ChequeBook, ChequeLeaf, Cheque, ChequeStatusHistory, DepositSlip, DepositSlipItem,
+    ChequePrintTemplate, ChequePrintLog,
 )
 
 
@@ -79,3 +80,28 @@ class DepositSlipSerializer(serializers.ModelSerializer):
 
     def get_cheques(self, obj):
         return [str(item.cheque_id) for item in obj.items.all()]
+
+
+class ChequePrintTemplateSerializer(serializers.ModelSerializer):
+    bank_name = serializers.CharField(source='bank.name', read_only=True, default=None)
+
+    class Meta:
+        model = ChequePrintTemplate
+        fields = [
+            'id', 'company', 'bank', 'bank_name', 'name', 'page_width_mm', 'page_height_mm',
+            'calibration_offset_x', 'calibration_offset_y', 'fields', 'crossing_text',
+            'is_default', 'is_active', 'created_at',
+        ]
+        read_only_fields = ['id', 'created_at']
+        extra_kwargs = {'company': {'required': False}}
+
+
+class ChequePrintLogSerializer(serializers.ModelSerializer):
+    template_name = serializers.CharField(source='template.name', read_only=True, default=None)
+
+    class Meta:
+        model = ChequePrintLog
+        fields = [
+            'id', 'cheque', 'template', 'template_name', 'printed_at', 'printed_by_name',
+            'is_reprint', 'reason', 'calibration_used',
+        ]
