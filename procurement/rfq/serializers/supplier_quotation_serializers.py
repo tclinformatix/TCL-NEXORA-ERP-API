@@ -68,9 +68,9 @@ class SupplierQuotationDetailSerializer(SupplierQuotationListSerializer):
     quotation_currency_code = serializers.CharField(
         source='quotation_currency.currency_code', read_only=True, allow_null=True
     )
-    can_mark_viewed = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
 
     class Meta(SupplierQuotationListSerializer.Meta):
         fields = SupplierQuotationListSerializer.Meta.fields + [
@@ -84,12 +84,13 @@ class SupplierQuotationDetailSerializer(SupplierQuotationListSerializer):
             'notes',
             'line_items',
             'last_updated_by', 'last_updated_by_name',
-            'can_mark_viewed','can_submit','can_cancel'
+            'can_submit','can_cancel',
+            'can_edit'
         ]
 
-    def get_can_mark_viewed(self,obj):
-        if obj.quotation_status == SupplierQuotationStatus.PENDING:
-            return True
+    def get_can_edit(self,obj):
+        if obj.quotation_status in [SupplierQuotationStatus.PENDING, SupplierQuotationStatus.VIEWED]:
+             return True
         return False
 
     def get_can_submit(self,obj):
