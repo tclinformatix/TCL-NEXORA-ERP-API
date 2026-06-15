@@ -11,13 +11,16 @@ from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 
-from accounting.bank_reconciliation.models import BankStatement, Reconciliation
+from accounting.bank_reconciliation.models import BankStatement, Reconciliation,BankAccount
 from accounting.bank_reconciliation.serializers.reconciliation_serializers import (
     BankStatementListSerializer, BankStatementDetailSerializer, ReconciliationSerializer,
 )
 from accounting.bank_reconciliation.utils.reconciliation_service import ReconciliationService
 from accounting.bank_reconciliation.utils.statement_export import export_statement
 from accounting.bank_management.utils.request_context import get_acting_employee
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +39,27 @@ class ReconciliationViewSet(viewsets.ViewSet):
     @property
     def _service(self):
         return ReconciliationService()
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).values('id','branch_name','account_number','account_name'))
+
+            return information
+        except Exception:
+            raise
 
     # ── statements ──────────────────────────────────────────────────────────
     @action(detail=False, methods=['POST'], url_path='import-statement')
@@ -53,11 +77,19 @@ class ReconciliationViewSet(viewsets.ViewSet):
 
     @action(detail=False, methods=['GET'], url_path='fetch-statements')
     def fetch_statements(self, request):
-        qs = BankStatement.objects.select_related('bank_account').order_by('-statement_date')
+        company_id = request.query_params.get('company_id')
+        if not company_id:
+            return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = BankStatement.objects.filter(company__id=company_id).select_related('bank_account').order_by('-statement_date')
         if request.query_params.get('bank_account'):
             qs = qs.filter(bank_account_id=request.query_params['bank_account'])
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
+        search = request.query_params.get('search')
+        if search:
+            qs = qs.filter(Q(bank_account__account_number__icontains=search)|
+                           Q(bank_account__account_name__icontains=search)|
+                           Q(import_ref__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankStatementListSerializer(page, many=True).data)
 
@@ -213,11 +245,17 @@ class ReconciliationViewSet(viewsets.ViewSet):
     # ── reconciliations ────────────────────────────────────────────────────────
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = Reconciliation.objects.select_related('bank_account', 'statement').order_by('-created_at')
+        company_id = request.query_params.get('company_id')
+        if not company_id:
+            return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = Reconciliation.objects.select_related('bank_account', 'statement').filter(company__id=company_id).order_by('-created_at')
         if request.query_params.get('bank_account'):
             qs = qs.filter(bank_account_id=request.query_params['bank_account'])
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
+        # search = request.query_params.get('search')
+        # if search:
+        #     qs = qs.filter(Q())
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(ReconciliationSerializer(page, many=True).data)
 

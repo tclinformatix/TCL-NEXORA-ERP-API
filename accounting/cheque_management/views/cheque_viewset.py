@@ -75,7 +75,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
             information['cheque_book_status'] = dict(ChequeBookStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_number'))
+                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_name','account_number'))
 
             return Response(information,status=STATUS.HTTP_200_OK)
         except Exception as e:
@@ -181,7 +181,7 @@ class ChequeViewSet(viewsets.ViewSet):
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             create_issued_cheque = request.query_params.get('create','false')
             if company_id:
-                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_number'))
+                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_name','account_number'))
 
                 if create_issued_cheque.lower() == 'true':
                     bank_account_pk = request.query_params.get('bank_account_pk')
