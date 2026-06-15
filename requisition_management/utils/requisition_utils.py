@@ -79,6 +79,7 @@ class RequisitionUtils:
                 data.append({
                     'pk':item.pk,
                     'item_name':item.requisition_item.name,
+                    'item_unit_symbol':item.unit.symbol,
                     'requisition_quantity':item.requisition_quantity,
                     'unit_price':item.unit_price,
                     'total':item.line_total

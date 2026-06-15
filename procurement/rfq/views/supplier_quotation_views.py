@@ -138,7 +138,17 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
             return self.utils.cancel_quotation(sq)
         except SupplierQuotation.DoesNotExist:
             return Response({'error': 'Supplier Quotation not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        
+    # ── Update ───────────────────────────────────────────────────────────────
 
+    @action(detail=True, methods=['PATCH'], url_path='update',permission_classes=[IsAuthenticated])
+    def update_taxes(self, request, pk=None):
+        try:
+            sq = SupplierQuotation.objects.select_related('rfq', 'supplier').get(pk=pk)
+            return self.utils.update_taxes(sq,request.data)
+        except SupplierQuotation.DoesNotExist:
+            return Response({'error': 'Supplier Quotation not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        
     # ── History ───────────────────────────────────────────────────────────────
 
     @action(detail=True, methods=['GET'], url_path='get-supplier-quotation-history',permission_classes=[IsAuthenticated])
