@@ -181,7 +181,6 @@ class ChequeViewSet(viewsets.ViewSet):
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             create_issued_cheque = request.query_params.get('create','false')
             if company_id:
-                information['subsidiary'] = list(SubsidiaryEntity.objects.filter(company__id=company_id).values('id','code','display_name'))
                 information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_number'))
 
                 if create_issued_cheque.lower() == 'true':
@@ -192,7 +191,7 @@ class ChequeViewSet(viewsets.ViewSet):
                         information['journals'] = list(Journal.objects.filter(company__id=company_id).values('id','name','code'))
                         information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
                         information['project'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-                        
+                        information['subsidiary'] = list(SubsidiaryEntity.objects.filter(company__id=company_id).values('id','code','display_name'))
                     
 
             return Response(information,status=STATUS.HTTP_200_OK)
