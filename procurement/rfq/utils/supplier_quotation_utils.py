@@ -336,26 +336,29 @@ class SupplierQuotationUtils:
 
         vat_pct = data.get('vat_percentage')
         ait_pct = data.get('ait_percentage')
-
-        if vat_pct is None and ait_pct is None:
-            return Response(
-                {'error': 'Provide at least one of vat_percentage or ait_percentage.'},
-                status=STATUS.HTTP_400_BAD_REQUEST,
-            )
+        discount = data.get('discount')
 
         try:
             vat_pct = Decimal(str(vat_pct)) if vat_pct is not None else instance.value_added_tax_percentage
             ait_pct = Decimal(str(ait_pct)) if ait_pct is not None else instance.advance_income_tax_percentage
+            discount_amount = Decimal(str(discount)) if discount is not None else instance.discount_amount
         except Exception:
             return Response({'error': 'Invalid percentage value.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-        if vat_pct < _ZERO or ait_pct < _ZERO:
-            return Response({'error': 'Percentages must be non-negative.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        if vat_pct < _ZERO or ait_pct < _ZERO or discount_amount < _ZERO:
+            return Response({'error': 'Percentages and Discount must be non-negative.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-        subtotal = instance.subtotal or _ZERO
+        subtotal = _ZERO
+        for line in instance.line_items.select_related(
+            'rfq_line_item', 'tagged_requisition_line', 'tagged_po_line'
+        ):
+            qty = line.source_quantity or _ZERO
+            base = (line.unit_price * qty).quantize(_THREE, rounding=ROUND_HALF_UP)
+            subtotal += base
+
         vat_amount = (subtotal * vat_pct / Decimal('100')).quantize(_THREE, rounding=ROUND_HALF_UP)
         ait_amount = (subtotal * ait_pct / Decimal('100')).quantize(_THREE, rounding=ROUND_HALF_UP)
-        grand_total = (subtotal + vat_amount - ait_amount - (instance.discount_amount or _ZERO)).quantize(
+        grand_total = (subtotal + vat_amount - ait_amount - (discount_amount or _ZERO)).quantize(
             _THREE, rounding=ROUND_HALF_UP
         )
 
