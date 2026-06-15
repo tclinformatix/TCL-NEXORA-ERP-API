@@ -31,6 +31,7 @@ from accounting.models import Account, Journal
 from cost_center.models import CostCenter
 from project_management.models import Project
 from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
+from django.db.models import F
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,12 @@ class ChequeBookViewSet(viewsets.ViewSet):
             information['cheque_book_status'] = dict(ChequeBookStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_name','account_number'))
+                information['bank_accounts'] = list(
+                    BankAccount.objects.filter(bank__company__id=company_id)
+                    .order_by('-created_at')
+                    .annotate(bank_name=F('bank__name'))
+                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
+                )
 
             return Response(information,status=STATUS.HTTP_200_OK)
         except Exception as e:
@@ -181,7 +187,12 @@ class ChequeViewSet(viewsets.ViewSet):
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             create_issued_cheque = request.query_params.get('create','false')
             if company_id:
-                information['bank_accounts'] = list(BankAccount.objects.filter(bank__company__id=company_id).order_by('-created_at').values('id','branch_name','account_name','account_number'))
+                information['bank_accounts'] = list(
+                    BankAccount.objects.filter(bank__company__id=company_id)
+                    .order_by('-created_at')
+                    .annotate(bank_name=F('bank__name'))
+                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
+                )
 
                 if create_issued_cheque.lower() == 'true':
                     bank_account_pk = request.query_params.get('bank_account_pk')
