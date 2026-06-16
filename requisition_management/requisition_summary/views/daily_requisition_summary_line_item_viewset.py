@@ -10,6 +10,7 @@ from audit.utils import get_model_class_history
 from system_manager.error_flattener import flatten_error
 from ..models import DailyRequisitionSummaryLineItem
 from ..utils.daily_requisition_summary_line_item_utils import DailyRequisitionSummaryLineItemUtils
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
     def _utils(self, request):
         return DailyRequisitionSummaryLineItemUtils(request)
 
+    @require_hrm_permission('daily-site-requisitions', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_line_items(self, request):
         try:
@@ -30,6 +32,7 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
             logger.error(f"Error listing summary line items: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('daily-site-requisitions', 'view')
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_line_item(self, request, pk=None):
         try:
@@ -41,6 +44,7 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
             logger.error(f"Error getting summary line item pk={pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('daily-site-requisitions', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_line_item(self, request):
         try:
@@ -52,6 +56,7 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
             logger.error(f"Error creating summary line item: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('daily-site-requisitions', 'update')
     @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_line_item(self, request, pk=None):
         try:
@@ -63,6 +68,7 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
             logger.error(f"Error updating summary line item pk={pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('daily-site-requisitions', 'delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_line_item(self, request, pk=None):
         try:
@@ -77,6 +83,7 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
             logger.error(f"Error deleting summary line item pk={pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('daily-site-requisitions', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="history", permission_classes=[IsAuthenticated])
     def get_line_item_history(self, request, pk=None):
         try:
@@ -98,7 +105,8 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
-
+    
+    @require_hrm_permission('daily-site-requisitions', 'audit-model-view')
     @action(detail=False, methods=["GET"], url_path="model-history", permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:

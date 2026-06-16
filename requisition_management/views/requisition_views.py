@@ -59,7 +59,7 @@ class RequisitionViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    # @require_hrm_permission('requisition-list', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-requisitions', permission_classes=[IsAuthenticated])
     def fetch_requisitions(self, request):
         """
@@ -133,7 +133,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition-list', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=True, methods=['GET'], url_path='get-requisition', permission_classes=[IsAuthenticated])
     def get_requisition_detail(self, request, pk=None):
         """Get detailed information about a specific requisition"""
@@ -160,7 +160,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition', 'view')
     @action(detail=False, methods=['GET'], url_path='get-by-number/(?P<requisition_no>[^/.]+)', permission_classes=[IsAuthenticated])
     def get_requisition_by_number(self, request, requisition_no=None):
         """Get requisition by requisition number"""
@@ -181,7 +181,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'create')
+    require_hrm_permission('requisition', 'create')
     @action(detail=False, methods=['POST'], url_path='create-requisition', permission_classes=[IsAuthenticated])
     def create_requisition(self, request):
         """Create a new requisition (in DRAFT status)"""
@@ -210,7 +210,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'update')
+    @require_hrm_permission('requisition', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-requisition', permission_classes=[IsAuthenticated])
     def update_requisition(self, request, pk=None):
         """Update an existing requisition"""
@@ -250,7 +250,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'delete')
+    @require_hrm_permission('requisition', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-requisition', permission_classes=[IsAuthenticated])
     def delete_requisition(self, request, pk=None):
         """Delete a requisition (only DRAFT status)"""
@@ -287,7 +287,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'update')
+    @require_hrm_permission('requisition', 'update')
     @action(detail=True, methods=['POST'], url_path='submit-requisition', permission_classes=[IsAuthenticated])
     def submit_requisition(self, request, pk=None):
         """Submit a requisition (DRAFT -> SUBMITTED)"""
@@ -325,7 +325,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
     def get_requisition_history(self, request, pk=None):
         """Get change history for a requisition"""
@@ -353,6 +353,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    require_hrm_permission('requisition', 'audit-model-view')
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_model_history(self,request):
         try:
@@ -373,7 +374,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition', 'view')
     @action(detail=False, methods=['GET'], url_path='get-summary', permission_classes=[IsAuthenticated])
     def get_requisitions_summary(self, request):
         """Get summary statistics for requisitions"""
