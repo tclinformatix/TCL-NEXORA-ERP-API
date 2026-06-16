@@ -49,7 +49,8 @@ class ReconciliationViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
-    def utility_information(self):
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utility_information(self,request):
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
@@ -64,7 +65,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
                     .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
                 )
 
-            return information
+            return Response(information,status=STATUS.HTTP_200_OK)
         except Exception:
             raise
 
