@@ -448,7 +448,10 @@ class DepositSlipViewSet(viewsets.ViewSet):
     def utils(self,request):
         try:
             information = {}
+            company_id = request.query_params.get('company_id')
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['cheques'] = list(Cheque.objects.filter(company__id=company_id,status=ChequeStatus.RECEIVED).values('id','cheque_number','drawer_name','amount'))
             return Response(information,status=STATUS.HTTP_200_OK)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
