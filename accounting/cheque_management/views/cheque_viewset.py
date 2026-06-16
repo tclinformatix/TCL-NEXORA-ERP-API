@@ -2,6 +2,7 @@ import logging
 from decimal import Decimal
 
 from django.http import HttpResponse
+from django.db import DatabaseError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -9,6 +10,7 @@ from rest_framework.response import Response
 from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
+from audit.utils import get_model_class_history
 
 from accounting.bank_management.utils.request_context import get_user_display_name
 
@@ -24,6 +26,7 @@ from accounting.cheque_management.utils.cheque_book_service import ChequeBookSer
 from accounting.cheque_management.utils.cheque_service import ChequeService
 from accounting.cheque_management.utils.deposit_slip_service import DepositSlipService
 from accounting.cheque_management.utils.cheque_print_service import ChequePrintService
+from accounting.cheque_management.utils.history_service import ChequeHistoryService
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
@@ -150,6 +153,41 @@ class ChequeBookViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-cheque-book-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Cheque Book."""
+        try:
+            history = ChequeHistoryService().get_chequebook_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (ChequeBook): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Cheque Book history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-cheque-book-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(ChequeBook)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Cheque Book model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Cheque Book model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Cheque Book model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
 
 class ChequeViewSet(viewsets.ViewSet):
     pagination_class = CustomPageNumberPagination
@@ -194,10 +232,10 @@ class ChequeViewSet(viewsets.ViewSet):
                     .annotate(bank_name=F('bank__name'))
                     .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
                 )
-
                 if create_issued_cheque.lower() == 'true':
                     bank_account_pk = request.query_params.get('bank_account_pk')
                     if bank_account_pk:
+                        information['deposit_slips'] = list(DepositSlip.objects.filter(company__id=company_id).values('id','slip_number','deposit_date'))
                         information['cheque_books'] = list(ChequeBook.objects.filter(bank_account__id=bank_account_pk).values('id','cheque_book_no','cheque_book_name'))
                         information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','name','code'))
                         information['journals'] = list(Journal.objects.filter(company__id=company_id).values('id','name','code'))
@@ -320,7 +358,38 @@ class ChequeViewSet(viewsets.ViewSet):
     # incoming transitions
     @action(detail=True, methods=['POST'], url_path='deposit')
     def deposit(self, request, pk=None):
-        return self._do(request, pk, 'deposit')
+        """Tag a RECEIVED cheque to a deposit slip — either an existing slip
+        (pass `deposit_slip`) or a new one (pass slip_number/deposit_date/...)."""
+        try:
+            cheque = Cheque.objects.get(pk=pk)
+        except Cheque.DoesNotExist:
+            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            data = request.data
+            slip_id = data.get('deposit_slip_id')
+            if slip_id:
+                try:
+                    slip = DepositSlip.objects.get(pk=slip_id)
+                except DepositSlip.DoesNotExist:
+                    return Response({'error': 'Deposit slip not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+                DepositSlipService().add_cheques(slip, [pk], **self._ctx(request))
+            else:
+                if not data.get('slip_number') or not data.get('deposit_date'):
+                    return Response(
+                        {'error': 'Either deposit_slip or slip_number/deposit_date is required.'},
+                        status=STATUS.HTTP_400_BAD_REQUEST)
+                payload = {
+                    'company': cheque.company_id,
+                    'bank_account': data.get('bank_account', cheque.bank_account_id),
+                    'slip_number': data['slip_number'],
+                    'deposit_date': data['deposit_date'],
+                    'remarks': data.get('remarks', ''),
+                    'cheques': [pk],
+                }
+                DepositSlipService().create_slip(payload, **self._ctx(request))
+            return Response(ChequeDetailSerializer(Cheque.objects.get(pk=pk)).data)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=['POST'], url_path='receive-post')
     def receive_post(self, request, pk=None):
@@ -425,6 +494,41 @@ class ChequeViewSet(viewsets.ViewSet):
         logs = cheque.print_logs.all()
         return Response({'results': ChequePrintLogSerializer(logs, many=True).data})
 
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-cheque-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Cheque."""
+        try:
+            history = ChequeHistoryService().get_cheque_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (Cheque): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Cheque history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-cheque-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(Cheque)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Cheque model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Cheque model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Cheque model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
 
 class DepositSlipViewSet(viewsets.ViewSet):
     pagination_class = CustomPageNumberPagination
@@ -496,3 +600,38 @@ class DepositSlipViewSet(viewsets.ViewSet):
             return Response({'error': 'Deposit slip not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-deposit-slip-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Deposit Slip."""
+        try:
+            history = ChequeHistoryService().get_deposit_slip_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (DepositSlip): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Deposit Slip history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-deposit-slip-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(DepositSlip)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Deposit Slip model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Deposit Slip model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Deposit Slip model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
