@@ -355,42 +355,6 @@ class ChequeViewSet(viewsets.ViewSet):
     def cancel(self, request, pk=None):
         return self._do(request, pk, 'cancel', reason=request.data.get('reason', ''))
 
-    # incoming transitions
-    @action(detail=True, methods=['POST'], url_path='deposit')
-    def deposit(self, request, pk=None):
-        """Tag a RECEIVED cheque to a deposit slip — either an existing slip
-        (pass `deposit_slip`) or a new one (pass slip_number/deposit_date/...)."""
-        try:
-            cheque = Cheque.objects.get(pk=pk)
-        except Cheque.DoesNotExist:
-            return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
-        try:
-            data = request.data
-            slip_id = data.get('deposit_slip_id')
-            if slip_id:
-                try:
-                    slip = DepositSlip.objects.get(pk=slip_id)
-                except DepositSlip.DoesNotExist:
-                    return Response({'error': 'Deposit slip not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
-                DepositSlipService().add_cheques(slip, [pk], **self._ctx(request))
-            else:
-                if not data.get('slip_number') or not data.get('deposit_date'):
-                    return Response(
-                        {'error': 'Either deposit_slip or slip_number/deposit_date is required.'},
-                        status=STATUS.HTTP_400_BAD_REQUEST)
-                payload = {
-                    'company': cheque.company_id,
-                    'bank_account': data.get('bank_account', cheque.bank_account_id),
-                    'slip_number': data['slip_number'],
-                    'deposit_date': data['deposit_date'],
-                    'remarks': data.get('remarks', ''),
-                    'cheques': [pk],
-                }
-                DepositSlipService().create_slip(payload, **self._ctx(request))
-            return Response(ChequeDetailSerializer(Cheque.objects.get(pk=pk)).data)
-        except Exception as e:
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
-
     @action(detail=True, methods=['POST'], url_path='receive-post')
     def receive_post(self, request, pk=None):
         return self._do(request, pk, 'receive_post')
