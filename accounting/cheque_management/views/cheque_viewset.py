@@ -14,7 +14,7 @@ from accounting.bank_management.utils.request_context import get_user_display_na
 
 from accounting.cheque_management.models import (
     ChequeBook, Cheque, ChequeDirection, ChequeStatus, DepositSlip, ChequePrintTemplate,
-    BankAccount, ChequeBookStatus
+    BankAccount, ChequeBookStatus, ChequeLeaf
 )
 from accounting.cheque_management.serializers.cheque_serializers import (
     ChequeBookSerializer, ChequeLeafSerializer, ChequeListSerializer,
@@ -181,6 +181,7 @@ class ChequeViewSet(viewsets.ViewSet):
         try:
             information = {}
             company_id = request.query_params.get('company_id')
+            cheque_book_id = request.query_params.get('cheque_book_id')
 
             information['cheque_status'] = dict(ChequeStatus.choices)
             information['direction_status'] = dict(ChequeDirection.choices)
@@ -203,7 +204,8 @@ class ChequeViewSet(viewsets.ViewSet):
                         information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
                         information['project'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
                         information['subsidiary'] = list(SubsidiaryEntity.objects.filter(company__id=company_id).values('id','code','display_name'))
-                    
+                    if cheque_book_id:
+                        information['cheque_leafs'] = list(ChequeLeaf.objects.filter(cheque_book__id=cheque_book_id).values('id','cheque_page_number','numeric_number'))
 
             return Response(information,status=STATUS.HTTP_200_OK)
         except Exception as e:
