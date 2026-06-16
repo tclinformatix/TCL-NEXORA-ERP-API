@@ -111,7 +111,22 @@ class ExportComparativeStatementUtils:
                 for supplier_id, totals in grid_totals.items()
             }
 
-            signatory_data = data.get('signatory_details', {}) or {}
+            signatory_data = {}
+            for sequence, approvals in (data.get('signatory_details') or {}).items():
+                approved = [
+                    {
+                        'id': a['action_by_information'].get('id'),
+                        'full_name': a['action_by_information'].get('full_name'),
+                        'department_name': a['action_by_information'].get('department_name'),
+                        'designation_title': a['action_by_information'].get('designation_title'),
+                        'comments': a['sequence_approver_informtion'].get('comments'),
+                        'action_at': a['action_at'],
+                    }
+                    for a in approvals
+                    if a['status'] == 'Approved' and a['action_by_information']
+                ]
+                if approved:
+                    signatory_data[sequence] = approved
 
             information = {
                 'title': company_name,
@@ -125,7 +140,6 @@ class ExportComparativeStatementUtils:
                 'grid_totals': grid_totals,
                 'signatory_data': signatory_data,
             }
-
             return information
         except ValidationError:
             raise

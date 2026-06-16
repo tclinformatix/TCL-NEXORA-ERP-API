@@ -405,6 +405,12 @@ class ComparisonStatementPDFExportUtil:
             base_idx = len(static_headers) + s_idx * len(sub_columns)
             span_commands.append(('SPAN', (base_idx, 0), (base_idx + len(sub_columns) - 1, 0)))
 
+        total_row_idx = len(table_data) - 1
+        span_commands.append(('SPAN', (0, total_row_idx), (len(static_headers) - 1, total_row_idx)))
+        for s_idx in range(len(suppliers)):
+            base_idx = len(static_headers) + s_idx * len(sub_columns)
+            span_commands.append(('SPAN', (base_idx, total_row_idx), (base_idx + len(sub_columns) - 2, total_row_idx)))
+
         self._apply_grid_style(table, len(table_data), has_total=True, total_row_groups=None, header_rows=2)
         table.setStyle(TableStyle(span_commands))
 
