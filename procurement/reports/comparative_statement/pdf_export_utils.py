@@ -16,7 +16,7 @@ from django.utils.timezone import localtime
 
 class ComparisonStatementPDFExportUtil:
 
-    SUPPLIER_SUB_COLUMNS = ['Price/Qty', 'VAT', 'AIT', 'Discount', 'Total']
+    SUPPLIER_SUB_COLUMNS = ['Price/Qty', 'VAT(%)', 'AIT(%)', 'Discount', 'Total']
 
     def __init__(
         self,
