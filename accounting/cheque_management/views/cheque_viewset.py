@@ -226,6 +226,7 @@ class ChequeViewSet(viewsets.ViewSet):
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             create_issued_cheque = request.query_params.get('create','false')
             if company_id:
+                information['deposit_slips'] = list(DepositSlip.objects.filter(company__id=company_id).values('id','slip_number','deposit_date'))
                 information['bank_accounts'] = list(
                     BankAccount.objects.filter(bank__company__id=company_id)
                     .order_by('-created_at')
@@ -235,7 +236,6 @@ class ChequeViewSet(viewsets.ViewSet):
                 if create_issued_cheque.lower() == 'true':
                     bank_account_pk = request.query_params.get('bank_account_pk')
                     if bank_account_pk:
-                        information['deposit_slips'] = list(DepositSlip.objects.filter(company__id=company_id).values('id','slip_number','deposit_date'))
                         information['cheque_books'] = list(ChequeBook.objects.filter(bank_account__id=bank_account_pk).values('id','cheque_book_no','cheque_book_name'))
                         information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','name','code'))
                         information['journals'] = list(Journal.objects.filter(company__id=company_id).values('id','name','code'))
