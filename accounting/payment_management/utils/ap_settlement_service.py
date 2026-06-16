@@ -24,9 +24,30 @@ class APSettlementService:
         else:
             payable.status = PayableStatus.PARTIALLY_PAID
 
+    def _sync_vendor_bills(self, payable: PurchasePayableRecord):
+        """Cascade settlement to every Vendor Bill that reconciles this payable.
+
+        Payables are the authoritative settlement hub, so each linked bill's
+        ``payment_status`` / ``settled_amount`` is *derived* from the aggregate
+        settlement of all payables it covers — no proportional allocation guesswork.
+        """
+        from procurement.vendor_bill.models import BillPaymentStatus
+        for bill in payable.vendor_bills.all():
+            payables = list(bill.payable_records.all())
+            total = sum((p.total_amount or Decimal("0")) for p in payables)
+            settled = sum((p.settled_amount or Decimal("0")) for p in payables)
+            bill.settled_amount = min(settled, total) if total else settled
+            if settled <= 0:
+                bill.payment_status = BillPaymentStatus.OUTSTANDING
+            elif total > 0 and settled >= total:
+                bill.payment_status = BillPaymentStatus.FULLY_PAID
+            else:
+                bill.payment_status = BillPaymentStatus.PARTIALLY_PAID
+            bill.save(update_fields=['settled_amount', 'payment_status'])
+
     @transaction.atomic
     def apply_payment(self, payment):
-        """On POST: add each allocation to the payable's settled_amount."""
+        """On POST: add each allocation to the payable's settled_amount + cascade to bills."""
         for alloc in payment.allocations.select_related('purchase_payable'):
             payable = alloc.purchase_payable
             if not payable:
@@ -41,10 +62,11 @@ class APSettlementService:
             payable.settled_amount = (payable.settled_amount or Decimal("0")) + alloc.allocated_amount
             self._recompute_status(payable)
             payable.save(update_fields=['settled_amount', 'status'])
+            self._sync_vendor_bills(payable)
 
     @transaction.atomic
     def rollback_payment(self, payment):
-        """On REVERSE: subtract each allocation back off the payable."""
+        """On REVERSE: subtract each allocation back off the payable + cascade to bills."""
         for alloc in payment.allocations.select_related('purchase_payable'):
             payable = alloc.purchase_payable
             if not payable:
@@ -54,3 +76,4 @@ class APSettlementService:
                 Decimal("0"), (payable.settled_amount or Decimal("0")) - alloc.allocated_amount)
             self._recompute_status(payable)
             payable.save(update_fields=['settled_amount', 'status'])
+            self._sync_vendor_bills(payable)

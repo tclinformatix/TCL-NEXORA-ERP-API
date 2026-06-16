@@ -35,12 +35,14 @@ class SupplierUtils:
         return UserAccessServiceUtils(self.request)
 
     def _get_user_company(self):
-        """Get the user's company from request"""
+        """Resolve the company this request is scoped to.
+
+        Honors an explicit `?company_uuid=`/`?company=`/`?company_id=` (or body)
+        company selector — validating the user may access it — and falls back to
+        the user's own company. This supports users who operate across companies.
+        """
         try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
+            return self.user_access_service_utils.get_scoped_company()
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
         except Exception:
