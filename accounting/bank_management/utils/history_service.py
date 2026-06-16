@@ -8,13 +8,16 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.system_manager_utils import SystemManager
 
-from accounting.bank_management.models import Bank, BankBranch, BankAccount, TreasuryAccountingConfig
+from accounting.bank_management.models import (
+    Bank, BankBranch, BankAccount, TreasuryAccountingConfig, BankTransaction,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class BankHistoryService:
-    """Per-instance CRUDLog audit history for Bank, BankBranch, BankAccount and TreasuryAccountingConfig."""
+    """Per-instance CRUDLog audit history for Bank, BankBranch, BankAccount,
+    TreasuryAccountingConfig and BankTransaction."""
 
     def get_bank_history(self, pk, user_companies):
         instance = SystemManager.validate_user_access(Bank, pk, user_companies)
@@ -49,6 +52,15 @@ class BankHistoryService:
         instance = SystemManager.validate_user_access(TreasuryAccountingConfig, pk, user_companies)
         return self._build_history(instance, "treasury_config_id", "Treasury Accounting Config", {
             "company": str(instance.company_id),
+        })
+
+    def get_bank_transaction_history(self, pk, user_companies):
+        instance = SystemManager.validate_user_access(BankTransaction, pk, user_companies)
+        return self._build_history(instance, "bank_transaction_id", "Bank Transaction", {
+            "txn_no": instance.txn_no,
+            "txn_type": instance.txn_type,
+            "status": instance.status,
+            "amount": str(instance.amount),
         })
 
     def _build_history(self, instance, id_key, label, extra_fields):

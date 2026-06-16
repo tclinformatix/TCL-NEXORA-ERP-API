@@ -1,5 +1,6 @@
 import logging
 
+from django.db import DatabaseError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -7,6 +8,9 @@ from rest_framework.response import Response
 from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from audit.utils import get_model_class_history
+from audit.mixins import AuditLogMixin
 
 from accounting.bank_management.models import BankTransaction
 from accounting.bank_management.serializers.bank_serializers import (
@@ -14,6 +18,7 @@ from accounting.bank_management.serializers.bank_serializers import (
 )
 from accounting.bank_management.utils.bank_transaction_service import BankTransactionService
 from accounting.bank_management.utils.request_context import get_acting_employee
+from accounting.bank_management.utils.history_service import BankHistoryService
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +32,14 @@ class BankTransactionViewSet(viewsets.ViewSet):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
         return self._paginator
+
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     @property
     def _service(self):
@@ -65,6 +78,12 @@ class BankTransactionViewSet(viewsets.ViewSet):
     def create_draft(self, request):
         try:
             txn = self._service.create_draft(request.data.copy(), get_acting_employee(request))
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=txn,
+                changes={'txn_no': txn.txn_no, 'txn_type': txn.txn_type, 'amount': str(txn.amount)},
+            )
             return Response(BankTransactionDetailSerializer(txn).data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -89,6 +108,19 @@ class BankTransactionViewSet(viewsets.ViewSet):
             mirror = self._service.reverse(
                 txn, reversal_date, reason=request.data.get('reason', ''),
                 employee=get_acting_employee(request))
+            AuditLogMixin().log_action(
+                request=request,
+                action='UPDATE',
+                instance=txn,
+                changes={'status': {'old': 'POSTED', 'new': 'REVERSED'},
+                         'reason': request.data.get('reason', '')},
+            )
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=mirror,
+                changes={'txn_no': mirror.txn_no, 'reversal_of': str(txn.pk)},
+            )
             return Response({'message': 'Transaction reversed.',
                              'reversal_txn': BankTransactionDetailSerializer(mirror).data})
         except BankTransaction.DoesNotExist:
@@ -100,6 +132,13 @@ class BankTransactionViewSet(viewsets.ViewSet):
     def create_transfer(self, request):
         try:
             pair = self._service.create_transfer(request.data.copy(), get_acting_employee(request))
+            for txn in (pair.out_txn, pair.in_txn):
+                AuditLogMixin().log_action(
+                    request=request,
+                    action='CREATE',
+                    instance=txn,
+                    changes={'txn_no': txn.txn_no, 'txn_type': txn.txn_type, 'amount': str(txn.amount)},
+                )
             return Response({
                 'message': 'Transfer posted.',
                 'out_txn': BankTransactionDetailSerializer(pair.out_txn).data,
@@ -111,10 +150,52 @@ class BankTransactionViewSet(viewsets.ViewSet):
     def _transition(self, request, pk, method, **kwargs):
         try:
             txn = BankTransaction.objects.get(pk=pk)
+            from_status = txn.status
             getattr(self._service, method)(txn, employee=get_acting_employee(request), **kwargs)
-            return Response(BankTransactionDetailSerializer(
-                BankTransaction.objects.get(pk=pk)).data)
+            txn.refresh_from_db()
+            AuditLogMixin().log_action(
+                request=request,
+                action='UPDATE',
+                instance=txn,
+                changes={'status': {'old': from_status, 'new': txn.status}},
+            )
+            return Response(BankTransactionDetailSerializer(txn).data)
         except BankTransaction.DoesNotExist:
             return Response({'error': 'Transaction not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-bank-transaction-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Bank Transaction."""
+        try:
+            history = BankHistoryService().get_bank_transaction_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (BankTransaction): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Bank Transaction history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-bank-transaction-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(BankTransaction)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Bank Transaction model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Bank Transaction model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Bank Transaction model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
