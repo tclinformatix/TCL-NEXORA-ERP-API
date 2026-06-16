@@ -21,6 +21,9 @@ from procurement.rfq.views.supplier_quotation_line_item_views import (
 )
 from procurement.rfq.views.quotation_comparison_views import QuotationComparisonViewSet
 
+# ── Reports ───────────────────────────────────────────────────────────────────
+from procurement.reports.comparative_statement.views import ComparativeStatementExportViewSet
+
 # ── Transaction Log ───────────────────────────────────────────────────────────
 from procurement.transaction_log.views.transaction_log_views import TransactionLogViewSet
 from procurement.terms_and_conditions.views import TermsandConditionsViewset
@@ -74,6 +77,13 @@ router.register(
     r'rfq/comparisons',
     QuotationComparisonViewSet,
     basename='quotation-comparison',
+)
+
+# Reports
+router.register(
+    r'reports/comparative-statement-export',
+    ComparativeStatementExportViewSet,
+    basename='comparative-statement-export',
 )
 
 # Transaction log
