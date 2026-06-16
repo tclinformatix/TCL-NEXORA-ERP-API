@@ -227,7 +227,11 @@ class ReconciliationViewSet(viewsets.ViewSet):
                 to_date=request.query_params.get('to_date'),
                 pending_only=request.query_params.get('pending_only') in ('1', 'true', 'True'),
             )
-            return Response(data)
+            rows = data.pop('rows')
+            page = self.paginator.paginate_queryset(rows, request)
+            response = self.paginator.get_paginated_response(page)
+            response.data.update(data)
+            return response
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
