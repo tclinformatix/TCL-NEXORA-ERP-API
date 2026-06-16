@@ -256,15 +256,19 @@ class DepositSlipItem(models.Model):
 # users fine-tune per bank via the visual designer + calibration.
 #
 # The `date` field supports a per-digit "boxed" layout (DD MM YYYY in cells):
-#   box_spacing  = mm step between each digit cell (0 = print as one plain string)
+#   box_spacing  = mm step (pitch) between each digit cell (0 = print as one plain string)
 #   group_gap    = extra mm added after the DD and the MM groups
+#   box_*        = cell geometry (start_x/width/gap/height) used only by the on-screen
+#                  designer guide; the PDF renderer ignores these keys.
+# Coordinates below are measured from a real Trust Bank Limited cheque.
 DEFAULT_CHEQUE_FIELDS = {
-    "date":               {"x_mm": 147.0, "y_mm": 23.0, "font_size": 11, "align": "left",  "enabled": True,
-                           "box_spacing": 5.5, "group_gap": 2.0},
-    "payee_name":         {"x_mm": 30.0,  "y_mm": 35.0, "font_size": 11, "align": "left",  "enabled": True},
+    "date":               {"x_mm": 137.0, "y_mm": 23.0, "font_size": 11, "align": "left",  "enabled": True,
+                           "box_spacing": 6.3, "group_gap": 0.0,
+                           "box_start_x": 135.8, "box_width": 5.5, "box_gap": 0.8, "box_height": 7.0},
+    "payee_name":         {"x_mm": 32.0,  "y_mm": 36.0, "font_size": 11, "align": "left",  "enabled": True},
     "amount_words_line1": {"x_mm": 38.0,  "y_mm": 46.0, "font_size": 10, "align": "left",  "enabled": True},
-    "amount_words_line2": {"x_mm": 16.0,  "y_mm": 53.0, "font_size": 10, "align": "left",  "enabled": True},
-    "amount_figures":     {"x_mm": 152.0, "y_mm": 50.0, "font_size": 12, "align": "left",  "enabled": True},
+    "amount_words_line2": {"x_mm": 16.0,  "y_mm": 54.0, "font_size": 10, "align": "left",  "enabled": True},
+    "amount_figures":     {"x_mm": 133.0, "y_mm": 49.0, "font_size": 12, "align": "left",  "enabled": True},
     "ac_payee_crossing":  {"x_mm": 18.0,  "y_mm": 14.0, "font_size": 8,  "align": "left",  "enabled": True},
     "signatory":          {"x_mm": 150.0, "y_mm": 72.0, "font_size": 9,  "align": "left",  "enabled": False},
     "memo":               {"x_mm": 18.0,  "y_mm": 64.0, "font_size": 8,  "align": "left",  "enabled": False},
