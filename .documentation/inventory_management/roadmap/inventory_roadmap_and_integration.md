@@ -123,19 +123,23 @@ flags all point here.
 - **Integrates:** inventory (both issue + receipt), `accounting` (WIP → FG), `project_management`.
 
 ### Priority 6 — Reorder / Replenishment & live low-stock
-- Wire `analytics/low-stock` to live `WarehouseStockBalance.AVAILABLE` vs `Item.min_stock_level`;
-  suggest POs at `reorder_qty`.
+- ✅ **Done (2026-06-16):** `analytics/low-stock` + `analytics/reorder-suggestions` now compare live
+  `WarehouseStockBalance.AVAILABLE` vs `Item.min_stock_level` and emit `shortfall`/`suggested_order_qty`.
+  `ItemSupplier` (preferred vendor + last price) now exists to drive vendor selection.
+- **Remaining:** auto-generate the requisition/PO from a suggestion.
 - **Integrates:** `procurement` (auto-requisition/PO), item master.
 
 ### Priority 7 — Tool / returnable issue-return
 - `is_tool` items: issue-out then expect return; track custody, not consumption.
 
 ### Cross-cutting enablers (do alongside)
-- **UoM conversion** (buy-in-bags / stock-in-kg) — blocks accurate issue qty.
-- **Batch / serial** dimension on ledger + balance.
+- **UoM conversion** — ✅ `UoMConversion` master + `convert_qty` helper built (2026-06-16); still
+  needs wiring into GRN/issue qty conversion.
+- **Batch / serial** — ✅ `Batch` / `SerialNumber` master registers built (2026-06-16); still need to
+  be resolved on ledger + balance movements.
 - **Warehouse/Bin REST CRUD** + bin-level stock.
 - **Inventory valuation report + GL reconciliation** (prove ledger = inventory account).
-- **FIFO** costing engine (category already offers the choice).
+- **FIFO** costing engine (category already offers the choice; `Item.valuation_method_override` now exists).
 
 ---
 

@@ -163,11 +163,16 @@ prioritised plan and dependency ordering. In short:
   the services that write them (and must filter `AVAILABLE`) are not built.
 - **Production (RMC/Asphalt)**: `is_producible` / `PLANT` / `is_consumable` flags point here; BOM +
   production order + FG receipt not built.
-- **Batch / serial tracking**: `is_batch_tracked` / `is_serial_tracked` flags exist on `Item`
-  but movements are not yet batch/serial-resolved.
-- **UoM conversion**: base/purchase/sale UoMs exist but no conversion factor.
-- **FIFO valuation**: `ItemCategory.valuation_method` supports `FIFO` but only weighted-average
-  is implemented in the posting service.
+- **Batch / serial tracking**: `Batch` / `SerialNumber` master registers now exist (item-master
+  enrichment, 2026-06-16), but movements are not yet batch/serial-resolved.
+- **UoM conversion**: `UoMConversion` master + `convert_qty` helper now exist; not yet consumed by
+  GRN/issue.
+- **FIFO valuation**: `ItemCategory.valuation_method` (+ per-item `valuation_method_override`)
+  support `FIFO` but only weighted-average is implemented in the posting service.
+
+> **Item-master enrichment (2026-06-16):** live low-stock/reorder analytics, UoM conversion, rich item
+> attributes, `ItemSupplier` preferred-vendor, batch/serial masters and DB uniqueness constraints
+> shipped — see [item_master_workflow §8](item_master/item_master_workflow.md).
 
 ---
 
