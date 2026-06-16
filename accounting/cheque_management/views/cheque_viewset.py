@@ -11,6 +11,7 @@ from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
+from audit.mixins import AuditLogMixin
 
 from accounting.bank_management.utils.request_context import get_user_display_name
 
@@ -123,6 +124,12 @@ class ChequeBookViewSet(viewsets.ViewSet):
     def create_book(self, request):
         try:
             book = ChequeBookService().create_book(request.data.copy())
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=book,
+                changes={'cheque_book_no': book.cheque_book_no, 'cheque_book_name': book.cheque_book_name},
+            )
             return Response(ChequeBookSerializer(book).data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -137,10 +144,19 @@ class ChequeBookViewSet(viewsets.ViewSet):
             return Response({'error': 'Cheque book not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
             data = request.data
+            old_data = {f: str(getattr(book, f, '')) for f in
+                        ('cheque_book_no', 'cheque_book_name', 'prefix', 'description') if data.get(f) is not None}
             for f in ('cheque_book_no', 'cheque_book_name', 'prefix', 'description'):
                 if data.get(f) is not None:
                     setattr(book, f, data.get(f))
             book.save()
+            if old_data:
+                AuditLogMixin().log_action(
+                    request=request,
+                    action='UPDATE',
+                    instance=book,
+                    changes={'before': old_data},
+                )
             return Response(ChequeBookSerializer(book).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -148,7 +164,15 @@ class ChequeBookViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='close')
     def close_book(self, request, pk=None):
         try:
-            book = ChequeBookService().close_book(ChequeBook.objects.get(pk=pk))
+            book_obj = ChequeBook.objects.get(pk=pk)
+            from_status = book_obj.status
+            book = ChequeBookService().close_book(book_obj)
+            AuditLogMixin().log_action(
+                request=request,
+                action='UPDATE',
+                instance=book,
+                changes={'status': {'old': from_status, 'new': book.status}},
+            )
             return Response(ChequeBookSerializer(book).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -317,6 +341,13 @@ class ChequeViewSet(viewsets.ViewSet):
             payload = request.data.copy()
             payload['direction'] = direction
             cheque = self._service.create_cheque(payload, **self._ctx(request))
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=cheque,
+                changes={'cheque_number': cheque.cheque_number, 'direction': cheque.direction,
+                         'amount': str(cheque.amount)},
+            )
             return Response(ChequeDetailSerializer(cheque).data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -329,7 +360,15 @@ class ChequeViewSet(viewsets.ViewSet):
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
+            old_data = {f: str(getattr(cheque, f, '')) for f in request.data.keys() if hasattr(cheque, f)}
             self._service.update(cheque, request.data.copy(), **self._ctx(request))
+            if old_data:
+                AuditLogMixin().log_action(
+                    request=request,
+                    action='UPDATE',
+                    instance=cheque,
+                    changes={'before': old_data},
+                )
             return Response(ChequeDetailSerializer(Cheque.objects.get(pk=pk)).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -376,7 +415,14 @@ class ChequeViewSet(viewsets.ViewSet):
     def _do(self, request, pk, method, **kwargs):
         try:
             cheque = Cheque.objects.get(pk=pk)
+            from_status = cheque.status
             getattr(self._service, method)(cheque, **self._ctx(request), **kwargs)
+            AuditLogMixin().log_action(
+                request=request,
+                action='UPDATE',
+                instance=cheque,
+                changes={'status': {'old': from_status, 'new': cheque.status}, **kwargs},
+            )
             return Response(ChequeDetailSerializer(Cheque.objects.get(pk=pk)).data)
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -548,6 +594,12 @@ class DepositSlipViewSet(viewsets.ViewSet):
         try:
             slip = DepositSlipService().create_slip(
                 request.data.copy(), user=request.user, user_name=get_user_display_name(request))
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=slip,
+                changes={'slip_number': slip.slip_number, 'deposit_date': str(slip.deposit_date)},
+            )
             return Response(DepositSlipSerializer(slip).data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -556,9 +608,16 @@ class DepositSlipViewSet(viewsets.ViewSet):
     def add_cheques(self, request, pk=None):
         try:
             slip = DepositSlip.objects.get(pk=pk)
+            cheque_ids = request.data.get('cheques', [])
             DepositSlipService().add_cheques(
-                slip, request.data.get('cheques', []), user=request.user,
+                slip, cheque_ids, user=request.user,
                 user_name=get_user_display_name(request))
+            AuditLogMixin().log_action(
+                request=request,
+                action='UPDATE',
+                instance=slip,
+                changes={'cheques_added': [str(c) for c in cheque_ids]},
+            )
             return Response(DepositSlipSerializer(slip).data)
         except DepositSlip.DoesNotExist:
             return Response({'error': 'Deposit slip not found.'}, status=STATUS.HTTP_404_NOT_FOUND)

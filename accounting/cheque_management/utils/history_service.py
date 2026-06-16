@@ -8,13 +8,13 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.system_manager_utils import SystemManager
 
-from accounting.cheque_management.models import ChequeBook, Cheque, DepositSlip
+from accounting.cheque_management.models import ChequeBook, Cheque, DepositSlip, ChequePrintTemplate
 
 logger = logging.getLogger(__name__)
 
 
 class ChequeHistoryService:
-    """Per-instance CRUDLog audit history for ChequeBook, Cheque and DepositSlip."""
+    """Per-instance CRUDLog audit history for ChequeBook, Cheque, DepositSlip and ChequePrintTemplate."""
 
     def get_chequebook_history(self, pk, user_companies):
         instance = SystemManager.validate_user_access(
@@ -41,6 +41,14 @@ class ChequeHistoryService:
         return self._build_history(instance, "deposit_slip_id", "Deposit Slip", {
             "slip_number": instance.slip_number,
             "deposit_date": instance.deposit_date.isoformat() if instance.deposit_date else None,
+        })
+
+    def get_cheque_print_template_history(self, pk, user_companies):
+        instance = SystemManager.validate_user_access(ChequePrintTemplate, pk, user_companies)
+        return self._build_history(instance, "cheque_print_template_id", "Cheque Print Template", {
+            "name": instance.name,
+            "is_default": instance.is_default,
+            "is_active": instance.is_active,
         })
 
     def _build_history(self, instance, id_key, label, extra_fields):
