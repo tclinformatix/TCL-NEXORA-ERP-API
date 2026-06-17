@@ -111,6 +111,8 @@ class ERPSignatoryEngineUtils:
             
             # Apply filters if provided
             if filters:
+                if filters.get('task_content_type'):
+                    queryset = queryset.filter(Q(task_content_type__id=filters.get('task_content_type')))
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(
