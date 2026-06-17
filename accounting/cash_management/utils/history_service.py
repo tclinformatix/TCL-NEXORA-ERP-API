@@ -32,7 +32,6 @@ class CashHistoryService:
         try:
             if not instance:
                 return {
-                    id_key: str(instance.pk),
                     "total_changes": 0,
                     "message": f"No history available for this {label}",
                     "history": [],
