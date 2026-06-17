@@ -1057,10 +1057,16 @@ class RequisitionUtils:
         qs = RequisitionLineItem.objects.filter(
             requisition__in=requisitions_qs
         ).select_related(
+            'requisition',
+            'requisition__project',
             'requisition_item',
             'requisition_item__sub_category__category',
             'unit',
             'project_work',
+            'boq_budgeting_line',
+            'boq_budgeting_line__boq_budgeting_header',
+            'boq_budgeting_line__boq_budgeting_header__boq_header_line',
+            'boq_budgeting_line__boq_budgeting_header__boq_header_line__boq_header',
         ).order_by('requisition_id', 'line_no')
 
         if params.get('item_id'):
