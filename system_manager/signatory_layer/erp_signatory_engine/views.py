@@ -52,6 +52,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
             filters = {
                 'location': request.query_params.get('location'),
                 'search': request.query_params.get('search'),
+                'task_content_type':request.query_params.get('task_content_type')
             }
             # Remove None values
             filters = {k: v for k, v in filters.items() if v}

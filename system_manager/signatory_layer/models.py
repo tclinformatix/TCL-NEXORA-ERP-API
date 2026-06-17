@@ -78,6 +78,15 @@ class ERPSignatoryEngine(models.Model):
     def get_highest_layer_number(self):
         highest = self.layers.order_by('-layer_number').first()
         return highest.layer_number if highest else 0
+    
+    @property
+    def task_type_name(self):
+        model_class = self.task_content_type.model_class()
+
+        if model_class:
+            return model_class._meta.verbose_name.title()
+
+        return self.task_content_type.model.replace('_', ' ').title()
 
 
 class ERPSignatoryLayer(models.Model):

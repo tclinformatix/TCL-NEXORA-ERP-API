@@ -8,7 +8,7 @@ class ERPSignatoryEngineListSerializer(serializers.ModelSerializer):
 
     company_name = serializers.CharField(source='company.company_name', read_only=True)
     location_name = serializers.CharField(source='location.location_name', read_only=True, allow_null=True)
-    task_type = serializers.CharField(source='task_content_type.model', read_only=True)
+    task_type = serializers.CharField(source='task_type_name',read_only=True)
 
     class Meta:
         model = ERPSignatoryEngine
