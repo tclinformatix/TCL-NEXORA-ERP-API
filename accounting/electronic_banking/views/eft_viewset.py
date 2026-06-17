@@ -12,10 +12,11 @@ from django.db import DatabaseError
 from django.db.models import Q
 
 from accounting.bank_management.utils.request_context import get_acting_employee
-from accounting.electronic_banking.models import EFTInstruction, EFTChannel, EFTStatus
+from accounting.electronic_banking.models import EFTInstruction, EFTChannel, EFTStatus,EFTFileFormat
 from accounting.electronic_banking.serializers.eft_serializers import (
     EFTInstructionListSerializer, EFTInstructionDetailSerializer,
 )
+from accounting.bank_management.models import (BankAccount)
 from accounting.electronic_banking.utils.eft_service import EFTService
 from accounting.electronic_banking.utils.history_service import EFTHistoryService
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
@@ -54,9 +55,17 @@ class EFTInstructionViewSet(viewsets.ViewSet):
         informations = {}
         company_id = request.query_params.get('company_id')
         informations['eft_status'] = dict(EFTStatus.choices)
+        informations['channels'] = dict(EFTChannel.choices)
+        informations['format'] = dict(EFTFileFormat.choices)
         informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
         if company_id:
-            pass
+            informations['bank_accounts'] = list(
+                    BankAccount.objects.filter(bank__company__id=company_id)
+                    .order_by('-created_at')
+                    .annotate(bank_name=F('bank__name'))
+                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
+                )
+
 
 
         return Response(informations,status=STATUS.HTTP_200_OK)
