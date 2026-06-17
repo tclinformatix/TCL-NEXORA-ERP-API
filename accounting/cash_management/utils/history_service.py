@@ -30,6 +30,13 @@ class CashHistoryService:
 
     def _build_history(self, instance, id_key, label, extra_fields):
         try:
+            if not instance:
+                return {
+                    id_key: str(instance.pk),
+                    "total_changes": 0,
+                    "message": f"No history available for this {label}",
+                    "history": [],
+                }
             history_queryset = CRUDLog.objects.for_object(instance).order_by('-timestamp')
 
             if not history_queryset.exists():
