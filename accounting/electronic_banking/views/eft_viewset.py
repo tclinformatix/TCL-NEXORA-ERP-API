@@ -8,12 +8,20 @@ from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 
+from django.db import DatabaseError
+from django.db.models import Q
+
 from accounting.bank_management.utils.request_context import get_acting_employee
-from accounting.electronic_banking.models import EFTInstruction
+from accounting.electronic_banking.models import EFTInstruction, EFTChannel, EFTStatus
 from accounting.electronic_banking.serializers.eft_serializers import (
     EFTInstructionListSerializer, EFTInstructionDetailSerializer,
 )
 from accounting.electronic_banking.utils.eft_service import EFTService
+from accounting.electronic_banking.utils.history_service import EFTHistoryService
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from audit.mixins import AuditLogMixin
+from audit.utils import get_model_class_history
 
 logger = logging.getLogger(__name__)
 
@@ -31,14 +39,41 @@ class EFTInstructionViewSet(viewsets.ViewSet):
     @property
     def _service(self):
         return EFTService()
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utils(self, request):
+        
+        informations = {}
+        company_id = request.query_params.get('company_id')
+        informations['eft_status'] = dict(EFTStatus.choices)
+        informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        if company_id:
+            pass
+
+
+        return Response(informations,status=STATUS.HTTP_200_OK)
 
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = EFTInstruction.objects.order_by('-created_at')
-        if request.query_params.get('company'):
-            qs = qs.filter(company_id=request.query_params['company'])
+        company_id = request.query_params.get('company_id')
+        if not company_id:
+            return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = EFTInstruction.objects.filter(company__id=company_id).order_by('-created_at')
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
+        search = request.query_params.get('search')
+        if search:
+            qs = qs.filter(Q(file_ref__icontains=search)|
+                           Q(settlement_ref__icontains=search)|
+                           Q(channel__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(EFTInstructionListSerializer(page, many=True).data)
 
@@ -54,25 +89,41 @@ class EFTInstructionViewSet(viewsets.ViewSet):
     def generate(self, request):
         try:
             inst = self._service.generate(request.data.copy(), get_acting_employee(request))
+            AuditLogMixin().log_action(
+                request=request,
+                action='GENERATE',
+                instance=inst,
+                changes={'file_ref': inst.file_ref, 'channel': inst.channel, 'status': inst.status},
+            )
             return Response(EFTInstructionDetailSerializer(inst).data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=['POST'], url_path='transmit')
     def transmit(self, request, pk=None):
-        return self._do(request, pk, 'transmit')
+        return self._do(request, pk, 'transmit', audit_action='UPDATE')
 
     @action(detail=True, methods=['POST'], url_path='acknowledge')
     def acknowledge(self, request, pk=None):
-        return self._do(request, pk, 'acknowledge', ref=request.data.get('settlement_ref', ''))
+        return self._do(request, pk, 'acknowledge', audit_action='UPDATE',
+                        ref=request.data.get('settlement_ref', ''))
 
     @action(detail=True, methods=['POST'], url_path='settle')
     def settle(self, request, pk=None):
         try:
             inst = EFTInstruction.objects.get(pk=pk)
+            old_status = inst.status
             self._service.settle(inst, settlement_ref=request.data.get('settlement_ref', ''),
                                  employee=get_acting_employee(request))
-            return Response(EFTInstructionDetailSerializer(EFTInstruction.objects.get(pk=pk)).data)
+            inst.refresh_from_db()
+            AuditLogMixin().log_action(
+                request=request,
+                action='UPDATE',
+                instance=inst,
+                changes={'status': {'old': old_status, 'new': inst.status}},
+                operation='Settled EFT Instruction',
+            )
+            return Response(EFTInstructionDetailSerializer(inst).data)
         except EFTInstruction.DoesNotExist:
             return Response({'error': 'EFT instruction not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
@@ -80,14 +131,59 @@ class EFTInstructionViewSet(viewsets.ViewSet):
 
     @action(detail=True, methods=['POST'], url_path='reject')
     def reject(self, request, pk=None):
-        return self._do(request, pk, 'reject', reason=request.data.get('reason', ''))
+        return self._do(request, pk, 'reject', audit_action='REJECT',
+                        reason=request.data.get('reason', ''))
 
-    def _do(self, request, pk, method, **kwargs):
+    def _do(self, request, pk, method, audit_action='UPDATE', **kwargs):
         try:
             inst = EFTInstruction.objects.get(pk=pk)
+            old_status = inst.status
             getattr(self._service, method)(inst, **kwargs)
-            return Response(EFTInstructionDetailSerializer(EFTInstruction.objects.get(pk=pk)).data)
+            inst.refresh_from_db()
+            AuditLogMixin().log_action(
+                request=request,
+                action=audit_action,
+                instance=inst,
+                changes={'status': {'old': old_status, 'new': inst.status}},
+                operation=f'{method.capitalize()} EFT Instruction',
+            )
+            return Response(EFTInstructionDetailSerializer(inst).data)
         except EFTInstruction.DoesNotExist:
             return Response({'error': 'EFT instruction not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-eft-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for an EFT Instruction."""
+        try:
+            history = EFTHistoryService().get_eft_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (EFTInstruction): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching EFT Instruction history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-eft-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(EFTInstruction)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get EFT Instruction model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching EFT Instruction model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get EFT Instruction model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
