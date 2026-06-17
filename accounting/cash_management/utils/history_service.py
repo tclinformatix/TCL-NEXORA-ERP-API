@@ -22,10 +22,10 @@ class CashHistoryService:
             {"bank_account__bank__company__in": user_companies}
         )
         return self._build_history(instance, "restricted_cash_tag_id", "Restricted Cash Tag", {
-            "reason": instance.reason,
-            "amount": str(instance.amount),
-            "release_date": instance.release_date.isoformat() if instance.release_date else None,
-            "is_active": instance.is_active,
+            "reason": instance.reason if instance else "",
+            "amount": str(instance.amount) if instance else "",
+            "release_date": instance.release_date.isoformat() if instance and instance.release_date else None,
+            "is_active": instance.is_active if instance else "",
         })
 
     def _build_history(self, instance, id_key, label, extra_fields):
