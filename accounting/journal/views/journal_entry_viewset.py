@@ -312,7 +312,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
         
     # TODO: Bulk upload journl line templates
-    @require_hrm_permission('voucher-management', 'restricted')
+    @require_hrm_permission('voucher-management', 'bulk_upload')
     @action(detail=False,methods=['GET'],url_path='download-journal-line-template',permission_classes=[IsAuthenticated])
     def download_journal_line_template(self,request):
         try:
@@ -336,7 +336,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Unexpected error occured while downloading journal entry line bulk upload template: {message}."},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('voucher-management', 'restricted')
+    @require_hrm_permission('voucher-management', 'bulk_upload')
     @action(detail=False,methods=['POST'],url_path='bulk-upload-journal-line',permission_classes=[IsAuthenticated])
     def bulk_upload_jounral_line(self,request):
         try:
