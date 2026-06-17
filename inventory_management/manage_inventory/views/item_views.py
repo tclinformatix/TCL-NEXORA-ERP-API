@@ -8,7 +8,7 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
 from ..utils.inventory_utils import InventoryUtils
-from ...models import Item
+from ...models import Item, ItemSupplier
 
 import logging
 
@@ -284,11 +284,11 @@ class ItemViewSet(viewsets.ViewSet):
                 )
             
             is_cloned, message, data = self.inventory_utils.clone_item(item, new_sku, new_name)
-            
+
             if is_cloned:
                 return Response({'message': message, 'data': data}, status=STATUS.HTTP_201_CREATED)
             return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
-        
+
         except Item.DoesNotExist:
             return Response(
                 {'error': f"Item not found with ID: {pk}"},
@@ -300,5 +300,127 @@ class ItemViewSet(viewsets.ViewSet):
                 {'error': f"Error cloning item: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
-    
+
+    # ------------------------------------------------------------------
+    # Item ↔ Supplier links
+    # ------------------------------------------------------------------
+
+    def _get_company_item(self, pk):
+        """Fetch an item scoped to the requesting user's company, or None."""
+        item = Item.objects.get(id=pk)
+        company = self.inventory_utils._get_company()
+        if item.company != company:
+            return None
+        return item
+
+    def _get_company_link(self, item, link_id):
+        """Fetch an ItemSupplier link that belongs to the given item, or None."""
+        return ItemSupplier.objects.filter(id=link_id, item=item).select_related('supplier', 'item').first()
+
+    @action(detail=True, methods=['GET'], url_path='suppliers', permission_classes=[IsAuthenticated])
+    def fetch_suppliers(self, request, pk):
+        """List the suppliers linked to an item"""
+        try:
+            item = self._get_company_item(pk)
+            if item is None:
+                return Response({'error': "Item not found or does not belong to your company."}, status=STATUS.HTTP_404_NOT_FOUND)
+            return Response(self.inventory_utils.get_item_suppliers(item), status=STATUS.HTTP_200_OK)
+        except Item.DoesNotExist:
+            return Response({'error': f"Item not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching item suppliers for ID: {pk}", exc_info=True)
+            return Response({'error': f"Error fetching item suppliers: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('inventory', 'create')
+    @action(detail=True, methods=['POST'], url_path='add-supplier', permission_classes=[IsAuthenticated])
+    def add_supplier(self, request, pk):
+        """Link a supplier to an item"""
+        try:
+            item = self._get_company_item(pk)
+            if item is None:
+                return Response({'error': "Item not found or does not belong to your company."}, status=STATUS.HTTP_404_NOT_FOUND)
+
+            data = request.data.copy()
+            data['item'] = str(item.id)
+            result = self.inventory_utils.add_item_supplier(data)
+            return Response(result, status=STATUS.HTTP_201_CREATED)
+        except Item.DoesNotExist:
+            return Response({'error': f"Item not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except ValidationError as e:
+            return Response({'error': f"Validation error: {_flatten_django_validation_error(e)}"}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error adding supplier to item ID: {pk}", exc_info=True)
+            return Response({'error': f"Error adding supplier: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('inventory', 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-supplier', permission_classes=[IsAuthenticated])
+    def update_supplier(self, request, pk):
+        """Update an item-supplier link (pass link_id in the body)"""
+        try:
+            item = self._get_company_item(pk)
+            if item is None:
+                return Response({'error': "Item not found or does not belong to your company."}, status=STATUS.HTTP_404_NOT_FOUND)
+
+            link = self._get_company_link(item, request.data.get('link_id'))
+            if link is None:
+                return Response({'error': "Supplier link not found for this item."}, status=STATUS.HTTP_404_NOT_FOUND)
+
+            is_updated, message, data = self.inventory_utils.update_item_supplier(
+                link=link, payload=request.data, partial=(request.method == 'PATCH')
+            )
+            if is_updated:
+                return Response({'message': message, 'data': data}, status=STATUS.HTTP_200_OK)
+            return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Item.DoesNotExist:
+            return Response({'error': f"Item not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error updating supplier link for item ID: {pk}", exc_info=True)
+            return Response({'error': f"Error updating supplier link: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('inventory', 'update')
+    @action(detail=True, methods=['POST'], url_path='set-preferred-supplier', permission_classes=[IsAuthenticated])
+    def set_preferred_supplier(self, request, pk):
+        """Mark one item-supplier link as preferred (pass link_id in the body)"""
+        try:
+            item = self._get_company_item(pk)
+            if item is None:
+                return Response({'error': "Item not found or does not belong to your company."}, status=STATUS.HTTP_404_NOT_FOUND)
+
+            link = self._get_company_link(item, request.data.get('link_id'))
+            if link is None:
+                return Response({'error': "Supplier link not found for this item."}, status=STATUS.HTTP_404_NOT_FOUND)
+
+            is_set, message, data = self.inventory_utils.set_preferred_supplier(link)
+            if is_set:
+                return Response({'message': message, 'data': data}, status=STATUS.HTTP_200_OK)
+            return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Item.DoesNotExist:
+            return Response({'error': f"Item not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error setting preferred supplier for item ID: {pk}", exc_info=True)
+            return Response({'error': f"Error setting preferred supplier: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('inventory', 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='remove-supplier', permission_classes=[IsAuthenticated])
+    def remove_supplier(self, request, pk):
+        """Unlink a supplier from an item (pass link_id in the body or ?link_id=)"""
+        try:
+            item = self._get_company_item(pk)
+            if item is None:
+                return Response({'error': "Item not found or does not belong to your company."}, status=STATUS.HTTP_404_NOT_FOUND)
+
+            link_id = request.data.get('link_id') or request.query_params.get('link_id')
+            link = self._get_company_link(item, link_id)
+            if link is None:
+                return Response({'error': "Supplier link not found for this item."}, status=STATUS.HTTP_404_NOT_FOUND)
+
+            is_removed, message = self.inventory_utils.remove_item_supplier(link)
+            if is_removed:
+                return Response({'message': message}, status=STATUS.HTTP_200_OK)
+            return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Item.DoesNotExist:
+            return Response({'error': f"Item not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error removing supplier from item ID: {pk}", exc_info=True)
+            return Response({'error': f"Error removing supplier: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+

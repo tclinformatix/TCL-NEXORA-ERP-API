@@ -1,6 +1,6 @@
 # Inventory Management Module — Complete Workflow Documentation
 
-**Last reviewed:** 2026-06-03 · branch `farhan_procurement_management`
+**Last reviewed:** 2026-06-16 · branch `farhan_accounting`
 **Apps covered:** `inventory_management` (item master), `.warehouse_management`,
 `.manage_material_recieve` (GRN), `.quality_control` (QC), `.stock_management` (ledger & balances).
 
@@ -107,8 +107,12 @@ flowchart TD
    is approved, which withdraws the stock and posts the GL.
 
 Detailed docs:
+- **Item master** (UoM / category / sub-category / item): [item_master/item_master_workflow.md](item_master/item_master_workflow.md)
+- **Warehouse management** (warehouse / bin): [warehouse_management/warehouse_workflow.md](warehouse_management/warehouse_workflow.md)
+- **Stock ledger, balances & valuation**: [stock_management/stock_ledger_and_valuation.md](stock_management/stock_ledger_and_valuation.md)
 - **GRN**: [good_reciept_note/GRN_workflow.md](good_reciept_note/GRN_workflow.md)
 - **QC + Debit Note**: [quality_control/qc_and_debit_note_workflow.md](quality_control/qc_and_debit_note_workflow.md)
+- **Roadmap & cross-module integration** (what's next): [roadmap/inventory_roadmap_and_integration.md](roadmap/inventory_roadmap_and_integration.md)
 
 ---
 
@@ -150,12 +154,25 @@ Mounted under `/api/inventory-management/` (see [`inventory_management/urls.py`]
 
 ## 8. What's NOT built yet / TODO
 
-- **Batch / serial tracking**: `is_batch_tracked` / `is_serial_tracked` flags exist on `Item`
-  but movements are not yet batch/serial-resolved.
-- **Issues / transfers / adjustments**: movement types exist; the consumption services that
-  write them (and must filter `AVAILABLE`) are not all built.
-- **FIFO valuation**: `ItemCategory.valuation_method` supports `FIFO` but only weighted-average
-  is implemented in the posting service.
+See the **[roadmap & integration doc](roadmap/inventory_roadmap_and_integration.md)** for the
+prioritised plan and dependency ordering. In short:
+
+- **Material issue / consumption**: the entire outbound half — received stock has no way *out* yet
+  (top priority; unlocks requisition fulfilment & production).
+- **Inter-warehouse transfer / adjustment / physical count / opening stock**: movement types exist;
+  the services that write them (and must filter `AVAILABLE`) are not built.
+- **Production (RMC/Asphalt)**: `is_producible` / `PLANT` / `is_consumable` flags point here; BOM +
+  production order + FG receipt not built.
+- **Batch / serial tracking**: `Batch` / `SerialNumber` master registers now exist (item-master
+  enrichment, 2026-06-16), but movements are not yet batch/serial-resolved.
+- **UoM conversion**: `UoMConversion` master + `convert_qty` helper now exist; not yet consumed by
+  GRN/issue.
+- **FIFO valuation**: `ItemCategory.valuation_method` (+ per-item `valuation_method_override`)
+  support `FIFO` but only weighted-average is implemented in the posting service.
+
+> **Item-master enrichment (2026-06-16):** live low-stock/reorder analytics, UoM conversion, rich item
+> attributes, `ItemSupplier` preferred-vendor, batch/serial masters and DB uniqueness constraints
+> shipped — see [item_master_workflow §8](item_master/item_master_workflow.md).
 
 ---
 

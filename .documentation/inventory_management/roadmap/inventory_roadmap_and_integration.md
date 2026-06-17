@@ -1,0 +1,184 @@
+# Inventory — Roadmap & Cross-Module Integration Plan
+
+**Last reviewed:** 2026-06-16 · branch `farhan_accounting`
+**Purpose:** the single place that answers *"what is built, what is next, and how does inventory
+plug into the other ERP modules?"* Read this with the [inventory README](../README.md).
+
+> _As a product/tech lead, I want a prioritised map of the remaining inventory work and its
+> integration points, so we extend the warehouse → stock backbone into a complete inbound-to-outbound
+> material lifecycle without breaking the GL-coupled invariants already in place._
+
+---
+
+## 1. Where we are today (build status)
+
+```mermaid
+flowchart LR
+    subgraph DONE[Built ✅]
+      M[Item / UoM / Category masters]
+      W[Warehouse register + lookup]
+      G[GRN receive-to-quarantine + GL]
+      QC[QC inspection + disposition]
+      DN[Debit Note return/scrap/price-adj]
+      ST[Stock ledger + balances + WAVG]
+    end
+    subgraph NEXT[Not built ⛔]
+      ISS[Material Issue / Consumption]
+      TR[Inter-warehouse Transfer]
+      ADJ[Adjustment / Physical Count]
+      OPN[Opening Stock load]
+      RPL[Reorder / replenishment]
+      PRD[Production consumption + FG receipt]
+      RET[Tool / returnable issue-return]
+    end
+    DONE --> NEXT
+```
+
+**Inbound is complete and GL-coupled.** The entire **outbound / internal** half of inventory
+(issue, transfer, adjustment, production, opening balances) is **enum-stubbed but unbuilt** — the
+`StockMovementType` values exist, but no service writes them. That is the bulk of the remaining work.
+
+| Layer | Status | Deep doc |
+|-------|--------|----------|
+| Item / UoM / Category / Sub-category masters | ✅ CRUD + analytics | [item_master](../item_master/item_master_workflow.md) |
+| Warehouse + Bin | ✅ model + read lookup (CRUD via admin only) | [warehouse_management](../warehouse_management/warehouse_workflow.md) |
+| GRN (receiving) | ✅ full cascade (stock + GL + PO + payable) | [GRN](../good_reciept_note/GRN_workflow.md) |
+| QC + Debit Note | ✅ full disposition + posting | [quality_control](../quality_control/qc_and_debit_note_workflow.md) |
+| Stock ledger / balances / WAVG | ✅ inbound writers only | [stock_management](../stock_management/stock_ledger_and_valuation.md) |
+| Issue / Transfer / Adjustment / Opening | ⛔ enum only | this doc §3 |
+
+---
+
+## 2. Current integration points (what already connects)
+
+```mermaid
+flowchart TD
+    REQ[requisition_management] --> PO[procurement: PO]
+    PO --> GRN[inventory: GRN]
+    GRN -->|Dr Inventory / Cr AP| ACC[accounting: JournalEntry + PostingEngine]
+    GRN --> PAY[procurement: PurchasePayableRecord]
+    GRN --> QUAR[(QUARANTINE stock)]
+    QUAR --> QCI[inventory: QC]
+    QCI -->|reject| DN[procurement: Debit Note]
+    DN -->|reduces| PAY
+    PO --> BILL[procurement: Vendor Bill / GRNI]
+    GRN --> BILL
+    WH[warehouse.project / cost_center] -.dimension.-> GRN
+    SIG[system_manager.signatory_layer] -.approvals.-> GRN & QCI & DN
+```
+
+| Module | How inventory connects today | Source |
+|--------|------------------------------|--------|
+| **procurement** | GRN consumes `PurchaseOrder`/line; updates `received_quantity` + PO status; creates `PurchasePayableRecord`; QC rejects raise `ProcurementDebitNote` | `grn_approval_service.py`, `qc`/debit-note services |
+| **accounting** | GRN & Debit Note post balanced journals via `PostingEngine`; `ItemCategory.inventory_account` is the Dr; needs OPEN `FiscalPeriod` | `grn_journal_posting_service.py` |
+| **system_manager.signatory_layer** | GRN / QC / Debit Note approvals run through `ERPSignatoryEngine` | signatory `utils.py` dispatch |
+| **project_management / cost_center** | `Warehouse.project` / `.cost_center` carry the cost dimension (informational today) | `warehouse_management/models.py` |
+| **snapshot** | company/employee scoping on every record | `CompanyModelSnapShot`, `EmployeeModelSnapshot` |
+
+---
+
+## 3. The roadmap — prioritised next steps
+
+Each item below follows the **proven pattern** already in this module: model + migration →
+serializers → `utils/` service (atomic, GL-posting) → ViewSet `@action`s → URL wiring → signatory
+registration (if it needs approval) → doc. Every stock-moving doc **must** write an
+`InventoryStockLedger` row and update `WarehouseStockBalance`, and **must filter `AVAILABLE`** when
+consuming.
+
+### 🥇 Priority 1 — Material Issue / Consumption (the missing outbound half)
+**Why first:** received stock currently has no way *out*. This unlocks requisition fulfilment,
+project material consumption, and is the precondition for production and reorder reporting.
+
+- **New doc:** `MaterialIssue` + lines (item, warehouse, qty, cost_center/project, requisition link).
+- **State machine:** `DRAFT → PENDING_APPROVAL → APPROVED` (signatory), mirroring GRN.
+- **Stock:** withdraw from `AVAILABLE` only; movement `SALES_ISSUE` (or a new `MATERIAL_ISSUE`);
+  cost at current `average_unit_cost`.
+- **GL:** `Dr expense/WIP/COGS (by cost center/project) / Cr ItemCategory.inventory_account`.
+  (`cogs_account` on the category becomes live here.)
+- **Integrates:** `requisition_management` (issue against an approved requisition),
+  `project_management` / `cost_center` (cost dimension), `accounting`.
+
+### 🥈 Priority 2 — Inter-Warehouse Transfer
+- `StockTransfer` doc: out of source `AVAILABLE` (`INTERNAL_TRANSFER_OUT`), into destination
+  (`INTERNAL_TRANSFER_IN`), value preserved at source avg cost; optional **in-transit** bucket.
+- Usually **no net GL impact** (or only a transfer-clearing/freight entry).
+- **Integrates:** two `Warehouse`s; site logistics for SITE/PLANT/YARD stores.
+
+### 🥉 Priority 3 — Stock Adjustment & Physical Count
+- `StockAdjustment` (write-on/write-off) + `PhysicalCount` (count sheet → variance → adjustment).
+- Movements `ADJUSTMENT_IN/OUT`; **GL uses `ItemCategory.adjustment_account`** (currently declared
+  but unused).
+- **Integrates:** `accounting`; closes the loop on stock accuracy.
+
+### Priority 4 — Opening Stock load
+- Go-live importer writing `OPENING_STOCK` rows with qty + value into `AVAILABLE`; one-time, with a
+  balancing equity/opening journal.
+- **Integrates:** `accounting` (opening balance equity).
+
+### Priority 5 — Production / Manufacturing (RMC & Asphalt)
+**This is the big TCL-specific build** — the `is_producible` / `PLANT` warehouse / `is_consumable`
+flags all point here.
+- BOM master → Production Order → **consume raw materials** (issue from PLANT AVAILABLE) → **receive
+  finished goods** (`is_producible` item) into stock at rolled-up cost.
+- **Integrates:** inventory (both issue + receipt), `accounting` (WIP → FG), `project_management`.
+
+### Priority 6 — Reorder / Replenishment & live low-stock
+- ✅ **Done (2026-06-16):** `analytics/low-stock` + `analytics/reorder-suggestions` now compare live
+  `WarehouseStockBalance.AVAILABLE` vs `Item.min_stock_level` and emit `shortfall`/`suggested_order_qty`.
+  `ItemSupplier` (preferred vendor + last price) now exists to drive vendor selection.
+- **Remaining:** auto-generate the requisition/PO from a suggestion.
+- **Integrates:** `procurement` (auto-requisition/PO), item master.
+
+### Priority 7 — Tool / returnable issue-return
+- `is_tool` items: issue-out then expect return; track custody, not consumption.
+
+### Cross-cutting enablers (do alongside)
+- **UoM conversion** — ✅ `UoMConversion` master + `convert_qty` helper built (2026-06-16); still
+  needs wiring into GRN/issue qty conversion.
+- **Batch / serial** — ✅ `Batch` / `SerialNumber` master registers built (2026-06-16); still need to
+  be resolved on ledger + balance movements.
+- **Warehouse/Bin REST CRUD** + bin-level stock.
+- **Inventory valuation report + GL reconciliation** (prove ledger = inventory account).
+- **FIFO** costing engine (category already offers the choice; `Item.valuation_method_override` now exists).
+
+---
+
+## 4. Dependency ordering
+
+```mermaid
+flowchart LR
+    OPN[Opening Stock] --> ISS[Material Issue]
+    UOM[UoM conversion] --> ISS
+    ISS --> TR[Transfer]
+    ISS --> PRD[Production]
+    TR --> PRD
+    ADJ[Adjustment/Count] --> REC[Valuation report + GL recon]
+    ISS --> REC
+    ISS --> RPL[Reorder]
+```
+
+**Recommended sequence:** Opening Stock + UoM conversion → **Material Issue** → Adjustment/Count →
+Transfer → Production → Reorder → Valuation/GL-recon reporting → Batch/Serial & FIFO as deepening
+passes.
+
+---
+
+## 5. Invariants any new work must preserve
+
+1. **Stock only moves through a document** — never mutate `WarehouseStockBalance`/ledger directly.
+2. **Append-only ledger** — corrections are reversal rows, never edits/deletes.
+3. **Only `AVAILABLE` is consumable** — every issue/transfer/production consume **must** filter
+   `stock_status=AVAILABLE`.
+4. **Atomic cascade** — stock + GL + source-doc updates happen in one `@transaction.atomic`; partial
+   success is never persisted.
+5. **GL coupling** — any value movement posts a balanced journal via `PostingEngine` into an OPEN
+   fiscal period; link the `JournalEntry` back onto the ledger rows.
+6. **Approval via the shared engine** — value-bearing docs go through `ERPSignatoryEngine`, not ad-hoc
+   status flips.
+
+---
+
+### 🔧 Updating this doc
+When a roadmap item ships, move it from §3 into §1's "Built" table, add its deep doc link, and update
+the [top-level docs index](../../README.md) + [inventory README §8](../README.md). Refresh
+`Last reviewed`. Keep §3 priorities honest — it is the planning source of truth for inventory.
