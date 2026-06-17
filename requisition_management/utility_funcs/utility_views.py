@@ -1,5 +1,4 @@
 import logging
-from collections import defaultdict
 from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -10,8 +9,7 @@ from project_management.boq_management.models import BOQHeader,BOQHeaderLineItem
 from ..utils.requisition_utils import RequisitionUtils
 from ..utils.line_item_utils import LineItemUtils
 from ..utils.analytics_utils import RequisitionAnalyticsUtils
-from ..serializers.requisition_serializers import RequisitionListSerializer
-from ..serializers.line_item_serializers import LineItemListSerializer
+from ..serializers.line_item_serializers import LineItemSlimSerializer
 from ..pagination import CustomPageNumberPagination
 from ..requisition_summary.utils.daily_requisition_summary_header_utils import DailyRequisitionSummaryHeaderUtils
 from ..requisition_summary.utils.daily_requisition_summary_line_item_utils import DailyRequisitionSummaryLineItemUtils
@@ -486,35 +484,13 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
         try:
             params = request.query_params
 
-            queryset = self.requisition_utils.fetch_requisitions_by_params(params)
+            requisitions_qs = self.requisition_utils.fetch_requisitions_by_params(params)
+            line_items_qs = self.requisition_utils.get_line_items_for_params(requisitions_qs, params)
 
             paginator = CustomPageNumberPagination()
-            page = paginator.paginate_queryset(queryset, request)
+            page = paginator.paginate_queryset(line_items_qs, request)
 
-            serialized = RequisitionListSerializer(page, many=True).data
-
-            include_line_items = (
-                params.get('include_line_items', '').lower() in ('true', '1', 'yes')
-                or bool(params.get('item_id'))
-            )
-
-            if include_line_items:
-                page_ids = [r['id'] for r in serialized]
-                matched_qs = self.requisition_utils.get_line_items_for_params(
-                    queryset.filter(id__in=page_ids), params
-                )
-                line_items_by_req = defaultdict(list)
-                for li in LineItemListSerializer(matched_qs, many=True).data:
-                    line_items_by_req[str(li['requisition'])].append(li)
-
-                result = [
-                    {**dict(req), 'matched_line_items': line_items_by_req.get(str(req['id']), [])}
-                    for req in serialized
-                ]
-            else:
-                result = list(serialized)
-
-            return paginator.get_paginated_response(result)
+            return paginator.get_paginated_response(LineItemSlimSerializer(page, many=True).data)
 
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
