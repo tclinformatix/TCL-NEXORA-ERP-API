@@ -36,12 +36,15 @@ class ChequeListSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     direction_display = serializers.CharField(source='get_direction_display', read_only=True)
     bank_account_number = serializers.CharField(source='bank_account.account_number', read_only=True)
+    account_name = serializers.CharField(source='bank_account.account_name',read_only=True)
+    bank_name = serializers.CharField(source='bank_account.bank.name',read_only=True)
+    branch_name = serializers.CharField(source='bank_account.branch.branch_name',read_only=True)
 
     class Meta:
         model = Cheque
         fields = [
             'id', 'cheque_number', 'direction', 'direction_display', 'bank_account',
-            'bank_account_number', 'amount', 'cheque_date', 'payee_name', 'drawer_name',
+            'bank_account_number','account_name','bank_name','branch_name', 'amount', 'cheque_date', 'payee_name', 'drawer_name',
             'status', 'status_display', 'is_post_dated', 'created_at',
         ]
 

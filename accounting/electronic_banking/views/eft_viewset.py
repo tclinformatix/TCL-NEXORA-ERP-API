@@ -9,7 +9,7 @@ from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 
 from django.db import DatabaseError
-from django.db.models import Q
+from django.db.models import Q,F
 
 from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.electronic_banking.models import EFTInstruction, EFTChannel, EFTStatus,EFTFileFormat
