@@ -12,7 +12,9 @@ from ..models import ERPSignatoryEngine
 from django.contrib.contenttypes.models import ContentType
 from django.utils.timezone import localtime
 from system_manager.utils.system_manager_utils import SystemManager
+from django.db.models import Q
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.pagination_utils import Pagination
 import logging
 logger = logging.getLogger(__name__)
 
@@ -55,23 +57,36 @@ class ERPSignatoryEngineUtils:
     def utils(self):
         try:
             information = {}
-            
-            contents  = []
-            all_content_types = ContentType.objects.all()
-            for content in all_content_types:
-                contents.append({'id':content.id,'model_name':content.model})
+
+            contents = []
+            for content in ContentType.objects.all():
+                model_class = content.model_class()
+
+                contents.append({
+                    'id': content.id,
+                    'model_name': content.model,  # lowercase name
+                    'display_name': (
+                        model_class._meta.verbose_name.title()
+                        if model_class else content.model.replace('_', ' ').title()
+                    )
+                })
 
             all_companies = self.user_access_service_utils.get_user_company()[1]
-            companies = CompanyModelSnapshotSerializer(all_companies,many=True).data
-            
+            companies = CompanyModelSnapshotSerializer(
+                all_companies,
+                many=True
+            ).data
 
             information['contents'] = contents
             information['companies'] = companies
 
             return information
-            
+
         except Exception as e:
-            logger.error(f"Error getting Utility Informations from ERP Signatory Engine Utils: {str(e)}",exc_info=True)
+            logger.error(
+                f"Error getting Utility Informations from ERP Signatory Engine Utils: {str(e)}",
+                exc_info=True
+            )
             raise
     
     def fetch_erp_signatory_engine(self, filters=None):
@@ -103,8 +118,11 @@ class ERPSignatoryEngineUtils:
                     )
             
             queryset = queryset.order_by('-created_at')
-            serializer = ERPSignatoryEngineListSerializer(queryset, many=True)
-            return serializer.data
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = ERPSignatoryEngineListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except Exception:
             raise
 
