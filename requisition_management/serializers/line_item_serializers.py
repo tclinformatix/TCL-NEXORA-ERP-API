@@ -411,10 +411,10 @@ class LineItemSlimSerializer(serializers.ModelSerializer):
     project = serializers.CharField(source='requisition.project.project_code', read_only=True)
     project_code = serializers.CharField(source='requisition.project.project_code', read_only=True)
     project_name = serializers.CharField(source='requisition.project.project_name', read_only=True)
-    requisition_status = serializers.CharField(source='requisition.requisition_status', read_only=True)
     unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
     boq_title = serializers.SerializerMethodField()
     budget_title = serializers.SerializerMethodField()
+    requisition_status = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionLineItem
@@ -432,6 +432,9 @@ class LineItemSlimSerializer(serializers.ModelSerializer):
             'line_total',
             'requisition_status',
         ]
+
+    def get_requisition_status(self,obj):
+        return obj.requisition.get_requisition_status_display()
 
     def get_boq_title(self, obj):
         try:
