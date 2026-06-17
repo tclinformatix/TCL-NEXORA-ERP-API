@@ -167,12 +167,13 @@ class RequisitionUpdateSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         instance = self.instance
-        
+
         # Check if requisition can be edited
         if instance and not instance.can_edit():
             raise serializers.ValidationError(
                 f"Requisition with status '{instance.get_requisition_status_display()}' cannot be edited."
             )
+        return attrs
 
 class RequisitionMinimalSerializer(serializers.ModelSerializer):
     """Minimal serializer for dropdowns and references"""
