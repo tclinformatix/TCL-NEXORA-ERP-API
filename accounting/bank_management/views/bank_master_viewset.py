@@ -3,7 +3,6 @@ import logging
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django.core.exceptions import ValidationError
 from django.db import DatabaseError
 from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
