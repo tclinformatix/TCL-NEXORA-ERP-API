@@ -14,6 +14,7 @@ from system_manager.signatory_layer.models import ERPSignatoryLayer
 from system_manager.serializers.signatory_layer.erp_signatory_engine_serializer import ERPSignatoryEngineListSerializer
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
 import logging
 logger = logging.getLogger(__name__)
 
@@ -100,8 +101,11 @@ class ERPSignatoryLayerUtils:
                     )
             
             queryset = queryset.order_by('layer_number')
-            serializer = ERPSignatoryLayerListSerializer(queryset, many=True)
-            return serializer.data
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = ERPSignatoryLayerListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError(f"ERP Signatory Engine with key: {engine_pk} not found.")
         except Exception:
