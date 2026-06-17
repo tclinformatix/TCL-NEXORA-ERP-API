@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 from snapshot.models import CompanyModelSnapShot
-
+from requisition_management.pagination import CustomPageNumberPagination
 from accounting.bank_management.models import BankAccount
 from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.cash_management.models import RestrictedCashTag
@@ -24,7 +24,14 @@ logger = logging.getLogger(__name__)
 
 
 class CashManagementViewSet(viewsets.ViewSet):
+    pagination_class = CustomPageNumberPagination
     permission_classes = [IsAuthenticated]
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
 
     @property
     def _service(self):
@@ -69,7 +76,15 @@ class CashManagementViewSet(viewsets.ViewSet):
             if not company_id:
                 return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
             company = CompanyModelSnapShot.objects.get(pk=company_id)
-            return Response(self._service.company_position(company, request.query_params.get('as_of')))
+            data = self._service.company_position(company, request.query_params.get('as_of'))
+            page = self.paginator.paginate_queryset(data.get('accounts', []), request)
+            if page is not None:
+                response = self.paginator.get_paginated_response(page)
+                response.data['company'] = data['company']
+                response.data['as_of'] = data['as_of']
+                response.data['totals'] = data['totals']
+                return response
+            return Response(data)
         except CompanyModelSnapShot.DoesNotExist:
             return Response({'error': 'Company not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
