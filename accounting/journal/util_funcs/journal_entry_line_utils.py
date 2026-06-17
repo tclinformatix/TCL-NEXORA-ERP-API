@@ -252,16 +252,29 @@ class JournalEntryLineUtils:
                     cell = ws.cell(row=row, column=col)
                     cell.protection = Protection(locked=False) # Unlock
                     cell.border = thin_border
-                    
+
                     # Apply specific number formats to DEBIT (5) and CREDIT (6)
-                    if col in [5, 6]: 
+                    if col in [5, 6]:
                         cell.number_format = '#,##0.00'
-                        
+
                         # Add validation to the specific cells
                         if col == 5:
                             dv_debit.add(cell)
                         elif col == 6:
                             dv_credit.add(cell)
+
+            # Pre-populate existing lines so the user edits in-place rather than starting blank
+            existing_lines = JournalLine.objects.select_related(
+                'account', 'cost_center', 'subsidiary_entity'
+            ).filter(entry_id=journal_entry_id).order_by('line_no')
+
+            for line_idx, line in enumerate(existing_lines, start=data_start_row):
+                ws.cell(row=line_idx, column=1).value = line.account.code
+                ws.cell(row=line_idx, column=2).value = str(line.cost_center.id)
+                ws.cell(row=line_idx, column=3).value = str(line.subsidiary_entity.id) if line.subsidiary_entity else None
+                ws.cell(row=line_idx, column=4).value = line.description
+                ws.cell(row=line_idx, column=5).value = float(line.debit)
+                ws.cell(row=line_idx, column=6).value = float(line.credit)
 
             # Enable Sheet Protection
             ws.protection.sheet = True
@@ -396,6 +409,7 @@ class JournalEntryLineUtils:
                 raise ValidationError("Voucher Entry ID is required")
             
             data_dictionary = self.extract_bulk_upload_data(file_obj=file)
+            JournalLine.objects.filter(entry_id=journal_entry_id).delete()
             for row,items in data_dictionary.items():
                 self.journal_entry_utils.add_lines_to_journal_entry(
                     entry = journal_entry_id,
