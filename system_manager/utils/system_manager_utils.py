@@ -56,4 +56,7 @@ class SystemManager:
             return instance
         except Exception as e:
             logger.error(f"Error validating user access. Using direct primary key for retrieving data: {str(e)}",exc_info=True)
-            return model.objects.filter(pk=pk).first()
+            instance = model.objects.filter(pk=pk).first()
+            if not instance:
+                raise ValidationError("Object not found.")
+            return instance
