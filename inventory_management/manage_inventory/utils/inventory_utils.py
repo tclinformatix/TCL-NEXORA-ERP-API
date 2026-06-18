@@ -10,8 +10,9 @@ from ...models import (
     ItemSupplier, Batch, SerialNumber,ValuationMethods
 )
 from accounting.tax_management.models import TaxCode
-from warehouse_management.models import Warehouse
+from inventory_management.warehouse_management.models import Warehouse
 from accounting.models import Account,CompanyAccountingConfig
+from supplier_management.models import Supplier
 from ..serializers import (
     UnitOfMeasureListSerializer, UnitOfMeasureCreateSerializer, UnitOfMeasureUpdateSerializer,
     UoMConversionListSerializer, UoMConversionCreateSerializer, UoMConversionUpdateSerializer,
@@ -390,11 +391,12 @@ class InventoryUtils:
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['valuation_method'] = dict(ValuationMethods.choices)
+                information['categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','name','code'))
                 information['sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
-                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).value('id','name','symbol'))
+                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
                 information['taxe_codes'] = list(TaxCode.objects.filter(company__id=company_id).values('id','code','name'))
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
-
+                information['supplier'] = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
             return information
         except Exception:
             raise
