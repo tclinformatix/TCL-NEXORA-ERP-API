@@ -187,11 +187,18 @@ class RequisitionPDFExportUtil:
         return self.page_size[0] - self.left_margin - self.right_margin
 
     def _wrap_cell(self, content, style=None):
-        if hasattr(content, 'wrap'): 
+        if hasattr(content, 'wrap'):
             return content
+
         if style is None:
             style = self.cell_style
-        return Paragraph(str(content) if content is not None else '', style)
+
+        text = str(content) if content is not None else ''
+
+        if len(text) > 300:
+            text = text[:300] + "..."
+
+        return Paragraph(text, style)
     
     def _get_nexora_logo(self,width=50,height=50):
         nexora_logo_path = os.path.join(settings.STATIC_ROOT or settings.STATICFILES_DIRS[0], 'nexora_logo', 'nexora.png')

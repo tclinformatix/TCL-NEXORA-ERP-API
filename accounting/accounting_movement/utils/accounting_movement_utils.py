@@ -37,7 +37,7 @@ class AccountingMovementUtils:
             start_date = self.request.query_params.get('start_date',None)
             end_date = self.request.query_params.get('end_date',timezone.now().date())
             account_id = self.request.query_params.get('account_id',None)
-
+            
             if not company_id:
                 raise ValidationError("Company ID is required")
             if not account_id:

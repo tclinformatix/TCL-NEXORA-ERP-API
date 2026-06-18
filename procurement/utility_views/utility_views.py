@@ -8,6 +8,8 @@ from ..purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
 from ..terms_and_conditions.utils import TermsandConditionsUtils
 from ..rfq.utils.rfq_utils import RFQUtils
 from ..rfq.utils.supplier_quotation_utils import SupplierQuotationUtils
+from ..rfq.utils.quotation_comparison_utils import QuotationComparisonUtils
+from ..rfq.utils.supplier_quotation_line_item_utils import SupplierQuotationLineItemUtils
 import logging
 
 logger=logging.getLogger(__name__)
@@ -30,8 +32,16 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
         return RFQUtils(self.request)
     
     @property
+    def supplier_quotation_line_items(self):
+        return SupplierQuotationLineItemUtils(self.request)
+    
+    @property
     def supplier_quotation(self):
         return SupplierQuotationUtils(self.request)
+    
+    @property
+    def comparision_cs(self):
+        return QuotationComparisonUtils(self.request)
     
     @action(detail=False,methods=['GET'],url_path='requisition-raised-for-po/utils',permission_classes=[IsAuthenticated])
     def get_requisition_raised_for_po_utility_informations(self,request):
@@ -85,6 +95,16 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching rfq utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching rfq utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @action(detail=False,methods=['GET'],url_path='supplier-quotation-line-item/utils',permission_classes=[IsAuthenticated])
+    def get_supplier_quotation_line_item_utility_informations(self,request):
+        try:
+            informations=self.supplier_quotation_line_items.utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching rfq line item utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching rfq line item utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
     @action(detail=False,methods=['GET'],url_path='supplier-quotation/utils',permission_classes=[IsAuthenticated])
     def get_supplier_quotation_utility_informations(self,request):
         try:
@@ -94,3 +114,13 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             message=flatten_error(e)
             logger.error(f"Error fetching supplier quotation utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching supplier quotation utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False,methods=['GET'],url_path='comparision-cs/utils',permission_classes=[IsAuthenticated])
+    def get_comparision_cs_utility_informations(self,request):
+        try:
+            informations=self.comparision_cs.utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching comparision cs utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching comparision cs utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)

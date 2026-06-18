@@ -1,0 +1,142 @@
+"""Audit-history (CRUDLog) lookups for cheque-management models."""
+import logging
+
+from django.db import DatabaseError
+from django.utils.timezone import localtime
+
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from system_manager.utils.system_manager_utils import SystemManager
+
+from accounting.cheque_management.models import ChequeBook, Cheque, DepositSlip, ChequePrintTemplate
+
+logger = logging.getLogger(__name__)
+
+
+class ChequeHistoryService:
+    """Per-instance CRUDLog audit history for ChequeBook, Cheque, DepositSlip and ChequePrintTemplate."""
+
+    def get_chequebook_history(self, pk, user_companies):
+        instance = SystemManager.validate_user_access(
+            ChequeBook, pk, user_companies,
+            {"bank_account__bank__company__in": user_companies}
+        )
+        return self._build_history(instance, "chequebook_id", "Cheque Book", {
+            "cheque_book_no": instance.cheque_book_no,
+            "cheque_book_name": instance.cheque_book_name,
+            "status": instance.status,
+        })
+
+    def get_cheque_history(self, pk, user_companies):
+        instance = SystemManager.validate_user_access(Cheque, pk, user_companies)
+        return self._build_history(instance, "cheque_id", "Cheque", {
+            "cheque_number": instance.cheque_number,
+            "direction": instance.direction,
+            "status": instance.status,
+            "amount": str(instance.amount),
+        })
+
+    def get_deposit_slip_history(self, pk, user_companies):
+        instance = SystemManager.validate_user_access(DepositSlip, pk, user_companies)
+        return self._build_history(instance, "deposit_slip_id", "Deposit Slip", {
+            "slip_number": instance.slip_number,
+            "deposit_date": instance.deposit_date.isoformat() if instance.deposit_date else None,
+        })
+
+    def get_cheque_print_template_history(self, pk, user_companies):
+        instance = SystemManager.validate_user_access(ChequePrintTemplate, pk, user_companies)
+        return self._build_history(instance, "cheque_print_template_id", "Cheque Print Template", {
+            "name": instance.name,
+            "is_default": instance.is_default,
+            "is_active": instance.is_active,
+        })
+
+    def _build_history(self, instance, id_key, label, extra_fields):
+        try:
+            history_queryset = CRUDLog.objects.for_object(instance).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return {
+                    id_key: str(instance.pk),
+                    "total_changes": 0,
+                    "message": f"No history available for this {label}",
+                    "history": [],
+                }
+
+            formatted_history = []
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or log_entry.get_action_display(),
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        if not isinstance(change_data, dict):
+                            old_value, new_value = 'N/A', str(change_data)
+                        else:
+                            old_value = change_data.get('old', 'N/A')
+                            new_value = change_data.get('new', 'N/A')
+                        changes_made.append({
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value),
+                        })
+
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = f"{label} created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = f"{label} deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        entry["summary"] = (
+                            f"Updated {changed_fields[0]}" if len(changed_fields) == 1
+                            else f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                        )
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+
+            response_data = {
+                id_key: str(instance.pk),
+                **extra_fields,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history,
+            }
+
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+
+            return response_data
+        except DatabaseError as e:
+            logger.error(f"Database error fetching {label} history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching {label} history: {str(e)}", exc_info=True)
+            raise

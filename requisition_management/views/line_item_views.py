@@ -64,7 +64,7 @@ class LineItemViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    # @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-line-items', permission_classes=[IsAuthenticated])
     def fetch_line_items(self, request):
         """
@@ -113,7 +113,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition', 'view')
     @action(detail=False, methods=['GET'], url_path='by-requisition/(?P<requisition_id>[^/.]+)', permission_classes=[IsAuthenticated])
     def get_line_items_by_requisition(self, request, requisition_id=None):
         """Get all line items for a specific requisition"""
@@ -140,7 +140,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition', 'view')
     @action(detail=True, methods=['GET'], url_path='get-line-item', permission_classes=[IsAuthenticated])
     def get_line_item_detail(self, request, pk=None):
         """Get detailed information about a specific line item"""
@@ -167,7 +167,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'create')
+    @require_hrm_permission('requisition', 'create')
     @action(detail=False, methods=['POST'], url_path='create-line-item', permission_classes=[IsAuthenticated])
     def create_line_item(self, request):
         """
@@ -214,7 +214,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'update')
+    @require_hrm_permission('requisition', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-line-item', permission_classes=[IsAuthenticated])
     def update_line_item(self, request, pk=None):
         """Update an existing line item"""
@@ -256,7 +256,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'delete')
+    @require_hrm_permission('requisition', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-line-item', permission_classes=[IsAuthenticated])
     def delete_line_item(self, request, pk=None):
         """Delete a line item"""
@@ -293,7 +293,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'create')
+    @require_hrm_permission('requisition', 'create')
     @action(detail=False, methods=['POST'], url_path='bulk-create', permission_classes=[IsAuthenticated])
     def bulk_create_line_items(self, request):
         """
@@ -343,7 +343,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'delete')
+    @require_hrm_permission('requisition', 'delete')
     @action(detail=False, methods=['POST'], url_path='bulk-delete', permission_classes=[IsAuthenticated])
     def bulk_delete_line_items(self, request):
         """
@@ -382,7 +382,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'audit-view')
+    @require_hrm_permission('requisition', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-line-item-history', permission_classes=[IsAuthenticated])
     def get_line_item_history(self, request, pk=None):
         """Get change history for a specific line item"""
@@ -415,7 +415,8 @@ class LineItemViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching history. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+
+    @require_hrm_permission('requisition', 'audit-model-view') 
     @action(detail=True, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_line_item_model_history(self,request):
         try:
@@ -436,7 +437,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition', 'view')
     @action(detail=False, methods=['GET'], url_path='available-items', permission_classes=[IsAuthenticated])
     def get_available_items(self, request):
         """
@@ -458,7 +459,8 @@ class LineItemViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching available items. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+
+    @require_hrm_permission('daily-site-requisitions', 'create')
     @action(detail=False, methods=["POST"], url_path="add-to-today", permission_classes=[IsAuthenticated])
     def add_to_today_summary(self, request):
         try:
@@ -470,6 +472,7 @@ class LineItemViewSet(viewsets.ViewSet):
             logger.error(f"Error adding line item to today's summary: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('daily-site-requisitions', 'create')
     @action(detail=False, methods=["POST"], url_path="add-multiple-to-today", permission_classes=[IsAuthenticated])
     def add_multiple_to_today_summary(self, request):
         try:

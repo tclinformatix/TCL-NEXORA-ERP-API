@@ -672,70 +672,92 @@ class Account(models.Model):
             return self.reference_id
         return ''
 
+    def _numeric_part(self, code, prefix):
+        """Return the integer numeric part of a code (stripping the reference prefix), or None."""
+        numeric = code.replace(prefix, '', 1) if prefix else code
+        return int(numeric) if numeric.isdigit() else None
+
+    def _next_free_code(self, start_int, prefix, step):
+        """
+        Return the first code at/after ``start_int`` (stepping by ``step``) that is
+        not already used by another account in this company.
+
+        Account codes are unique per ``(company, code)`` regardless of where they
+        sit in the tree, so a scope-local candidate can still collide with an
+        account in a different subtree — probe forward until we find a free slot.
+        """
+        step = step or 1
+        candidate_int = start_int
+        for _ in range(100000):
+            candidate = f"{prefix}{candidate_int}"
+            exists = Account.objects.filter(
+                company=self.company, code=candidate
+            ).exclude(pk=self.pk).exists()
+            if not exists:
+                return candidate
+            candidate_int += step
+        raise ValidationError(
+            "Unable to auto-generate a unique account code. Please set the code manually."
+        )
+
     def generate_code(self):
         """Generate hierarchical account code with reference_id prefix"""
         config = self.get_config()
         prefix = self.get_reference_prefix()
-        
+
         if self.parent:
-            # Child account: find siblings and increment
+            # Child account: increment from the highest existing sibling.
             current_level = self.get_level()
-            
+            spacing = config.get_spacing_value(current_level)
+
             siblings = Account.objects.filter(
                 company=self.company,
                 parent=self.parent,
                 coa_entity_type=self.coa_entity_type,
                 coa_entity_id=self.coa_entity_id,
                 reference_id=self.reference_id
-            ).exclude(pk=self.pk).order_by('-code')
-            
-            parent_code = self.parent.code
-            # Remove prefix to get numeric part
-            parent_code_numeric = parent_code.replace(prefix, '')
-            parent_code_int = int(parent_code_numeric)
-            
-            # Get spacing based on level
-            spacing = config.get_spacing_value(current_level)
-            
-            if siblings.exists():
-                last_sibling_code = siblings.first().code
-                last_code_numeric = last_sibling_code.replace(prefix, '')
-                last_code_int = int(last_code_numeric)
-                new_code_int = last_code_int + spacing
-                new_code = f"{prefix}{new_code_int}"
+            ).exclude(pk=self.pk)
+
+            parent_code_int = self._numeric_part(self.parent.code, prefix) or 0
+
+            # Highest sibling by NUMERIC value — string ordering is unreliable
+            # (e.g. "1020" sorts above "10100"), which previously produced collisions.
+            sibling_ints = [
+                n for n in (self._numeric_part(s.code, prefix) for s in siblings) if n is not None
+            ]
+            if sibling_ints:
+                start_int = max(sibling_ints) + spacing
             else:
-                # First child
+                # First child: offset from the parent code.
                 parent_level = current_level - 1
                 parent_spacing = config.get_spacing_value(parent_level)
-                new_code_int = parent_code_int + (parent_spacing // 10)
-                new_code = f"{prefix}{new_code_int}"
-            
+                start_int = parent_code_int + (parent_spacing // 10)
+            step = spacing
         else:
-            # Root account: use type prefix with reference_id
+            # Root account: use type prefix with reference_id.
             type_prefix = self.ACCOUNT_TYPE_PREFIXES.get(self.account_type, '9')
             spacing = config.get_spacing_value(0)
-            
-            # Find the last root account of this type for this COA
-            last_account = Account.objects.filter(
+
+            roots = Account.objects.filter(
                 company=self.company,
                 account_type=self.account_type,
                 parent__isnull=True,
                 coa_entity_type=self.coa_entity_type,
                 coa_entity_id=self.coa_entity_id,
                 reference_id=self.reference_id
-            ).exclude(pk=self.pk).order_by('-code').first()
-            
-            if last_account:
-                try:
-                    last_code_numeric = last_account.code.replace(prefix, '')
-                    last_code = int(last_code_numeric)
-                    new_code = f"{prefix}{last_code + spacing}"
-                except ValueError:
-                    new_code = f"{prefix}{type_prefix}000"
+            ).exclude(pk=self.pk)
+
+            root_ints = [
+                n for n in (self._numeric_part(a.code, prefix) for a in roots) if n is not None
+            ]
+            if root_ints:
+                start_int = max(root_ints) + spacing
             else:
-                # First account of this type in this COA
-                new_code = f"{prefix}{type_prefix}000"
-        return new_code
+                start_int = int(f"{type_prefix}000")
+            step = spacing
+
+        # Guarantee the generated code is actually free for this company.
+        return self._next_free_code(start_int, prefix, step)
 
     def clean(self):
         """Validate account data with configuration rules"""

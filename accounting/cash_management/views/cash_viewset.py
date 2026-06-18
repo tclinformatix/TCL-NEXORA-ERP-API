@@ -7,21 +7,57 @@ from rest_framework.response import Response
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 from snapshot.models import CompanyModelSnapShot
-
+from requisition_management.pagination import CustomPageNumberPagination
 from accounting.bank_management.models import BankAccount
 from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.cash_management.models import RestrictedCashTag
 from accounting.cash_management.utils.cash_position_service import CashPositionService
+from accounting.cash_management.utils.history_service import CashHistoryService
+from audit.mixins import AuditLogMixin
+from audit.utils import get_model_class_history
+from django.db import DatabaseError
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.db.models import Q,F
 
 logger = logging.getLogger(__name__)
 
 
 class CashManagementViewSet(viewsets.ViewSet):
+    pagination_class = CustomPageNumberPagination
     permission_classes = [IsAuthenticated]
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
 
     @property
     def _service(self):
         return CashPositionService()
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+    
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utils(self, request):
+        informations = {}
+        company_id = request.query_params.get('company_id')
+        informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        if company_id:
+            informations['bank_accounts'] = list(
+                    BankAccount.objects.filter(bank__company__id=company_id)
+                    .order_by('-created_at')
+                    .annotate(bank_name=F('bank__name'))
+                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
+                )   
+        return Response(informations,status=STATUS.HTTP_200_OK)
 
     @action(detail=False, methods=['GET'], url_path='bank-position')
     def bank_position(self, request):
@@ -36,8 +72,19 @@ class CashManagementViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='company-position')
     def company_position(self, request):
         try:
-            company = CompanyModelSnapShot.objects.get(pk=request.query_params['company'])
-            return Response(self._service.company_position(company, request.query_params.get('as_of')))
+            company_id = request.query_params.get('company_id')
+            if not company_id:
+                return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+            company = CompanyModelSnapShot.objects.get(pk=company_id)
+            data = self._service.company_position(company, request.query_params.get('as_of'))
+            page = self.paginator.paginate_queryset(data.get('accounts', []), request)
+            if page is not None:
+                response = self.paginator.get_paginated_response(page)
+                response.data['company'] = data['company']
+                response.data['as_of'] = data['as_of']
+                response.data['totals'] = data['totals']
+                return response
+            return Response(data)
         except CompanyModelSnapShot.DoesNotExist:
             return Response({'error': 'Company not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
@@ -66,6 +113,18 @@ class CashManagementViewSet(viewsets.ViewSet):
                 bank_account=acc, reason=request.data.get('reason', ''),
                 amount=request.data['amount'], release_date=request.data.get('release_date'),
                 created_by=get_acting_employee(request))
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=tag,
+                changes={
+                    'bank_account': str(acc.pk),
+                    'reason': tag.reason,
+                    'amount': str(tag.amount),
+                    'release_date': tag.release_date.isoformat() if tag.release_date else None,
+                },
+                operation='Created Restricted Cash Tag',
+            )
             return Response({'id': str(tag.pk), 'message': 'Restricted cash tag created.'},
                             status=STATUS.HTTP_201_CREATED)
         except Exception as e:
@@ -77,6 +136,48 @@ class CashManagementViewSet(viewsets.ViewSet):
             tag = RestrictedCashTag.objects.get(pk=pk)
             tag.is_active = False
             tag.save(update_fields=['is_active'])
+            AuditLogMixin().log_action(
+                request=request,
+                action='UPDATE',
+                instance=tag,
+                changes={'is_active': {'old': True, 'new': False}},
+                operation='Released Restricted Cash Tag',
+            )
             return Response({'message': 'Restriction released.'})
         except RestrictedCashTag.DoesNotExist:
             return Response({'error': 'Tag not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-cash-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Restricted Cash Tag."""
+        try:
+            history = CashHistoryService().get_restricted_cash_tag_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (RestrictedCashTag): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Restricted Cash Tag history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-cash-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(RestrictedCashTag)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Restricted Cash Tag model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Restricted Cash Tag model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Restricted Cash Tag model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

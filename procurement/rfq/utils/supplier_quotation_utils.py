@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction, DatabaseError
 from django.utils import timezone
 from django.utils.timezone import localtime
@@ -157,6 +158,17 @@ class SupplierQuotationUtils:
             return Response({'message': f'Quotation {instance.quotation_no} marked as viewed.'}, status=STATUS.HTTP_200_OK)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        
+    @transaction.atomic
+    def mark_as_viewed(self,instance):
+        try:
+            employee = self._get_employee_snapshot()
+            if instance.quotation_status == SupplierQuotationStatus.PENDING:
+                instance.quotation_status = SupplierQuotationStatus.VIEWED
+                instance.last_updated_by = employee
+                instance.save(update_fields=['quotation_status', 'last_updated_at', 'last_updated_by'])
+        except Exception:
+            raise
 
     # ── Submit ────────────────────────────────────────────────────────────────────
 
@@ -186,12 +198,6 @@ class SupplierQuotationUtils:
             return Response({
                 'error': f'The linked RFQ must be PUBLISHED. Current RFQ status: {instance.rfq.get_status_display()}.'
             }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        if not instance.line_items.exists():
-            return Response(
-                {'error': 'At least one line item must exist before submitting the quotation.'},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
 
         # Ensure all RFQ line items are covered
         rfq_line_ids = set(
@@ -308,6 +314,78 @@ class SupplierQuotationUtils:
                 'message': f'Quotation {instance.quotation_no} cancelled.',
             }, status=STATUS.HTTP_200_OK)
 
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── Update Taxes ──────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def update_taxes(self, instance, data):
+        """
+        Apply header-level VAT and/or AIT on the quotation subtotal.
+
+        Accepted fields (all optional; omit to keep the current value):
+          vat_percentage  – VAT % to apply on subtotal
+          ait_percentage  – AIT % to apply on subtotal
+
+        grand_total is recomputed as:
+          subtotal + vat_amount - ait_amount - discount_amount
+        """
+        _THREE = Decimal('0.001')
+        _ZERO = Decimal('0')
+
+        vat_pct = data.get('vat_percentage')
+        ait_pct = data.get('ait_percentage')
+        discount = data.get('discount')
+
+        try:
+            vat_pct = Decimal(str(vat_pct)) if vat_pct is not None else instance.value_added_tax_percentage
+            ait_pct = Decimal(str(ait_pct)) if ait_pct is not None else instance.advance_income_tax_percentage
+            discount_amount = Decimal(str(discount)) if discount is not None else instance.discount_amount
+        except Exception:
+            return Response({'error': 'Invalid percentage value.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        if vat_pct < _ZERO or ait_pct < _ZERO or discount_amount < _ZERO:
+            return Response({'error': 'Percentages and Discount must be non-negative.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        subtotal = _ZERO
+        for line in instance.line_items.select_related(
+            'rfq_line_item', 'tagged_requisition_line', 'tagged_po_line'
+        ):
+            qty = line.source_quantity or _ZERO
+            base = (line.unit_price * qty).quantize(_THREE, rounding=ROUND_HALF_UP)
+            subtotal += base
+
+        vat_amount = (subtotal * vat_pct / Decimal('100')).quantize(_THREE, rounding=ROUND_HALF_UP)
+        ait_amount = (subtotal * ait_pct / Decimal('100')).quantize(_THREE, rounding=ROUND_HALF_UP)
+        grand_total = (subtotal + vat_amount - ait_amount - (discount_amount or _ZERO)).quantize(
+            _THREE, rounding=ROUND_HALF_UP
+        )
+
+        employee = self._get_employee_snapshot()
+        try:
+            SupplierQuotation.objects.filter(pk=instance.pk).update(
+                value_added_tax_percentage=vat_pct,
+                value_added_tax_amount=vat_amount,
+                advance_income_tax_percentage=ait_pct,
+                advance_income_tax_amount=ait_amount,
+                grand_total=grand_total,
+                last_updated_by=employee,
+            )
+            return Response(
+                {
+                    'message': 'Taxes updated successfully.',
+                    'data': {
+                        'subtotal': str(subtotal),
+                        'vat_percentage': str(vat_pct),
+                        'vat_amount': str(vat_amount),
+                        'ait_percentage': str(ait_pct),
+                        'ait_amount': str(ait_amount),
+                        'grand_total': str(grand_total),
+                    },
+                },
+                status=STATUS.HTTP_200_OK,
+            )
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 

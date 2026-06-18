@@ -19,16 +19,18 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = 'ERP Signatory Approval'
 
-BOQ_BUDGET_VERSION   = "boqbudgetversion"
-JOURNAL_ENTRY        = 'journalentry'
-ASSET_REQUEST        = 'assetrequest'
-ASSET_RETURN_REQUEST = 'assetreturnrequest'
-REQUISITION          = 'requisition'
-PURCHASE_ORDER       = 'purchaseorder'
-GOODS_RECEIPT_NOTE   = 'goodsreceiptnote'
-QC_INSPECTION        = 'qcinspection'
-PROCUREMENT_DEBIT_NOTE = 'procurementdebitnote'
-VENDOR_BILL          = 'vendorbill'
+BOQ_BUDGET_VERSION             = "boqbudgetversion"
+JOURNAL_ENTRY                  = 'journalentry'
+ASSET_REQUEST                  = 'assetrequest'
+ASSET_RETURN_REQUEST           = 'assetreturnrequest'
+REQUISITION                    = 'requisition'
+PURCHASE_ORDER                 = 'purchaseorder'
+GOODS_RECEIPT_NOTE             = 'goodsreceiptnote'
+QC_INSPECTION                  = 'qcinspection'
+PROCUREMENT_DEBIT_NOTE         = 'procurementdebitnote'
+VENDOR_BILL                    = 'vendorbill'
+SUPPLIER_QUOTATION_COMPARISON  = 'supplierquotationcomparison'
+PAYMENT                        = 'payment'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1007,6 +1009,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == VENDOR_BILL:
             from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
             VendorBillService.post_approval_logic(task_object_id)
+        elif task_content_type.model == SUPPLIER_QUOTATION_COMPARISON:
+            from procurement.rfq.utils.quotation_comparison_utils import QuotationComparisonUtils
+            QuotationComparisonUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == PAYMENT:
+            from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
+            PaymentApprovalUtils.post_approval_logic(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1047,6 +1055,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == VENDOR_BILL:
             from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
             VendorBillService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == SUPPLIER_QUOTATION_COMPARISON:
+            from procurement.rfq.utils.quotation_comparison_utils import QuotationComparisonUtils
+            QuotationComparisonUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == PAYMENT:
+            from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
+            PaymentApprovalUtils.post_rejection_logic(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
@@ -1081,6 +1095,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == VENDOR_BILL:
             from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
             return VendorBillService.get_main_status(task_object_id)
+        elif task_content_type.model == SUPPLIER_QUOTATION_COMPARISON:
+            from procurement.rfq.utils.quotation_comparison_utils import QuotationComparisonUtils
+            return QuotationComparisonUtils.get_main_status(task_object_id)
+        elif task_content_type.model == PAYMENT:
+            from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
+            return PaymentApprovalUtils.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):

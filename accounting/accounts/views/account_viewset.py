@@ -67,8 +67,10 @@ class AccountViewSet(viewsets.ViewSet):
     def get_accounts(self, request):
         """
         Get all accounts for user's company with optional filters
-        Query params: account_type, is_active, is_header, coa_entity_type, 
-                     is_mother_coa, parent_id, reference_id
+        Query params: account_type, is_active, is_header, coa_entity_type,
+                     is_mother_coa, parent_id, reference_id, expand_all, lazy
+        expand_all=true  → returns all accounts with full nested hierarchy in one call
+        lazy=true        → returns one level at a time (per-node requests required)
         """
         try:
             # Extract filters from query params
@@ -78,24 +80,27 @@ class AccountViewSet(viewsets.ViewSet):
 
             if request.query_params.get('company_uuid'):
                 filters['company_uuid'] = request.query_params.get('company_uuid')
-            
+
             if request.query_params.get('is_active') is not None:
                 filters['is_active'] = request.query_params.get('is_active') == 'true'
-            
+
             if request.query_params.get('is_header') is not None:
                 filters['is_header'] = request.query_params.get('is_header') == 'true'
-            
+
             if request.query_params.get('coa_entity_type'):
                 filters['coa_entity_type'] = request.query_params.get('coa_entity_type')
-            
+
             if request.query_params.get('is_mother_coa') == 'true':
                 filters['is_mother_coa'] = True
-            
+
             if request.query_params.get('parent_id'):
                 filters['parent_id'] = request.query_params.get('parent_id')
-            
+
             if request.query_params.get('reference_id'):
                 filters['reference_id'] = request.query_params.get('reference_id')
+
+            if request.query_params.get('expand_all') == 'true':
+                filters['expand_all'] = True
 
             if request.query_params.get('lazy') == 'true':
                 filters['lazy'] = True

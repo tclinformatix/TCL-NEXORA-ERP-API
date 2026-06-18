@@ -1,7 +1,11 @@
 from rest_framework import serializers
 from decimal import Decimal
 from django.db.models import Q
-from ..models import UnitOfMeasure, ItemCategory, ItemSubCategory, Item
+from django.core.exceptions import ValidationError as DjangoValidationError
+from ..models import (
+    UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
+    ItemSupplier, Batch, SerialNumber,
+)
 from accounting.models import Account
 from snapshot.models import CompanyModelSnapShot
 
@@ -81,6 +85,29 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
             })
         
         return attrs
+
+
+class UnitOfMeasureDetailSerializer(serializers.ModelSerializer):
+    """Serializer for retrieving full details of a single unit of measure"""
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+    conversions_as_from_count = serializers.SerializerMethodField()
+    conversions_as_to_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = UnitOfMeasure
+        fields = [
+            'id', 'company', 'company_name',
+            'name', 'symbol',
+            'conversions_as_from_count', 'conversions_as_to_count',
+        ]
+        read_only_fields = fields
+
+    def get_conversions_as_from_count(self, obj):
+        return obj.conversions_from.count()
+
+    def get_conversions_as_to_count(self, obj):
+        return obj.conversions_to.count()
+
 
 class ItemCategoryListSerializer(serializers.ModelSerializer):
     """Serializer for listing item categories"""
@@ -211,6 +238,42 @@ class ItemCategoryUpdateSerializer(serializers.ModelSerializer):
         
         return attrs
 
+class ItemCategoryDetailSerializer(serializers.ModelSerializer):
+    """Serializer for retrieving full details of a single item category"""
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+    parent_name = serializers.CharField(source='parent.name', read_only=True, allow_null=True)
+    parent_code = serializers.CharField(source='parent.code', read_only=True, allow_null=True)
+    inventory_account_name = serializers.CharField(
+        source='inventory_account.name', read_only=True, allow_null=True
+    )
+    cogs_account_name = serializers.CharField(
+        source='cogs_account.name', read_only=True, allow_null=True
+    )
+    adjustment_account_name = serializers.CharField(
+        source='adjustment_account.name', read_only=True, allow_null=True
+    )
+    valuation_method_display = serializers.CharField(
+        source='get_valuation_method_display', read_only=True
+    )
+    children_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ItemCategory
+        fields = [
+            'id', 'code', 'company', 'company_name', 'name',
+            'parent', 'parent_name', 'parent_code',
+            'valuation_method', 'valuation_method_display',
+            'inventory_account', 'inventory_account_name',
+            'cogs_account', 'cogs_account_name',
+            'adjustment_account', 'adjustment_account_name',
+            'is_active', 'category_priority', 'children_count',
+        ]
+        read_only_fields = fields
+
+    def get_children_count(self, obj):
+        return obj.children_item_category.count()
+
+
 class ItemSubCategoryListSerializer(serializers.ModelSerializer):
     """Serializer for listing item sub-categories"""
     category_name = serializers.CharField(source='category.name', read_only=True)
@@ -268,6 +331,28 @@ class ItemSubCategoryUpdateSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class ItemSubCategoryDetailSerializer(serializers.ModelSerializer):
+    """Serializer for retrieving full details of a single item sub-category"""
+    category_name = serializers.CharField(source='category.name', read_only=True)
+    category_code = serializers.CharField(source='category.code', read_only=True)
+    company = serializers.UUIDField(source='category.company.id', read_only=True)
+    company_name = serializers.CharField(source='category.company.company_name', read_only=True)
+    items_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ItemSubCategory
+        fields = [
+            'id', 'name',
+            'category', 'category_name', 'category_code',
+            'company', 'company_name',
+            'items_count',
+        ]
+        read_only_fields = fields
+
+    def get_items_count(self, obj):
+        return obj.items.count()
+
+
 # ============================================================================
 # ITEM SERIALIZERS
 # ============================================================================
@@ -293,7 +378,9 @@ class ItemListSerializer(serializers.ModelSerializer):
             'base_uom', 'base_uom_name','base_uom_symbol', 'purchase_uom','purchase_uom_name','purchase_uom_symbol',
             'sale_uom', 'sale_uom_name','sale_uom_symbol', 'is_stock_item', 'is_service',
             'is_producible', 'is_tool', 'min_stock_level', 'reorder_qty',
-            'is_batch_tracked', 'is_serial_tracked', 'is_active'
+            'is_batch_tracked', 'is_serial_tracked',
+            'barcode', 'brand', 'manufacturer', 'hs_code', 'image_url',
+            'default_warehouse', 'valuation_method_override', 'is_active'
         ]
         read_only_fields = ['id']
 
@@ -306,10 +393,19 @@ class ItemDetailSerializer(serializers.ModelSerializer):
     base_uom_detail = serializers.SerializerMethodField()
     purchase_uom_detail = serializers.SerializerMethodField()
     sale_uom_detail = serializers.SerializerMethodField()
-    
+    suppliers = serializers.SerializerMethodField()
+    preferred_supplier = serializers.SerializerMethodField()
+
     class Meta:
         model = Item
         fields = '__all__'
+
+    def get_suppliers(self, obj):
+        return ItemSupplierListSerializer(obj.suppliers.all(), many=True).data
+
+    def get_preferred_supplier(self, obj):
+        preferred = obj.suppliers.filter(is_preferred=True).first()
+        return ItemSupplierListSerializer(preferred).data if preferred else None
     
     def get_category(self, obj):
         return {
@@ -355,9 +451,13 @@ class ItemCreateSerializer(serializers.ModelSerializer):
             'sku', 'company', 'sub_category', 'name', 'base_uom',
             'purchase_uom', 'sale_uom', 'is_stock_item', 'is_service',
             'is_producible', 'is_tool', 'min_stock_level', 'reorder_qty',
-            'is_batch_tracked', 'is_serial_tracked', 'is_active'
+            'is_batch_tracked', 'is_serial_tracked',
+            'barcode', 'description', 'specification', 'brand', 'manufacturer',
+            'weight', 'weight_uom', 'length', 'width', 'height', 'hs_code',
+            'default_tax_code', 'image_url', 'default_warehouse',
+            'valuation_method_override', 'is_active'
         ]
-    
+
     def validate_sku(self, value):
         """Ensure SKU is uppercase and clean"""
         return value.strip().upper()
@@ -396,12 +496,23 @@ class ItemCreateSerializer(serializers.ModelSerializer):
             })
         
         # UOMs must belong to same company
-        for uom_field, uom in [('base_uom', base_uom), ('purchase_uom', purchase_uom), ('sale_uom', sale_uom)]:
+        weight_uom = attrs.get('weight_uom')
+        for uom_field, uom in [
+            ('base_uom', base_uom), ('purchase_uom', purchase_uom),
+            ('sale_uom', sale_uom), ('weight_uom', weight_uom),
+        ]:
             if uom and uom.company != company:
                 raise serializers.ValidationError({
                     uom_field: f"{uom_field.replace('_', ' ').title()} must belong to the same company."
                 })
-        
+
+        # Default tax code must belong to same company
+        default_tax_code = attrs.get('default_tax_code')
+        if default_tax_code and default_tax_code.company != company:
+            raise serializers.ValidationError({
+                'default_tax_code': "Default tax code must belong to the same company."
+            })
+
         # At least one item type must be selected
         if not any([
             attrs.get('is_stock_item'),
@@ -431,7 +542,11 @@ class ItemUpdateSerializer(serializers.ModelSerializer):
             'sub_category', 'name', 'base_uom', 'purchase_uom', 'sale_uom',
             'is_stock_item', 'is_service', 'is_producible', 'is_tool',
             'min_stock_level', 'reorder_qty', 'is_batch_tracked',
-            'is_serial_tracked', 'is_active'
+            'is_serial_tracked',
+            'barcode', 'description', 'specification', 'brand', 'manufacturer',
+            'weight', 'weight_uom', 'length', 'width', 'height', 'hs_code',
+            'default_tax_code', 'image_url', 'default_warehouse',
+            'valuation_method_override', 'is_active'
         ]
     
     def validate_min_stock_level(self, value):
@@ -462,12 +577,23 @@ class ItemUpdateSerializer(serializers.ModelSerializer):
             })
         
         # UOMs must belong to same company
-        for uom_field, uom in [('base_uom', base_uom), ('purchase_uom', purchase_uom), ('sale_uom', sale_uom)]:
+        weight_uom = attrs.get('weight_uom', instance.weight_uom)
+        for uom_field, uom in [
+            ('base_uom', base_uom), ('purchase_uom', purchase_uom),
+            ('sale_uom', sale_uom), ('weight_uom', weight_uom),
+        ]:
             if uom and uom.company != company:
                 raise serializers.ValidationError({
                     uom_field: f"{uom_field.replace('_', ' ').title()} must belong to the same company."
                 })
-        
+
+        # Default tax code must belong to same company
+        default_tax_code = attrs.get('default_tax_code', instance.default_tax_code)
+        if default_tax_code and default_tax_code.company != company:
+            raise serializers.ValidationError({
+                'default_tax_code': "Default tax code must belong to the same company."
+            })
+
         # At least one item type must be selected
         is_stock = attrs.get('is_stock_item', instance.is_stock_item)
         is_service = attrs.get('is_service', instance.is_service)
@@ -484,5 +610,251 @@ class ItemUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "An item cannot be both a stock item and a service."
             )
-        
+
         return attrs
+
+
+# ============================================================================
+# UOM CONVERSION SERIALIZERS
+# ============================================================================
+
+class UoMConversionListSerializer(serializers.ModelSerializer):
+    """Serializer for listing UoM conversions"""
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+    from_uom_name = serializers.CharField(source='from_uom.name', read_only=True)
+    from_uom_symbol = serializers.CharField(source='from_uom.symbol', read_only=True)
+    to_uom_name = serializers.CharField(source='to_uom.name', read_only=True)
+    to_uom_symbol = serializers.CharField(source='to_uom.symbol', read_only=True)
+    conversion_type_display = serializers.CharField(source='get_conversion_type_display', read_only=True)
+
+    class Meta:
+        model = UoMConversion
+        fields = [
+            'id', 'company', 'company_name', 'from_uom', 'from_uom_name', 'from_uom_symbol',
+            'to_uom', 'to_uom_name', 'to_uom_symbol', 'conversion_type', 'conversion_type_display',
+            'factor', 'formula', 'inverse_formula', 'is_active',
+        ]
+        read_only_fields = ['id']
+
+
+def _validate_conversion_payload(conversion_type, factor, formula, inverse_formula):
+    """
+    Shared FACTOR/FORMULA validation. FACTOR requires factor > 0; FORMULA
+    requires a formula that passes the safe-AST validator (and validates the
+    optional inverse_formula too). Returns nothing; raises on error.
+    """
+    from .utils.uom_formula import validate_formula
+
+    if conversion_type == UoMConversion.ConversionType.FORMULA:
+        if not formula or not str(formula).strip():
+            raise serializers.ValidationError({'formula': "A formula is required for FORMULA conversions."})
+        try:
+            validate_formula(formula)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({'formula': exc.messages})
+        if inverse_formula and str(inverse_formula).strip():
+            try:
+                validate_formula(inverse_formula)
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError({'inverse_formula': exc.messages})
+    else:  # FACTOR
+        if factor is None or factor <= 0:
+            raise serializers.ValidationError({'factor': "Conversion factor must be greater than 0."})
+
+
+class UoMConversionCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating a UoM conversion"""
+
+    class Meta:
+        model = UoMConversion
+        fields = [
+            'company', 'from_uom', 'to_uom', 'conversion_type',
+            'factor', 'formula', 'inverse_formula', 'is_active',
+        ]
+
+    def validate(self, attrs):
+        company = attrs.get('company')
+        from_uom = attrs.get('from_uom')
+        to_uom = attrs.get('to_uom')
+        conversion_type = attrs.get('conversion_type', UoMConversion.ConversionType.FACTOR)
+
+        if from_uom == to_uom:
+            raise serializers.ValidationError({'to_uom': "from_uom and to_uom must be different."})
+
+        for field, uom in [('from_uom', from_uom), ('to_uom', to_uom)]:
+            if uom and uom.company != company:
+                raise serializers.ValidationError({field: "Unit of measure must belong to the same company."})
+
+        if UoMConversion.objects.filter(company=company, from_uom=from_uom, to_uom=to_uom).exists():
+            raise serializers.ValidationError(
+                "A conversion between these units already exists for this company."
+            )
+
+        _validate_conversion_payload(
+            conversion_type, attrs.get('factor'), attrs.get('formula'), attrs.get('inverse_formula')
+        )
+        return attrs
+
+
+class UoMConversionUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for updating a UoM conversion"""
+
+    class Meta:
+        model = UoMConversion
+        fields = ['conversion_type', 'factor', 'formula', 'inverse_formula', 'is_active']
+
+    def validate(self, attrs):
+        instance = self.instance
+        conversion_type = attrs.get('conversion_type', instance.conversion_type)
+        factor = attrs.get('factor', instance.factor)
+        formula = attrs.get('formula', instance.formula)
+        inverse_formula = attrs.get('inverse_formula', instance.inverse_formula)
+
+        _validate_conversion_payload(conversion_type, factor, formula, inverse_formula)
+        return attrs
+
+
+# ============================================================================
+# ITEM SUPPLIER SERIALIZERS
+# ============================================================================
+
+class ItemSupplierListSerializer(serializers.ModelSerializer):
+    """Serializer for listing an item's suppliers"""
+    supplier_name = serializers.CharField(source='supplier.supplier_name', read_only=True)
+    item_sku = serializers.CharField(source='item.sku', read_only=True)
+
+    class Meta:
+        model = ItemSupplier
+        fields = [
+            'id', 'item', 'item_sku', 'supplier', 'supplier_name', 'supplier_sku',
+            'last_purchase_price', 'lead_time_days', 'is_preferred',
+        ]
+        read_only_fields = ['id']
+
+
+class ItemSupplierCreateSerializer(serializers.ModelSerializer):
+    """Serializer for linking a supplier to an item"""
+
+    class Meta:
+        model = ItemSupplier
+        fields = [
+            'item', 'supplier', 'supplier_sku', 'last_purchase_price',
+            'lead_time_days', 'is_preferred',
+        ]
+
+    def validate(self, attrs):
+        item = attrs.get('item')
+        supplier = attrs.get('supplier')
+
+        # Same company
+        if supplier and item and supplier.company_id != item.company_id:
+            raise serializers.ValidationError({'supplier': "Supplier must belong to the same company as the item."})
+
+        # No duplicate link
+        if ItemSupplier.objects.filter(item=item, supplier=supplier).exists():
+            raise serializers.ValidationError("This supplier is already linked to the item.")
+
+        return attrs
+
+
+class ItemSupplierUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for updating an item-supplier link"""
+
+    class Meta:
+        model = ItemSupplier
+        fields = ['supplier_sku', 'last_purchase_price', 'lead_time_days', 'is_preferred']
+
+
+# ============================================================================
+# BATCH & SERIAL SERIALIZERS
+# ============================================================================
+
+class BatchListSerializer(serializers.ModelSerializer):
+    """Serializer for listing batches"""
+    item_sku = serializers.CharField(source='item.sku', read_only=True)
+    item_name = serializers.CharField(source='item.name', read_only=True)
+
+    class Meta:
+        model = Batch
+        fields = [
+            'id', 'company', 'item', 'item_sku', 'item_name', 'batch_number',
+            'manufacture_date', 'expiry_date', 'is_active',
+        ]
+        read_only_fields = ['id']
+
+
+class BatchCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating a batch"""
+
+    class Meta:
+        model = Batch
+        fields = ['company', 'item', 'batch_number', 'manufacture_date', 'expiry_date', 'is_active']
+
+    def validate(self, attrs):
+        company = attrs.get('company')
+        item = attrs.get('item')
+
+        if item and item.company_id != company.id:
+            raise serializers.ValidationError({'item': "Item must belong to the same company."})
+
+        if item and not item.is_batch_tracked:
+            raise serializers.ValidationError({'item': "Item is not batch-tracked; enable is_batch_tracked first."})
+
+        if Batch.objects.filter(item=item, batch_number__iexact=attrs.get('batch_number')).exists():
+            raise serializers.ValidationError({'batch_number': "This batch number already exists for the item."})
+
+        return attrs
+
+
+class BatchUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for updating a batch"""
+
+    class Meta:
+        model = Batch
+        fields = ['manufacture_date', 'expiry_date', 'is_active']
+
+
+class SerialNumberListSerializer(serializers.ModelSerializer):
+    """Serializer for listing serial numbers"""
+    item_sku = serializers.CharField(source='item.sku', read_only=True)
+    item_name = serializers.CharField(source='item.name', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = SerialNumber
+        fields = [
+            'id', 'company', 'item', 'item_sku', 'item_name', 'serial_no',
+            'status', 'status_display', 'is_active',
+        ]
+        read_only_fields = ['id']
+
+
+class SerialNumberCreateSerializer(serializers.ModelSerializer):
+    """Serializer for creating a serial number"""
+
+    class Meta:
+        model = SerialNumber
+        fields = ['company', 'item', 'serial_no', 'status', 'is_active']
+
+    def validate(self, attrs):
+        company = attrs.get('company')
+        item = attrs.get('item')
+
+        if item and item.company_id != company.id:
+            raise serializers.ValidationError({'item': "Item must belong to the same company."})
+
+        if item and not item.is_serial_tracked:
+            raise serializers.ValidationError({'item': "Item is not serial-tracked; enable is_serial_tracked first."})
+
+        if SerialNumber.objects.filter(item=item, serial_no__iexact=attrs.get('serial_no')).exists():
+            raise serializers.ValidationError({'serial_no': "This serial number already exists for the item."})
+
+        return attrs
+
+
+class SerialNumberUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for updating a serial number"""
+
+    class Meta:
+        model = SerialNumber
+        fields = ['status', 'is_active']

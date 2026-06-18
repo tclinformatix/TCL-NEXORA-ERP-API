@@ -56,6 +56,7 @@ class RequisitionUtils:
         try:
             informations={}
             company_id = self.request.query_params.get('company_id')
+            requisition_id = self.request.query_params.get('requisition_id')
 
             informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
             informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
@@ -63,9 +64,28 @@ class RequisitionUtils:
             if company_id:
                 informations['projects'] = self._get_projects(company_id)
                 informations['employees'] = self._get_employees(company_id)
+                if requisition_id:
+                    informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
+            raise
+
+    def _get_requisition_line_items_list(self,requisition_id):
+        try:
+            data = []
+            lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id).order_by('-created_at')
+            for item in lines:
+                data.append({
+                    'pk':item.pk,
+                    'item_name':item.requisition_item.name,
+                    'item_unit_symbol':item.unit.symbol,
+                    'requisition_quantity':item.requisition_quantity,
+                    'unit_price':item.unit_price,
+                    'total':item.line_total
+                })
+            return data
+        except Exception:
             raise
 
     def _get_projects(self,company_id):
@@ -1037,10 +1057,16 @@ class RequisitionUtils:
         qs = RequisitionLineItem.objects.filter(
             requisition__in=requisitions_qs
         ).select_related(
+            'requisition',
+            'requisition__project',
             'requisition_item',
             'requisition_item__sub_category__category',
             'unit',
             'project_work',
+            'boq_budgeting_line',
+            'boq_budgeting_line__boq_budgeting_header',
+            'boq_budgeting_line__boq_budgeting_header__boq_header_line',
+            'boq_budgeting_line__boq_budgeting_header__boq_header_line__boq_header',
         ).order_by('requisition_id', 'line_no')
 
         if params.get('item_id'):

@@ -1,6 +1,6 @@
 # Company Onboarding — Accounting Setup Checklist
 
-**Last reviewed:** 2026-06-09 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps touched:** `accounting` (config, currency, fiscal calendar, COA, journals), `cost_center`, `accounting.subsidiary_ledger_management`, `accounting.tax_management`, and the per-module GL configs in `procurement`, `inventory_management`, `accounting.asset_management`, `accounting.bank_management`.
 
 > _As an implementation consultant, I want a single ordered checklist of everything that must be
@@ -77,6 +77,12 @@ structural — get them right before creating any account.
 | `enable_multi_currency` | bool | unlock FX postings |
 
 `POST /accounting/configuration/create-config/`
+
+> **Setup progress dashboard (2026-06).** The config utility-info endpoint, when passed `company_id`,
+> now returns a `statistics` block counting what's been set up so far —
+> `account_count`, `currency_count`, `fxrate_count`, `fiscal_year_count`, `fiscal_period_count`,
+> `journal_counts`, `cost_center_counts`, `sub_ledger_policies_count`, `sub_ledger_entities_count`,
+> `tax_codes_count` — handy as an onboarding checklist read-out.
 
 ### Step 4 — Fiscal calendar ⚠️ blocks all posting
 Posting refuses any date with no `OPEN` period. Create a `FiscalYear`, mark it `is_active`, then create
@@ -171,7 +177,7 @@ flowchart LR
 
 | Check | How |
 |---|---|
-| Config exists | `GET /accounting/configuration/get-configs/` returns a row |
+| Config exists | `GET /accounting/configuration/get-configs/?company_id=` returns a row (**`company_id` is now required** — 400/error without it) |
 | An OPEN period covers today | `FiscalPeriod.find_for_date(company, today, require_open=True)` |
 | Control accounts have policies | `GET /accounting/subledger-policy/get-policy-for-account/{id}/` |
 | Each module config resolved | create a draft in each module and post to a sandbox period |

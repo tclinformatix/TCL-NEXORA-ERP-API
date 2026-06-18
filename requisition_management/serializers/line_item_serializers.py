@@ -395,10 +395,55 @@ class LineItemBulkDeleteSerializer(serializers.Serializer):
 
 class LineItemMinimalSerializer(serializers.ModelSerializer):
     """Minimal serializer for references"""
-    
+
     item_name = serializers.CharField(source='requisition_item.name', read_only=True)
     unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
 
     class Meta:
         model = RequisitionLineItem
         fields = ['id', 'line_no', 'item_name', 'requisition_quantity', 'unit_symbol', 'line_total']
+
+
+class LineItemSlimSerializer(serializers.ModelSerializer):
+    """Slim serializer for fetch-by-params matched_line_items — requisition + BOQ titles only."""
+
+    requisition_no = serializers.CharField(source='requisition.requisition_no', read_only=True)
+    project = serializers.CharField(source='requisition.project.project_code', read_only=True)
+    project_code = serializers.CharField(source='requisition.project.project_code', read_only=True)
+    project_name = serializers.CharField(source='requisition.project.project_name', read_only=True)
+    unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
+    boq_title = serializers.SerializerMethodField()
+    budget_title = serializers.SerializerMethodField()
+    requisition_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RequisitionLineItem
+        fields = [
+            'id',
+            'requisition',
+            'requisition_no',
+            'project',
+            'project_code',
+            'project_name',
+            'boq_title',
+            'budget_title',
+            'requisition_quantity',
+            'unit_symbol',
+            'line_total',
+            'requisition_status',
+        ]
+
+    def get_requisition_status(self,obj):
+        return obj.requisition.get_requisition_status_display()
+
+    def get_boq_title(self, obj):
+        try:
+            return obj.boq_budgeting_line.boq_budgeting_header.boq_header_line.boq_header.title
+        except AttributeError:
+            return None
+
+    def get_budget_title(self, obj):
+        try:
+            return obj.boq_budgeting_line.boq_budgeting_header.title
+        except AttributeError:
+            return None

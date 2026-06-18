@@ -5,15 +5,27 @@ from decimal import Decimal
 import logging
 
 from audit.mixins import AuditLogMixin
-from ...models import UnitOfMeasure, ItemCategory, ItemSubCategory, Item
+from ...models import (
+    UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
+    ItemSupplier, Batch, SerialNumber,ValuationMethods
+)
+from accounting.tax_management.models import TaxCode
+from warehouse_management.models import Warehouse
+from accounting.models import Account,CompanyAccountingConfig
 from ..serializers import (
     UnitOfMeasureListSerializer, UnitOfMeasureCreateSerializer, UnitOfMeasureUpdateSerializer,
+    UoMConversionListSerializer, UoMConversionCreateSerializer, UoMConversionUpdateSerializer,
     ItemCategoryListSerializer, ItemCategoryCreateSerializer, ItemCategoryUpdateSerializer,
     ItemSubCategoryListSerializer, ItemSubCategoryCreateSerializer, ItemSubCategoryUpdateSerializer,
-    ItemListSerializer, ItemDetailSerializer, ItemCreateSerializer, ItemUpdateSerializer
+    ItemListSerializer, ItemDetailSerializer, ItemCreateSerializer, ItemUpdateSerializer,
+    ItemSupplierListSerializer, ItemSupplierCreateSerializer, ItemSupplierUpdateSerializer,
+    BatchListSerializer, BatchCreateSerializer, BatchUpdateSerializer,
+    SerialNumberListSerializer, SerialNumberCreateSerializer, SerialNumberUpdateSerializer,
 )
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
+from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.system_manager_utils import SystemManager
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
 
 class InventoryUtils:
@@ -23,27 +35,56 @@ class InventoryUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_access_service_utils = UserAccessServiceUtils(request)
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
     
     @property
     def user_handler(self):
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
     
+    def _item_category_utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['valuation_method'] = dict(ValuationMethods.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+                if config.coa_type == 'SINGLE':
+                    information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                else:
+                    information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+
+                information['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
+    
+
     def _get_company(self):
         """Get user's company from request"""
         company = self.user_access_service_utils.get_user_company()[0]
         if not company:
             raise ValidationError("User company not found.")
         return company
+
+    def _uom_utility_information(self):
+        try:
+            information = {}
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
     
-    def get_uom_queryset(self):
-        """Get optimized queryset for UOM"""
-        return UnitOfMeasure.objects.select_related('company').all()
-    
-    def get_uoms(self, company):
+    def get_uoms(self):
         """Get all UOMs for a company with optional filters"""
-        qs = self.get_uom_queryset().filter(company=company)
         
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs = UnitOfMeasure.objects.select_related('company').filter(company__id=company_id)
         # Optional filters
         search = self.request.query_params.get('search')
         if search:
@@ -51,12 +92,17 @@ class InventoryUtils:
                 Q(name__icontains=search) |
                 Q(symbol__icontains=search)
             )
-        
-        return UnitOfMeasureListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = UnitOfMeasureListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     @transaction.atomic
     def create_uom(self, payload: dict):
         """Create a new unit of measure"""
+        SystemManager._check_user_company_permission(self.user_companies,self.request.data['company'])
         serializer = UnitOfMeasureCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -73,6 +119,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_uom(self, uom: UnitOfMeasure, payload: dict, partial: bool = False):
         """Update a unit of measure"""
+        SystemManager._check_user_company_permission(self.user_companies,uom.company.id)
         serializer = UnitOfMeasureUpdateSerializer(
             uom, data=payload, partial=partial
         )
@@ -97,6 +144,7 @@ class InventoryUtils:
     def delete_uom(self, uom: UnitOfMeasure):
         """Delete a unit of measure if not in use"""
         # Check if UOM is in use
+        SystemManager._check_user_company_permission(self.user_companies,uom.company.id)
         if Item.objects.filter(
             Q(base_uom=uom) | Q(purchase_uom=uom) | Q(sale_uom=uom)
         ).exists():
@@ -114,17 +162,16 @@ class InventoryUtils:
         uom.delete()
         return True, f"Unit of measure '{uom_name}' deleted successfully."
     
-    def get_category_queryset(self):
-        """Get optimized queryset for categories"""
-        return ItemCategory.objects.select_related(
-            'company', 'parent', 'inventory_account', 'cogs_account', 'adjustment_account'
-        ).annotate(
-            children_count=Count('children_item_category')
-        ).order_by('-category_priority')
-    
-    def get_categories(self, company):
+    def get_categories(self):
         """Get all categories for a company with optional filters"""
-        qs = self.get_category_queryset().filter(company=company)
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs = ItemCategory.objects.select_related(
+                'company', 'parent', 'inventory_account', 'cogs_account', 'adjustment_account'
+            ).filter(company__id=company_id).annotate(
+                children_count=Count('children_item_category')
+            ).order_by('-category_priority')
         
         # Optional filters
         search = self.request.query_params.get('search')
@@ -150,12 +197,17 @@ class InventoryUtils:
         if is_active is not None:
             is_active_bool = is_active.lower() in ['true', '1', 'yes']
             qs = qs.filter(is_active=is_active_bool)
-        
-        return ItemCategoryListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = ItemCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     @transaction.atomic
     def create_category(self, payload: dict):
         """Create a new item category"""
+        SystemManager._check_user_company_permission(self.user_companies,self.request.data['company'])
         serializer = ItemCategoryCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -172,6 +224,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_category(self, category: ItemCategory, payload: dict, partial: bool = False):
         """Update an item category"""
+        SystemManager._check_user_company_permission(self.user_companies,category.company.id)
         serializer = ItemCategoryUpdateSerializer(
             category, data=payload, partial=partial
         )
@@ -196,6 +249,7 @@ class InventoryUtils:
     def delete_category(self, category: ItemCategory):
         """Delete a category if not in use"""
         # Check if category has sub-categories
+        SystemManager._check_user_company_permission(self.user_companies,category.company.id)
         if ItemSubCategory.objects.filter(category=category).exists():
             return False, f"Cannot delete category '{category.name}'. It has associated sub-categories."
         
@@ -218,6 +272,7 @@ class InventoryUtils:
     @transaction.atomic
     def toggle_category_status(self, category: ItemCategory):
         """Toggle category active status"""
+        SystemManager._check_user_company_permission(self.user_companies,category.company.id)
         category.is_active = not category.is_active
         category.save()
         
@@ -232,31 +287,45 @@ class InventoryUtils:
         status = "activated" if category.is_active else "deactivated"
         return True, f"Category '{category.name}' {status} successfully."
     
-    def get_subcategory_queryset(self):
-        """Get optimized queryset for sub-categories"""
-        return ItemSubCategory.objects.select_related(
-            'category', 'category__company'
-        )
-    
-    def get_subcategories(self, company):
+    def _item_sub_category_utility_information(self):
+        try:
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                informations['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
+            return informations
+        except Exception:
+            raise
+
+
+    def get_subcategories(self):
         """Get all sub-categories for a company with optional filters"""
-        qs = self.get_subcategory_queryset().filter(category__company=company)
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs =ItemSubCategory.objects.select_related(
+            'category', 'category__company'
+        ).filter(category__company__id=company_id)
         
         # Optional filters
         search = self.request.query_params.get('search')
         category_id = self.request.query_params.get('category_id')
-        
         if search:
             qs = qs.filter(name__icontains=search)
-        
         if category_id:
-            qs = qs.filter(category_id=category_id)
-        
-        return ItemSubCategoryListSerializer(qs, many=True).data
+            qs = qs.filter(category__id=category_id)
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = ItemSubCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     @transaction.atomic
     def create_subcategory(self, payload: dict):
         """Create a new item sub-category"""
+        SystemManager._check_user_company_permission(self.user_companies,self.user_company.id)
         serializer = ItemSubCategoryCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -273,6 +342,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_subcategory(self, subcategory: ItemSubCategory, payload: dict, partial: bool = False):
         """Update an item sub-category"""
+        SystemManager._check_user_company_permission(self.user_companies,subcategory.category.company.id)
         serializer = ItemSubCategoryUpdateSerializer(
             subcategory, data=payload, partial=partial
         )
@@ -297,6 +367,7 @@ class InventoryUtils:
     def delete_subcategory(self, subcategory: ItemSubCategory):
         """Delete a sub-category if not in use"""
         # Check if sub-category has items
+        SystemManager._check_user_company_permission(self.user_companies,subcategory.category.company.id)
         if Item.objects.filter(sub_category=subcategory).exists():
             return False, f"Cannot delete sub-category '{subcategory.name}'. It has associated items."
         
@@ -312,17 +383,32 @@ class InventoryUtils:
         subcategory.delete()
         return True, f"Sub-category '{subcategory_name}' deleted successfully."
     
-    def get_item_queryset(self):
-        """Get optimized queryset for items"""
-        return Item.objects.select_related(
+    def _item_utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['valuation_method'] = dict(ValuationMethods.choices)
+                information['sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
+                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).value('id','name','symbol'))
+                information['taxe_codes'] = list(TaxCode.objects.filter(company__id=company_id).values('id','code','name'))
+                information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
+    
+    def get_items(self):
+
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs = Item.objects.select_related(
             'company', 'sub_category', 'sub_category__category',
             'base_uom', 'purchase_uom', 'sale_uom'
-        )
-    
-    def get_items(self, company):
-        """Get all items for a company with optional filters"""
-        qs = self.get_item_queryset().filter(company=company)
-        
+        ).filter(company__id=company_id)
+
         # Optional filters
         search = self.request.query_params.get('search')
         category_id = self.request.query_params.get('category_id')
@@ -373,11 +459,13 @@ class InventoryUtils:
     
     def get_item_detail(self, item: Item):
         """Get detailed item information"""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         return ItemDetailSerializer(item).data
     
     @transaction.atomic
     def create_item(self, payload: dict):
         """Create a new item"""
+        SystemManager._check_user_company_permission(self.user_companies,payload.data.get('company'))
         serializer = ItemCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -393,7 +481,7 @@ class InventoryUtils:
     
     @transaction.atomic
     def update_item(self, item: Item, payload: dict, partial: bool = False):
-        """Update an item"""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         serializer = ItemUpdateSerializer(
             item, data=payload, partial=partial
         )
@@ -416,7 +504,7 @@ class InventoryUtils:
     
     @transaction.atomic
     def delete_item(self, item: Item):
-        """Delete an item (soft delete by marking as inactive)"""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         # Instead of hard delete, we mark as inactive
         item.is_active = False
         item.save()
@@ -434,6 +522,7 @@ class InventoryUtils:
     @transaction.atomic
     def toggle_item_status(self, item: Item):
         """Toggle item active status"""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         item.is_active = not item.is_active
         item.save()
         
@@ -451,12 +540,10 @@ class InventoryUtils:
     @transaction.atomic
     def bulk_activate_items(self, item_ids: list):
         """Bulk activate items"""
-        company = self._get_company()
-        items = Item.objects.filter(id__in=item_ids, company=company)
-        
+        items = Item.objects.filter(id__in=item_ids)
         if not items.exists():
             return False, "No items found to activate."
-        
+        SystemManager._check_user_company_permission(self.user_companies,items.first().company.id)
         count = items.update(is_active=True)
         
         # Audit log for each item
@@ -478,7 +565,7 @@ class InventoryUtils:
         
         if not items.exists():
             return False, "No items found to deactivate."
-        
+        SystemManager._check_user_company_permission(self.user_companies,items.first().company.id)
         count = items.update(is_active=False)
         
         # Audit log for each item
@@ -495,10 +582,8 @@ class InventoryUtils:
     @transaction.atomic
     def clone_item(self, item: Item, new_sku: str, new_name: str = None):
         """Clone an existing item with new SKU"""
-        company = self._get_company()
-        
-        # Check if new SKU already exists
-        if Item.objects.filter(company=company, sku__iexact=new_sku).exists():
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
+        if Item.objects.filter(company=item.company, sku__iexact=new_sku).exists():
             return False, f"Item with SKU '{new_sku}' already exists.", None
         
         # Create cloned item
@@ -518,6 +603,22 @@ class InventoryUtils:
             reorder_qty=item.reorder_qty,
             is_batch_tracked=item.is_batch_tracked,
             is_serial_tracked=item.is_serial_tracked,
+            # Enriched catalogue attributes
+            description=item.description,
+            specification=item.specification,
+            brand=item.brand,
+            manufacturer=item.manufacturer,
+            weight=item.weight,
+            weight_uom=item.weight_uom,
+            length=item.length,
+            width=item.width,
+            height=item.height,
+            hs_code=item.hs_code,
+            default_tax_code=item.default_tax_code,
+            image_url=item.image_url,
+            default_warehouse=item.default_warehouse,
+            valuation_method_override=item.valuation_method_override,
+            # barcode intentionally not copied (must stay unique per item)
             is_active=True
         )
         
@@ -531,18 +632,96 @@ class InventoryUtils:
         
         return True, f"Item cloned successfully as '{cloned_item.sku}'.", ItemDetailSerializer(cloned_item).data
 
-    def get_low_stock_items(self, company):
-        """Get items below minimum stock level"""
-        # This is a placeholder - actual stock tracking would come from inventory transactions
-        # For now, we return items with min_stock_level > 0
-        qs = self.get_item_queryset().filter(
+    def _low_stock_rows(self, company):
+        """
+        Build live low-stock rows by comparing each stock item's total AVAILABLE
+        on-hand quantity (summed across warehouses) against its min_stock_level.
+
+        Returns a list of dicts for items at/below their reorder threshold.
+        Reads WarehouseStockBalance (AVAILABLE only) — no stock mutation.
+        """
+        from inventory_management.stock_management.models import WarehouseStockBalance, StockStatus
+
+        qs = Item.objects.select_related(
+            'company', 'sub_category', 'sub_category__category',
+            'base_uom', 'purchase_uom', 'sale_uom'
+        ).filter(
             company=company,
             is_stock_item=True,
             is_active=True,
-            min_stock_level__gt=0
+            min_stock_level__gt=0,
         )
-        
-        return ItemListSerializer(qs, many=True).data
+
+        # Sum AVAILABLE on-hand per item across all warehouses.
+        available_map = {
+            row['item_id']: row['available_qty']
+            for row in WarehouseStockBalance.objects.filter(
+                company=company, stock_status=StockStatus.AVAILABLE
+            ).values('item_id').annotate(available_qty=Sum('quantity'))
+        }
+
+        rows = []
+        for item in qs:
+            available = available_map.get(item.id, Decimal('0'))
+            if available <= item.min_stock_level:
+                shortfall = item.min_stock_level - available
+                suggested = item.reorder_qty if item.reorder_qty and item.reorder_qty > 0 else shortfall
+                rows.append({
+                    'item_id': str(item.id),
+                    'sku': item.sku,
+                    'name': item.name,
+                    'category_name': item.sub_category.category.name,
+                    'sub_category_name': item.sub_category.name,
+                    'base_uom_symbol': item.base_uom.symbol,
+                    'available_qty': available,
+                    'min_stock_level': item.min_stock_level,
+                    'reorder_qty': item.reorder_qty,
+                    'shortfall': shortfall,
+                    'suggested_order_qty': suggested,
+                })
+        return rows
+
+    def get_low_stock_items(self, company):
+        """Get stock items at/below their minimum level (live AVAILABLE balances)."""
+        return self._low_stock_rows(company)
+
+    def get_reorder_suggestions(self, company):
+        """Low-stock items with a positive suggested order quantity (reorder report)."""
+        return [r for r in self._low_stock_rows(company) if r['suggested_order_qty'] > 0]
+
+    def convert_qty(self, from_uom, to_uom, qty, item=None):
+        """
+        Convert a quantity from one UoM to another using a company-scoped
+        UoMConversion (FACTOR or FORMULA mode). Same unit → qty unchanged.
+
+        A forward row (from_uom → to_uom) is applied directly; a row defined in
+        the opposite direction (to_uom → from_uom) is applied in reverse
+        (exact division for FACTOR, or its `inverse_formula` for FORMULA). When
+        the conversion references item attributes, pass the `item`.
+
+        Defined for downstream consumers (GRN/issue); not yet wired into them.
+        Raises ValidationError when no usable conversion exists.
+        """
+        qty = Decimal(str(qty))
+        if from_uom == to_uom:
+            return qty
+
+        conv = UoMConversion.objects.filter(
+            from_uom=from_uom, to_uom=to_uom, is_active=True
+        ).first()
+        if conv:
+            return conv.apply(qty, item=item)
+
+        # A conversion defined in the opposite direction — apply it in reverse.
+        reverse = UoMConversion.objects.filter(
+            from_uom=to_uom, to_uom=from_uom, is_active=True
+        ).first()
+        if reverse:
+            return reverse.apply_inverse(qty, item=item)
+
+        raise ValidationError(
+            f"No UoM conversion defined from '{from_uom}' to '{to_uom}'."
+        )
     
     def get_category_summary(self, company):
         """Get summary statistics by category"""
@@ -575,7 +754,7 @@ class InventoryUtils:
     def get_item_type_distribution(self, company):
         """Get distribution of items by type"""
         items = Item.objects.filter(company=company, is_active=True)
-        
+
         return {
             'total_items': items.count(),
             'stock_items': items.filter(is_stock_item=True).count(),
@@ -583,3 +762,238 @@ class InventoryUtils:
             'producible_items': items.filter(is_producible=True).count(),
             'tool_items': items.filter(is_tool=True).count(),
         }
+
+    # ========================================================================
+    # UOM CONVERSION
+    # ========================================================================
+
+    def get_uom_conversions(self, company):
+        """List UoM conversions for a company with optional from/to filters."""
+        qs = UoMConversion.objects.select_related(
+            'company', 'from_uom', 'to_uom'
+        ).filter(company=company)
+
+        from_uom = self.request.query_params.get('from_uom')
+        to_uom = self.request.query_params.get('to_uom')
+        if from_uom:
+            qs = qs.filter(from_uom_id=from_uom)
+        if to_uom:
+            qs = qs.filter(to_uom_id=to_uom)
+
+        return UoMConversionListSerializer(qs, many=True).data
+
+    @transaction.atomic
+    def create_uom_conversion(self, payload: dict):
+        """Create a UoM conversion."""
+        serializer = UoMConversionCreateSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+
+        self.audit_logger.log_action(
+            request=self.request, action='CREATE', instance=instance
+        )
+        return UoMConversionListSerializer(instance).data
+
+    @transaction.atomic
+    def update_uom_conversion(self, conversion: UoMConversion, payload: dict, partial: bool = False):
+        """Update a UoM conversion."""
+        serializer = UoMConversionUpdateSerializer(conversion, data=payload, partial=partial)
+        if not serializer.is_valid():
+            errors = serializer.errors
+            first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
+            return False, str(first_error), None
+
+        instance = serializer.save()
+        self.audit_logger.log_action(
+            request=self.request, action='UPDATE', instance=instance
+        )
+        return True, "UoM conversion updated successfully.", UoMConversionListSerializer(instance).data
+
+    @transaction.atomic
+    def delete_uom_conversion(self, conversion: UoMConversion):
+        """Delete a UoM conversion."""
+        label = str(conversion)
+        self.audit_logger.log_action(
+            request=self.request, action='DELETE', instance=conversion
+        )
+        conversion.delete()
+        return True, f"UoM conversion '{label}' deleted successfully."
+
+    # ========================================================================
+    # ITEM SUPPLIERS
+    # ========================================================================
+
+    def get_item_suppliers(self, item: Item):
+        """List the suppliers linked to an item."""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
+        qs = ItemSupplier.objects.select_related('supplier', 'item').filter(item=item)
+        return ItemSupplierListSerializer(qs, many=True).data
+
+    @transaction.atomic
+    def add_item_supplier(self, payload: dict,item: Item):
+        """Link a supplier to an item. If marked preferred, demote the others."""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
+        serializer = ItemSupplierCreateSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+
+        if instance.is_preferred:
+            ItemSupplier.objects.filter(item=instance.item).exclude(
+                id=instance.id
+            ).update(is_preferred=False)
+
+        self.audit_logger.log_action(
+            request=self.request, action='CREATE', instance=instance,
+            operation="Linked Supplier to Item"
+        )
+        return ItemSupplierListSerializer(instance).data
+
+    @transaction.atomic
+    def update_item_supplier(self, link: ItemSupplier, payload: dict, partial: bool = False):
+        """Update an item-supplier link."""
+        SystemManager._check_user_company_permission(self.user_companies,link.item.company.id)
+        serializer = ItemSupplierUpdateSerializer(link, data=payload, partial=partial)
+        if not serializer.is_valid():
+            errors = serializer.errors
+            first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
+            return False, str(first_error), None
+
+        instance = serializer.save()
+
+        if instance.is_preferred:
+            ItemSupplier.objects.filter(item=instance.item).exclude(
+                id=instance.id
+            ).update(is_preferred=False)
+
+        self.audit_logger.log_action(
+            request=self.request, action='UPDATE', instance=instance,
+            operation="Updated Item Supplier"
+        )
+        return True, "Item supplier updated successfully.", ItemSupplierListSerializer(instance).data
+
+    @transaction.atomic
+    def set_preferred_supplier(self, link: ItemSupplier):
+        """Mark one item-supplier link as preferred, demoting the rest."""
+        SystemManager._check_user_company_permission(self.user_companies,link.item.company.id)
+        ItemSupplier.objects.filter(item=link.item).exclude(id=link.id).update(is_preferred=False)
+        link.is_preferred = True
+        link.save()
+
+        self.audit_logger.log_action(
+            request=self.request, action='UPDATE', instance=link,
+            operation="Set Preferred Supplier"
+        )
+        return True, f"'{link.supplier.supplier_name}' set as preferred supplier.", ItemSupplierListSerializer(link).data
+
+    @transaction.atomic
+    def remove_item_supplier(self, link: ItemSupplier):
+        """Unlink a supplier from an item."""
+        SystemManager._check_user_company_permission(self.user_companies,link.item.company.id)
+        label = str(link)
+        self.audit_logger.log_action(
+            request=self.request, action='DELETE', instance=link,
+            operation="Unlinked Supplier from Item"
+        )
+        link.delete()
+        return True, f"Supplier link '{label}' removed successfully."
+
+    # ========================================================================
+    # BATCH
+    # ========================================================================
+
+    def get_batches(self, company):
+        """List batches for a company with an optional item filter."""
+        qs = Batch.objects.select_related('item').filter(company=company)
+        item_id = self.request.query_params.get('item_id')
+        if item_id:
+            qs = qs.filter(item_id=item_id)
+        return BatchListSerializer(qs, many=True).data
+
+    @transaction.atomic
+    def create_batch(self, payload: dict):
+        """Create a batch for a batch-tracked item."""
+        serializer = BatchCreateSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+
+        self.audit_logger.log_action(
+            request=self.request, action='CREATE', instance=instance
+        )
+        return BatchListSerializer(instance).data
+
+    @transaction.atomic
+    def update_batch(self, batch: Batch, payload: dict, partial: bool = False):
+        """Update a batch."""
+        serializer = BatchUpdateSerializer(batch, data=payload, partial=partial)
+        if not serializer.is_valid():
+            errors = serializer.errors
+            first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
+            return False, str(first_error), None
+
+        instance = serializer.save()
+        self.audit_logger.log_action(
+            request=self.request, action='UPDATE', instance=instance
+        )
+        return True, "Batch updated successfully.", BatchListSerializer(instance).data
+
+    @transaction.atomic
+    def delete_batch(self, batch: Batch):
+        """Delete a batch."""
+        label = str(batch)
+        self.audit_logger.log_action(
+            request=self.request, action='DELETE', instance=batch
+        )
+        batch.delete()
+        return True, f"Batch '{label}' deleted successfully."
+
+    # ========================================================================
+    # SERIAL NUMBER
+    # ========================================================================
+
+    def get_serial_numbers(self, company):
+        """List serial numbers for a company with optional item/status filters."""
+        qs = SerialNumber.objects.select_related('item').filter(company=company)
+        item_id = self.request.query_params.get('item_id')
+        status_filter = self.request.query_params.get('status')
+        if item_id:
+            qs = qs.filter(item_id=item_id)
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+        return SerialNumberListSerializer(qs, many=True).data
+
+    @transaction.atomic
+    def create_serial_number(self, payload: dict):
+        """Create a serial number for a serial-tracked item."""
+        serializer = SerialNumberCreateSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+
+        self.audit_logger.log_action(
+            request=self.request, action='CREATE', instance=instance
+        )
+        return SerialNumberListSerializer(instance).data
+
+    @transaction.atomic
+    def update_serial_number(self, serial: SerialNumber, payload: dict, partial: bool = False):
+        """Update a serial number."""
+        serializer = SerialNumberUpdateSerializer(serial, data=payload, partial=partial)
+        if not serializer.is_valid():
+            errors = serializer.errors
+            first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
+            return False, str(first_error), None
+
+        instance = serializer.save()
+        self.audit_logger.log_action(
+            request=self.request, action='UPDATE', instance=instance
+        )
+        return True, "Serial number updated successfully.", SerialNumberListSerializer(instance).data
+
+    @transaction.atomic
+    def delete_serial_number(self, serial: SerialNumber):
+        """Delete a serial number."""
+        label = str(serial)
+        self.audit_logger.log_action(
+            request=self.request, action='DELETE', instance=serial
+        )
+        serial.delete()
+        return True, f"Serial number '{label}' deleted successfully."

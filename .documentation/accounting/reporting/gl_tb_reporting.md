@@ -1,6 +1,6 @@
 # GL / Trial-Balance Reporting — Accounting Movement
 
-**Last reviewed:** 2026-06-09 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
 **Apps touched:** `accounting.accounting_movement` (`AccountBalanceUtils`, viewset), `accounting.reports.accounting_movement` (export viewsets), `accounting` (`Account`, `JournalLine`).
 
 > _As an accountant, I want opening balance, period movement, and closing balance for any account
@@ -32,11 +32,42 @@ flowchart LR
 Because balances are derived from lines (never stored), a correct **trial balance** always has
 Σ debit = Σ credit across accounts.
 
+> **Company lookup (2026-06):** `AccountBalanceUtils` now fetches the company by **`id`**
+> (`CompanyModelSnapShot.objects.get(id=company_id)`), not `reference_id`.
+>
+> **Date handling (2026-06):** every reporting date passes through `_parse_date`, which accepts either
+> a `date`/`datetime` **or** a `'YYYY-MM-DD'` string, so callers no longer have to coerce types. The
+> constructor is the central chokepoint that **validates the window**: a `start_date` after `end_date`
+> raises *"'Date From' cannot be after 'Date To'."* — enforced for the movement, ledger, journal-entry
+> and export paths alike. Display formatting goes through `_to_display_date` (`DD/MM/YYYY`).
+>
+> **Optional `start_date` (2026-06):** `movement/fetch-accounting-movement/` no longer requires
+> `start_date` — when omitted it defaults to the **account's `created_at` date** (`end_date` already
+> defaults to today). `company_id` and `account_id` remain required, and the account must have children
+> (leaf accounts are directed to the journal-lines endpoint instead).
+
 ---
 
 ## 2. What you get back
 For each account: `opening_balance`, `total_debit`, `total_credit`, `closing_balance`, and (on the
 line-level endpoints) a running ledger of each `JournalLine` with a per-line running total.
+
+### Lazy, one-level-at-a-time drill-down (2026-06)
+A **parent** account's movement summary now returns:
+- the selected account's **own consolidated balances** (itself + every descendant), and
+- **one row per IMMEDIATE child only** — each child's figures **consolidated over that child's own
+  subtree** (so summing the child rows reconciles to the parent's consolidated total).
+
+Deeper levels are **not** flattened up front; the caller drills into a child to fetch the next level on
+demand. Each child row carries an export link (`child_account_link`) **and** a frontend drill-down link
+(`child_account_link_ui`, built from `PROJECT_ENVIRONMENT` → `DEVELOPMENT_BASE_LINK`/`PRODUCTION_BASE_LINK`),
+plus `has_children` and a `journal_lines_link` for leaf accounts.
+
+### Amount-in-words (2026-06)
+Totals now expose **separate** `debit_amount_in_words` and `credit_amount_in_words`
+(`num2words(..., lang='en_IN')`, comma-stripped). The journal-entry PDF prints a single "Amount In
+Words" line when debit and credit words match, otherwise both, and adds an **S/L** serial column to the
+journal-lines table.
 
 ---
 

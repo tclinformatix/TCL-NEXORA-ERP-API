@@ -49,6 +49,20 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @action(detail=False, methods=['GET'], url_path='analytics/reorder-suggestions', permission_classes=[IsAuthenticated])
+    def reorder_suggestions(self, request):
+        """Get low-stock items with a positive suggested order quantity"""
+        try:
+            company = self.inventory_utils._get_company()
+            data = self.inventory_utils.get_reorder_suggestions(company)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching reorder suggestions", exc_info=True)
+            return Response(
+                {'error': f"Error fetching reorder suggestions: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @action(detail=False, methods=['GET'], url_path='analytics/category-summary', permission_classes=[IsAuthenticated])
     def category_summary(self, request):
         """Get summary statistics by category"""

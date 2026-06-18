@@ -12,7 +12,7 @@ from procurement.purchase_payable.models import PurchasePayableRecord, PayableSt
 
 from accounting.payment_management.models import Payment
 from accounting.payment_management.serializers.payment_serializers import (
-    PaymentListSerializer, PaymentDetailSerializer,
+    PaymentListSerializer, PaymentDetailSerializer, build_payable_trace,
 )
 from accounting.payment_management.utils.payment_service import PaymentService
 from accounting.bank_management.utils.request_context import get_acting_employee
@@ -53,18 +53,20 @@ class PaymentViewSet(viewsets.ViewSet):
     def get_one(self, request, pk=None):
         try:
             payment = Payment.objects.prefetch_related('allocations', 'status_history').get(pk=pk)
-            return Response(PaymentDetailSerializer(payment).data)
+            return Response(PaymentDetailSerializer(payment, context={'request': request}).data)
         except Payment.DoesNotExist:
             return Response({'error': 'Payment not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
     @action(detail=False, methods=['GET'], url_path='fetch-open-payables')
     def fetch_open_payables(self, request):
-        """Open (BILLED / PARTIALLY_PAID) payables for a supplier, with remaining amount."""
+        """Open (BILLED / PARTIALLY_PAID) payables for a supplier, each with its source-doc trace."""
         supplier = request.query_params.get('supplier')
         company = request.query_params.get('company')
         qs = PurchasePayableRecord.objects.filter(
             status__in=[PayableStatus.BILLED, PayableStatus.PARTIALLY_PAID],
-        ).select_related('supplier', 'grn', 'purchase_order')
+        ).select_related(
+            'supplier', 'grn', 'purchase_order', 'requisition__requisition_no',
+        ).prefetch_related('vendor_bills')
         if supplier:
             qs = qs.filter(supplier_id=supplier)
         if company:
@@ -74,12 +76,10 @@ class PaymentViewSet(viewsets.ViewSet):
             remaining = (r.total_amount or 0) - (r.settled_amount or 0)
             if remaining <= 0:
                 continue
-            data.append({
-                'id': str(r.pk), 'supplier': str(r.supplier_id),
-                'grn_no': getattr(r.grn, 'grn_no', None),
-                'total_amount': str(r.total_amount), 'settled_amount': str(r.settled_amount),
-                'remaining': str(remaining), 'status': r.status,
-            })
+            row = build_payable_trace(r)
+            row['id'] = str(r.pk)
+            row['supplier'] = str(r.supplier_id)
+            data.append(row)
         return Response({'results': data})
 
     # ── lifecycle ──────────────────────────────────────────────────────────
@@ -87,13 +87,22 @@ class PaymentViewSet(viewsets.ViewSet):
     def create_payment(self, request):
         try:
             payment = self._service.create_payment(request.data.copy(), get_acting_employee(request))
-            return Response(PaymentDetailSerializer(payment).data, status=STATUS.HTTP_201_CREATED)
+            return Response(PaymentDetailSerializer(payment, context={'request': request}).data,
+                            status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=['POST'], url_path='submit')
     def submit(self, request, pk=None):
-        return self._transition(request, pk, 'submit')
+        try:
+            payment = Payment.objects.get(pk=pk)
+            self._service.submit(payment, employee=get_acting_employee(request), request=request)
+            return Response(PaymentDetailSerializer(Payment.objects.get(pk=pk),
+                                                    context={'request': request}).data)
+        except Payment.DoesNotExist:
+            return Response({'error': 'Payment not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=['POST'], url_path='approve')
     def approve(self, request, pk=None):
@@ -122,7 +131,8 @@ class PaymentViewSet(viewsets.ViewSet):
             reversal_date = request.data.get('reversal_date') or payment.payment_date
             self._service.reverse(payment, reversal_date, reason=request.data.get('reason', ''),
                                   employee=get_acting_employee(request))
-            return Response(PaymentDetailSerializer(Payment.objects.get(pk=pk)).data)
+            return Response(PaymentDetailSerializer(Payment.objects.get(pk=pk),
+                                                    context={'request': request}).data)
         except Payment.DoesNotExist:
             return Response({'error': 'Payment not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
@@ -132,7 +142,8 @@ class PaymentViewSet(viewsets.ViewSet):
         try:
             payment = Payment.objects.get(pk=pk)
             getattr(self._service, method)(payment, employee=get_acting_employee(request), **kwargs)
-            return Response(PaymentDetailSerializer(Payment.objects.get(pk=pk)).data)
+            return Response(PaymentDetailSerializer(Payment.objects.get(pk=pk),
+                                                    context={'request': request}).data)
         except Payment.DoesNotExist:
             return Response({'error': 'Payment not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:

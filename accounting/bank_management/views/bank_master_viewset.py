@@ -3,22 +3,27 @@ import logging
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
-
+from django.db import DatabaseError
 from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
-
+from audit.utils import get_model_class_history
+from audit.mixins import AuditLogMixin
+from django.db.models import Q
 from accounting.bank_management.models import (
     Bank, BankBranch, BankAccount, TreasuryAccountingConfig,
+    BankStatus,BankAccountStatus
 )
 from accounting.bank_management.serializers.bank_serializers import (
     BankSerializer, BankBranchSerializer, BankAccountListSerializer,
     BankAccountDetailSerializer, BankAccountCreateSerializer,
     BankAccountStatusHistorySerializer, TreasuryAccountingConfigSerializer,
 )
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from accounting.bank_management.utils.bank_account_service import BankAccountService
 from accounting.bank_management.utils.request_context import get_acting_employee
-
+from accounting.bank_management.utils.history_service import BankHistoryService
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
 
 
@@ -31,16 +36,43 @@ class BankViewSet(viewsets.ViewSet):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
         return self._paginator
+    
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utils(self,request):
+        information = {}
+        company_id = request.query_params.get('company_id')
+
+        information['status'] = dict(BankStatus.choices)
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        if company_id:
+            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+
+        return Response(information,status=STATUS.HTTP_200_OK)
 
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = Bank.objects.select_related('company').order_by('-created_at')
-        if request.query_params.get('company'):
-            qs = qs.filter(company_id=request.query_params['company'])
-        else:
-            return Response({'error':"company was not found in the request body."},status=STATUS.HTTP_400_BAD_REQUEST)
+        company = request.query_params.get('company_id')
+        if not company:
+            return Response({'error':"Company ID is required"},status=STATUS.HTTP_400_BAD_REQUEST)
+        if company:
+            qs = qs.filter(company__id=company)
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
+        search = request.query_params.get('search',None)
+        if search:
+            qs = qs.filter(Q(name__icontains=search)|
+                           Q(short_name__icontains=search)|
+                           Q(country__icontains=search)|
+                           Q(status__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankSerializer(page, many=True).data)
 
@@ -60,7 +92,13 @@ class BankViewSet(viewsets.ViewSet):
             if not employee:
                 return Response({'error': 'Acting employee could not be resolved.'},
                                 status=STATUS.HTTP_400_BAD_REQUEST)
-            ser.save(created_by=employee)
+            bank = ser.save(created_by=employee)
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=bank,
+                changes={'name': bank.name, 'short_name': bank.short_name},
+            )
             return Response(ser.data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -69,24 +107,93 @@ class BankViewSet(viewsets.ViewSet):
     def update_bank(self, request, pk=None):
         try:
             bank = Bank.objects.get(pk=pk)
+            old_data = {f: str(getattr(bank, f, '')) for f in request.data.keys() if hasattr(bank, f)}
             ser = BankSerializer(bank, data=request.data, partial=True)
             ser.is_valid(raise_exception=True)
             ser.save()
+            if old_data:
+                AuditLogMixin().log_action(
+                    request=request,
+                    action='UPDATE',
+                    instance=bank,
+                    changes={'before': old_data},
+                )
             return Response(ser.data)
         except Bank.DoesNotExist:
             return Response({'error': 'Bank not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-bank-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Bank."""
+        try:
+            history = BankHistoryService().get_bank_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (Bank): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Bank history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-bank-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(Bank)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Bank model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Bank model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Bank model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
 
 class BankBranchViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
 
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utils(self,request):
+        information = {}
+        company_id = request.query_params.get('company_id')
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        if company_id:
+            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+
+        return Response(information,status=STATUS.HTTP_200_OK)
+
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = BankBranch.objects.select_related('bank').order_by('bank', 'branch_name')
+        company = request.query_params.get('company_id')
+        if not company:
+            return Response({'error':"Company ID is required"})
+        qs = BankBranch.objects.select_related('bank').filter(bank__company__id=company).order_by('bank', 'branch_name')
         if request.query_params.get('bank'):
             qs = qs.filter(bank_id=request.query_params['bank'])
+        search = request.query_params.get('search',None)
+        if search:
+            qs = qs.filter(Q(branch_code__icontains=search)|
+                           Q(branch_name__icontains=search)|
+                           Q(bank_routing__icontains=search))
         return Response({'results': BankBranchSerializer(qs, many=True).data})
 
     @action(detail=False, methods=['POST'], url_path='create')
@@ -94,15 +201,64 @@ class BankBranchViewSet(viewsets.ViewSet):
         try:
             ser = BankBranchSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
-            ser.save()
+            branch = ser.save()
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=branch,
+                changes={'branch_code': branch.branch_code, 'branch_name': branch.branch_name},
+            )
             return Response(ser.data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-bank-branch-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Bank Branch."""
+        try:
+            history = BankHistoryService().get_bank_branch_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (BankBranch): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Bank Branch history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-bank-branch-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(BankBranch)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Bank Branch model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Bank Branch model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Bank Branch model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 
 class BankAccountViewSet(viewsets.ViewSet):
     pagination_class = CustomPageNumberPagination
     permission_classes = [IsAuthenticated]
+
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     @property
     def paginator(self):
@@ -113,16 +269,33 @@ class BankAccountViewSet(viewsets.ViewSet):
     @property
     def _service(self):
         return BankAccountService()
+    
+    @action(detail=False, methods=['GET'], url_path='utils')
+    def utils(self,request):
+        information = {}
+        company_id = request.query_params.get('company_id')
+        information['status'] = dict(BankAccountStatus.choices)
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        if company_id:
+            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+
+        return Response(information,status=STATUS.HTTP_200_OK)
 
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = BankAccount.objects.select_related('bank', 'currency').order_by('-created_at')
-        if request.query_params.get('company'):
-            qs = qs.filter(company_id=request.query_params['company'])
+        company = request.query_params.get('company_id')
+        if not company:
+            return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = BankAccount.objects.select_related('bank', 'currency').filter(bank__company__id=company).order_by('-created_at')
         if request.query_params.get('bank'):
             qs = qs.filter(bank_id=request.query_params['bank'])
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])
+        search = request.query_params.get('search')
+        if search:
+            qs = qs.filter(Q(branch_name__icontains=search)|
+                           Q(account_number__icontains=search)|
+                           Q(account_name__icontains=search))
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankAccountListSerializer(page, many=True).data)
 
@@ -145,6 +318,12 @@ class BankAccountViewSet(viewsets.ViewSet):
                 return Response({'error': 'Acting employee could not be resolved.'},
                                 status=STATUS.HTTP_400_BAD_REQUEST)
             acc = ser.save(created_by=employee)
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=acc,
+                changes={'account_number': acc.account_number, 'account_name': acc.account_name},
+            )
             return Response(BankAccountDetailSerializer(acc).data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -153,9 +332,17 @@ class BankAccountViewSet(viewsets.ViewSet):
     def update_account(self, request, pk=None):
         try:
             acc = BankAccount.objects.get(pk=pk)
+            old_data = {f: str(getattr(acc, f, '')) for f in request.data.keys() if hasattr(acc, f)}
             ser = BankAccountDetailSerializer(acc, data=request.data, partial=True)
             ser.is_valid(raise_exception=True)
             ser.save()
+            if old_data:
+                AuditLogMixin().log_action(
+                    request=request,
+                    action='UPDATE',
+                    instance=acc,
+                    changes={'before': old_data},
+                )
             return Response(ser.data)
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -169,9 +356,16 @@ class BankAccountViewSet(viewsets.ViewSet):
             to_status = request.data.get('status')
             if not to_status:
                 return Response({'error': 'status is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+            from_status = acc.status
             self._service.change_status(
                 acc, to_status, note=request.data.get('note', ''),
                 employee=get_acting_employee(request))
+            AuditLogMixin().log_action(
+                request=request,
+                action='UPDATE',
+                instance=acc,
+                changes={'status': {'old': from_status, 'new': to_status}},
+            )
             return Response(BankAccountDetailSerializer(acc).data)
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -181,10 +375,24 @@ class BankAccountViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='gl-balance')
     def gl_balance(self, request, pk=None):
         try:
-            acc = BankAccount.objects.get(pk=pk)
+            acc = BankAccount.objects.select_related('tagged_ledger_account').get(pk=pk)
             as_of = request.query_params.get('as_of')
-            balance = self._service.get_gl_balance(acc, as_of=as_of)
-            return Response({'bank_account': str(acc.pk), 'as_of': as_of, 'gl_balance': str(balance)})
+            summary = self._service.get_gl_balance_summary(acc, as_of=as_of)
+            tla = acc.tagged_ledger_account
+            return Response({
+                'bank_account': str(acc.pk),
+                'as_of': as_of,
+                'company': str(acc.company_id) if acc.company_id else None,
+                'tagged_ledger_account': str(acc.tagged_ledger_account_id) if acc.tagged_ledger_account_id else None,
+                'tagged_account_code': tla.code if tla else None,
+                'tagged_account_name': tla.name if tla else None,
+                'opening_balance': str(summary['opening_balance']),
+                'period_debit': str(summary['period_debit']),
+                'period_credit': str(summary['period_credit']),
+                'closing_balance': str(summary['closing_balance']),
+                # Back-compat: callers that read a single figure.
+                'gl_balance': str(summary['closing_balance']),
+            })
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
@@ -195,9 +403,52 @@ class BankAccountViewSet(viewsets.ViewSet):
         qs = BankAccount.objects.get(pk=pk).status_history.all()
         return Response({'results': BankAccountStatusHistorySerializer(qs, many=True).data})
 
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-bank-account-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Bank Account."""
+        try:
+            history = BankHistoryService().get_bank_account_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (BankAccount): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Bank Account history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-bank-account-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(BankAccount)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Bank Account model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Bank Account model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Bank Account model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
 
 class TreasuryConfigViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
+
+    @property
+    def user_companies(self):
+        return self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     @action(detail=False, methods=['GET'], url_path='get')
     def get_config(self, request):
@@ -213,7 +464,13 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
         try:
             ser = TreasuryAccountingConfigSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
-            ser.save()
+            cfg = ser.save()
+            AuditLogMixin().log_action(
+                request=request,
+                action='CREATE',
+                instance=cfg,
+                changes={'company': str(cfg.company_id)},
+            )
             return Response(ser.data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -222,11 +479,54 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
     def update_config(self, request, pk=None):
         try:
             cfg = TreasuryAccountingConfig.objects.get(pk=pk)
+            old_data = {f: str(getattr(cfg, f, '')) for f in request.data.keys() if hasattr(cfg, f)}
             ser = TreasuryAccountingConfigSerializer(cfg, data=request.data, partial=True)
             ser.is_valid(raise_exception=True)
             ser.save()
+            if old_data:
+                AuditLogMixin().log_action(
+                    request=request,
+                    action='UPDATE',
+                    instance=cfg,
+                    changes={'before': old_data},
+                )
             return Response(ser.data)
         except TreasuryAccountingConfig.DoesNotExist:
             return Response({'error': 'Config not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── history ──────────────────────────────────────────────────────────────
+    @action(detail=True, methods=['GET'], url_path='get-treasury-config-history')
+    def get_history(self, request, pk=None):
+        """Return CRUDLog audit history for a Treasury Accounting Config."""
+        try:
+            history = BankHistoryService().get_treasury_config_history(pk, self.user_companies)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get_history (TreasuryAccountingConfig): {message}", exc_info=True)
+            return Response(
+                {'error': f'An unexpected error occurred while fetching Treasury Accounting Config history. {message}'},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['GET'], url_path='get-treasury-config-model-history')
+    def get_model_history(self, request):
+        try:
+            model_history = get_model_class_history(TreasuryAccountingConfig)
+            return Response(model_history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in get Treasury Accounting Config model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching Treasury Accounting Config model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in get Treasury Accounting Config model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

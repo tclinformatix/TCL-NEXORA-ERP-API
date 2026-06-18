@@ -2,14 +2,16 @@ from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
+from django.db import DatabaseError
 from django.db.models import ProtectedError
 
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
 from ..utils.inventory_utils import InventoryUtils
+from ..serializers import ItemCategoryDetailSerializer
 from ...models import ItemCategory
-
 import logging
 
 logger = logging.getLogger(__name__)
@@ -34,12 +36,22 @@ class ItemCategoryViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utils(self, request):
+        try:
+            data = self.inventory_utils._item_category_utility_information()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching item category utility information", exc_info=True)
+            return Response(
+                {'error': f"Error fetching item category utility information: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
     @action(detail=False, methods=['GET'], url_path='fetch-categories', permission_classes=[IsAuthenticated])
     def fetch_categories(self, request):
-        """Fetch all item categories for the user's company"""
         try:
-            company = self.inventory_utils._get_company()
-            data = self.inventory_utils.get_categories(company)
+            data = self.inventory_utils.get_categories()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching item categories", exc_info=True)
@@ -47,16 +59,11 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching item categories: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
-    @require_hrm_permission('inventory', 'create')
+        
     @action(detail=False, methods=['POST'], url_path='create-category', permission_classes=[IsAuthenticated])
     def create_category(self, request):
-        """Create a new item category"""
         try:
-            company = self.inventory_utils._get_company()
-            data = request.data.copy()
-            data['company'] = str(company.id)
-            
+            data = request.data            
             result = self.inventory_utils.create_category(data)
             return Response(result, status=STATUS.HTTP_201_CREATED)
         except ValidationError as e:
@@ -72,21 +79,10 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('inventory', 'update')
-    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-category', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PATCH'], url_path='update-category', permission_classes=[IsAuthenticated])
     def update_category(self, request, pk):
-        """Update an item category"""
         try:
             category = ItemCategory.objects.select_related('company', 'parent').get(id=pk)
-            company = self.inventory_utils._get_company()
-            
-            # Ensure category belongs to user's company
-            if category.company != company:
-                return Response(
-                    {'error': "Item category not found or does not belong to your company."},
-                    status=STATUS.HTTP_404_NOT_FOUND
-                )
-            
             is_updated, message, data = self.inventory_utils.update_category(
                 category=category,
                 payload=request.data,
@@ -109,21 +105,31 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('inventory', 'delete')
+    @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
+    def get_category_detail(self, request, pk=None):
+        try:
+            category = ItemCategory.objects.select_related(
+                'company', 'parent',
+                'inventory_account', 'cogs_account', 'adjustment_account',
+            ).get(id=pk)
+            serializer = ItemCategoryDetailSerializer(category)
+            return Response(serializer.data, status=STATUS.HTTP_200_OK)
+        except ItemCategory.DoesNotExist:
+            return Response(
+                {'error': f"Item category not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            logger.error(f"Error fetching item category detail with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching item category detail: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @action(detail=True, methods=['DELETE'], url_path='delete-category', permission_classes=[IsAuthenticated])
     def delete_category(self, request, pk):
-        """Delete an item category"""
         try:
-            category = ItemCategory.objects.get(id=pk)
-            company = self.inventory_utils._get_company()
-            
-            # Ensure category belongs to user's company
-            if category.company != company:
-                return Response(
-                    {'error': "Item category not found or does not belong to your company."},
-                    status=STATUS.HTTP_404_NOT_FOUND
-                )
-            
+            category = ItemCategory.objects.get(id=pk)            
             is_deleted, message = self.inventory_utils.delete_category(category)
             
             if is_deleted:
@@ -146,22 +152,11 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting item category: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
-    @require_hrm_permission('inventory', 'update')
     @action(detail=True, methods=['PATCH'], url_path='toggle-status', permission_classes=[IsAuthenticated])
     def toggle_status(self, request, pk):
         """Toggle category active status"""
         try:
             category = ItemCategory.objects.get(id=pk)
-            company = self.inventory_utils._get_company()
-            
-            # Ensure category belongs to user's company
-            if category.company != company:
-                return Response(
-                    {'error': "Item category not found or does not belong to your company."},
-                    status=STATUS.HTTP_404_NOT_FOUND
-                )
-            
             is_toggled, message = self.inventory_utils.toggle_category_status(category)
             
             if is_toggled:
@@ -177,5 +172,61 @@ class ItemCategoryViewSet(viewsets.ViewSet):
             logger.error(f"Error toggling category status with ID: {pk}", exc_info=True)
             return Response(
                 {'error': f"Error toggling category status: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=True, methods=["GET"], url_path="get-item-category-history", permission_classes=[IsAuthenticated])
+    def get_item_category_history(self, request, pk=None):
+        try:
+            category = ItemCategory.objects.select_related(
+                'company',
+                'parent',
+                'inventory_account',
+                'cogs_account',
+                'adjustment_account',
+            ).get(id=pk)
+            audit_history = get_object_audit_history(
+                obj=category,
+                identifier_fields=build_identifier_fields(category),
+                label='Item Category',
+            )
+            return Response(audit_history, status=STATUS.HTTP_200_OK)
+        except ItemCategory.DoesNotExist:
+            return Response(
+                {'error': f"Item category not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching Item Category history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred while fetching Item Category history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching Item Category history: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=["GET"], url_path="get-item-category-model-history", permission_classes=[IsAuthenticated])
+    def get_item_category_model_history(self, request):
+        try:
+            history = get_model_class_history(ItemCategory)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching Item Category model history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred while fetching Item Category model history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching Item Category model history: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
