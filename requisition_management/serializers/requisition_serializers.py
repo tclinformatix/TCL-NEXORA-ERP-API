@@ -16,6 +16,7 @@ class RequisitionListSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_requisition_status_display', read_only=True)
     priority_display = serializers.CharField(source='get_priority_display', read_only=True)
     line_item_count = serializers.SerializerMethodField()
+    can_raise_for_po = serializers.SerializerMethodField()
 
     class Meta:
         model = Requisition
@@ -32,11 +33,40 @@ class RequisitionListSerializer(serializers.ModelSerializer):
             'created_by', 'created_by_name',
             'created_at', 'total_amount',
             'raised_for_purchase_order', 'purchase_order_no',
-            'line_item_count',
+            'line_item_count','can_raise_for_po'
         ]
 
     def get_line_item_count(self, obj):
         return obj.line_items.count()
+    
+    def get_can_raise_for_po(self, obj):
+        if obj.requisition_status != 'APPROVED':
+            return {
+                'can': False,
+                'reason': f'Requisition must be APPROVED to raise for PO. Current status: {obj.get_requisition_status_display()}.',
+            }
+
+        line_items = obj.line_items.all()
+        if not line_items.exists():
+            return {'can': False, 'reason': 'Requisition has no line items.'}
+
+        from procurement.purchase_order.models import RequisitionRaisedForPO
+        existing_raise = (
+            RequisitionRaisedForPO.objects
+            .filter(requisition_no=obj)
+            .exclude(status='CANCELLED')
+            .prefetch_related('requisition_line_items')
+            .first()
+        )
+        if existing_raise:
+            already_raised_ids = set(
+                existing_raise.requisition_line_items.values_list('id', flat=True)
+            )
+            all_line_item_ids = set(line_items.values_list('id', flat=True))
+            if not (all_line_item_ids - already_raised_ids):
+                return {'can': False, 'reason': 'All line items are already raised for PO.'}
+
+        return {'can': True, 'reason': None}
 
 
 class RequisitionDetailSerializer(serializers.ModelSerializer):
@@ -82,6 +112,8 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
 
+    can_raise_for_po = serializers.SerializerMethodField()
+
     class Meta:
         model = Requisition
         fields = [
@@ -114,8 +146,38 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             'line_item_count', 'total_quantity',
             'can_edit', 'can_delete', 'can_submit',
 
-            'signatory_details','signatory_history'
+            'signatory_details','signatory_history',
+            'can_raise_for_po'
         ]
+
+    def get_can_raise_for_po(self, obj):
+        if obj.requisition_status != 'APPROVED':
+            return {
+                'can': False,
+                'reason': f'Requisition must be APPROVED to raise for PO. Current status: {obj.get_requisition_status_display()}.',
+            }
+
+        line_items = obj.line_items.all()
+        if not line_items.exists():
+            return {'can': False, 'reason': 'Requisition has no line items.'}
+
+        from procurement.purchase_order.models import RequisitionRaisedForPO
+        existing_raise = (
+            RequisitionRaisedForPO.objects
+            .filter(requisition_no=obj)
+            .exclude(status='CANCELLED')
+            .prefetch_related('requisition_line_items')
+            .first()
+        )
+        if existing_raise:
+            already_raised_ids = set(
+                existing_raise.requisition_line_items.values_list('id', flat=True)
+            )
+            all_line_item_ids = set(line_items.values_list('id', flat=True))
+            if not (all_line_item_ids - already_raised_ids):
+                return {'can': False, 'reason': 'All line items are already raised for PO.'}
+
+        return {'can': True, 'reason': None}
 
     def get_line_item_count(self, obj):
         return obj.line_items.count()

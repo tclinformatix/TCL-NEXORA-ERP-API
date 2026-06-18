@@ -1106,4 +1106,4 @@ class RequisitionUtils:
             receive_statuses = [s.strip().upper() for s in params['receive_status'].split(',')]
             qs = qs.filter(receive_status__in=receive_statuses)
 
-        return qs
+        return qs.exclude(line_total=0)

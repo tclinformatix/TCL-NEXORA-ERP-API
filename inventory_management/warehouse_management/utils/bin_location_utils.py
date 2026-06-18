@@ -63,7 +63,6 @@ class BinLocationUtils:
 
     @transaction.atomic
     def create_bin_location(self, payload: dict):
-        SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         serializer = BinLocationCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
