@@ -67,15 +67,22 @@ class InventoryUtils:
         if not company:
             raise ValidationError("User company not found.")
         return company
+
+    def _uom_utility_information(self):
+        try:
+            information = {}
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
     
-    def get_uom_queryset(self):
-        """Get optimized queryset for UOM"""
-        return UnitOfMeasure.objects.select_related('company').all()
-    
-    def get_uoms(self, company):
+    def get_uoms(self):
         """Get all UOMs for a company with optional filters"""
-        qs = self.get_uom_queryset().filter(company=company)
         
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs = UnitOfMeasure.objects.select_related('company').filter(company__id=company_id)
         # Optional filters
         search = self.request.query_params.get('search')
         if search:
@@ -83,12 +90,17 @@ class InventoryUtils:
                 Q(name__icontains=search) |
                 Q(symbol__icontains=search)
             )
-        
-        return UnitOfMeasureListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = UnitOfMeasureListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     @transaction.atomic
     def create_uom(self, payload: dict):
         """Create a new unit of measure"""
+        SystemManager._check_user_company_permission(self.user_companies,self.request.data['company'])
         serializer = UnitOfMeasureCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -105,6 +117,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_uom(self, uom: UnitOfMeasure, payload: dict, partial: bool = False):
         """Update a unit of measure"""
+        SystemManager._check_user_company_permission(self.user_companies,uom.company.id)
         serializer = UnitOfMeasureUpdateSerializer(
             uom, data=payload, partial=partial
         )
@@ -129,6 +142,7 @@ class InventoryUtils:
     def delete_uom(self, uom: UnitOfMeasure):
         """Delete a unit of measure if not in use"""
         # Check if UOM is in use
+        SystemManager._check_user_company_permission(self.user_companies,uom.company.id)
         if Item.objects.filter(
             Q(base_uom=uom) | Q(purchase_uom=uom) | Q(sale_uom=uom)
         ).exists():

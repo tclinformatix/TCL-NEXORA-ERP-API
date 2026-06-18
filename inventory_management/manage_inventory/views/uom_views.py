@@ -8,7 +8,10 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
 from ..utils.inventory_utils import InventoryUtils
+from ..serializers import UnitOfMeasureDetailSerializer
 from ...models import UnitOfMeasure
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+from django.db import DatabaseError
 
 import logging
 
@@ -34,13 +37,22 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
-    @require_hrm_permission('inventory-uom', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utils(self, request):
+        try:
+            data = self.inventory_utils._uom_utility_information()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching units of measure utility information", exc_info=True)
+            return Response(
+                {'error': f"Error fetching units of measure utility information: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
     @action(detail=False, methods=['GET'], url_path='fetch-uoms', permission_classes=[IsAuthenticated])
     def fetch_uoms(self, request):
-        """Fetch all units of measure for the user's company"""
         try:
-            company = self.inventory_utils._get_company()
-            data = self.inventory_utils.get_uoms(company)
+            data = self.inventory_utils.get_uoms()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching units of measure", exc_info=True)
@@ -49,15 +61,11 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('inventory-uom', 'create')
+
     @action(detail=False, methods=['POST'], url_path='create-uom', permission_classes=[IsAuthenticated])
     def create_uom(self, request):
-        """Create a new unit of measure"""
         try:
-            company = self.inventory_utils._get_company()
-            data = request.data.copy()
-            data['company'] = str(company.id)
-            
+            data = request.data            
             result = self.inventory_utils.create_uom(data)
             return Response(result, status=STATUS.HTTP_201_CREATED)
         except ValidationError as e:
@@ -73,21 +81,10 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('inventory-uom', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-uom', permission_classes=[IsAuthenticated])
     def update_uom(self, request, pk):
-        """Update a unit of measure"""
         try:
             uom = UnitOfMeasure.objects.select_related('company').get(id=pk)
-            company = self.inventory_utils._get_company()
-            
-            # Ensure UOM belongs to user's company
-            if uom.company != company:
-                return Response(
-                    {'error': "Unit of measure not found or does not belong to your company."},
-                    status=STATUS.HTTP_404_NOT_FOUND
-                )
-            
             is_updated, message, data = self.inventory_utils.update_uom(
                 uom=uom,
                 payload=request.data,
@@ -110,21 +107,29 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('inventory-uom', 'delete')
+    @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
+    def get_uom_detail(self, request, pk=None):
+        try:
+            uom = UnitOfMeasure.objects.select_related('company').get(id=pk)
+            serializer = UnitOfMeasureDetailSerializer(uom)
+            return Response(serializer.data, status=STATUS.HTTP_200_OK)
+        except UnitOfMeasure.DoesNotExist:
+            return Response(
+                {'error': f"Unit of measure not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            logger.error(f"Error fetching unit of measure detail with ID: {pk}", exc_info=True)
+            return Response(
+                {'error': f"Error fetching unit of measure detail: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @action(detail=True, methods=['DELETE'], url_path='delete-uom', permission_classes=[IsAuthenticated])
     def delete_uom(self, request, pk):
         """Delete a unit of measure"""
         try:
             uom = UnitOfMeasure.objects.get(id=pk)
-            company = self.inventory_utils._get_company()
-            
-            # Ensure UOM belongs to user's company
-            if uom.company != company:
-                return Response(
-                    {'error': "Unit of measure not found or does not belong to your company."},
-                    status=STATUS.HTTP_404_NOT_FOUND
-                )
-            
             is_deleted, message = self.inventory_utils.delete_uom(uom)
             
             if is_deleted:
@@ -145,5 +150,57 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting unit of measure with ID: {pk}", exc_info=True)
             return Response(
                 {'error': f"Error deleting unit of measure: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+    @action(detail=True, methods=["GET"], url_path="get-uom-history", permission_classes=[IsAuthenticated])
+    def get_uom_history(self, request, pk=None):
+        try:
+            uom = UnitOfMeasure.objects.select_related(
+                'company'
+            ).get(id=pk)
+            audit_history = get_object_audit_history(
+                obj=uom,
+                identifier_fields=build_identifier_fields(uom),
+                label='Unit of Measure',
+            )
+            return Response(audit_history, status=STATUS.HTTP_200_OK)
+        except UnitOfMeasure.DoesNotExist:
+            return Response(
+                {'error': f"Unit of Measure not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching Unit of Measure history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred while fetching Unit of Measure history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching Unit of Measure history: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=["GET"], url_path="get-uom-model-history", permission_classes=[IsAuthenticated])
+    def get_uom_model_history(self, request):
+        try:
+            history = get_model_class_history(UnitOfMeasure)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching Unit of Measure model history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred while fetching Unit of Measure model history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching Unit of Measure model history: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
