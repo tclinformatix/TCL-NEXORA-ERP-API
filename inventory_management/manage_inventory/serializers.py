@@ -4,7 +4,7 @@ from django.db.models import Q
 from django.core.exceptions import ValidationError as DjangoValidationError
 from ..models import (
     UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
-    ItemSupplier, Batch, SerialNumber,
+    ItemSupplier, Batch, SerialNumber,ConversionType
 )
 from accounting.models import Account
 from snapshot.models import CompanyModelSnapShot
@@ -645,7 +645,7 @@ def _validate_conversion_payload(conversion_type, factor, formula, inverse_formu
     """
     from .utils.uom_formula import validate_formula
 
-    if conversion_type == UoMConversion.ConversionType.FORMULA:
+    if conversion_type == ConversionType.FORMULA:
         if not formula or not str(formula).strip():
             raise serializers.ValidationError({'formula': "A formula is required for FORMULA conversions."})
         try:
@@ -676,7 +676,7 @@ class UoMConversionCreateSerializer(serializers.ModelSerializer):
         company = attrs.get('company')
         from_uom = attrs.get('from_uom')
         to_uom = attrs.get('to_uom')
-        conversion_type = attrs.get('conversion_type', UoMConversion.ConversionType.FACTOR)
+        conversion_type = attrs.get('conversion_type', ConversionType.FACTOR)
 
         if from_uom == to_uom:
             raise serializers.ValidationError({'to_uom': "from_uom and to_uom must be different."})
