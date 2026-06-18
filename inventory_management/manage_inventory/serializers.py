@@ -86,6 +86,29 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
         
         return attrs
 
+
+class UnitOfMeasureDetailSerializer(serializers.ModelSerializer):
+    """Serializer for retrieving full details of a single unit of measure"""
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+    conversions_as_from_count = serializers.SerializerMethodField()
+    conversions_as_to_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = UnitOfMeasure
+        fields = [
+            'id', 'company', 'company_name',
+            'name', 'symbol',
+            'conversions_as_from_count', 'conversions_as_to_count',
+        ]
+        read_only_fields = fields
+
+    def get_conversions_as_from_count(self, obj):
+        return obj.conversions_from.count()
+
+    def get_conversions_as_to_count(self, obj):
+        return obj.conversions_to.count()
+
+
 class ItemCategoryListSerializer(serializers.ModelSerializer):
     """Serializer for listing item categories"""
     company_name = serializers.CharField(source='company.company_name', read_only=True)
