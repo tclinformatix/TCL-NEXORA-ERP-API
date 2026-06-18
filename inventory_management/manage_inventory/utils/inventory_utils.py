@@ -58,7 +58,7 @@ class InventoryUtils:
                     information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
 
                 information['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
-
+                information['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
             return information
         except Exception:
             raise
@@ -295,6 +295,7 @@ class InventoryUtils:
             informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 informations['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
+                informations['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
             return informations
         except Exception:
             raise
