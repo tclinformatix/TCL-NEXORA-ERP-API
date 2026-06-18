@@ -44,7 +44,7 @@ class BinLocationUtils:
         if not company_id:
             raise ValidationError("Company ID is required")
         
-        qs = BinLocation.objects.select_related('warehouse').filter(warhouse__project__project_type__company__id=company_id)
+        qs = BinLocation.objects.select_related('warehouse').filter(warehouse__project__project_type__company__id=company_id)
 
         warehouse_id = self.request.query_params.get('warehouse_id')
         search = self.request.query_params.get('search')
