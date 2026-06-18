@@ -389,11 +389,14 @@ class InventoryUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            category_id = self.request.query_params.get('category_id')
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['valuation_method'] = dict(ValuationMethods.choices)
                 information['categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','name','code'))
-                information['sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
+                if category_id:
+                    information['sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id,
+                                                                                        category__id=category_id).values('id','name'))
                 information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
                 information['taxe_codes'] = list(TaxCode.objects.filter(company__id=company_id).values('id','code','name'))
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
