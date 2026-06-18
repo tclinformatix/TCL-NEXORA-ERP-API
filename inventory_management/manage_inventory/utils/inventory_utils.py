@@ -475,7 +475,7 @@ class InventoryUtils:
     @transaction.atomic
     def create_item(self, payload: dict):
         """Create a new item"""
-        SystemManager._check_user_company_permission(self.user_companies,payload.data.get('company'))
+        SystemManager._check_user_company_permission(self.user_companies,payload.get('company'))
         serializer = ItemCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
