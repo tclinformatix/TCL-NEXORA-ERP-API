@@ -428,6 +428,7 @@ class LineItemSlimSerializer(serializers.ModelSerializer):
             'boq_title',
             'budget_title',
             'requisition_quantity',
+            'unit_price',
             'unit_symbol',
             'line_total',
             'requisition_status',
