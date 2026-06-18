@@ -54,10 +54,13 @@ class InventoryUtils:
                 else:
                     information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
 
+                information['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
+
             return information
         except Exception:
             raise
     
+
     def _get_company(self):
         """Get user's company from request"""
         company = self.user_access_service_utils.get_user_company()[0]
