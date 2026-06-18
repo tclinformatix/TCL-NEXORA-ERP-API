@@ -457,8 +457,12 @@ class InventoryUtils:
         # Sorting
         sort_by = self.request.query_params.get('sort_by', '-id')
         qs = qs.order_by(sort_by)
-        
-        return ItemListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = ItemListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     def get_item_detail(self, item: Item):
         """Get detailed item information"""
@@ -830,7 +834,12 @@ class InventoryUtils:
         """List the suppliers linked to an item."""
         SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         qs = ItemSupplier.objects.select_related('supplier', 'item').filter(item=item)
-        return ItemSupplierListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = ItemSupplierListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
 
     @transaction.atomic
     def add_item_supplier(self, payload: dict,item: Item):
