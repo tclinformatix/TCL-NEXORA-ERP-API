@@ -9,6 +9,8 @@ from ...models import (
     UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
     ItemSupplier, Batch, SerialNumber,ValuationMethods
 )
+from accounting.tax_management.models import TaxCode
+from warehouse_management.models import Warehouse
 from accounting.models import Account,CompanyAccountingConfig
 from ..serializers import (
     UnitOfMeasureListSerializer, UnitOfMeasureCreateSerializer, UnitOfMeasureUpdateSerializer,
@@ -381,17 +383,32 @@ class InventoryUtils:
         subcategory.delete()
         return True, f"Sub-category '{subcategory_name}' deleted successfully."
     
-    def get_item_queryset(self):
-        """Get optimized queryset for items"""
-        return Item.objects.select_related(
+    def _item_utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['valuation_method'] = dict(ValuationMethods.choices)
+                information['sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
+                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).value('id','name','symbol'))
+                information['taxe_codes'] = list(TaxCode.objects.filter(company__id=company_id).values('id','code','name'))
+                information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
+    
+    def get_items(self):
+
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs = Item.objects.select_related(
             'company', 'sub_category', 'sub_category__category',
             'base_uom', 'purchase_uom', 'sale_uom'
-        )
-    
-    def get_items(self, company):
-        """Get all items for a company with optional filters"""
-        qs = self.get_item_queryset().filter(company=company)
-        
+        ).filter(company__id=company_id)
+
         # Optional filters
         search = self.request.query_params.get('search')
         category_id = self.request.query_params.get('category_id')
@@ -442,11 +459,13 @@ class InventoryUtils:
     
     def get_item_detail(self, item: Item):
         """Get detailed item information"""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         return ItemDetailSerializer(item).data
     
     @transaction.atomic
     def create_item(self, payload: dict):
         """Create a new item"""
+        SystemManager._check_user_company_permission(self.user_companies,payload.data.get('company'))
         serializer = ItemCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -462,7 +481,7 @@ class InventoryUtils:
     
     @transaction.atomic
     def update_item(self, item: Item, payload: dict, partial: bool = False):
-        """Update an item"""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         serializer = ItemUpdateSerializer(
             item, data=payload, partial=partial
         )
@@ -485,7 +504,7 @@ class InventoryUtils:
     
     @transaction.atomic
     def delete_item(self, item: Item):
-        """Delete an item (soft delete by marking as inactive)"""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         # Instead of hard delete, we mark as inactive
         item.is_active = False
         item.save()
@@ -503,6 +522,7 @@ class InventoryUtils:
     @transaction.atomic
     def toggle_item_status(self, item: Item):
         """Toggle item active status"""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         item.is_active = not item.is_active
         item.save()
         
@@ -520,12 +540,10 @@ class InventoryUtils:
     @transaction.atomic
     def bulk_activate_items(self, item_ids: list):
         """Bulk activate items"""
-        company = self._get_company()
-        items = Item.objects.filter(id__in=item_ids, company=company)
-        
+        items = Item.objects.filter(id__in=item_ids)
         if not items.exists():
             return False, "No items found to activate."
-        
+        SystemManager._check_user_company_permission(self.user_companies,items.first().company.id)
         count = items.update(is_active=True)
         
         # Audit log for each item
@@ -547,7 +565,7 @@ class InventoryUtils:
         
         if not items.exists():
             return False, "No items found to deactivate."
-        
+        SystemManager._check_user_company_permission(self.user_companies,items.first().company.id)
         count = items.update(is_active=False)
         
         # Audit log for each item
@@ -564,10 +582,8 @@ class InventoryUtils:
     @transaction.atomic
     def clone_item(self, item: Item, new_sku: str, new_name: str = None):
         """Clone an existing item with new SKU"""
-        company = self._get_company()
-        
-        # Check if new SKU already exists
-        if Item.objects.filter(company=company, sku__iexact=new_sku).exists():
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
+        if Item.objects.filter(company=item.company, sku__iexact=new_sku).exists():
             return False, f"Item with SKU '{new_sku}' already exists.", None
         
         # Create cloned item
@@ -626,7 +642,10 @@ class InventoryUtils:
         """
         from inventory_management.stock_management.models import WarehouseStockBalance, StockStatus
 
-        qs = self.get_item_queryset().filter(
+        qs = Item.objects.select_related(
+            'company', 'sub_category', 'sub_category__category',
+            'base_uom', 'purchase_uom', 'sale_uom'
+        ).filter(
             company=company,
             is_stock_item=True,
             is_active=True,
@@ -806,12 +825,14 @@ class InventoryUtils:
 
     def get_item_suppliers(self, item: Item):
         """List the suppliers linked to an item."""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         qs = ItemSupplier.objects.select_related('supplier', 'item').filter(item=item)
         return ItemSupplierListSerializer(qs, many=True).data
 
     @transaction.atomic
-    def add_item_supplier(self, payload: dict):
+    def add_item_supplier(self, payload: dict,item: Item):
         """Link a supplier to an item. If marked preferred, demote the others."""
+        SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         serializer = ItemSupplierCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -830,6 +851,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_item_supplier(self, link: ItemSupplier, payload: dict, partial: bool = False):
         """Update an item-supplier link."""
+        SystemManager._check_user_company_permission(self.user_companies,link.item.company.id)
         serializer = ItemSupplierUpdateSerializer(link, data=payload, partial=partial)
         if not serializer.is_valid():
             errors = serializer.errors
@@ -852,6 +874,7 @@ class InventoryUtils:
     @transaction.atomic
     def set_preferred_supplier(self, link: ItemSupplier):
         """Mark one item-supplier link as preferred, demoting the rest."""
+        SystemManager._check_user_company_permission(self.user_companies,link.item.company.id)
         ItemSupplier.objects.filter(item=link.item).exclude(id=link.id).update(is_preferred=False)
         link.is_preferred = True
         link.save()
@@ -865,6 +888,7 @@ class InventoryUtils:
     @transaction.atomic
     def remove_item_supplier(self, link: ItemSupplier):
         """Unlink a supplier from an item."""
+        SystemManager._check_user_company_permission(self.user_companies,link.item.company.id)
         label = str(link)
         self.audit_logger.log_action(
             request=self.request, action='DELETE', instance=link,
