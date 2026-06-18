@@ -49,7 +49,6 @@ class InventoryUtils:
             information = {}
             company_id = self.request.query_params.get('company_id')
             information['valuation_method'] = dict(ValuationMethods.choices)
-            information['variabler_types'] = dict(VariableType.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
@@ -85,6 +84,7 @@ class InventoryUtils:
             information = {}
             company_id = self.request.query_params.get('company_id')
             information['conversion_type'] = dict(ConversionType.choices)
+            information['variabler_types'] = dict(VariableType.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
             if company_id:
                 information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'name', 'symbol'))
