@@ -2,7 +2,8 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
 from .manage_inventory.views import (
-    uom_views, item_category_views, item_subcategory_views, item_views, item_analytics
+    uom_views, uom_conversion_views, item_category_views, item_subcategory_views,
+    item_views, item_analytics, batch_views, serial_views
 )
 from .warehouse_management.views import WarehouseViewSet
 
@@ -11,10 +12,13 @@ app_name = 'inventory_management'
 router = DefaultRouter()
 
 router.register(r'uom', viewset=uom_views.UnitOfMeasureViewSet, basename='uom')
+router.register(r'uom-conversion', viewset=uom_conversion_views.UoMConversionViewSet, basename='uom-conversion')
 router.register(r'item-category', viewset=item_category_views.ItemCategoryViewSet, basename='item-category')
 router.register(r'item-subcategory', viewset=item_subcategory_views.ItemSubCategoryViewSet, basename='item-subcategory')
 router.register(r'item', viewset=item_views.ItemViewSet, basename='item')
 router.register('item-analytics', viewset=item_analytics.ItemAnalyticsViewSet, basename='item-analytics')
+router.register(r'batch', viewset=batch_views.BatchViewSet, basename='batch')
+router.register(r'serial', viewset=serial_views.SerialNumberViewSet, basename='serial')
 router.register(r'warehouses', viewset=WarehouseViewSet, basename='warehouse')
 
 urlpatterns = [

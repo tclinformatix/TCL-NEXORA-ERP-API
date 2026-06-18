@@ -27,8 +27,12 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Vendor Bill / GRNI (3-way match) | [procurement/vendor_bill/vendor_bill_grni_workflow.md](procurement/vendor_bill/vendor_bill_grni_workflow.md) | ✅ current |
 | ↳ Costing & Tax (tax codes, AIT, dynamic landed cost) | [procurement/costing_and_tax/costing_tax_framework.md](procurement/costing_and_tax/costing_tax_framework.md) | ✅ current |
 | **Inventory** (Masters → GRN → QC → Stock) | [inventory_management/README.md](inventory_management/README.md) | ✅ current |
+| ↳ Item master (UoM / category / sub-category / item) | [inventory_management/item_master/item_master_workflow.md](inventory_management/item_master/item_master_workflow.md) | ✅ current |
+| ↳ Warehouse management (warehouse / bin) | [inventory_management/warehouse_management/warehouse_workflow.md](inventory_management/warehouse_management/warehouse_workflow.md) | ✅ current |
+| ↳ Stock ledger, balances & valuation (IAS 2 WAVG) | [inventory_management/stock_management/stock_ledger_and_valuation.md](inventory_management/stock_management/stock_ledger_and_valuation.md) | ✅ current |
 | ↳ Goods Receipt Note | [inventory_management/good_reciept_note/GRN_workflow.md](inventory_management/good_reciept_note/GRN_workflow.md) | ✅ current (receive-to-quarantine) |
 | ↳ QC Inspection + Debit Note | [inventory_management/quality_control/qc_and_debit_note_workflow.md](inventory_management/quality_control/qc_and_debit_note_workflow.md) | ✅ current |
+| ↳ Roadmap & cross-module integration (what's next) | [inventory_management/roadmap/inventory_roadmap_and_integration.md](inventory_management/roadmap/inventory_roadmap_and_integration.md) | 🗺️ planning |
 | **Asset Management** (depreciation) | [asset-management/asset_depreciation_module.md](asset-management/asset_depreciation_module.md) | ✅ |
 | **Bank & Treasury** (accounts, payments, receipts, cheques, reconciliation) | [bank_treasury/README.md](bank_treasury/README.md) | ✅ current (Phase 1 + cheques) |
 | ↳ Bank Transaction engine | [bank_treasury/bank_transactions/bank_transaction_engine.md](bank_treasury/bank_transactions/bank_transaction_engine.md) | ✅ current |

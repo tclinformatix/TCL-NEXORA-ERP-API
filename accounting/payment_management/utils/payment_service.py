@@ -81,9 +81,54 @@ class PaymentService:
         if payment.payment_type == PaymentType.VENDOR and allocated <= 0:
             raise ValidationError("Vendor payments require at least one allocation to a payable.")
 
+    # ── signatory approval wiring ──────────────────────────────────────────────
+    def _has_signatory_chain(self, payment) -> bool:
+        from django.contrib.contenttypes.models import ContentType
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
+        content_type = ContentType.objects.get_for_model(payment)
+        return ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type, task_object_id=str(payment.pk)).exists()
+
+    def _initialize_signatory_chain(self, payment, request):
+        """Kick off the dynamic signatory approval chain (mirrors JournalEntryUtils.submit_journal).
+
+        If no ERPSignatoryEngine is configured for Payment in this company — or no request
+        context is available — fall back to the lightweight maker-checker (approve/reject below).
+        On a resubmission after rejection, the existing chain is reset and re-notified.
+        """
+        from django.contrib.contenttypes.models import ContentType
+        from django.utils.text import capfirst
+        from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+        from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+        content_type = ContentType.objects.get_for_model(payment)
+        try:
+            engine = ERPSignatoryEngine.objects.get(
+                company=payment.company, task_content_type=content_type)
+        except ERPSignatoryEngine.DoesNotExist:
+            return  # no engine → maker-checker fallback
+        if request is None:
+            return  # engine drive needs request context; leave for maker-checker
+
+        if ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type, task_object_id=str(payment.pk)).exists():
+            reset, message = ERPSignatoryApproval.reset_all_approvals(payment)
+            if not reset:
+                raise ValidationError(message)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            ERPSignatoryApproval.notify_current_layer(
+                payment, f"Approval Required for {model_name}.",
+                f"{model_name} requires approval.", model_name)
+        else:
+            ERPSignatoryApprovalUtils(request).create_approvals_for_task({
+                'signatory_engine_id': engine.pk,
+                'task_object_id': payment.pk,
+                'model_name': 'Payment',
+            })
+
     # ── transitions ──────────────────────────────────────────────────────────
     @transaction.atomic
-    def submit(self, payment, employee=None):
+    def submit(self, payment, employee=None, request=None):
         if payment.status != PaymentStatus.DRAFT:
             raise ValidationError("Only DRAFT payments can be submitted.")
         self._validate_allocations(payment)
@@ -91,13 +136,20 @@ class PaymentService:
         payment.submitted_by = employee
         payment.save(update_fields=['status', 'submitted_by'])
         self._history(payment, PaymentStatus.DRAFT, PaymentStatus.SUBMITTED, "Submitted", employee)
+        self._initialize_signatory_chain(payment, request)
         return payment
 
     @transaction.atomic
     def approve(self, payment, employee=None):
         if payment.status != PaymentStatus.SUBMITTED:
             raise ValidationError("Only SUBMITTED payments can be approved.")
-        # Maker-checker: approver must differ from the maker/submitter.
+        # When a dynamic signatory chain exists, approval is driven by the signatory engine
+        # (the SignatoryCard hits the generic /signatory-layer-approval/ endpoints), which
+        # advances the payment via PaymentApprovalUtils.post_approval_logic.
+        if self._has_signatory_chain(payment):
+            raise ValidationError(
+                "This payment is under signatory approval — approve it through the signatory workflow.")
+        # Maker-checker fallback (companies with no signatory engine for Payment).
         if employee and payment.submitted_by_id and str(employee.pk) == str(payment.submitted_by_id):
             raise ValidationError("Maker-checker violation: approver must differ from submitter.")
         payment.status = PaymentStatus.APPROVED
@@ -110,6 +162,9 @@ class PaymentService:
     def reject(self, payment, reason, employee=None):
         if payment.status not in (PaymentStatus.SUBMITTED, PaymentStatus.APPROVED):
             raise ValidationError("Only SUBMITTED/APPROVED payments can be rejected.")
+        if self._has_signatory_chain(payment):
+            raise ValidationError(
+                "This payment is under signatory approval — reject it through the signatory workflow.")
         if not reason:
             raise ValidationError("rejection_reason is required.")
         frm = payment.status

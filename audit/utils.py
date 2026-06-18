@@ -323,6 +323,177 @@ def _format_change_display(field_name, old_value, new_value):
     else:
         return f"Changed {readable_field} from {old_value} to {new_value}"
     
+def build_identifier_fields(obj, exclude=None):
+    """
+    Auto-build an identifier_fields dict for get_object_audit_history by
+    introspecting the model's concrete fields — no manual field listing needed.
+
+    Simple fields  →  { 'field_name': 'field_name' }
+    ForeignKey     →  { 'rel_id': 'rel.id' }
+
+    The primary key is always skipped (get_object_audit_history adds it automatically).
+
+    Args:
+        obj:     Django model instance.
+        exclude: Field names to omit.
+
+    Returns:
+        dict suitable for passing directly as identifier_fields.
+    """
+    from django.db.models import ForeignKey as FK
+
+    exclude = set(exclude or [])
+    result = {}
+
+    for field in obj._meta.concrete_fields:
+        if field.primary_key or field.name in exclude:
+            continue
+
+        if isinstance(field, FK):
+            result[f'{field.name}_id']      = f'{field.name}.id'
+            result[f'{field.name}_display'] = f'{field.name}.__str__'
+        else:
+            result[field.name] = field.name
+
+    return result
+
+
+def _resolve_field_path(obj, field_path):
+    """
+    Resolve a dotted field path on an object.
+    e.g. 'company.reference_id' -> obj.company.reference_id
+
+    The special sentinel '__str__' calls str() on the value at that point:
+    e.g. 'company.__str__' -> str(obj.company)
+    """
+    value = obj
+    for part in field_path.split('.'):
+        if value is None:
+            return None
+        if part == '__str__':
+            return str(value)
+        value = getattr(value, part, None)
+    return value
+
+
+def get_object_audit_history(obj, identifier_fields, label=None):
+    """
+    Generic audit history builder for any model instance.
+
+    Args:
+        obj: Django model instance (already fetched/validated by the caller).
+        identifier_fields: Controls which fields appear in the response root.
+            - list of field paths: ['type_name', 'company.id', 'company.reference_id']
+              Response keys are derived by replacing dots with underscores.
+            - dict mapping response_key -> field_path:
+              {'company_id': 'company.id', 'company_name': 'company.company_name'}
+        label: Human-readable label used in log summaries (e.g. "Project Type").
+               Defaults to the model's verbose_name.
+
+    Returns:
+        dict with id, identifier fields, total_changes, history, and
+        optional created_*/last_modified_* keys.
+    """
+    if label is None:
+        label = obj._meta.verbose_name.title()
+
+    model_label = obj._meta.model_name  # e.g. 'projecttype'
+
+    # Normalise identifier_fields to a dict of {response_key: field_path}
+    if isinstance(identifier_fields, (list, tuple)):
+        field_map = {fp.replace('.', '_'): fp for fp in identifier_fields}
+    else:
+        field_map = dict(identifier_fields)
+
+    history_queryset = CRUDLog.objects.for_object(obj).order_by('-timestamp')
+
+    # Build the base identifier block
+    base_info = {f"{model_label}_id": str(obj.pk)}
+    for response_key, field_path in field_map.items():
+        base_info[response_key] = _resolve_field_path(obj, field_path)
+
+    if not history_queryset.exists():
+        return {
+            **base_info,
+            "total_changes": 0,
+            "message": f"No history available for this {label}",
+            "history": [],
+        }
+
+    formatted_history = []
+    for log_entry in history_queryset:
+        entry = {
+            "id": str(log_entry.id),
+            "timestamp": localtime(log_entry.timestamp).isoformat(),
+            "action": log_entry.action,
+            "action_type": log_entry.get_action_display(),
+            "performed_by": log_entry.user_display_name,
+            "user_type": log_entry.get_user_type_display_verbose(),
+            "description": log_entry.operation or log_entry.get_action_display(),
+            "ip_address": log_entry.ip_address or "Unknown",
+        }
+
+        changes_made = []
+        if log_entry.changes:
+            for field_name, change_data in log_entry.changes.items():
+                if isinstance(change_data, dict):
+                    old_value = change_data.get('old', 'N/A')
+                    new_value = change_data.get('new', 'N/A')
+                else:
+                    old_value = 'N/A'
+                    new_value = change_data
+
+                changes_made.append({
+                    "field": field_name,
+                    "field_name": _format_field_name(field_name),
+                    "old_value": str(old_value),
+                    "new_value": str(new_value),
+                    "display": _format_change_display(field_name, old_value, new_value),
+                })
+
+        entry["changes_made"] = changes_made
+        entry["changes_count"] = len(changes_made)
+
+        if log_entry.action == 'CREATE':
+            entry["summary"] = f"{label} created"
+        elif log_entry.action == 'DELETE':
+            entry["summary"] = f"{label} deleted"
+        elif log_entry.action == 'UPDATE':
+            if changes_made:
+                changed_fields = [c['field'] for c in changes_made]
+                if len(changed_fields) == 1:
+                    entry["summary"] = f"Updated {changed_fields[0]}"
+                else:
+                    entry["summary"] = f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+            else:
+                entry["summary"] = "Updated (no changes recorded)"
+        else:
+            entry["summary"] = log_entry.get_action_display()
+
+        formatted_history.append(entry)
+
+    creation_log = history_queryset.filter(action='CREATE').first()
+    last_modification = history_queryset.exclude(action='CREATE').first()
+
+    response_data = {
+        **base_info,
+        "total_changes": history_queryset.count(),
+        "history": formatted_history,
+    }
+
+    if creation_log:
+        response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+        response_data["created_by"] = creation_log.user_display_name
+        response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+
+    if last_modification:
+        response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+        response_data["last_modified_by"] = last_modification.user_display_name
+        response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+
+    return response_data
+
+
 def get_model_class_history(model_class, start_date=None, end_date=None, search=None):
     """
     Get audit history for ALL instances of a model organized hierarchically
