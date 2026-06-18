@@ -39,7 +39,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
-            data = self.inventory_utils._inventory_utility_information()
+            data = self.inventory_utils._item_category_utility_information()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching item category utility information", exc_info=True)

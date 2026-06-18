@@ -33,7 +33,7 @@ class InventoryUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_access_service_utils = UserAccessServiceUtils(request)
-        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     
     @property
@@ -41,7 +41,7 @@ class InventoryUtils:
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
     
-    def _inventory_utility_information(self):
+    def _item_category_utility_information(self):
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
@@ -271,31 +271,41 @@ class InventoryUtils:
         status = "activated" if category.is_active else "deactivated"
         return True, f"Category '{category.name}' {status} successfully."
     
-    def get_subcategory_queryset(self):
-        """Get optimized queryset for sub-categories"""
-        return ItemSubCategory.objects.select_related(
-            'category', 'category__company'
-        )
-    
-    def get_subcategories(self, company):
+    def _item_sub_category_utility_information(self):
+        try:
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
+            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                informations['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
+            return informations
+        except Exception:
+            raise
+
+
+    def get_subcategories(self):
         """Get all sub-categories for a company with optional filters"""
-        qs = self.get_subcategory_queryset().filter(category__company=company)
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs =ItemSubCategory.objects.select_related(
+            'category', 'category__company'
+        ).filter(category__company__id=company_id)
         
         # Optional filters
         search = self.request.query_params.get('search')
         category_id = self.request.query_params.get('category_id')
-        
         if search:
             qs = qs.filter(name__icontains=search)
-        
         if category_id:
-            qs = qs.filter(category_id=category_id)
+            qs = qs.filter(category__id=category_id)
         
         return ItemSubCategoryListSerializer(qs, many=True).data
     
     @transaction.atomic
     def create_subcategory(self, payload: dict):
         """Create a new item sub-category"""
+        SystemManager._check_user_company_permission(self.user_companies,self.user_company.id)
         serializer = ItemSubCategoryCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -312,6 +322,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_subcategory(self, subcategory: ItemSubCategory, payload: dict, partial: bool = False):
         """Update an item sub-category"""
+        SystemManager._check_user_company_permission(self.user_companies,subcategory.category.company.id)
         serializer = ItemSubCategoryUpdateSerializer(
             subcategory, data=payload, partial=partial
         )
@@ -336,6 +347,7 @@ class InventoryUtils:
     def delete_subcategory(self, subcategory: ItemSubCategory):
         """Delete a sub-category if not in use"""
         # Check if sub-category has items
+        SystemManager._check_user_company_permission(self.user_companies,subcategory.category.company.id)
         if Item.objects.filter(sub_category=subcategory).exists():
             return False, f"Cannot delete sub-category '{subcategory.name}'. It has associated items."
         

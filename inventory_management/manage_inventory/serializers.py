@@ -308,6 +308,28 @@ class ItemSubCategoryUpdateSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class ItemSubCategoryDetailSerializer(serializers.ModelSerializer):
+    """Serializer for retrieving full details of a single item sub-category"""
+    category_name = serializers.CharField(source='category.name', read_only=True)
+    category_code = serializers.CharField(source='category.code', read_only=True)
+    company = serializers.UUIDField(source='category.company.id', read_only=True)
+    company_name = serializers.CharField(source='category.company.company_name', read_only=True)
+    items_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ItemSubCategory
+        fields = [
+            'id', 'name',
+            'category', 'category_name', 'category_code',
+            'company', 'company_name',
+            'items_count',
+        ]
+        read_only_fields = fields
+
+    def get_items_count(self, obj):
+        return obj.items.count()
+
+
 # ============================================================================
 # ITEM SERIALIZERS
 # ============================================================================
