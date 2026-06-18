@@ -215,6 +215,42 @@ class ItemCategoryUpdateSerializer(serializers.ModelSerializer):
         
         return attrs
 
+class ItemCategoryDetailSerializer(serializers.ModelSerializer):
+    """Serializer for retrieving full details of a single item category"""
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+    parent_name = serializers.CharField(source='parent.name', read_only=True, allow_null=True)
+    parent_code = serializers.CharField(source='parent.code', read_only=True, allow_null=True)
+    inventory_account_name = serializers.CharField(
+        source='inventory_account.name', read_only=True, allow_null=True
+    )
+    cogs_account_name = serializers.CharField(
+        source='cogs_account.name', read_only=True, allow_null=True
+    )
+    adjustment_account_name = serializers.CharField(
+        source='adjustment_account.name', read_only=True, allow_null=True
+    )
+    valuation_method_display = serializers.CharField(
+        source='get_valuation_method_display', read_only=True
+    )
+    children_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ItemCategory
+        fields = [
+            'id', 'code', 'company', 'company_name', 'name',
+            'parent', 'parent_name', 'parent_code',
+            'valuation_method', 'valuation_method_display',
+            'inventory_account', 'inventory_account_name',
+            'cogs_account', 'cogs_account_name',
+            'adjustment_account', 'adjustment_account_name',
+            'is_active', 'category_priority', 'children_count',
+        ]
+        read_only_fields = fields
+
+    def get_children_count(self, obj):
+        return obj.children_item_category.count()
+
+
 class ItemSubCategoryListSerializer(serializers.ModelSerializer):
     """Serializer for listing item sub-categories"""
     category_name = serializers.CharField(source='category.name', read_only=True)

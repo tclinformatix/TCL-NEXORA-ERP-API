@@ -4,6 +4,11 @@ from snapshot.models import CompanyModelSnapShot
 from supplier_management.models import Supplier
 import uuid
 
+
+class ValuationMethods(models.TextChoices):
+    WEIGHTED_AVG = 'WEIGHTED_AVG', 'Weighted Average'
+    FIFO = 'FIFO', 'FIFO'
+
 class UnitOfMeasure(models.Model):
 
     id=models.UUIDField(primary_key=True,null=False,blank=False,default=uuid.uuid4)
@@ -140,7 +145,7 @@ class ItemCategory(models.Model):
     # Valuation method of Item category. Default-Weighted Average
     valuation_method = models.CharField(
         max_length=30,
-        choices=[("WEIGHTED_AVG", "Weighted Average"), ("FIFO", "FIFO")],
+        choices=ValuationMethods,
         default="WEIGHTED_AVG",
     )
 

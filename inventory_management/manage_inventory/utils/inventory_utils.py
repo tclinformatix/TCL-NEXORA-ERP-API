@@ -7,8 +7,9 @@ import logging
 from audit.mixins import AuditLogMixin
 from ...models import (
     UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
-    ItemSupplier, Batch, SerialNumber,
+    ItemSupplier, Batch, SerialNumber,ValuationMethods
 )
+from accounting.models import Account,CompanyAccountingConfig
 from ..serializers import (
     UnitOfMeasureListSerializer, UnitOfMeasureCreateSerializer, UnitOfMeasureUpdateSerializer,
     UoMConversionListSerializer, UoMConversionCreateSerializer, UoMConversionUpdateSerializer,
@@ -20,7 +21,9 @@ from ..serializers import (
     SerialNumberListSerializer, SerialNumberCreateSerializer, SerialNumberUpdateSerializer,
 )
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-
+from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.system_manager_utils import SystemManager
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
 
 class InventoryUtils:
@@ -30,11 +33,30 @@ class InventoryUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_access_service_utils = UserAccessServiceUtils(request)
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+
     
     @property
     def user_handler(self):
         from authentication.user_handler import UserHandler
         return UserHandler(self.request)
+    
+    def _inventory_utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['valuation_method'] = dict(ValuationMethods.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+                if config.coa_type == 'SINGLE':
+                    information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                else:
+                    information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
     
     def _get_company(self):
         """Get user's company from request"""
@@ -121,17 +143,16 @@ class InventoryUtils:
         uom.delete()
         return True, f"Unit of measure '{uom_name}' deleted successfully."
     
-    def get_category_queryset(self):
-        """Get optimized queryset for categories"""
-        return ItemCategory.objects.select_related(
-            'company', 'parent', 'inventory_account', 'cogs_account', 'adjustment_account'
-        ).annotate(
-            children_count=Count('children_item_category')
-        ).order_by('-category_priority')
-    
-    def get_categories(self, company):
+    def get_categories(self):
         """Get all categories for a company with optional filters"""
-        qs = self.get_category_queryset().filter(company=company)
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs = ItemCategory.objects.select_related(
+                'company', 'parent', 'inventory_account', 'cogs_account', 'adjustment_account'
+            ).filter(company__id=company_id).annotate(
+                children_count=Count('children_item_category')
+            ).order_by('-category_priority')
         
         # Optional filters
         search = self.request.query_params.get('search')
@@ -157,12 +178,17 @@ class InventoryUtils:
         if is_active is not None:
             is_active_bool = is_active.lower() in ['true', '1', 'yes']
             qs = qs.filter(is_active=is_active_bool)
-        
-        return ItemCategoryListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = ItemCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     @transaction.atomic
     def create_category(self, payload: dict):
         """Create a new item category"""
+        SystemManager._check_user_company_permission(self.user_companies,self.request.data['company'])
         serializer = ItemCategoryCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -179,6 +205,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_category(self, category: ItemCategory, payload: dict, partial: bool = False):
         """Update an item category"""
+        SystemManager._check_user_company_permission(self.user_companies,category.company.id)
         serializer = ItemCategoryUpdateSerializer(
             category, data=payload, partial=partial
         )
@@ -203,6 +230,7 @@ class InventoryUtils:
     def delete_category(self, category: ItemCategory):
         """Delete a category if not in use"""
         # Check if category has sub-categories
+        SystemManager._check_user_company_permission(self.user_companies,category.company.id)
         if ItemSubCategory.objects.filter(category=category).exists():
             return False, f"Cannot delete category '{category.name}'. It has associated sub-categories."
         
@@ -225,6 +253,7 @@ class InventoryUtils:
     @transaction.atomic
     def toggle_category_status(self, category: ItemCategory):
         """Toggle category active status"""
+        SystemManager._check_user_company_permission(self.user_companies,category.company.id)
         category.is_active = not category.is_active
         category.save()
         
