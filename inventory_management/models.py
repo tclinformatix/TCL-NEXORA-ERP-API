@@ -28,7 +28,10 @@ class UnitOfMeasure(models.Model):
     def __str__(self):
         return f"{self.symbol} - {self.name}"
 
-
+class ConversionType(models.TextChoices):
+    FACTOR = 'FACTOR', 'Linear factor'
+    FORMULA = 'FORMULA', 'Algebraic formula'
+    
 class UoMConversion(models.Model):
     """
     Reusable conversion between two units of measure within a company.
@@ -51,10 +54,6 @@ class UoMConversion(models.Model):
     Conversions are reusable across items (not item-specific); item fields are
     supplied at conversion time when a formula references them.
     """
-
-    class ConversionType(models.TextChoices):
-        FACTOR = 'FACTOR', 'Linear factor'
-        FORMULA = 'FORMULA', 'Algebraic formula'
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     company = models.ForeignKey(
