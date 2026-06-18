@@ -144,7 +144,7 @@ class ItemCategoryCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ItemCategory
         fields = [
-            'code', 'company', 'name', 'parent', 'valuation_method',
+            'company', 'name', 'parent', 'valuation_method',
             'inventory_account', 'cogs_account', 'adjustment_account',
             'is_active', 'category_priority'
         ]
