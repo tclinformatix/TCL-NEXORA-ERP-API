@@ -6,7 +6,7 @@ from django.utils.html import format_html
 from django.db.models import Count, Q
 from django.urls import reverse
 from django.utils.safestring import mark_safe
-from .models import UnitOfMeasure, ItemCategory, ItemSubCategory, Item
+from .models import UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item
 
 import inventory_management.manage_material_recieve.admin  # GoodsReceiptNote, GRNLineItem
 import inventory_management.stock_management.admin          # InventoryStockLedger, WarehouseStockBalance
@@ -125,6 +125,69 @@ class UnitOfMeasureAdmin(admin.ModelAdmin):
             obj.id,
             obj.symbol
         )
+
+
+# ============================================================================
+# UOM CONVERSION ADMIN
+# ============================================================================
+
+@admin.register(UoMConversion)
+class UoMConversionAdmin(admin.ModelAdmin):
+    list_display = [
+        'conversion_display',
+        'company_name',
+        'conversion_type',
+        'factor',
+        'formula',
+        'inverse_formula',
+        'is_active',
+        'created_at',
+    ]
+    list_filter = [
+        'company',
+        'conversion_type',
+        'is_active',
+    ]
+    search_fields = [
+        'from_uom__name',
+        'from_uom__symbol',
+        'to_uom__name',
+        'to_uom__symbol',
+        'company__company_name',
+    ]
+    list_editable = ['is_active']
+    ordering = ['company', 'from_uom__symbol', 'to_uom__symbol']
+    readonly_fields = ['id', 'created_at', 'updated_at']
+    autocomplete_fields = ['company', 'from_uom', 'to_uom']
+    list_per_page = 50
+
+    fieldsets = (
+        ('Conversion', {
+            'fields': ('id', 'company', 'from_uom', 'to_uom', 'conversion_type'),
+        }),
+        ('Factor (FACTOR type)', {
+            'fields': ('factor',),
+        }),
+        ('Formula (FORMULA type)', {
+            'fields': ('formula', 'inverse_formula'),
+            'classes': ('collapse',),
+        }),
+        ('Status', {
+            'fields': ('is_active', 'created_at', 'updated_at'),
+        }),
+    )
+
+    @admin.display(description='Conversion', ordering='from_uom__symbol')
+    def conversion_display(self, obj):
+        return format_html(
+            '<strong>{}</strong> → <strong>{}</strong>',
+            obj.from_uom.symbol,
+            obj.to_uom.symbol,
+        )
+
+    @admin.display(description='Company', ordering='company__company_name')
+    def company_name(self, obj):
+        return obj.company.company_name
 
 
 # ============================================================================
