@@ -299,8 +299,12 @@ class InventoryUtils:
             qs = qs.filter(name__icontains=search)
         if category_id:
             qs = qs.filter(category__id=category_id)
-        
-        return ItemSubCategoryListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = ItemSubCategoryListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     @transaction.atomic
     def create_subcategory(self, payload: dict):
