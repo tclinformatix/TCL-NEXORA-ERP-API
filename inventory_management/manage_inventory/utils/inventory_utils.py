@@ -7,7 +7,7 @@ import logging
 from audit.mixins import AuditLogMixin
 from ...models import (
     UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
-    ItemSupplier, Batch, SerialNumber,ValuationMethods
+    ItemSupplier, Batch, SerialNumber,ValuationMethods,ConversionType
 )
 from accounting.tax_management.models import TaxCode
 from inventory_management.warehouse_management.models import Warehouse
@@ -75,6 +75,18 @@ class InventoryUtils:
         try:
             information = {}
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
+
+    def _uom_conversion_utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['conversion_type'] = dict(ConversionType.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+            if company_id:
+                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'name', 'symbol'))
             return information
         except Exception:
             raise
@@ -777,11 +789,14 @@ class InventoryUtils:
     # UOM CONVERSION
     # ========================================================================
 
-    def get_uom_conversions(self, company):
+    def get_uom_conversions(self):
         """List UoM conversions for a company with optional from/to filters."""
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
         qs = UoMConversion.objects.select_related(
             'company', 'from_uom', 'to_uom'
-        ).filter(company=company)
+        ).filter(company__id=company_id)
 
         from_uom = self.request.query_params.get('from_uom')
         to_uom = self.request.query_params.get('to_uom')
@@ -790,11 +805,15 @@ class InventoryUtils:
         if to_uom:
             qs = qs.filter(to_uom_id=to_uom)
 
-        return UoMConversionListSerializer(qs, many=True).data
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = UoMConversionListSerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
 
     @transaction.atomic
     def create_uom_conversion(self, payload: dict):
         """Create a UoM conversion."""
+        SystemManager._check_user_company_permission(self.user_companies, payload.get('company'))
         serializer = UoMConversionCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -807,6 +826,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_uom_conversion(self, conversion: UoMConversion, payload: dict, partial: bool = False):
         """Update a UoM conversion."""
+        SystemManager._check_user_company_permission(self.user_companies, conversion.company.id)
         serializer = UoMConversionUpdateSerializer(conversion, data=payload, partial=partial)
         if not serializer.is_valid():
             errors = serializer.errors
@@ -822,6 +842,7 @@ class InventoryUtils:
     @transaction.atomic
     def delete_uom_conversion(self, conversion: UoMConversion):
         """Delete a UoM conversion."""
+        SystemManager._check_user_company_permission(self.user_companies, conversion.company.id)
         label = str(conversion)
         self.audit_logger.log_action(
             request=self.request, action='DELETE', instance=conversion
