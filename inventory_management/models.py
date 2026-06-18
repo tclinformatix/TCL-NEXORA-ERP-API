@@ -195,7 +195,6 @@ class ItemSubCategory(models.Model):
 
 
 class Item(models.Model):
-    VALUATION_METHOD_CHOICES = [("WEIGHTED_AVG", "Weighted Average"), ("FIFO", "FIFO")]
 
     id=models.UUIDField(primary_key=True,null=False,blank=False,default=uuid.uuid4)
     sku=models.CharField(null=False,blank=False,max_length=30)
@@ -250,7 +249,7 @@ class Item(models.Model):
     )
     # Per-item valuation override; falls back to the category's valuation_method when null.
     valuation_method_override = models.CharField(
-        max_length=30, choices=VALUATION_METHOD_CHOICES, null=True, blank=True,
+        max_length=30, choices=ValuationMethods, null=True, blank=True,
     )
 
     is_active = models.BooleanField(default=True)

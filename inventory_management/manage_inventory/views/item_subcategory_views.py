@@ -58,6 +58,18 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching item sub-categories: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=False, methods=['GET'], url_path='fetch-items', permission_classes=[IsAuthenticated])
+    def fetch_items(self, request):
+        try:
+            data = self.inventory_utils.get_items()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching items", exc_info=True)
+            return Response(
+                {'error': f"Error fetching items: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     @action(detail=False, methods=['POST'], url_path='create-subcategory', permission_classes=[IsAuthenticated])
     def create_subcategory(self, request):
