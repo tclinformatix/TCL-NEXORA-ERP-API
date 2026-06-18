@@ -33,6 +33,11 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Goods Receipt Note | [inventory_management/good_reciept_note/GRN_workflow.md](inventory_management/good_reciept_note/GRN_workflow.md) | ✅ current (receive-to-quarantine) |
 | ↳ QC Inspection + Debit Note | [inventory_management/quality_control/qc_and_debit_note_workflow.md](inventory_management/quality_control/qc_and_debit_note_workflow.md) | ✅ current |
 | ↳ Roadmap & cross-module integration (what's next) | [inventory_management/roadmap/inventory_roadmap_and_integration.md](inventory_management/roadmap/inventory_roadmap_and_integration.md) | 🗺️ planning |
+| **Planning & Forecasting** (Portfolio→Program→Project, scope, WBS, scheduling, calendars, baselines, forecasting) | [planning_and_forecasting/README.md](planning_and_forecasting/README.md) | 🚧 Phase 1 in progress |
+| ↳ Calendars (working-time + calendar-aware date math) | [planning_and_forecasting/calendars/calendar_workflow.md](planning_and_forecasting/calendars/calendar_workflow.md) | ✅ current |
+| ↳ Project Definition (Portfolio→Program→Project, reference data, planning profile) | [planning_and_forecasting/project_definition/project_definition_workflow.md](planning_and_forecasting/project_definition/project_definition_workflow.md) | ✅ current |
+| ↳ Scope Management (baselines, deliverables, scope items, change requests) | [planning_and_forecasting/scope_management/scope_workflow.md](planning_and_forecasting/scope_management/scope_workflow.md) | ✅ current |
+| ↳ WBS & Scheduling (schedule, task tree, dependencies, baseline & variance) | [planning_and_forecasting/wbs_scheduling/wbs_scheduling_workflow.md](planning_and_forecasting/wbs_scheduling/wbs_scheduling_workflow.md) | ✅ current |
 | **Asset Management** (depreciation) | [asset-management/asset_depreciation_module.md](asset-management/asset_depreciation_module.md) | ✅ |
 | **Bank & Treasury** (accounts, payments, receipts, cheques, reconciliation) | [bank_treasury/README.md](bank_treasury/README.md) | ✅ current (Phase 1 + cheques) |
 | ↳ Bank Transaction engine | [bank_treasury/bank_transactions/bank_transaction_engine.md](bank_treasury/bank_transactions/bank_transaction_engine.md) | ✅ current |

@@ -1,0 +1,58 @@
+"""
+Planning & Forecasting models package.
+
+Models are grouped by domain into sub-modules and re-exported here so the rest
+of the codebase can keep importing from ``planning_and_forecasting.models``.
+"""
+
+from .calendar import (
+    Calendar,
+    CalendarWorkday,
+    CalendarHoliday,
+    CalendarShift,
+)
+from .definition import (
+    Portfolio,
+    Program,
+    ProgramProject,
+    BusinessUnit,
+    ProjectCategory,
+    StrategicGoal,
+    ProjectStrategicAlignment,
+    ProjectPlanningProfile,
+    PlanningTemplate,
+    PlanningTemplateItem,
+)
+from .scope import (
+    ScopeBaseline,
+    Deliverable,
+    ScopeItem,
+    ScopeChangeRequest,
+    ScopeChangeLine,
+)
+from .schedule_core import (
+    ProjectSchedule,
+    ScheduleTask,
+    TaskDependency,
+    ResourceAssignment,
+    Milestone,
+    TaskProgressLog,
+    ForecastSnapshot,
+    TaskBaselineSnapshot,
+    PlanVariance,
+)
+
+__all__ = [
+    # calendar
+    'Calendar', 'CalendarWorkday', 'CalendarHoliday', 'CalendarShift',
+    # definition
+    'Portfolio', 'Program', 'ProgramProject', 'BusinessUnit', 'ProjectCategory',
+    'StrategicGoal', 'ProjectStrategicAlignment', 'ProjectPlanningProfile',
+    'PlanningTemplate', 'PlanningTemplateItem',
+    # scope
+    'ScopeBaseline', 'Deliverable', 'ScopeItem', 'ScopeChangeRequest', 'ScopeChangeLine',
+    # schedule core
+    'ProjectSchedule', 'ScheduleTask', 'TaskDependency', 'ResourceAssignment',
+    'Milestone', 'TaskProgressLog', 'ForecastSnapshot',
+    'TaskBaselineSnapshot', 'PlanVariance',
+]

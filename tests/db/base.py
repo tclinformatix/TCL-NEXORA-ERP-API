@@ -71,8 +71,8 @@ class TestBaseDatabase(APITestCase):
         self.fiscal_period_01 = FiscalPeriod.objects.create(
             fiscal_year=self.fiscal_year_01,
             name='Test Fiscal Period 01',
-            start_date=date(2025, 1, 1),
-            end_date=date(2025, 3, 31),
+            start_date=date(2024, 1, 1),
+            end_date=date(2024, 3, 31),
             status="OPEN"
         )
 

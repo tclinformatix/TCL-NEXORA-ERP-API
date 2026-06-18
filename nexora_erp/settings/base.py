@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     'project_management',
     'project_management.boq_management',
     'project_management.budgeting_and_estimation',
+    'project_management.planning_and_forecasting',
     
     'inventory_management',
     'inventory_management.warehouse_management',

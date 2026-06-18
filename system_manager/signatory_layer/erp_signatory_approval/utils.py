@@ -31,6 +31,8 @@ PROCUREMENT_DEBIT_NOTE         = 'procurementdebitnote'
 VENDOR_BILL                    = 'vendorbill'
 SUPPLIER_QUOTATION_COMPARISON  = 'supplierquotationcomparison'
 PAYMENT                        = 'payment'
+SCOPE_BASELINE                 = 'scopebaseline'
+SCOPE_CHANGE_REQUEST           = 'scopechangerequest'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1015,6 +1017,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             PaymentApprovalUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == SCOPE_BASELINE:
+            from project_management.planning_and_forecasting.scope_feature.utils import ScopeUtils
+            ScopeUtils.post_baseline_approval(task_object_id)
+        elif task_content_type.model == SCOPE_CHANGE_REQUEST:
+            from project_management.planning_and_forecasting.scope_feature.utils import ScopeUtils
+            ScopeUtils.post_cr_approval(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1061,6 +1069,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             PaymentApprovalUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == SCOPE_BASELINE:
+            from project_management.planning_and_forecasting.scope_feature.utils import ScopeUtils
+            ScopeUtils.post_baseline_rejection(task_object_id)
+        elif task_content_type.model == SCOPE_CHANGE_REQUEST:
+            from project_management.planning_and_forecasting.scope_feature.utils import ScopeUtils
+            ScopeUtils.post_cr_rejection(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):

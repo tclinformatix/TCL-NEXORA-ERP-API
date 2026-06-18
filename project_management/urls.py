@@ -10,6 +10,19 @@ from .budgeting_and_estimation.boq_budgeting_header.views import BOQBudgetingHea
 from .budgeting_and_estimation.boq_budgeting_version.views import BOQBudgetVersionViewSet
 from .budgeting_and_estimation.boq_budgeting_line.views import BOQBudgetingLineViewSet
 from .utility_funcs.utility_views import ProjectManagementUtilityViewset
+from .planning_and_forecasting.calendar_feature.views import CalendarViewSet
+from .planning_and_forecasting.project_definition.views import (
+    PortfolioViewSet, ProgramViewSet, BusinessUnitViewSet,
+    ProjectCategoryViewSet, StrategicGoalViewSet, PlanningProfileViewSet,
+    PlanningTemplateViewSet,
+)
+from .planning_and_forecasting.scope_feature.views import (
+    ScopeBaselineViewSet, DeliverableViewSet, ScopeItemViewSet, ScopeChangeRequestViewSet,
+)
+from .planning_and_forecasting.project_schedule.views import ProjectScheduleViewSet
+from .planning_and_forecasting.wbs_feature.views import (
+    WBSTaskViewSet, TaskDependencyViewSet, MilestoneViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -26,6 +39,24 @@ router.register(r'budgeting-and-estimation/boq-budgeting-version',BOQBudgetVersi
 router.register(r'budgeting-and-estimation/boq-budgeting-line',BOQBudgetingLineViewSet,basename='boq-budgeting-line')
 
 router.register(r'project-management-utils',ProjectManagementUtilityViewset,basename='project-management-utils')
+
+# ---- Planning & Forecasting (Phase 1) ----
+router.register(r'planning/calendars', CalendarViewSet, basename='planning-calendar')
+router.register(r'planning/portfolios', PortfolioViewSet, basename='planning-portfolio')
+router.register(r'planning/programs', ProgramViewSet, basename='planning-program')
+router.register(r'planning/business-units', BusinessUnitViewSet, basename='planning-business-unit')
+router.register(r'planning/categories', ProjectCategoryViewSet, basename='planning-category')
+router.register(r'planning/strategic-goals', StrategicGoalViewSet, basename='planning-strategic-goal')
+router.register(r'planning/projects', PlanningProfileViewSet, basename='planning-project-profile')
+router.register(r'planning/templates', PlanningTemplateViewSet, basename='planning-template')
+router.register(r'planning/scope', ScopeBaselineViewSet, basename='planning-scope')
+router.register(r'planning/deliverables', DeliverableViewSet, basename='planning-deliverable')
+router.register(r'planning/scope-items', ScopeItemViewSet, basename='planning-scope-item')
+router.register(r'planning/scope-change-requests', ScopeChangeRequestViewSet, basename='planning-scope-cr')
+router.register(r'planning/schedules', ProjectScheduleViewSet, basename='planning-schedule')
+router.register(r'planning/wbs', WBSTaskViewSet, basename='planning-wbs')
+router.register(r'planning/dependencies', TaskDependencyViewSet, basename='planning-dependency')
+router.register(r'planning/milestones', MilestoneViewSet, basename='planning-milestone')
 
 app_name = 'project_management'
 
