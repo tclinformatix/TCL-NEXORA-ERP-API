@@ -86,7 +86,7 @@ class ItemViewSet(viewsets.ViewSet):
     def create_item(self, request):
         """Create a new item"""
         try:
-            data = request.data
+            data = request.data.body
             result = self.inventory_utils.create_item(data)
             return Response(result, status=STATUS.HTTP_201_CREATED)
         except ValidationError as e:
