@@ -174,6 +174,44 @@ class ItemCategory(models.Model):
             models.UniqueConstraint(fields=['company', 'code'], name='uniq_item_category_code_per_company'),
         ]
 
+    def generate_code(self):
+        if self.parent:
+            siblings = ItemCategory.objects.filter(
+                company=self.company, parent=self.parent
+            ).exclude(pk=self.pk)
+            prefix = self.parent.code + "-"
+            existing_nums = []
+            for s in siblings:
+                if s.code.startswith(prefix):
+                    suffix = s.code[len(prefix):]
+                    if suffix.isdigit():
+                        existing_nums.append(int(suffix))
+            next_num = max(existing_nums) + 1 if existing_nums else 1
+        else:
+            roots = ItemCategory.objects.filter(
+                company=self.company, parent__isnull=True
+            ).exclude(pk=self.pk)
+            prefix = "IC-"
+            existing_nums = []
+            for r in roots:
+                if r.code.startswith(prefix):
+                    suffix = r.code[len(prefix):]
+                    if suffix.isdigit():
+                        existing_nums.append(int(suffix))
+            next_num = max(existing_nums) + 1 if existing_nums else 1
+
+        candidate = f"{prefix}{next_num:03d}"
+        # Ensure uniqueness within the company
+        while ItemCategory.objects.filter(company=self.company, code=candidate).exclude(pk=self.pk).exists():
+            next_num += 1
+            candidate = f"{prefix}{next_num:03d}"
+        return candidate
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self.generate_code()
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Item Category ({self.company.company_name}): {self.name} | Code: {self.code}"
 
