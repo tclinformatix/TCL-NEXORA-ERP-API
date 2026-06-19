@@ -41,6 +41,21 @@ from .schedule_core import (
     TaskBaselineSnapshot,
     PlanVariance,
 )
+from .resource_core import (
+    Resource,
+    Team,
+    TeamMember,
+    Skill,
+    ResourceSkill,
+    ResourceRate,
+    ResourceAvailability,
+    ResourceShift,
+    CapacityPlan,
+    CapacityBucket,
+    ResourceUtilisationFact,
+    ResourceConflict,
+    ResourceRecommendation,
+)
 
 __all__ = [
     # calendar
@@ -55,4 +70,9 @@ __all__ = [
     'ProjectSchedule', 'ScheduleTask', 'TaskDependency', 'ResourceAssignment',
     'Milestone', 'TaskProgressLog', 'ForecastSnapshot',
     'TaskBaselineSnapshot', 'PlanVariance',
+    # resource core (Phase 2)
+    'Resource', 'Team', 'TeamMember', 'Skill', 'ResourceSkill', 'ResourceRate',
+    'ResourceAvailability', 'ResourceShift',
+    'CapacityPlan', 'CapacityBucket', 'ResourceUtilisationFact', 'ResourceConflict',
+    'ResourceRecommendation',
 ]

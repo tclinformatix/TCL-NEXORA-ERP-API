@@ -23,6 +23,10 @@ from .planning_and_forecasting.project_schedule.views import ProjectScheduleView
 from .planning_and_forecasting.wbs_feature.views import (
     WBSTaskViewSet, TaskDependencyViewSet, MilestoneViewSet,
 )
+from .planning_and_forecasting.resource_feature.views import ResourceViewSet, TeamViewSet
+from .planning_and_forecasting.skill_feature.views import SkillViewSet
+from .planning_and_forecasting.allocation_feature.views import AssignmentViewSet, CapacityViewSet
+from .planning_and_forecasting.optimisation_feature.views import RecommendationViewSet
 
 # Create a router
 router = DefaultRouter()
@@ -57,6 +61,14 @@ router.register(r'planning/schedules', ProjectScheduleViewSet, basename='plannin
 router.register(r'planning/wbs', WBSTaskViewSet, basename='planning-wbs')
 router.register(r'planning/dependencies', TaskDependencyViewSet, basename='planning-dependency')
 router.register(r'planning/milestones', MilestoneViewSet, basename='planning-milestone')
+
+# ---- Resource Planning (Phase 2) ----
+router.register(r'resource-planning/resources', ResourceViewSet, basename='resource-planning-resource')
+router.register(r'resource-planning/teams', TeamViewSet, basename='resource-planning-team')
+router.register(r'resource-planning/skills', SkillViewSet, basename='resource-planning-skill')
+router.register(r'resource-planning/assignments', AssignmentViewSet, basename='resource-planning-assignment')
+router.register(r'resource-planning/capacity', CapacityViewSet, basename='resource-planning-capacity')
+router.register(r'resource-planning/recommendations', RecommendationViewSet, basename='resource-planning-recommendation')
 
 app_name = 'project_management'
 

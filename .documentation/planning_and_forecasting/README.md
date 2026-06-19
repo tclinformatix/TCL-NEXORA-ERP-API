@@ -40,13 +40,20 @@ project_management/planning_and_forecasting/
 │   ├── wbs.py                         WBS codes, summary roll-up, dependency cycle detection
 │   └── baseline.py                    baseline capture + plan-vs-baseline variance
 ├── common.py                       ← shared audit-history + code-generation helpers
+│   └── resource_core.py               Resource, Team, TeamMember, Skill, ResourceSkill, ResourceRate,
+│                                      ResourceAvailability, ResourceShift, CapacityPlan,
+│                                      CapacityBucket, ResourceUtilisationFact, ResourceConflict
+│                                      (+ ResourceAssignment extended in schedule_core.py)
+├── engine_core/optimization/       ← availability.py + capacity.py + recommend.py + leveling.py
 ├── calendar_feature/   project_definition/   scope_feature/
 ├── project_schedule/   wbs_feature/         ← per-feature views.py + utils.py
+├── resource_feature/  skill_feature/  availability_feature/  allocation_feature/  optimisation_feature/  ← Resource Planning (Phase 2)
 └── serializers/                    ← DRF serializers per feature
 ```
 
-All viewsets are registered on the `project_management` router → base path
-**`/api/project-management/planning/...`**.
+All viewsets are registered on the `project_management` router → base paths
+**`/api/project-management/planning/...`** (Phase 1) and
+**`/api/project-management/resource-planning/...`** (Phase 2).
 
 **Layering (binding):** thin `viewsets.ViewSet` + `@action` (one action per operation);
 all logic/queries/transactions in a `<Feature>Utils` class; every action guarded by
@@ -100,6 +107,10 @@ flowchart TD
 | **Project Definition** | Portfolio → Program → Project hierarchy, reference data (BU/category/goal), planning profile, goal alignment | [project_definition/project_definition_workflow.md](project_definition/project_definition_workflow.md) |
 | **Scope Management** | Versioned/approvable/freezable scope baselines, deliverables, scope items, change requests (signatory-wired) | [scope_management/scope_workflow.md](scope_management/scope_workflow.md) |
 | **WBS & Scheduling** | Schedule container, calendar-aware WBS task tree, dependencies, milestones, progress, baseline & variance | [wbs_scheduling/wbs_scheduling_workflow.md](wbs_scheduling/wbs_scheduling_workflow.md) |
+| **Resource Planning — Core** | Polymorphic resource master (register-from-source), teams, skill catalogue + matrix, time-bounded cost rates, HRM skills/pay-rate sync | [resource_planning/resource_core_workflow.md](resource_planning/resource_core_workflow.md) |
+| **Resource Planning — Availability** | Per-day availability fact + pure engine (calendar − leave/holiday/maintenance/shift-off), refresh/forecast, HRM leave/attendance/shift sync, asset-maintenance windows | [resource_planning/availability_workflow.md](resource_planning/availability_workflow.md) |
+| **Resource Planning — Allocation & Capacity** | Resource-centric assignments (soft/hard, cost resolution), capacity/utilisation/heatmap/bench, conflict detection (overallocation/double-book/leave/maintenance) | [resource_planning/allocation_capacity_workflow.md](resource_planning/allocation_capacity_workflow.md) |
+| **Resource Planning — Optimisation** | Heuristic resource recommendations (availability × skill × cost × location) behind a Strategy interface, accept→assignment, levelling baseline | [resource_planning/optimisation_workflow.md](resource_planning/optimisation_workflow.md) |
 
 ---
 
@@ -113,6 +124,8 @@ flowchart TD
 | `planning-wbs` | Tasks, dependencies, milestones, progress | view, create, update, delete, reorder |
 | `planning-scope` | Scope baselines/deliverables/items/CRs | view, create, update, delete, freeze (approve via signatory) |
 | `planning-calendar` | Calendars/workdays/holidays/shifts | view, create, update, delete |
+| `resource-planning` | Resources, teams, rates (Phase 2) | view, create, update, delete, view-rates |
+| `resource-skill` | Skill catalogue (Phase 2) | view, create, update, delete |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -130,11 +143,32 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-Resource planning (Phase 2), budget planning (Phase 3), CPM/PERT forecast & auto-reschedule
-(Phase 4 — the `early/late/float` fields exist and are populated by that phase), risk/
-stakeholder/quality governance (5–7), dashboards/reports/AI (8–10), and construction contract
-execution (11).
+Budget planning (Phase 3), CPM/PERT forecast & auto-reschedule (Phase 4 — the
+`early/late/float` fields exist and are populated by that phase), risk/stakeholder/quality
+governance (5–7), dashboards/reports/AI (8–10), and construction contract execution (11).
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
 > instantiation, baseline & variance).
+>
+> **Phase 2 · Part 1 built:** Resource core — polymorphic `Resource` master with
+> register-from-source, Teams, Skill catalogue + matrix, time-bounded cost `Rate`s, plus the
+> HRM-side `EmployeeSkill` model and `sync_provider` skills/salary endpoints with ERP
+> `sync_skills`/`sync_pay_rates` consumers.
+>
+> **Phase 2 · Part 2 built:** Availability — `ResourceAvailability`/`ResourceShift`, the pure
+> `compute_availability` engine with calendar fallback, `availability`/`refresh-availability`/
+> `forecast-availability` endpoints, asset-maintenance windows, and the HRM `sync_provider`
+> leave/attendance/shifts endpoints with ERP `sync_leave`/`sync_attendance`/`sync_shifts`
+> consumers.
+>
+> **Phase 2 · Part 3 built:** Allocation & capacity — `ResourceAssignment` generalised to a
+> `Resource` (soft/hard booking, cost resolution from rates) with a backfill migration, plus
+> `CapacityPlan`/`CapacityBucket`, `ResourceUtilisationFact`, `ResourceConflict`, the
+> `capacity.py` engine (capacity/utilisation/conflict/resolve_rate), and
+> assignments/capacity/utilisation/heatmap/bench/conflicts endpoints with auto conflict scanning.
+>
+> **Phase 2 · Part 4 built (Resource Planning FEATURE-COMPLETE):** Optimisation —
+> `ResourceRecommendation`, the `recommend.py` heuristic ranker behind a `RecommendationStrategy`
+> interface (Phase 10 ML hook) + `leveling.py`, and generate/fetch/accept/dismiss endpoints
+> (accept reuses the allocation pipeline to create the assignment).

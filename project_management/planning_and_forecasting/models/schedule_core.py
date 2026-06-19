@@ -301,8 +301,10 @@ class TaskDependency(models.Model):
 
 class ResourceAssignment(models.Model):
     """
-    Assigns employees to tasks with allocation percentage and RACI role.
-    Enables resource leveling, workload visualization, and availability planning.
+    Assigns a Resource (any type) — or, for back-compat, an employee — to a task
+    with allocation, RACI role, booking state and resolved cost. Generalised in
+    Phase 2: ``resource`` is the canonical target; ``employee`` is kept and is
+    populated when the resource is personnel.
     """
 
     ASSIGNMENT_ROLE_CHOICES = (
@@ -313,16 +315,35 @@ class ResourceAssignment(models.Model):
         ('supervisor', 'Supervisor'),
     )
 
+    BOOKING_TYPE_CHOICES = (
+        ('soft', 'Soft (tentative)'),
+        ('hard', 'Hard (committed)'),
+    )
+
+    STATUS_CHOICES = (
+        ('proposed', 'Proposed'),
+        ('confirmed', 'Confirmed'),
+        ('released', 'Released'),
+        ('completed', 'Completed'),
+    )
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
     task = models.ForeignKey(ScheduleTask, on_delete=models.CASCADE, related_name='assignments')
-    employee = models.ForeignKey(EmployeeModelSnapshot, on_delete=models.PROTECT, related_name='task_assignments')
+    resource = models.ForeignKey(
+        'planning_and_forecasting.Resource', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='assignments',
+    )
+    employee = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='task_assignments',
+    )
 
     role = models.CharField(choices=ASSIGNMENT_ROLE_CHOICES, max_length=15, default='responsible')
 
     allocation_percentage = models.DecimalField(
         max_digits=5, decimal_places=2, default=100.00,
-        help_text="Percentage of employee's time allocated (e.g., 50.00 = half time)"
+        help_text="Percentage of the resource's time allocated (e.g., 50.00 = half time)"
     )
 
     assigned_from = models.DateField(null=True, blank=True)
@@ -330,6 +351,19 @@ class ResourceAssignment(models.Model):
 
     planned_hours = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     actual_hours = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, default=0)
+    planned_units = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+        help_text="Quantity for material/equipment (vs hours for labour)",
+    )
+
+    rate_snapshot = models.DecimalField(max_digits=18, decimal_places=3, null=True, blank=True,
+                                        help_text="Resolved ResourceRate at assignment time")
+    currency = models.CharField(max_length=3, default='BDT')
+    planned_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    actual_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    booking_type = models.CharField(choices=BOOKING_TYPE_CHOICES, max_length=10, default='soft')
+    status = models.CharField(choices=STATUS_CHOICES, max_length=12, default='proposed')
 
     notes = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -342,14 +376,23 @@ class ResourceAssignment(models.Model):
         indexes = [
             models.Index(fields=['employee']),
             models.Index(fields=['task']),
+            models.Index(fields=['resource']),
+            models.Index(fields=['booking_type', 'status']),
         ]
+
+    def clean(self):
+        super().clean()
+        if not self.resource_id and not self.employee_id:
+            raise ValidationError("An assignment must target a resource (or, for back-compat, an employee).")
 
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.employee.employee_full_name} → {self.task.task_name} ({self.role}, {self.allocation_percentage}%)"
+        target = self.resource.name if self.resource_id else (
+            self.employee.employee_full_name if self.employee_id else 'unassigned')
+        return f"{target} → {self.task.task_name} ({self.role}, {self.allocation_percentage}%)"
 
 
 class Milestone(models.Model):

@@ -19,6 +19,11 @@ from .models import (
     # schedule core
     ProjectSchedule, ScheduleTask, TaskDependency, ResourceAssignment,
     Milestone, TaskProgressLog, ForecastSnapshot, TaskBaselineSnapshot, PlanVariance,
+    # resource core (Phase 2)
+    Resource, Team, TeamMember, Skill, ResourceSkill, ResourceRate,
+    ResourceAvailability, ResourceShift,
+    CapacityPlan, CapacityBucket, ResourceUtilisationFact, ResourceConflict,
+    ResourceRecommendation,
 )
 
 
@@ -224,10 +229,10 @@ class TaskDependencyAdmin(admin.ModelAdmin):
 
 @admin.register(ResourceAssignment)
 class ResourceAssignmentAdmin(admin.ModelAdmin):
-    list_display = ['employee', 'task', 'role', 'allocation_percentage']
-    list_filter = ['role']
-    search_fields = ['employee__employee_full_name', 'task__task_name']
-    raw_id_fields = ['task', 'employee']
+    list_display = ['resource', 'employee', 'task', 'role', 'allocation_percentage', 'booking_type', 'status', 'planned_cost']
+    list_filter = ['role', 'booking_type', 'status']
+    search_fields = ['resource__name', 'employee__employee_full_name', 'task__task_name']
+    raw_id_fields = ['task', 'resource', 'employee']
 
 
 @admin.register(Milestone)
@@ -269,3 +274,128 @@ class PlanVarianceAdmin(admin.ModelAdmin):
     search_fields = ['schedule__title', 'task__task_name']
     raw_id_fields = ['schedule', 'task']
     date_hierarchy = 'as_of_date'
+
+
+# ============================================================ Resource Planning (Phase 2)
+class TeamMemberInline(admin.TabularInline):
+    model = TeamMember
+    extra = 0
+    raw_id_fields = ['resource']
+    show_change_link = True
+
+
+class ResourceSkillInline(admin.TabularInline):
+    model = ResourceSkill
+    extra = 0
+    raw_id_fields = ['skill']
+
+
+class ResourceRateInline(admin.TabularInline):
+    model = ResourceRate
+    extra = 0
+
+
+@admin.register(Resource)
+class ResourceAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'resource_type', 'company', 'reference_source', 'status', 'capacity_per_day']
+    list_filter = ['resource_type', 'status', 'reference_source', 'is_consumable']
+    search_fields = ['name', 'code', 'reference_id']
+    raw_id_fields = ['company', 'employee', 'unit_of_measure', 'default_calendar']
+    inlines = [ResourceSkillInline, ResourceRateInline]
+
+
+@admin.register(Team)
+class TeamAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'company', 'lead', 'is_active']
+    list_filter = ['is_active']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company', 'lead']
+    inlines = [TeamMemberInline]
+
+
+@admin.register(TeamMember)
+class TeamMemberAdmin(admin.ModelAdmin):
+    list_display = ['team', 'resource', 'role_in_team', 'allocation_default', 'active_from', 'active_to']
+    search_fields = ['team__name', 'resource__name']
+    raw_id_fields = ['team', 'resource']
+
+
+@admin.register(Skill)
+class SkillAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'category', 'company', 'is_active']
+    list_filter = ['is_active', 'category']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company']
+
+
+@admin.register(ResourceSkill)
+class ResourceSkillAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'skill', 'proficiency', 'proficiency_score', 'certified', 'source']
+    list_filter = ['proficiency', 'certified', 'source']
+    search_fields = ['resource__name', 'skill__name']
+    raw_id_fields = ['resource', 'skill']
+
+
+@admin.register(ResourceRate)
+class ResourceRateAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'rate_type', 'hourly_rate', 'daily_rate', 'currency', 'cost_basis', 'effective_from', 'effective_to', 'source']
+    list_filter = ['rate_type', 'cost_basis', 'source', 'currency']
+    search_fields = ['resource__name']
+    raw_id_fields = ['resource']
+    date_hierarchy = 'effective_from'
+
+
+@admin.register(ResourceAvailability)
+class ResourceAvailabilityAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'date', 'available_hours', 'reason', 'source']
+    list_filter = ['reason', 'source']
+    search_fields = ['resource__name']
+    raw_id_fields = ['resource']
+    date_hierarchy = 'date'
+
+
+@admin.register(ResourceShift)
+class ResourceShiftAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'date', 'shift', 'hrm_shift_ref']
+    search_fields = ['resource__name', 'shift__shift_name']
+    raw_id_fields = ['resource', 'shift']
+    date_hierarchy = 'date'
+
+
+class CapacityBucketInline(admin.TabularInline):
+    model = CapacityBucket
+    extra = 0
+    raw_id_fields = ['resource']
+
+
+@admin.register(CapacityPlan)
+class CapacityPlanAdmin(admin.ModelAdmin):
+    list_display = ['scope', 'scope_ref', 'period', 'company', 'start_date', 'end_date']
+    list_filter = ['scope', 'period']
+    raw_id_fields = ['company']
+    inlines = [CapacityBucketInline]
+
+
+@admin.register(ResourceUtilisationFact)
+class ResourceUtilisationFactAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'period_date', 'available_hours', 'allocated_hours', 'utilisation_pct', 'bench_hours']
+    search_fields = ['resource__name']
+    raw_id_fields = ['resource']
+    date_hierarchy = 'period_date'
+
+
+@admin.register(ResourceConflict)
+class ResourceConflictAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'conflict_type', 'severity', 'status', 'period_start', 'period_end', 'detected_at']
+    list_filter = ['conflict_type', 'severity', 'status']
+    search_fields = ['resource__name']
+    raw_id_fields = ['resource', 'resolved_by']
+    date_hierarchy = 'detected_at'
+
+
+@admin.register(ResourceRecommendation)
+class ResourceRecommendationAdmin(admin.ModelAdmin):
+    list_display = ['recommended_resource', 'task', 'recommendation_type', 'score', 'status', 'generated_by', 'created_at']
+    list_filter = ['recommendation_type', 'status', 'generated_by']
+    search_fields = ['recommended_resource__name', 'task__task_name']
+    raw_id_fields = ['recommended_resource', 'task', 'required_skill']
