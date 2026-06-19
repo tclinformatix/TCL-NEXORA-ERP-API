@@ -21,6 +21,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Supplier Quotation Comparison':  'procurement/rfq/comparative-statement/{id}?company_id={company_id}',
     'Scope Baseline':       'project-management/planning/scope-baselines/{id}?company_id={company_id}',
     'Scope Change Request': 'project-management/planning/scope-change-requests/{id}?company_id={company_id}',
+    'Budget Version':       'project-management/budget-planning/versions/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):

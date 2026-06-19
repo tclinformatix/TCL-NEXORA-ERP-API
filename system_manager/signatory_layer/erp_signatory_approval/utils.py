@@ -33,6 +33,7 @@ SUPPLIER_QUOTATION_COMPARISON  = 'supplierquotationcomparison'
 PAYMENT                        = 'payment'
 SCOPE_BASELINE                 = 'scopebaseline'
 SCOPE_CHANGE_REQUEST           = 'scopechangerequest'
+BUDGET_VERSION                 = 'budgetversion'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1023,6 +1024,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == SCOPE_CHANGE_REQUEST:
             from project_management.planning_and_forecasting.scope_feature.utils import ScopeUtils
             ScopeUtils.post_cr_approval(task_object_id)
+        elif task_content_type.model == BUDGET_VERSION:
+            from project_management.planning_and_forecasting.budget_feature.utils import BudgetVersionUtils
+            BudgetVersionUtils.post_budget_approval(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1075,6 +1079,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == SCOPE_CHANGE_REQUEST:
             from project_management.planning_and_forecasting.scope_feature.utils import ScopeUtils
             ScopeUtils.post_cr_rejection(task_object_id)
+        elif task_content_type.model == BUDGET_VERSION:
+            from project_management.planning_and_forecasting.budget_feature.utils import BudgetVersionUtils
+            BudgetVersionUtils.post_budget_rejection(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):

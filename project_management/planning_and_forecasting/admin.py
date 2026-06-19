@@ -24,6 +24,9 @@ from .models import (
     ResourceAvailability, ResourceShift,
     CapacityPlan, CapacityBucket, ResourceUtilisationFact, ResourceConflict,
     ResourceRecommendation,
+    # budget (Phase 3)
+    ProjectBudget, BudgetVersion, BudgetCategory, BudgetLine, BudgetCostCenterAllocation,
+    BudgetActualLink, BudgetVariance, CashflowPlan, CashflowBucket, RollingForecast,
 )
 
 
@@ -399,3 +402,107 @@ class ResourceRecommendationAdmin(admin.ModelAdmin):
     list_filter = ['recommendation_type', 'status', 'generated_by']
     search_fields = ['recommended_resource__name', 'task__task_name']
     raw_id_fields = ['recommended_resource', 'task', 'required_skill']
+
+
+# ============================================================ Budget (Phase 3)
+class BudgetLineInline(admin.TabularInline):
+    model = BudgetLine
+    extra = 0
+    raw_id_fields = ['category', 'schedule_task', 'scope_item', 'cost_center', 'profit_center',
+                     'gl_account', 'boq_budget_line', 'unit', 'currency', 'tax_code']
+
+
+class BudgetCostCenterAllocationInline(admin.TabularInline):
+    model = BudgetCostCenterAllocation
+    extra = 0
+    raw_id_fields = ['cost_center', 'profit_center']
+
+
+class BudgetVersionInline(admin.TabularInline):
+    model = BudgetVersion
+    extra = 0
+    raw_id_fields = ['parent_version', 'frozen_by', 'approved_by', 'created_by']
+    show_change_link = True
+
+
+@admin.register(ProjectBudget)
+class ProjectBudgetAdmin(admin.ModelAdmin):
+    list_display = ['title', 'code', 'project', 'company', 'budget_class', 'status', 'base_currency', 'created_at']
+    list_filter = ['budget_class', 'status']
+    search_fields = ['title', 'code', 'project__project_name']
+    raw_id_fields = ['project', 'company', 'base_currency', 'linked_schedule', 'created_by']
+    inlines = [BudgetVersionInline]
+
+
+@admin.register(BudgetVersion)
+class BudgetVersionAdmin(admin.ModelAdmin):
+    list_display = ['budget', 'version_no', 'version_type', 'status', 'is_current', 'is_baseline', 'total_planned_cost', 'created_at']
+    list_filter = ['version_type', 'status', 'is_current', 'is_baseline']
+    search_fields = ['budget__title']
+    raw_id_fields = ['budget', 'parent_version', 'frozen_by', 'approved_by', 'created_by']
+    inlines = [BudgetLineInline, BudgetCostCenterAllocationInline]
+
+
+@admin.register(BudgetCategory)
+class BudgetCategoryAdmin(admin.ModelAdmin):
+    list_display = ['code', 'name', 'cost_nature', 'company', 'parent', 'is_active']
+    list_filter = ['cost_nature', 'is_active']
+    search_fields = ['code', 'name']
+    raw_id_fields = ['company', 'parent', 'default_gl_account']
+
+
+@admin.register(BudgetLine)
+class BudgetLineAdmin(admin.ModelAdmin):
+    list_display = ['version', 'cost_type', 'cost_nature', 'description', 'quantity', 'unit_rate', 'planned_amount_base']
+    list_filter = ['cost_type', 'cost_nature']
+    search_fields = ['description', 'version__budget__title']
+    raw_id_fields = ['version', 'category', 'schedule_task', 'scope_item', 'cost_center', 'profit_center',
+                     'gl_account', 'boq_budget_line', 'unit', 'currency', 'tax_code']
+
+
+@admin.register(BudgetCostCenterAllocation)
+class BudgetCostCenterAllocationAdmin(admin.ModelAdmin):
+    list_display = ['version', 'cost_center', 'profit_center', 'department_ref', 'allocation_pct', 'amount_base']
+    search_fields = ['version__budget__title']
+    raw_id_fields = ['version', 'cost_center', 'profit_center']
+
+
+@admin.register(BudgetActualLink)
+class BudgetActualLinkAdmin(admin.ModelAdmin):
+    list_display = ['budget_line', 'actual_source', 'actual_reference_id', 'actual_amount_base', 'actual_date', 'synced_at']
+    list_filter = ['actual_source']
+    search_fields = ['actual_reference_id']
+    raw_id_fields = ['budget_line']
+    date_hierarchy = 'actual_date'
+
+
+@admin.register(BudgetVariance)
+class BudgetVarianceAdmin(admin.ModelAdmin):
+    list_display = ['version', 'cost_type', 'cost_center', 'as_of_date', 'planned_base', 'committed_base', 'actual_base', 'variance_base']
+    list_filter = ['cost_type']
+    search_fields = ['version__budget__title']
+    raw_id_fields = ['version', 'cost_center']
+    date_hierarchy = 'as_of_date'
+
+
+class CashflowBucketInline(admin.TabularInline):
+    model = CashflowBucket
+    extra = 0
+
+
+@admin.register(CashflowPlan)
+class CashflowPlanAdmin(admin.ModelAdmin):
+    list_display = ['budget', 'version', 'period', 'start_date', 'end_date', 'pushed_to_forecast', 'created_at']
+    list_filter = ['period', 'pushed_to_forecast']
+    search_fields = ['budget__title']
+    raw_id_fields = ['budget', 'version', 'currency', 'created_by']
+    inlines = [CashflowBucketInline]
+
+
+@admin.register(RollingForecast)
+class RollingForecastAdmin(admin.ModelAdmin):
+    list_display = ['budget', 'version', 'as_of_date', 'method', 'bac_base', 'actual_base', 'cpi', 'etc_base', 'eac_base']
+    list_filter = ['method']
+    search_fields = ['budget__title']
+    raw_id_fields = ['budget', 'version', 'created_by']
+    date_hierarchy = 'as_of_date'

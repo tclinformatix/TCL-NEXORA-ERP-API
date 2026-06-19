@@ -56,6 +56,18 @@ from .resource_core import (
     ResourceConflict,
     ResourceRecommendation,
 )
+from .budget import (
+    ProjectBudget,
+    BudgetVersion,
+    BudgetCategory,
+    BudgetLine,
+    BudgetCostCenterAllocation,
+    BudgetActualLink,
+    BudgetVariance,
+    CashflowPlan,
+    CashflowBucket,
+    RollingForecast,
+)
 
 __all__ = [
     # calendar
@@ -75,4 +87,8 @@ __all__ = [
     'ResourceAvailability', 'ResourceShift',
     'CapacityPlan', 'CapacityBucket', 'ResourceUtilisationFact', 'ResourceConflict',
     'ResourceRecommendation',
+    # budget (Phase 3)
+    'ProjectBudget', 'BudgetVersion', 'BudgetCategory', 'BudgetLine', 'BudgetCostCenterAllocation',
+    'BudgetActualLink', 'BudgetVariance',
+    'CashflowPlan', 'CashflowBucket', 'RollingForecast',
 ]

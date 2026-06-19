@@ -111,6 +111,10 @@ flowchart TD
 | **Resource Planning — Availability** | Per-day availability fact + pure engine (calendar − leave/holiday/maintenance/shift-off), refresh/forecast, HRM leave/attendance/shift sync, asset-maintenance windows | [resource_planning/availability_workflow.md](resource_planning/availability_workflow.md) |
 | **Resource Planning — Allocation & Capacity** | Resource-centric assignments (soft/hard, cost resolution), capacity/utilisation/heatmap/bench, conflict detection (overallocation/double-book/leave/maintenance) | [resource_planning/allocation_capacity_workflow.md](resource_planning/allocation_capacity_workflow.md) |
 | **Resource Planning — Optimisation** | Heuristic resource recommendations (availability × skill × cost × location) behind a Strategy interface, accept→assignment, levelling baseline | [resource_planning/optimisation_workflow.md](resource_planning/optimisation_workflow.md) |
+| **Budget Planning — Authoring** | Project budget container, versions (draft authoring + revision deep-clone), category tree, multi-currency/tax budget lines, base-currency rollup, cost/profit-center allocation | [budget_planning/budget_authoring_workflow.md](budget_planning/budget_authoring_workflow.md) |
+| **Budget Planning — Approval & Freeze** | Version submit → signatory engine, post-approval/rejection hooks (reject re-opens a draft), freeze as immutable baseline | [budget_planning/budget_approval_workflow.md](budget_planning/budget_approval_workflow.md) |
+| **Budget Planning — Cost Loading & Variance** | Seed lines from BOQ estimate + resource assignments (idempotent), pull GL actuals (`BudgetActualLink`) + open-PO commitments, materialise planned-vs-committed-vs-actual `BudgetVariance` | [budget_planning/budget_variance_workflow.md](budget_planning/budget_variance_workflow.md) |
+| **Budget Planning — Cashflow & Forecast** | Time-phased `CashflowPlan`/`CashflowBucket` (outflow by cost loading, inflow by milestones) pushed to treasury, and `RollingForecast` ETC/EAC (EVM CPI / trend / manual) | [budget_planning/budget_cashflow_forecast_workflow.md](budget_planning/budget_cashflow_forecast_workflow.md) |
 
 ---
 
@@ -126,6 +130,7 @@ flowchart TD
 | `planning-calendar` | Calendars/workdays/holidays/shifts | view, create, update, delete |
 | `resource-planning` | Resources, teams, rates (Phase 2) | view, create, update, delete, view-rates |
 | `resource-skill` | Skill catalogue (Phase 2) | view, create, update, delete |
+| `budget-planning` | Project budgets, versions, lines, categories, allocations, cost-loading, variance (Phase 3) | view, create, update, delete, revise, freeze, sync-actuals (submit via update; approve/reject via signatory layer) |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -143,9 +148,9 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-Budget planning (Phase 3), CPM/PERT forecast & auto-reschedule (Phase 4 — the
-`early/late/float` fields exist and are populated by that phase), risk/stakeholder/quality
-governance (5–7), dashboards/reports/AI (8–10), and construction contract execution (11).
+CPM/PERT forecast & auto-reschedule (Phase 4 — the `early/late/float` fields exist and are
+populated by that phase), risk/stakeholder/quality governance (5–7), dashboards/reports/AI
+(8–10), and construction contract execution (11).
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -172,3 +177,28 @@ governance (5–7), dashboards/reports/AI (8–10), and construction contract ex
 > `ResourceRecommendation`, the `recommend.py` heuristic ranker behind a `RecommendationStrategy`
 > interface (Phase 10 ML hook) + `leveling.py`, and generate/fetch/accept/dismiss endpoints
 > (accept reuses the allocation pipeline to create the assignment).
+>
+> **Phase 3 · Part 1 built:** Budget authoring — `ProjectBudget`/`BudgetVersion`/`BudgetCategory`/
+> `BudgetLine`/`BudgetCostCenterAllocation` (migration `0009`) + `center_kind` on
+> `cost_center.CostCenter` (migration `cost_center.0004`), the pure `engine_core/budget/rollup.py`
+> (line maths + FX snapshot + base-currency rollup), and budgets/versions/lines/categories
+> endpoints with multi-currency, tax (recoverable VAT vs cost), 100%-validated cost/profit-center
+> allocation, and revision deep-clone.
+>
+> **Phase 3 · Part 2 built:** Budget approval — `BudgetVersion` wired into the generic Signatory
+> Engine (submit → `create_approvals_for_task`; dispatcher constant `budgetversion` + approval/
+> rejection branches; `NOTIFICATION_APPROVAL_LINK_DICT['Budget Version']`), the
+> `post_budget_approval`/`post_budget_rejection` hooks (reject re-opens a deep-cloned draft), and
+> `submit`/`freeze` actions (freeze = immutable `is_baseline`, one per budget, flips budget active).
+>
+> **Phase 3 · Part 3 built:** Cost loading & variance — `BudgetLine.source` + `BudgetActualLink` +
+> `BudgetVariance` (migration `0010`), the pure `engine_core/budget/variance.py`, idempotent
+> `load-from-boq` / `load-resource-costs`, and `sync-actuals` (posted-GL `JournalLine` match per
+> line + open-PO commitments via PO→requisition→project) materialising per-cost_type + TOTAL
+> variance rows, with `variance` and `actual-links` read endpoints.
+>
+> **Phase 3 · Part 4 built (Budget Planning FEATURE-COMPLETE):** Cashflow & rolling forecast —
+> `CashflowPlan`/`CashflowBucket`/`RollingForecast` (migration `0011`), the pure
+> `engine_core/budget/cashflow.py` (time-phasing) + `forecast.py` (ETC/EAC), `cashflow/generate`
+> (outflow time-phased by task dates, inflow netting, optional push to `accounting.cash_forecasting`)
+> and `rolling-forecast/recompute` (EVM CPI / trend / manual). 6 feature docs under budget_planning/.

@@ -27,6 +27,10 @@ from .planning_and_forecasting.resource_feature.views import ResourceViewSet, Te
 from .planning_and_forecasting.skill_feature.views import SkillViewSet
 from .planning_and_forecasting.allocation_feature.views import AssignmentViewSet, CapacityViewSet
 from .planning_and_forecasting.optimisation_feature.views import RecommendationViewSet
+from .planning_and_forecasting.budget_feature.views import (
+    ProjectBudgetViewSet, BudgetVersionViewSet, BudgetLineViewSet, BudgetCategoryViewSet,
+    CashflowViewSet, RollingForecastViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -69,6 +73,14 @@ router.register(r'resource-planning/skills', SkillViewSet, basename='resource-pl
 router.register(r'resource-planning/assignments', AssignmentViewSet, basename='resource-planning-assignment')
 router.register(r'resource-planning/capacity', CapacityViewSet, basename='resource-planning-capacity')
 router.register(r'resource-planning/recommendations', RecommendationViewSet, basename='resource-planning-recommendation')
+
+# ---- Budget Planning (Phase 3) ----
+router.register(r'budget-planning/budgets', ProjectBudgetViewSet, basename='budget-planning-budget')
+router.register(r'budget-planning/versions', BudgetVersionViewSet, basename='budget-planning-version')
+router.register(r'budget-planning/lines', BudgetLineViewSet, basename='budget-planning-line')
+router.register(r'budget-planning/categories', BudgetCategoryViewSet, basename='budget-planning-category')
+router.register(r'budget-planning/cashflow', CashflowViewSet, basename='budget-planning-cashflow')
+router.register(r'budget-planning/rolling-forecast', RollingForecastViewSet, basename='budget-planning-rolling-forecast')
 
 app_name = 'project_management'
 
