@@ -65,7 +65,7 @@ class RequisitionUtils:
             informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
             informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                informations['unit'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','sumbol'))
+                informations['unit'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
                 informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
                 informations['projects'] = self._get_projects(company_id)
                 informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
