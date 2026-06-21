@@ -58,7 +58,7 @@ class RequisitionUtils:
             informations={}
             company_id = self.request.query_params.get('company_id')
             requisition_id = self.request.query_params.get('requisition_id')
-            project_id = self.request.query_params.get('project_id')
+            project_code = self.request.query_params.get('project_code')
 
             informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
             informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
@@ -69,8 +69,8 @@ class RequisitionUtils:
                 informations['projects'] = self._get_projects(company_id)
                 informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
                 informations['employees'] = self._get_employees(company_id)
-                if project_id:
-                    informations['project_works'] = list(ProjectWorks.objects.filter(project__id=project_id).values('project_work_id','project_work_name'))
+                if project_code:
+                    informations['project_works'] = list(ProjectWorks.objects.filter(project__project_code=project_code).values('project_work_id','project_work_name'))
                 if requisition_id:
                     informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
             return informations
