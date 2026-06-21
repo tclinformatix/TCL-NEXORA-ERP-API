@@ -416,7 +416,7 @@ class LineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'audit-model-view') 
+    @require_hrm_permission('requisition', 'audit-view-model') 
     @action(detail=True, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_line_item_model_history(self,request):
         try:

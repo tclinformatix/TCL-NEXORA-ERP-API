@@ -272,7 +272,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_grn(self, grn):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status != GoodsReceiptNoteStatus.DRAFT:
             return Response({
                 'error': f'Only DRAFT GRNs can be deleted. Current status: {grn.get_status_display()}.'
@@ -297,7 +297,7 @@ class GRNUtils:
             load_unload_cost (decimal, optional)
             remarks          (str, optional)
         """
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({
                 'error': f'Line items can only be added to DRAFT GRNs.'
@@ -370,6 +370,7 @@ class GRNUtils:
 
     @transaction.atomic
     def bulk_add_line_items(self, grn, payload):
+        
         payload = payload.get('lines')
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Line items can only be added to DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -453,7 +454,7 @@ class GRNUtils:
 
     @transaction.atomic
     def update_line_item(self, grn, line, payload):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be modified on DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -474,7 +475,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_line_item(self, grn, line):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
         line.delete()
@@ -555,6 +556,7 @@ class GRNUtils:
     @transaction.atomic
     def reverse(self, grn, payload):
         """Reverse an APPROVED GRN. All downstream effects are undone atomically."""
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         reason = payload.get('reversal_reason', '').strip()
         if not reason:
             return Response({'error': 'reversal_reason is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
