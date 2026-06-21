@@ -17,7 +17,7 @@ from .serializer import (
     TermsandConditionsUpdateSerializer,
 )
 from system_manager.utils.pagination_utils import Pagination
-
+from supplier_management.models import Supplier
 logger = logging.getLogger(__name__)
 
 
@@ -34,9 +34,12 @@ class TermsandConditionsUtils:
 
     def utility_informations(self):
         try:
-            return {
-                'companies': CompanyModelSnapshotListSerializer(self.user_companies, many=True).data,
-            }
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data,
+            if company_id:
+                information['suppliers'] = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
+            return information
         except Exception:
             raise
 
