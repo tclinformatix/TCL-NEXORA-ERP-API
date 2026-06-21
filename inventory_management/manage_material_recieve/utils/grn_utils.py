@@ -272,7 +272,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_grn(self, grn):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status != GoodsReceiptNoteStatus.DRAFT:
             return Response({
                 'error': f'Only DRAFT GRNs can be deleted. Current status: {grn.get_status_display()}.'
@@ -297,7 +297,7 @@ class GRNUtils:
             load_unload_cost (decimal, optional)
             remarks          (str, optional)
         """
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({
                 'error': f'Line items can only be added to DRAFT GRNs.'
