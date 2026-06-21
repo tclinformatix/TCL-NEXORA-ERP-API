@@ -110,7 +110,7 @@ class GRNViewSet(viewsets.ViewSet):
         grn, error = self._get_grn(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': GRNDetailSerializer(grn).data})
+        return Response({'data': GRNDetailSerializer(grn,context={'request':request}).data})
 
     # ── Create ────────────────────────────────────────────────────────────────
 
