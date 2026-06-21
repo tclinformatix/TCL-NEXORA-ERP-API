@@ -19,6 +19,11 @@ class CostCenterType(models.Model):
     
 
 class CostCenter(models.Model):
+    CENTER_KIND_CHOICES = (
+        ('cost', 'Cost Center'),
+        ('profit', 'Profit Center'),
+    )
+
     id=models.UUIDField(primary_key=True,default=uuid.uuid4)
     company=models.ForeignKey(CompanyModelSnapShot,null=True,blank=True,on_delete=models.DO_NOTHING,related_name='cost_centers')
     cost_center_type=models.ForeignKey(CostCenterType,on_delete=models.SET_NULL,null=True,blank=True)
@@ -26,6 +31,8 @@ class CostCenter(models.Model):
     cost_center_project=models.ForeignKey(Project,null=True,blank=True,on_delete=models.PROTECT)
 
     cost_center_name=models.CharField(null=False,blank=False,max_length=100)
+    # Finance dimension: a center is either a cost center or a profit center.
+    center_kind=models.CharField(max_length=10,choices=CENTER_KIND_CHOICES,default='cost')
     manager=models.ForeignKey(EmployeeModelSnapshot,on_delete=models.SET_NULL,null=True)
     short_name=models.CharField(null=True,blank=True,max_length=50)
 

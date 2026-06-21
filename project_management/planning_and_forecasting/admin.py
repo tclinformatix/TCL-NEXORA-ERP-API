@@ -1,0 +1,698 @@
+"""
+Django admin registrations for the Planning & Forecasting module.
+
+Gives full database control over every planning model. FKs to large reference
+tables (employee/company/project/task snapshots) use ``raw_id_fields`` /
+``autocomplete``-free id widgets to keep the admin responsive.
+"""
+from django.contrib import admin
+
+from .models import (
+    # calendar
+    Calendar, CalendarWorkday, CalendarHoliday, CalendarShift,
+    # definition
+    Portfolio, Program, ProgramProject, BusinessUnit, ProjectCategory,
+    StrategicGoal, ProjectStrategicAlignment, ProjectPlanningProfile,
+    PlanningTemplate, PlanningTemplateItem,
+    # scope
+    ScopeBaseline, Deliverable, ScopeItem, ScopeChangeRequest, ScopeChangeLine,
+    # schedule core
+    ProjectSchedule, ScheduleTask, TaskDependency, ResourceAssignment,
+    Milestone, TaskProgressLog, ForecastSnapshot, TaskBaselineSnapshot, PlanVariance,
+    # resource core (Phase 2)
+    Resource, Team, TeamMember, Skill, ResourceSkill, ResourceRate,
+    ResourceAvailability, ResourceShift,
+    CapacityPlan, CapacityBucket, ResourceUtilisationFact, ResourceConflict,
+    ResourceRecommendation,
+    # budget (Phase 3)
+    ProjectBudget, BudgetVersion, BudgetCategory, BudgetLine, BudgetCostCenterAllocation,
+    BudgetActualLink, BudgetVariance, CashflowPlan, CashflowBucket, RollingForecast,
+    # schedule forecast (Phase 4)
+    ScheduleAnalysis, TaskScheduleResult, TaskEstimate, BurnSeries, MilestonePrediction, DelayEvent,
+    SimulationRun,
+    # risk management (Phase 5)
+    RiskMatrixConfig, RiskCategory, Risk, RiskResponse, RiskEscalation,
+    Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
+)
+
+
+# ============================================================ Calendars
+class CalendarWorkdayInline(admin.TabularInline):
+    model = CalendarWorkday
+    extra = 0
+
+
+class CalendarHolidayInline(admin.TabularInline):
+    model = CalendarHoliday
+    extra = 0
+
+
+class CalendarShiftInline(admin.TabularInline):
+    model = CalendarShift
+    extra = 0
+
+
+@admin.register(Calendar)
+class CalendarAdmin(admin.ModelAdmin):
+    list_display = ['name', 'calendar_type', 'company', 'is_default', 'timezone', 'created_at']
+    list_filter = ['calendar_type', 'is_default']
+    search_fields = ['name', 'company__company_name']
+    raw_id_fields = ['company', 'created_by']
+    inlines = [CalendarWorkdayInline, CalendarHolidayInline, CalendarShiftInline]
+
+
+@admin.register(CalendarHoliday)
+class CalendarHolidayAdmin(admin.ModelAdmin):
+    list_display = ['name', 'date', 'calendar', 'is_working_override', 'recurring']
+    list_filter = ['is_working_override', 'recurring']
+    search_fields = ['name', 'calendar__name']
+    raw_id_fields = ['calendar']
+    date_hierarchy = 'date'
+
+
+# ============================================================ Project Definition
+@admin.register(Portfolio)
+class PortfolioAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'company', 'status', 'start_date', 'end_date']
+    list_filter = ['status']
+    search_fields = ['name', 'code', 'company__company_name']
+    raw_id_fields = ['company', 'owner', 'created_by']
+
+
+@admin.register(Program)
+class ProgramAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'company', 'portfolio', 'status']
+    list_filter = ['status']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company', 'portfolio', 'manager', 'created_by']
+
+
+@admin.register(ProgramProject)
+class ProgramProjectAdmin(admin.ModelAdmin):
+    list_display = ['program', 'project', 'sort_order', 'created_at']
+    search_fields = ['program__name', 'project__project_name']
+    raw_id_fields = ['program', 'project']
+
+
+@admin.register(BusinessUnit)
+class BusinessUnitAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'company', 'head', 'is_active']
+    list_filter = ['is_active']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company', 'head']
+
+
+@admin.register(ProjectCategory)
+class ProjectCategoryAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'company', 'parent_category', 'is_active']
+    list_filter = ['is_active']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company', 'parent_category']
+
+
+@admin.register(StrategicGoal)
+class StrategicGoalAdmin(admin.ModelAdmin):
+    list_display = ['title', 'company', 'portfolio', 'status', 'target_date']
+    list_filter = ['status']
+    search_fields = ['title']
+    raw_id_fields = ['company', 'portfolio', 'created_by']
+
+
+@admin.register(ProjectStrategicAlignment)
+class ProjectStrategicAlignmentAdmin(admin.ModelAdmin):
+    list_display = ['project', 'strategic_goal', 'contribution_weight']
+    search_fields = ['project__project_name', 'strategic_goal__title']
+    raw_id_fields = ['project', 'strategic_goal']
+
+
+@admin.register(ProjectPlanningProfile)
+class ProjectPlanningProfileAdmin(admin.ModelAdmin):
+    list_display = ['project', 'program', 'category', 'business_unit', 'priority', 'health']
+    list_filter = ['priority', 'health']
+    search_fields = ['project__project_name']
+    raw_id_fields = ['project', 'program', 'category', 'business_unit', 'created_by']
+
+
+class PlanningTemplateItemInline(admin.TabularInline):
+    model = PlanningTemplateItem
+    extra = 0
+    raw_id_fields = ['parent_item']
+
+
+@admin.register(PlanningTemplate)
+class PlanningTemplateAdmin(admin.ModelAdmin):
+    list_display = ['name', 'template_type', 'company', 'is_active', 'created_at']
+    list_filter = ['template_type', 'is_active']
+    search_fields = ['name']
+    raw_id_fields = ['company', 'category', 'created_by']
+    inlines = [PlanningTemplateItemInline]
+
+
+# ============================================================ Scope
+class DeliverableInline(admin.TabularInline):
+    model = Deliverable
+    extra = 0
+    raw_id_fields = ['project', 'owner', 'created_by']
+    show_change_link = True
+
+
+class ScopeItemInline(admin.TabularInline):
+    model = ScopeItem
+    extra = 0
+    raw_id_fields = ['deliverable', 'parent_item', 'project_work']
+    show_change_link = True
+
+
+@admin.register(ScopeBaseline)
+class ScopeBaselineAdmin(admin.ModelAdmin):
+    list_display = ['title', 'project', 'version_no', 'status', 'is_current', 'frozen_at']
+    list_filter = ['status', 'is_current']
+    search_fields = ['title', 'project__project_name']
+    raw_id_fields = ['project', 'parent_version', 'frozen_by', 'approved_by', 'created_by']
+    inlines = [DeliverableInline, ScopeItemInline]
+
+
+@admin.register(Deliverable)
+class DeliverableAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'scope_baseline', 'deliverable_type', 'status', 'due_date']
+    list_filter = ['deliverable_type', 'status']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['scope_baseline', 'project', 'owner', 'created_by']
+
+
+@admin.register(ScopeItem)
+class ScopeItemAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'scope_baseline', 'inclusion', 'deliverable']
+    list_filter = ['inclusion']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['scope_baseline', 'deliverable', 'parent_item', 'project_work']
+
+
+class ScopeChangeLineInline(admin.TabularInline):
+    model = ScopeChangeLine
+    extra = 0
+    raw_id_fields = ['target_scope_item']
+
+
+@admin.register(ScopeChangeRequest)
+class ScopeChangeRequestAdmin(admin.ModelAdmin):
+    list_display = ['cr_number', 'project', 'scope_baseline', 'change_type', 'status', 'created_at']
+    list_filter = ['change_type', 'status']
+    search_fields = ['cr_number', 'title', 'project__project_name']
+    raw_id_fields = ['project', 'scope_baseline', 'requested_by', 'decided_by', 'resulting_baseline']
+    inlines = [ScopeChangeLineInline]
+
+
+# ============================================================ Schedule & WBS
+class ScheduleTaskInline(admin.TabularInline):
+    model = ScheduleTask
+    extra = 0
+    fields = ['wbs_code', 'task_name', 'task_type', 'planned_start', 'planned_end', 'progress_percentage', 'status']
+    raw_id_fields = ['parent_task', 'project_work', 'calendar', 'responsible']
+    show_change_link = True
+
+
+@admin.register(ProjectSchedule)
+class ProjectScheduleAdmin(admin.ModelAdmin):
+    list_display = ['title', 'project', 'version', 'status', 'baseline_type', 'is_locked', 'calendar']
+    list_filter = ['status', 'baseline_type', 'is_locked']
+    search_fields = ['title', 'project__project_name']
+    raw_id_fields = ['project', 'program', 'calendar', 'parent_revision', 'frozen_by', 'baseline_by', 'created_by']
+    inlines = [ScheduleTaskInline]
+
+
+@admin.register(ScheduleTask)
+class ScheduleTaskAdmin(admin.ModelAdmin):
+    list_display = ['wbs_code', 'task_name', 'schedule', 'task_type', 'planned_start', 'planned_end', 'progress_percentage', 'status', 'is_critical_path']
+    list_filter = ['task_type', 'status', 'is_milestone', 'is_critical_path']
+    search_fields = ['task_name', 'wbs_code', 'schedule__title']
+    raw_id_fields = ['schedule', 'parent_task', 'project_work', 'calendar', 'responsible']
+
+
+@admin.register(TaskDependency)
+class TaskDependencyAdmin(admin.ModelAdmin):
+    list_display = ['predecessor', 'successor', 'dependency_type', 'lag_days']
+    list_filter = ['dependency_type']
+    raw_id_fields = ['predecessor', 'successor']
+
+
+@admin.register(ResourceAssignment)
+class ResourceAssignmentAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'employee', 'task', 'role', 'allocation_percentage', 'booking_type', 'status', 'planned_cost']
+    list_filter = ['role', 'booking_type', 'status']
+    search_fields = ['resource__name', 'employee__employee_full_name', 'task__task_name']
+    raw_id_fields = ['task', 'resource', 'employee']
+
+
+@admin.register(Milestone)
+class MilestoneAdmin(admin.ModelAdmin):
+    list_display = ['name', 'schedule', 'milestone_type', 'status', 'target_date', 'is_contractual', 'requires_sign_off']
+    list_filter = ['milestone_type', 'status', 'is_contractual', 'requires_sign_off']
+    search_fields = ['name', 'schedule__title']
+    raw_id_fields = ['schedule', 'task', 'approved_by']
+    date_hierarchy = 'target_date'
+
+
+@admin.register(TaskProgressLog)
+class TaskProgressLogAdmin(admin.ModelAdmin):
+    list_display = ['task', 'log_date', 'progress_percentage', 'logged_by']
+    search_fields = ['task__task_name']
+    raw_id_fields = ['task', 'logged_by']
+    date_hierarchy = 'log_date'
+
+
+@admin.register(ForecastSnapshot)
+class ForecastSnapshotAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'snapshot_date', 'method', 'schedule_performance_index', 'cost_performance_index',
+                    'schedule_variance_days', 'estimate_at_completion', 'vac', 'confidence']
+    list_filter = ['method']
+    search_fields = ['schedule__title']
+    raw_id_fields = ['schedule', 'created_by']
+    date_hierarchy = 'snapshot_date'
+
+
+@admin.register(TaskBaselineSnapshot)
+class TaskBaselineSnapshotAdmin(admin.ModelAdmin):
+    list_display = ['task', 'schedule', 'baseline_type', 'baseline_start', 'baseline_end', 'captured_at']
+    list_filter = ['baseline_type']
+    search_fields = ['task__task_name', 'schedule__title']
+    raw_id_fields = ['schedule', 'task']
+
+
+@admin.register(PlanVariance)
+class PlanVarianceAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'task', 'as_of_date', 'finish_variance_days', 'duration_variance_days', 'progress_variance']
+    search_fields = ['schedule__title', 'task__task_name']
+    raw_id_fields = ['schedule', 'task']
+    date_hierarchy = 'as_of_date'
+
+
+# ============================================================ Resource Planning (Phase 2)
+class TeamMemberInline(admin.TabularInline):
+    model = TeamMember
+    extra = 0
+    raw_id_fields = ['resource']
+    show_change_link = True
+
+
+class ResourceSkillInline(admin.TabularInline):
+    model = ResourceSkill
+    extra = 0
+    raw_id_fields = ['skill']
+
+
+class ResourceRateInline(admin.TabularInline):
+    model = ResourceRate
+    extra = 0
+
+
+@admin.register(Resource)
+class ResourceAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'resource_type', 'company', 'reference_source', 'status', 'capacity_per_day']
+    list_filter = ['resource_type', 'status', 'reference_source', 'is_consumable']
+    search_fields = ['name', 'code', 'reference_id']
+    raw_id_fields = ['company', 'employee', 'unit_of_measure', 'default_calendar']
+    inlines = [ResourceSkillInline, ResourceRateInline]
+
+
+@admin.register(Team)
+class TeamAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'company', 'lead', 'is_active']
+    list_filter = ['is_active']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company', 'lead']
+    inlines = [TeamMemberInline]
+
+
+@admin.register(TeamMember)
+class TeamMemberAdmin(admin.ModelAdmin):
+    list_display = ['team', 'resource', 'role_in_team', 'allocation_default', 'active_from', 'active_to']
+    search_fields = ['team__name', 'resource__name']
+    raw_id_fields = ['team', 'resource']
+
+
+@admin.register(Skill)
+class SkillAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'category', 'company', 'is_active']
+    list_filter = ['is_active', 'category']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company']
+
+
+@admin.register(ResourceSkill)
+class ResourceSkillAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'skill', 'proficiency', 'proficiency_score', 'certified', 'source']
+    list_filter = ['proficiency', 'certified', 'source']
+    search_fields = ['resource__name', 'skill__name']
+    raw_id_fields = ['resource', 'skill']
+
+
+@admin.register(ResourceRate)
+class ResourceRateAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'rate_type', 'hourly_rate', 'daily_rate', 'currency', 'cost_basis', 'effective_from', 'effective_to', 'source']
+    list_filter = ['rate_type', 'cost_basis', 'source', 'currency']
+    search_fields = ['resource__name']
+    raw_id_fields = ['resource']
+    date_hierarchy = 'effective_from'
+
+
+@admin.register(ResourceAvailability)
+class ResourceAvailabilityAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'date', 'available_hours', 'reason', 'source']
+    list_filter = ['reason', 'source']
+    search_fields = ['resource__name']
+    raw_id_fields = ['resource']
+    date_hierarchy = 'date'
+
+
+@admin.register(ResourceShift)
+class ResourceShiftAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'date', 'shift', 'hrm_shift_ref']
+    search_fields = ['resource__name', 'shift__shift_name']
+    raw_id_fields = ['resource', 'shift']
+    date_hierarchy = 'date'
+
+
+class CapacityBucketInline(admin.TabularInline):
+    model = CapacityBucket
+    extra = 0
+    raw_id_fields = ['resource']
+
+
+@admin.register(CapacityPlan)
+class CapacityPlanAdmin(admin.ModelAdmin):
+    list_display = ['scope', 'scope_ref', 'period', 'company', 'start_date', 'end_date']
+    list_filter = ['scope', 'period']
+    raw_id_fields = ['company']
+    inlines = [CapacityBucketInline]
+
+
+@admin.register(ResourceUtilisationFact)
+class ResourceUtilisationFactAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'period_date', 'available_hours', 'allocated_hours', 'utilisation_pct', 'bench_hours']
+    search_fields = ['resource__name']
+    raw_id_fields = ['resource']
+    date_hierarchy = 'period_date'
+
+
+@admin.register(ResourceConflict)
+class ResourceConflictAdmin(admin.ModelAdmin):
+    list_display = ['resource', 'conflict_type', 'severity', 'status', 'period_start', 'period_end', 'detected_at']
+    list_filter = ['conflict_type', 'severity', 'status']
+    search_fields = ['resource__name']
+    raw_id_fields = ['resource', 'resolved_by']
+    date_hierarchy = 'detected_at'
+
+
+@admin.register(ResourceRecommendation)
+class ResourceRecommendationAdmin(admin.ModelAdmin):
+    list_display = ['recommended_resource', 'task', 'recommendation_type', 'score', 'status', 'generated_by', 'created_at']
+    list_filter = ['recommendation_type', 'status', 'generated_by']
+    search_fields = ['recommended_resource__name', 'task__task_name']
+    raw_id_fields = ['recommended_resource', 'task', 'required_skill']
+
+
+# ============================================================ Budget (Phase 3)
+class BudgetLineInline(admin.TabularInline):
+    model = BudgetLine
+    extra = 0
+    raw_id_fields = ['category', 'schedule_task', 'scope_item', 'cost_center', 'profit_center',
+                     'gl_account', 'boq_budget_line', 'unit', 'currency', 'tax_code']
+
+
+class BudgetCostCenterAllocationInline(admin.TabularInline):
+    model = BudgetCostCenterAllocation
+    extra = 0
+    raw_id_fields = ['cost_center', 'profit_center']
+
+
+class BudgetVersionInline(admin.TabularInline):
+    model = BudgetVersion
+    extra = 0
+    raw_id_fields = ['parent_version', 'frozen_by', 'approved_by', 'created_by']
+    show_change_link = True
+
+
+@admin.register(ProjectBudget)
+class ProjectBudgetAdmin(admin.ModelAdmin):
+    list_display = ['title', 'code', 'project', 'company', 'budget_class', 'status', 'base_currency', 'created_at']
+    list_filter = ['budget_class', 'status']
+    search_fields = ['title', 'code', 'project__project_name']
+    raw_id_fields = ['project', 'company', 'base_currency', 'linked_schedule', 'created_by']
+    inlines = [BudgetVersionInline]
+
+
+@admin.register(BudgetVersion)
+class BudgetVersionAdmin(admin.ModelAdmin):
+    list_display = ['budget', 'version_no', 'version_type', 'status', 'is_current', 'is_baseline', 'total_planned_cost', 'created_at']
+    list_filter = ['version_type', 'status', 'is_current', 'is_baseline']
+    search_fields = ['budget__title']
+    raw_id_fields = ['budget', 'parent_version', 'frozen_by', 'approved_by', 'created_by']
+    inlines = [BudgetLineInline, BudgetCostCenterAllocationInline]
+
+
+@admin.register(BudgetCategory)
+class BudgetCategoryAdmin(admin.ModelAdmin):
+    list_display = ['code', 'name', 'cost_nature', 'company', 'parent', 'is_active']
+    list_filter = ['cost_nature', 'is_active']
+    search_fields = ['code', 'name']
+    raw_id_fields = ['company', 'parent', 'default_gl_account']
+
+
+@admin.register(BudgetLine)
+class BudgetLineAdmin(admin.ModelAdmin):
+    list_display = ['version', 'cost_type', 'cost_nature', 'description', 'quantity', 'unit_rate', 'planned_amount_base']
+    list_filter = ['cost_type', 'cost_nature']
+    search_fields = ['description', 'version__budget__title']
+    raw_id_fields = ['version', 'category', 'schedule_task', 'scope_item', 'cost_center', 'profit_center',
+                     'gl_account', 'boq_budget_line', 'unit', 'currency', 'tax_code']
+
+
+@admin.register(BudgetCostCenterAllocation)
+class BudgetCostCenterAllocationAdmin(admin.ModelAdmin):
+    list_display = ['version', 'cost_center', 'profit_center', 'department_ref', 'allocation_pct', 'amount_base']
+    search_fields = ['version__budget__title']
+    raw_id_fields = ['version', 'cost_center', 'profit_center']
+
+
+@admin.register(BudgetActualLink)
+class BudgetActualLinkAdmin(admin.ModelAdmin):
+    list_display = ['budget_line', 'actual_source', 'actual_reference_id', 'actual_amount_base', 'actual_date', 'synced_at']
+    list_filter = ['actual_source']
+    search_fields = ['actual_reference_id']
+    raw_id_fields = ['budget_line']
+    date_hierarchy = 'actual_date'
+
+
+@admin.register(BudgetVariance)
+class BudgetVarianceAdmin(admin.ModelAdmin):
+    list_display = ['version', 'cost_type', 'cost_center', 'as_of_date', 'planned_base', 'committed_base', 'actual_base', 'variance_base']
+    list_filter = ['cost_type']
+    search_fields = ['version__budget__title']
+    raw_id_fields = ['version', 'cost_center']
+    date_hierarchy = 'as_of_date'
+
+
+class CashflowBucketInline(admin.TabularInline):
+    model = CashflowBucket
+    extra = 0
+
+
+@admin.register(CashflowPlan)
+class CashflowPlanAdmin(admin.ModelAdmin):
+    list_display = ['budget', 'version', 'period', 'start_date', 'end_date', 'pushed_to_forecast', 'created_at']
+    list_filter = ['period', 'pushed_to_forecast']
+    search_fields = ['budget__title']
+    raw_id_fields = ['budget', 'version', 'currency', 'created_by']
+    inlines = [CashflowBucketInline]
+
+
+@admin.register(RollingForecast)
+class RollingForecastAdmin(admin.ModelAdmin):
+    list_display = ['budget', 'version', 'as_of_date', 'method', 'bac_base', 'actual_base', 'cpi', 'etc_base', 'eac_base']
+    list_filter = ['method']
+    search_fields = ['budget__title']
+    raw_id_fields = ['budget', 'version', 'created_by']
+    date_hierarchy = 'as_of_date'
+
+
+# ============================================================ Schedule Forecast (Phase 4)
+class TaskScheduleResultInline(admin.TabularInline):
+    model = TaskScheduleResult
+    extra = 0
+    raw_id_fields = ['task']
+    readonly_fields = ['task', 'early_start', 'early_finish', 'late_start', 'late_finish',
+                       'total_float_days', 'free_float_days', 'is_critical',
+                       'pert_expected_duration', 'pert_variance', 'schedule_variance_days', 'predicted_finish']
+
+
+@admin.register(ScheduleAnalysis)
+class ScheduleAnalysisAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'as_of_date', 'method', 'project_finish_date',
+                    'critical_path_length_days', 'total_float_min', 'status', 'computed_at']
+    list_filter = ['method', 'status']
+    search_fields = ['schedule__title']
+    raw_id_fields = ['schedule', 'computed_by']
+    date_hierarchy = 'as_of_date'
+    inlines = [TaskScheduleResultInline]
+
+
+@admin.register(TaskScheduleResult)
+class TaskScheduleResultAdmin(admin.ModelAdmin):
+    list_display = ['analysis', 'task', 'early_start', 'early_finish', 'total_float_days', 'is_critical', 'predicted_finish']
+    list_filter = ['is_critical']
+    search_fields = ['task__task_name']
+    raw_id_fields = ['analysis', 'task']
+
+
+@admin.register(TaskEstimate)
+class TaskEstimateAdmin(admin.ModelAdmin):
+    list_display = ['task', 'optimistic_days', 'most_likely_days', 'pessimistic_days', 'updated_at']
+    search_fields = ['task__task_name']
+    raw_id_fields = ['task']
+
+
+@admin.register(BurnSeries)
+class BurnSeriesAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'series_type', 'as_of_date', 'planned_value', 'actual_value', 'remaining', 'velocity']
+    list_filter = ['series_type']
+    search_fields = ['schedule__title']
+    raw_id_fields = ['schedule']
+    date_hierarchy = 'as_of_date'
+
+
+@admin.register(MilestonePrediction)
+class MilestonePredictionAdmin(admin.ModelAdmin):
+    list_display = ['milestone', 'analysis', 'target_date', 'predicted_date', 'slip_days', 'risk_level', 'confidence']
+    list_filter = ['risk_level']
+    search_fields = ['milestone__name']
+    raw_id_fields = ['analysis', 'milestone']
+
+
+@admin.register(DelayEvent)
+class DelayEventAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'task', 'delay_type', 'start_date', 'expected_days', 'actual_days',
+                    'impact_on_critical', 'status']
+    list_filter = ['delay_type', 'status', 'impact_on_critical']
+    search_fields = ['schedule__title', 'description', 'source_reference']
+    raw_id_fields = ['schedule', 'task', 'created_by']
+    date_hierarchy = 'start_date'
+
+
+@admin.register(SimulationRun)
+class SimulationRunAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'method', 'iterations', 'status', 'p50_finish', 'p80_finish',
+                    'mean_finish', 'std_dev_days', 'run_at']
+    list_filter = ['method', 'status']
+    search_fields = ['schedule__title']
+    raw_id_fields = ['schedule', 'run_by']
+    readonly_fields = ['p10_finish', 'p50_finish', 'p80_finish', 'p90_finish', 'mean_finish',
+                       'std_dev_days', 'critical_index', 'error_message', 'run_at', 'completed_at']
+    date_hierarchy = 'run_at'
+
+
+# ============================================================ Risk Management (Phase 5)
+@admin.register(RiskMatrixConfig)
+class RiskMatrixConfigAdmin(admin.ModelAdmin):
+    list_display = ['name', 'company', 'scoring', 'is_default',
+                    'threshold_low', 'threshold_medium', 'threshold_high', 'threshold_critical']
+    list_filter = ['scoring', 'is_default']
+    search_fields = ['name']
+    raw_id_fields = ['company', 'created_by']
+
+
+@admin.register(RiskCategory)
+class RiskCategoryAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'company', 'parent', 'is_active']
+    list_filter = ['is_active']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company', 'parent']
+
+
+class RiskResponseInline(admin.TabularInline):
+    model = RiskResponse
+    extra = 0
+    raw_id_fields = ['owner', 'created_by']
+
+
+@admin.register(Risk)
+class RiskAdmin(admin.ModelAdmin):
+    list_display = ['risk_ref', 'title', 'level', 'risk_type', 'status', 'priority',
+                    'probability_level', 'impact_level', 'inherent_score', 'residual_score', 'owner']
+    list_filter = ['level', 'risk_type', 'status', 'priority', 'response_strategy']
+    search_fields = ['risk_ref', 'title', 'description']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'category',
+                     'owner', 'identified_by', 'created_by']
+    readonly_fields = ['inherent_score', 'residual_score', 'priority']
+    inlines = [RiskResponseInline]
+    date_hierarchy = 'created_at'
+
+
+@admin.register(RiskResponse)
+class RiskResponseAdmin(admin.ModelAdmin):
+    list_display = ['risk', 'response_kind', 'status', 'approval_status', 'owner', 'due_date',
+                    'cost_estimate', 'effectiveness']
+    list_filter = ['response_kind', 'status', 'approval_status', 'effectiveness']
+    search_fields = ['risk__risk_ref', 'action_description']
+    raw_id_fields = ['risk', 'owner', 'created_by']
+
+
+@admin.register(RiskEscalation)
+class RiskEscalationAdmin(admin.ModelAdmin):
+    list_display = ['risk', 'issue', 'escalated_from', 'escalated_to', 'level_before', 'level_after',
+                    'escalated_at', 'acknowledged_at']
+    search_fields = ['risk__risk_ref', 'reason']
+    raw_id_fields = ['risk', 'issue', 'escalated_from', 'escalated_to']
+    date_hierarchy = 'escalated_at'
+
+
+@admin.register(Issue)
+class IssueAdmin(admin.ModelAdmin):
+    list_display = ['issue_ref', 'title', 'level', 'severity', 'priority', 'status', 'source_risk', 'owner']
+    list_filter = ['level', 'severity', 'priority', 'status']
+    search_fields = ['issue_ref', 'title', 'description']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'source_risk',
+                     'owner', 'raised_by', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(Assumption)
+class AssumptionAdmin(admin.ModelAdmin):
+    list_display = ['statement', 'level', 'validity', 'status', 'owner']
+    list_filter = ['validity', 'status', 'level']
+    search_fields = ['statement']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'owner', 'created_by']
+
+
+@admin.register(Constraint)
+class ConstraintAdmin(admin.ModelAdmin):
+    list_display = ['description', 'level', 'constraint_type', 'severity', 'status', 'owner']
+    list_filter = ['constraint_type', 'severity', 'status', 'level']
+    search_fields = ['description']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'owner', 'created_by']
+
+
+@admin.register(PlanningDependency)
+class PlanningDependencyAdmin(admin.ModelAdmin):
+    list_display = ['description', 'level', 'dependency_type', 'status', 'needed_by_date', 'owner']
+    list_filter = ['dependency_type', 'status', 'level']
+    search_fields = ['description', 'depends_on_ref']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'owner', 'created_by']
+
+
+@admin.register(RootCauseAnalysis)
+class RootCauseAnalysisAdmin(admin.ModelAdmin):
+    list_display = ['content_type', 'object_id', 'method', 'analyst', 'created_at']
+    list_filter = ['method']
+    search_fields = ['root_cause', 'corrective_action', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'analyst', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(LessonLearned)
+class LessonLearnedAdmin(admin.ModelAdmin):
+    list_display = ['title', 'source_type', 'category', 'visibility', 'project', 'created_at']
+    list_filter = ['source_type', 'visibility']
+    search_fields = ['title', 'what_happened', 'recommendation']
+    raw_id_fields = ['company', 'project', 'category', 'created_by']
+    date_hierarchy = 'created_at'
