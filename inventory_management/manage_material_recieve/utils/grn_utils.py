@@ -32,8 +32,9 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from django.db.models import Q
 from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-from procurement.purchase_order.models import PurchaseOrder
+from procurement.purchase_order.models import PurchaseOrder,PurchaseOrderStatusChoices
 from inventory_management.warehouse_management.models import Warehouse
+from accounting.models import Currency
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
@@ -78,9 +79,11 @@ class GRNUtils:
             information['goods_receipt_note_status'] = dict(GoodsReceiptNoteStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['purchase_orders'] = list(PurchaseOrder.objects.filter(requisition__requisition_no__project__project_type__company__id=company_id)
+                information['purchase_orders'] = list(PurchaseOrder.objects.filter(requisition__requisition_no__project__project_type__company__id=company_id,
+                                                                                   status=PurchaseOrderStatusChoices.APPROVED)
                                                       .values('id','po_no'))
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+                information['currency'] = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
 
             return information
         except Exception:
