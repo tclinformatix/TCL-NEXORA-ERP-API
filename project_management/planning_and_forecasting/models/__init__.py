@@ -77,6 +77,19 @@ from .forecast import (
     DelayEvent,
     SimulationRun,
 )
+from .risk import (
+    RiskMatrixConfig,
+    RiskCategory,
+    Risk,
+    RiskResponse,
+    RiskEscalation,
+    Issue,
+    Assumption,
+    Constraint,
+    PlanningDependency,
+    RootCauseAnalysis,
+    LessonLearned,
+)
 
 __all__ = [
     # calendar
@@ -103,4 +116,7 @@ __all__ = [
     # schedule forecast (Phase 4)
     'ScheduleAnalysis', 'TaskScheduleResult', 'TaskEstimate',
     'BurnSeries', 'MilestonePrediction', 'DelayEvent', 'SimulationRun',
+    # risk management (Phase 5)
+    'RiskMatrixConfig', 'RiskCategory', 'Risk', 'RiskResponse', 'RiskEscalation',
+    'Issue', 'Assumption', 'Constraint', 'PlanningDependency', 'RootCauseAnalysis', 'LessonLearned',
 ]

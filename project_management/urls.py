@@ -34,6 +34,11 @@ from .planning_and_forecasting.budget_feature.views import (
 from .planning_and_forecasting.forecast_feature.views import (
     ScheduleForecastViewSet, DelayEventViewSet, SimulationRunViewSet,
 )
+from .planning_and_forecasting.risk_feature.views import (
+    RiskMatrixConfigViewSet, RiskCategoryViewSet, RiskViewSet, RiskResponseViewSet,
+    RiskAnalyticsViewSet, IssueViewSet, AssumptionViewSet, ConstraintViewSet,
+    PlanningDependencyViewSet, RootCauseAnalysisViewSet, LessonLearnedViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -89,6 +94,19 @@ router.register(r'budget-planning/rolling-forecast', RollingForecastViewSet, bas
 router.register(r'forecast/schedules', ScheduleForecastViewSet, basename='forecast-schedule')
 router.register(r'forecast/delay-events', DelayEventViewSet, basename='forecast-delay-event')
 router.register(r'forecast/simulations', SimulationRunViewSet, basename='forecast-simulation')
+
+# ---- Risk Management (Phase 5) ----
+router.register(r'risk/matrix-config', RiskMatrixConfigViewSet, basename='risk-matrix-config')
+router.register(r'risk/categories', RiskCategoryViewSet, basename='risk-category')
+router.register(r'risk/register', RiskViewSet, basename='risk-register')
+router.register(r'risk/responses', RiskResponseViewSet, basename='risk-response')
+router.register(r'risk/analytics', RiskAnalyticsViewSet, basename='risk-analytics')
+router.register(r'risk/issues', IssueViewSet, basename='risk-issue')
+router.register(r'risk/assumptions', AssumptionViewSet, basename='risk-assumption')
+router.register(r'risk/constraints', ConstraintViewSet, basename='risk-constraint')
+router.register(r'risk/dependencies', PlanningDependencyViewSet, basename='risk-dependency')
+router.register(r'risk/rca', RootCauseAnalysisViewSet, basename='risk-rca')
+router.register(r'risk/lessons', LessonLearnedViewSet, basename='risk-lesson')
 
 app_name = 'project_management'
 

@@ -30,6 +30,9 @@ from .models import (
     # schedule forecast (Phase 4)
     ScheduleAnalysis, TaskScheduleResult, TaskEstimate, BurnSeries, MilestonePrediction, DelayEvent,
     SimulationRun,
+    # risk management (Phase 5)
+    RiskMatrixConfig, RiskCategory, Risk, RiskResponse, RiskEscalation,
+    Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
 )
 
 
@@ -586,3 +589,110 @@ class SimulationRunAdmin(admin.ModelAdmin):
     readonly_fields = ['p10_finish', 'p50_finish', 'p80_finish', 'p90_finish', 'mean_finish',
                        'std_dev_days', 'critical_index', 'error_message', 'run_at', 'completed_at']
     date_hierarchy = 'run_at'
+
+
+# ============================================================ Risk Management (Phase 5)
+@admin.register(RiskMatrixConfig)
+class RiskMatrixConfigAdmin(admin.ModelAdmin):
+    list_display = ['name', 'company', 'scoring', 'is_default',
+                    'threshold_low', 'threshold_medium', 'threshold_high', 'threshold_critical']
+    list_filter = ['scoring', 'is_default']
+    search_fields = ['name']
+    raw_id_fields = ['company', 'created_by']
+
+
+@admin.register(RiskCategory)
+class RiskCategoryAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'company', 'parent', 'is_active']
+    list_filter = ['is_active']
+    search_fields = ['name', 'code']
+    raw_id_fields = ['company', 'parent']
+
+
+class RiskResponseInline(admin.TabularInline):
+    model = RiskResponse
+    extra = 0
+    raw_id_fields = ['owner', 'created_by']
+
+
+@admin.register(Risk)
+class RiskAdmin(admin.ModelAdmin):
+    list_display = ['risk_ref', 'title', 'level', 'risk_type', 'status', 'priority',
+                    'probability_level', 'impact_level', 'inherent_score', 'residual_score', 'owner']
+    list_filter = ['level', 'risk_type', 'status', 'priority', 'response_strategy']
+    search_fields = ['risk_ref', 'title', 'description']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'category',
+                     'owner', 'identified_by', 'created_by']
+    readonly_fields = ['inherent_score', 'residual_score', 'priority']
+    inlines = [RiskResponseInline]
+    date_hierarchy = 'created_at'
+
+
+@admin.register(RiskResponse)
+class RiskResponseAdmin(admin.ModelAdmin):
+    list_display = ['risk', 'response_kind', 'status', 'approval_status', 'owner', 'due_date',
+                    'cost_estimate', 'effectiveness']
+    list_filter = ['response_kind', 'status', 'approval_status', 'effectiveness']
+    search_fields = ['risk__risk_ref', 'action_description']
+    raw_id_fields = ['risk', 'owner', 'created_by']
+
+
+@admin.register(RiskEscalation)
+class RiskEscalationAdmin(admin.ModelAdmin):
+    list_display = ['risk', 'issue', 'escalated_from', 'escalated_to', 'level_before', 'level_after',
+                    'escalated_at', 'acknowledged_at']
+    search_fields = ['risk__risk_ref', 'reason']
+    raw_id_fields = ['risk', 'issue', 'escalated_from', 'escalated_to']
+    date_hierarchy = 'escalated_at'
+
+
+@admin.register(Issue)
+class IssueAdmin(admin.ModelAdmin):
+    list_display = ['issue_ref', 'title', 'level', 'severity', 'priority', 'status', 'source_risk', 'owner']
+    list_filter = ['level', 'severity', 'priority', 'status']
+    search_fields = ['issue_ref', 'title', 'description']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'source_risk',
+                     'owner', 'raised_by', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(Assumption)
+class AssumptionAdmin(admin.ModelAdmin):
+    list_display = ['statement', 'level', 'validity', 'status', 'owner']
+    list_filter = ['validity', 'status', 'level']
+    search_fields = ['statement']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'owner', 'created_by']
+
+
+@admin.register(Constraint)
+class ConstraintAdmin(admin.ModelAdmin):
+    list_display = ['description', 'level', 'constraint_type', 'severity', 'status', 'owner']
+    list_filter = ['constraint_type', 'severity', 'status', 'level']
+    search_fields = ['description']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'owner', 'created_by']
+
+
+@admin.register(PlanningDependency)
+class PlanningDependencyAdmin(admin.ModelAdmin):
+    list_display = ['description', 'level', 'dependency_type', 'status', 'needed_by_date', 'owner']
+    list_filter = ['dependency_type', 'status', 'level']
+    search_fields = ['description', 'depends_on_ref']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'owner', 'created_by']
+
+
+@admin.register(RootCauseAnalysis)
+class RootCauseAnalysisAdmin(admin.ModelAdmin):
+    list_display = ['content_type', 'object_id', 'method', 'analyst', 'created_at']
+    list_filter = ['method']
+    search_fields = ['root_cause', 'corrective_action', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'analyst', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(LessonLearned)
+class LessonLearnedAdmin(admin.ModelAdmin):
+    list_display = ['title', 'source_type', 'category', 'visibility', 'project', 'created_at']
+    list_filter = ['source_type', 'visibility']
+    search_fields = ['title', 'what_happened', 'recommendation']
+    raw_id_fields = ['company', 'project', 'category', 'created_by']
+    date_hierarchy = 'created_at'

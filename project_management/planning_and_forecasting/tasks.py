@@ -162,3 +162,64 @@ def nightly_forecast_refresh_task(self):
         except Exception as e:  # pragma: no cover - defensive
             logger.error(f"Nightly refresh skipped {schedule.id}: {e}", exc_info=True)
     return {'schedules_refreshed': refreshed}
+
+
+# ---------------------------------------------------------------------------
+# Phase 5 — Risk Management periodic tasks (wire to django_celery_beat)
+# ---------------------------------------------------------------------------
+
+@shared_task(bind=True)
+def risk_review_reminder_task(self, as_of=None):
+    """
+    Notify owners of open risks whose ``next_review_date`` is due (≤ today).
+    Best-effort HRM notifications — never raises. Returns the count notified.
+    """
+    from .models import Risk
+    from sync_consumer.utils import HRMServiceClient
+
+    today = date.fromisoformat(as_of) if as_of else now().date()
+    open_statuses = ('identified', 'assessed', 'planned', 'in_treatment', 'occurred')
+    due = (Risk.objects.select_related('owner', 'company')
+           .filter(next_review_date__isnull=False, next_review_date__lte=today,
+                   status__in=open_statuses, owner__isnull=False))
+    notified = 0
+    client = HRMServiceClient()
+    for risk in due.iterator():
+        try:
+            client.post('sync_provider/send-notification/', {
+                'employee_id': risk.owner.employee_id,
+                'company_id': risk.owner.company_reference_id,
+                'link': f"project-management/risk-management/register/{risk.pk}?company_id={risk.company_id}",
+                'title': f"Risk review due: {risk.risk_ref}",
+                'description': f"Risk {risk.risk_ref} ({risk.priority}) is due for review on {risk.next_review_date}.",
+            })
+            notified += 1
+        except Exception as e:  # pragma: no cover - defensive
+            logger.warning(f"Risk review reminder not sent for {risk.pk}: {e}")
+    return {'risks_due': due.count(), 'notified': notified}
+
+
+@shared_task(bind=True)
+def risk_exposure_recompute_task(self):
+    """
+    Recompute per-company open-risk exposure (heatmap/exposure refresh hook). The
+    analytics are live-computed on request; this periodic pass logs a summary and is
+    the seam where a materialised exposure-snapshot table would be written later.
+    """
+    from collections import defaultdict
+    from .models import Risk
+    from .engine_core.risk_scoring.analytics import total_exposure
+
+    open_statuses = ('identified', 'assessed', 'planned', 'in_treatment', 'occurred')
+    by_company = defaultdict(list)
+    for risk in Risk.objects.filter(status__in=open_statuses).iterator():
+        by_company[risk.company_id].append(risk)
+
+    summary = {}
+    for company_id, risks in by_company.items():
+        exposure = total_exposure(risks)
+        summary[str(company_id)] = {'risk_count': exposure['risk_count'],
+                                    'score_exposure': exposure['score_exposure']}
+        logger.info(f"Risk exposure (company {company_id}): {exposure['risk_count']} open, "
+                    f"score_exposure={exposure['score_exposure']}")
+    return {'companies': len(summary), 'summary': summary}

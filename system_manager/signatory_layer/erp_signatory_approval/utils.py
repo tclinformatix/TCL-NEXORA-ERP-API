@@ -34,6 +34,8 @@ PAYMENT                        = 'payment'
 SCOPE_BASELINE                 = 'scopebaseline'
 SCOPE_CHANGE_REQUEST           = 'scopechangerequest'
 BUDGET_VERSION                 = 'budgetversion'
+RISK                           = 'risk'
+RISK_RESPONSE                  = 'riskresponse'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1027,6 +1029,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == BUDGET_VERSION:
             from project_management.planning_and_forecasting.budget_feature.utils import BudgetVersionUtils
             BudgetVersionUtils.post_budget_approval(task_object_id)
+        elif task_content_type.model == RISK:
+            from project_management.planning_and_forecasting.risk_feature.utils import RiskUtils
+            RiskUtils.post_risk_acceptance_approval(task_object_id)
+        elif task_content_type.model == RISK_RESPONSE:
+            from project_management.planning_and_forecasting.risk_feature.utils import RiskResponseUtils
+            RiskResponseUtils.post_response_approval(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1082,6 +1090,12 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == BUDGET_VERSION:
             from project_management.planning_and_forecasting.budget_feature.utils import BudgetVersionUtils
             BudgetVersionUtils.post_budget_rejection(task_object_id)
+        elif task_content_type.model == RISK:
+            from project_management.planning_and_forecasting.risk_feature.utils import RiskUtils
+            RiskUtils.post_risk_acceptance_rejection(task_object_id)
+        elif task_content_type.model == RISK_RESPONSE:
+            from project_management.planning_and_forecasting.risk_feature.utils import RiskResponseUtils
+            RiskResponseUtils.post_response_rejection(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):

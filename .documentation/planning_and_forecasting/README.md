@@ -1,6 +1,6 @@
 # Planning & Forecasting — Module Documentation
 
-**Last reviewed:** 2026-06-20
+**Last reviewed:** 2026-06-21
 **App covered:** `project_management.planning_and_forecasting` (own Django app, label `planning_and_forecasting`), with hand-offs to `project_management` (Project/ProjectWorks), `snapshot` (Employee/Company/Location), `system_manager.signatory_layer` (approvals), `audit` (history), and `permission_manager` (HRM permissions).
 
 > _As a planner I want to define the strategic structure (Portfolio → Program → Project),
@@ -120,6 +120,10 @@ flowchart TD
 | **Schedule Forecast — Prediction & Burn** | Completion-date prediction (SPI/earned-schedule/velocity/regression/composite Strategy interface), burn-down/up/S-curve + velocity (`BurnSeries`), milestone slip prediction (`MilestonePrediction`) | [schedule_forecast/forecasting_workflow.md](schedule_forecast/forecasting_workflow.md) |
 | **Schedule Forecast — Reschedule & Delays** | Auto-reschedule (keep-logic + resource-constrained levelling) with preview/apply + re-analysis, and `DelayEvent` register with critical-path impact | [schedule_forecast/reschedule_delay_workflow.md](schedule_forecast/reschedule_delay_workflow.md) |
 | **Schedule Forecast — Monte-Carlo** | Async Celery Monte-Carlo over 3-point estimates → P10/P50/P80/P90 finish + per-task criticality index (`SimulationRun`); queue/poll | [schedule_forecast/simulation_workflow.md](schedule_forecast/simulation_workflow.md) |
+| **Risk Management — Register & Scoring** | Configurable per-company probability×impact matrix (`RiskMatrixConfig`), risk taxonomy (`RiskCategory`), and the risk register (`Risk`) with inherent/residual scoring, threshold-bucketed priority, ownership, and `assess` re-score | [risk_management/risk_register_workflow.md](risk_management/risk_register_workflow.md) |
+| **Risk Management — Responses, Escalation & Approval** | Mitigation/contingency responses (`RiskResponse`), escalation trail (`RiskEscalation`), and signatory-backed risk acceptance + response sign-off (generic engine), with the high/critical-needs-a-response rule | [risk_management/risk_response_escalation_workflow.md](risk_management/risk_response_escalation_workflow.md) |
+| **Risk Management — Matrix, Heatmap, Exposure & Impact** | Read-only probability×impact matrix/heatmap, total/cost exposure + top-N + trend, and the Phase-4 `DelayEvent(delay_type='risk')` schedule-impact injection (idempotent on `risk_ref`) | [risk_management/risk_analytics_impact_workflow.md](risk_management/risk_analytics_impact_workflow.md) |
+| **Risk Management — Issues, Logs, RCA & Lessons** | Issue register (risk→issue spawn), assumptions/constraints/dependencies logs, generic root-cause analysis (5whys/fishbone), searchable lessons-learned library, risk `close`, and Celery review-reminder / exposure-recompute tasks | [risk_management/issue_log_rca_lessons_workflow.md](risk_management/issue_log_rca_lessons_workflow.md) |
 
 ---
 
@@ -137,6 +141,7 @@ flowchart TD
 | `resource-skill` | Skill catalogue (Phase 2) | view, create, update, delete |
 | `budget-planning` | Project budgets, versions, lines, categories, allocations, cost-loading, variance (Phase 3) | view, create, update, delete, revise, freeze, sync-actuals (submit via update; approve/reject via signatory layer) |
 | `schedule-forecast` | CPM/PERT, critical path, float, EVM, prediction/burn, auto-reschedule, delays, Monte-Carlo (Phase 4) | view, recalculate, reschedule, simulate, create/update/delete (delays) |
+| `risk-management` | Risk matrix config, categories, register + scoring, responses, escalation, acceptance/sign-off, analytics, issues, assumptions/constraints/dependencies, RCA, lessons (Phase 5) | view, create, update, delete, approve (acceptance + response sign-off via signatory), escalate |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -154,8 +159,8 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-Risk/stakeholder/quality governance (Phases 5–7), dashboards/reports/AI (8–10),
-and construction contract execution (11).
+Stakeholder & quality governance (Phases 6–7), dashboards/reports/AI (8–10), and construction
+contract execution (11). **Phases 1–5 are feature-complete.**
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -245,3 +250,39 @@ and construction contract execution (11).
 > (`run_simulation_task` + `nightly_forecast_refresh_task`/`recompute_cpm_writeback`), and the
 > `simulate` (202, queue via `transaction.on_commit`) + `simulations` list + `forecast/simulations/{id}/
 > get-simulation` poll endpoints. **Phase 4 is feature-complete — 5 feature docs under schedule_forecast/.**
+>
+> **Phase 5 · Part 1 built:** Risk Management — taxonomy, register & scoring — `RiskMatrixConfig`/
+> `RiskCategory`/`Risk` (migration `0017`), the pure `engine_core/risk_scoring/scoring.py`
+> (`score_risk`/`residual_score`/`bucket_priority` over a configurable matrix), and the
+> `risk/matrix-config`, `risk/categories`, `risk/register` endpoints (auto `RISK-####`/`RCAT-####`,
+> auto inherent/residual scoring + threshold-bucketed priority, `assess` re-score advancing
+> identified→assessed). Slug `risk-management` view/create/update/delete. 1 feature doc under
+> risk_management/.
+>
+> **Phase 5 · Part 2 built:** Risk Management — responses, escalation & approval — `RiskResponse`/
+> `RiskEscalation` (migration `0018`), the generic Signatory Engine wired for risk **acceptance**
+> (the `Risk` row is the task) and **response sign-off** (constants `risk`/`riskresponse` +
+> approval/rejection dispatcher branches + `NOTIFICATION_APPROVAL_LINK_DICT['Risk']`/`['Risk Response']`),
+> `responses` CRUD + `submit` sign-off, `register/{id}/submit-acceptance` (requires `accept` strategy +
+> justification) / `escalate` (trail + best-effort HRM notification) / `escalations`, the
+> high/critical-needs-a-response treatment guard, and the `post_risk_acceptance_*` / `post_response_*`
+> hooks. Slug domain actions `approve`/`escalate`. 2 feature docs under risk_management/.
+>
+> **Phase 5 · Part 3 built:** Risk Management — analytics & schedule impact — the pure
+> `engine_core/risk_scoring/analytics.py` (`build_matrix`/`build_heatmap`/`total_exposure`/`top_risks`/
+> `risk_trend`) + `impact.py` (`should_inject`/`build_delay_event_data`), the `risk/analytics`
+> endpoints `matrix`/`heatmap`/`exposure` (company-scoped + optional scope/ref, open-by-default), and
+> `register/{id}/sync-schedule-impact` which upserts a Phase-4 `DelayEvent(delay_type='risk')`
+> idempotently on `risk_ref` (auto-synced on `update-risk` status/impact change; resolves the delay
+> when the risk leaves treatment). Cost exposure is a **read-only** surface (no budget write). No new
+> models/migration. 3 feature docs under risk_management/.
+>
+> **Phase 5 · Part 4 built (Risk Management FEATURE-COMPLETE):** Issues, logs, RCA & lessons —
+> `Issue`/`Assumption`/`Constraint`/`PlanningDependency` (shared abstract `_ScopedPlanningItem`),
+> `RootCauseAnalysis` (GenericFK to Risk/Issue), `LessonLearned` + the deferred `RiskEscalation.issue`
+> FK (migration `0019`), the `risk/issues` register (risk `status='occurred'` auto-spawns a linked
+> Issue; high/critical issues need an RCA before close), `risk/assumptions|constraints|dependencies`
+> logs, generic `risk/rca` (target_type risk/issue), the searchable `risk/lessons` library, the risk
+> `close` action (reason + resolve delay + prompt-lesson), and the `risk_review_reminder_task` /
+> `risk_exposure_recompute_task` Celery tasks. **Phase 5 is feature-complete — 4 feature docs under
+> risk_management/; migrations 0017–0019.**
