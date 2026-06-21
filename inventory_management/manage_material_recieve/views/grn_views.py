@@ -178,7 +178,7 @@ class GRNViewSet(viewsets.ViewSet):
         return self.utils.delete_line_item(grn, line)
 
     # ── Lifecycle: Submit for Inspection ──────────────────────────────────────
-
+    # TODO: Complete feature
     @action(detail=True, methods=['POST'], url_path='submit-inspection',permission_classes=[IsAuthenticated])
     def submit_inspection(self, request, pk=None):
         """DRAFT → PENDING_INSPECTION"""
@@ -188,7 +188,7 @@ class GRNViewSet(viewsets.ViewSet):
         return self.utils.submit_for_inspection(grn)
 
     # ── Lifecycle: Mark Inspected ─────────────────────────────────────────────
-
+    # TODO: Complete feature
     @action(detail=True, methods=['POST'], url_path='inspect',permission_classes=[IsAuthenticated])
     def inspect(self, request, pk=None):
         """
