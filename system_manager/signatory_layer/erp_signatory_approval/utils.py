@@ -76,8 +76,11 @@ class ERPSignatoryApprovalUtils:
             if content_type.model == REQUISITION:
                 from requisition_management.utils.requisition_utils import RequisitionUtils
                 context['project_managers'] = RequisitionUtils.fetch_project_managers(task_instance.pk)
+            elif content_type.model == BOQ_BUDGET_VERSION:
+                from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
+                context['project_managers'] = BOQBudgetingHeaderUtils.fetch_project_managers(task_instance.pk)
         # Add more role-based approvers here as needed
-        
+
         return context
 
     def fetch_approvals_for_task(self, task_content_type_id, task_object_id,status):

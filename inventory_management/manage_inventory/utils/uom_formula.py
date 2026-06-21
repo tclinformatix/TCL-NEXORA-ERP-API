@@ -207,9 +207,12 @@ def _eval_call(node, variables):
         raise ValidationError("Only min, max, abs and round may be called in a formula.")
     if node.keywords:
         raise ValidationError("Keyword arguments are not allowed in formula function calls.")
+    func_name = node.func.id
+    if func_name in ('min', 'max') and len(node.args) < 2:
+        raise ValidationError(f"{func_name}() requires at least 2 arguments, e.g. {func_name}(x, qty).")
     args = [_eval_node(arg, variables) for arg in node.args]
     try:
-        result = _ALLOWED_FUNCS[node.func.id](*args)
+        result = _ALLOWED_FUNCS[func_name](*args)
     except (TypeError, ValueError) as exc:
-        raise ValidationError(f"Invalid call to {node.func.id}(): {exc}.")
+        raise ValidationError(f"Invalid call to {func_name}(): {exc}.")
     return result if isinstance(result, Decimal) else Decimal(str(result))

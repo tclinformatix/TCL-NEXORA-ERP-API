@@ -12,6 +12,9 @@ from inventory_management.manage_material_recieve.utils.grn_utils import GRNUtil
 from inventory_management.manage_material_recieve.serializers.grn_serializers import (
     GRNListSerializer, GRNDetailSerializer,
 )
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+from django.db import DatabaseError
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -67,20 +70,21 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['GET'], url_path='fetch',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_grns(self, request):
         """
         List GRNs. Query params: status, purchase_order, warehouse, date_from, date_to, is_reversed
         """
         try:
             params = {k: v for k, v in {
+                'company_id': request.query_params.get('company_id'),
                 'status': request.query_params.get('status'),
                 'purchase_order': request.query_params.get('purchase_order'),
                 'warehouse': request.query_params.get('warehouse'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
                 'is_reversed': request.query_params.get('is_reversed'),
+                'search': request.query_params.get('search')
             }.items() if v is not None}
 
             # Convert is_reversed string to bool
@@ -106,7 +110,7 @@ class GRNViewSet(viewsets.ViewSet):
         grn, error = self._get_grn(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': GRNDetailSerializer(grn).data})
+        return Response({'data': GRNDetailSerializer(grn,context={'request':request}).data})
 
     # ── Create ────────────────────────────────────────────────────────────────
 
@@ -231,3 +235,57 @@ class GRNViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reverse(grn, request.data)
+    
+    @action(detail=True, methods=["GET"], url_path="get-grn-history", permission_classes=[IsAuthenticated])
+    def get_grn_history(self, request, pk=None):
+        try:
+            grn = GoodsReceiptNote.objects.select_related(
+               'purchase_order','received_by','warehouse','transport_cost_currency',
+               'inspected_by','approved_by','rejected_by','journal_entry','purchase_payable',
+               'reversal_of'
+            ).get(pk=pk)
+            audit_history = get_object_audit_history(
+                obj=grn,
+                identifier_fields=build_identifier_fields(grn),
+                label='Goods Receipt Note',
+            )
+            return Response(audit_history, status=STATUS.HTTP_200_OK)
+        except GoodsReceiptNote.DoesNotExist:
+            return Response(
+                {'error': f"Goods Receipt Note not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching Goods Receipt Note history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred while fetching Goods Receipt Note history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching Goods Receipt Note history: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=["GET"], url_path="get-grn-model-history", permission_classes=[IsAuthenticated])
+    def get_grn_model_history(self, request):
+        try:
+            history = get_model_class_history(GoodsReceiptNote)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching Goods Receipt Note model history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred while fetching Goods Receipt Note model history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching Goods Receipt Note model history: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

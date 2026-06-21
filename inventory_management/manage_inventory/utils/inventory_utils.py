@@ -7,7 +7,7 @@ import logging
 from audit.mixins import AuditLogMixin
 from ...models import (
     UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
-    ItemSupplier, Batch, SerialNumber,ValuationMethods
+    ItemSupplier, Batch, SerialNumber,ValuationMethods,ConversionType,VariableType,OperatorType,AllowedFunctionType
 )
 from accounting.tax_management.models import TaxCode
 from inventory_management.warehouse_management.models import Warehouse
@@ -75,6 +75,21 @@ class InventoryUtils:
         try:
             information = {}
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
+
+    def _uom_conversion_utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['conversion_type'] = dict(ConversionType.choices)
+            information['variable_types'] = dict(VariableType.choices)
+            information['operator_types'] = dict(OperatorType.choices)
+            information['allowed_functions'] = dict(AllowedFunctionType.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+            if company_id:
+                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'name', 'symbol'))
             return information
         except Exception:
             raise
@@ -389,11 +404,14 @@ class InventoryUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            category_id = self.request.query_params.get('category_id')
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['valuation_method'] = dict(ValuationMethods.choices)
                 information['categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','name','code'))
-                information['sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
+                if category_id:
+                    information['sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id,
+                                                                                        category__id=category_id).values('id','name'))
                 information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
                 information['taxe_codes'] = list(TaxCode.objects.filter(company__id=company_id).values('id','code','name'))
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
@@ -457,8 +475,12 @@ class InventoryUtils:
         # Sorting
         sort_by = self.request.query_params.get('sort_by', '-id')
         qs = qs.order_by(sort_by)
-        
-        return ItemListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = ItemListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
     
     def get_item_detail(self, item: Item):
         """Get detailed item information"""
@@ -468,7 +490,7 @@ class InventoryUtils:
     @transaction.atomic
     def create_item(self, payload: dict):
         """Create a new item"""
-        SystemManager._check_user_company_permission(self.user_companies,payload.data.get('company'))
+        SystemManager._check_user_company_permission(self.user_companies,payload.get('company'))
         serializer = ItemCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -770,11 +792,14 @@ class InventoryUtils:
     # UOM CONVERSION
     # ========================================================================
 
-    def get_uom_conversions(self, company):
+    def get_uom_conversions(self):
         """List UoM conversions for a company with optional from/to filters."""
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
         qs = UoMConversion.objects.select_related(
             'company', 'from_uom', 'to_uom'
-        ).filter(company=company)
+        ).filter(company__id=company_id)
 
         from_uom = self.request.query_params.get('from_uom')
         to_uom = self.request.query_params.get('to_uom')
@@ -783,11 +808,15 @@ class InventoryUtils:
         if to_uom:
             qs = qs.filter(to_uom_id=to_uom)
 
-        return UoMConversionListSerializer(qs, many=True).data
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = UoMConversionListSerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
 
     @transaction.atomic
     def create_uom_conversion(self, payload: dict):
         """Create a UoM conversion."""
+        SystemManager._check_user_company_permission(self.user_companies, payload.get('company'))
         serializer = UoMConversionCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -800,6 +829,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_uom_conversion(self, conversion: UoMConversion, payload: dict, partial: bool = False):
         """Update a UoM conversion."""
+        SystemManager._check_user_company_permission(self.user_companies, conversion.company.id)
         serializer = UoMConversionUpdateSerializer(conversion, data=payload, partial=partial)
         if not serializer.is_valid():
             errors = serializer.errors
@@ -815,6 +845,7 @@ class InventoryUtils:
     @transaction.atomic
     def delete_uom_conversion(self, conversion: UoMConversion):
         """Delete a UoM conversion."""
+        SystemManager._check_user_company_permission(self.user_companies, conversion.company.id)
         label = str(conversion)
         self.audit_logger.log_action(
             request=self.request, action='DELETE', instance=conversion
@@ -830,7 +861,12 @@ class InventoryUtils:
         """List the suppliers linked to an item."""
         SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         qs = ItemSupplier.objects.select_related('supplier', 'item').filter(item=item)
-        return ItemSupplierListSerializer(qs, many=True).data
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = ItemSupplierListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
 
     @transaction.atomic
     def add_item_supplier(self, payload: dict,item: Item):

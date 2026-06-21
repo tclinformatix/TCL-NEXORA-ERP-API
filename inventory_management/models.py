@@ -28,6 +28,32 @@ class UnitOfMeasure(models.Model):
     def __str__(self):
         return f"{self.symbol} - {self.name}"
 
+class ConversionType(models.TextChoices):
+    FACTOR = 'FACTOR', 'Linear factor'
+    FORMULA = 'FORMULA', 'Algebraic formula'
+
+class VariableType(models.TextChoices):
+    X = 'x','X',
+    QTY = 'qty', 'Quantity'
+    ITEM_WEIGHT = 'item_weight','Item Weight'
+    ITEM_LENGTH = 'item_length', 'Item Length'
+    ITEM_WIDTH = 'item_width','Item Width'
+    ITEM_HEIGHT= 'item_height', 'Item Height'
+
+class OperatorType(models.TextChoices):
+    ADD = '+', 'Addition'
+    SUB = '-', 'Subtraction'
+    MUL = '*', 'Multiplication'
+    DIV = '/', 'Division'
+    FLOOR_DIV = '//', 'Floor Division'
+    MOD = '%', 'Modulo'
+    POW = '**', 'Power'
+
+class AllowedFunctionType(models.TextChoices):
+    MIN = 'min', 'Minimum'
+    MAX = 'max', 'Maximum'
+    ABS = 'abs', 'Absolute Value'
+    ROUND = 'round', 'Round'
 
 class UoMConversion(models.Model):
     """
@@ -51,10 +77,6 @@ class UoMConversion(models.Model):
     Conversions are reusable across items (not item-specific); item fields are
     supplied at conversion time when a formula references them.
     """
-
-    class ConversionType(models.TextChoices):
-        FACTOR = 'FACTOR', 'Linear factor'
-        FORMULA = 'FORMULA', 'Algebraic formula'
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     company = models.ForeignKey(
@@ -107,7 +129,7 @@ class UoMConversion(models.Model):
     def apply(self, qty, item=None):
         """Convert a from_uom quantity into a to_uom quantity (forward)."""
         from decimal import Decimal
-        if self.conversion_type == self.ConversionType.FACTOR:
+        if self.conversion_type == ConversionType.FACTOR:
             return Decimal(str(qty)) * self.factor
         from .manage_inventory.utils.uom_formula import evaluate_formula, build_context
         return evaluate_formula(self.formula, build_context(qty, item))
@@ -116,7 +138,7 @@ class UoMConversion(models.Model):
         """Convert a to_uom quantity back into a from_uom quantity (reverse)."""
         from decimal import Decimal
         from django.core.exceptions import ValidationError
-        if self.conversion_type == self.ConversionType.FACTOR:
+        if self.conversion_type == ConversionType.FACTOR:
             if not self.factor:
                 raise ValidationError("Conversion factor is zero; cannot invert.")
             return Decimal(str(qty)) / self.factor
@@ -128,7 +150,7 @@ class UoMConversion(models.Model):
         return evaluate_formula(self.inverse_formula, build_context(qty, item))
 
     def __str__(self):
-        if self.conversion_type == self.ConversionType.FORMULA:
+        if self.conversion_type == ConversionType.FORMULA:
             return f"{self.from_uom.symbol} → {self.to_uom.symbol}: {self.formula}"
         return f"1 {self.from_uom.symbol} = {self.factor} {self.to_uom.symbol}"
 
@@ -173,6 +195,44 @@ class ItemCategory(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['company', 'code'], name='uniq_item_category_code_per_company'),
         ]
+
+    def generate_code(self):
+        if self.parent:
+            siblings = ItemCategory.objects.filter(
+                company=self.company, parent=self.parent
+            ).exclude(pk=self.pk)
+            prefix = self.parent.code + "-"
+            existing_nums = []
+            for s in siblings:
+                if s.code.startswith(prefix):
+                    suffix = s.code[len(prefix):]
+                    if suffix.isdigit():
+                        existing_nums.append(int(suffix))
+            next_num = max(existing_nums) + 1 if existing_nums else 1
+        else:
+            roots = ItemCategory.objects.filter(
+                company=self.company, parent__isnull=True
+            ).exclude(pk=self.pk)
+            prefix = "IC-"
+            existing_nums = []
+            for r in roots:
+                if r.code.startswith(prefix):
+                    suffix = r.code[len(prefix):]
+                    if suffix.isdigit():
+                        existing_nums.append(int(suffix))
+            next_num = max(existing_nums) + 1 if existing_nums else 1
+
+        candidate = f"{prefix}{next_num:03d}"
+        # Ensure uniqueness within the company
+        while ItemCategory.objects.filter(company=self.company, code=candidate).exclude(pk=self.pk).exists():
+            next_num += 1
+            candidate = f"{prefix}{next_num:03d}"
+        return candidate
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self.generate_code()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Item Category ({self.company.company_name}): {self.name} | Code: {self.code}"
