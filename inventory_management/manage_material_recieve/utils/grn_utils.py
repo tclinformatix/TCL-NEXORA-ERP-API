@@ -32,7 +32,8 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from django.db.models import Q
 from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-from procurement.purchase_order.models import PurchaseOrder,PurchaseOrderStatusChoices
+from procurement.purchase_order.models import PurchaseOrder,PurchaseOrderStatusChoices,PurchaseOrderLineItems
+from procurement.purchase_order.serializers.purchase_order_line_item_serializers import POLineItemSerializer
 from inventory_management.warehouse_management.models import Warehouse
 from accounting.models import Currency
 logger = logging.getLogger(__name__)
@@ -76,6 +77,7 @@ class GRNUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            po_id = self.request.query_params.get('po_id')
             information['goods_receipt_note_status'] = dict(GoodsReceiptNoteStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
@@ -84,7 +86,8 @@ class GRNUtils:
                                                       .values('id','po_no'))
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
                 information['currency'] = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
-
+                if po_id:
+                    information['po_lines'] = POLineItemSerializer(PurchaseOrderLineItems.objects.filter(purchase_order__id=po_id),many=True).data
             return information
         except Exception:
             raise
@@ -103,7 +106,7 @@ class GRNUtils:
         qs = GoodsReceiptNote.objects.select_related(
             'purchase_order__supplier', 'warehouse', 'received_by',
             'purchase_order__purchaser',
-        ).filter(purchase_order__requisition_no__project__project_type__company__id=company_id).order_by('-created_at')
+        ).filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id).order_by('-created_at')
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])

@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from snapshot.models import EmployeeModelSnapshot
 from accounting.models import Currency
+from procurement.purchase_order.models import PurchaseOrder
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -40,7 +41,7 @@ class GoodsReceiptNote(models.Model):
 
     # Linked PO — one PO can have multiple GRNs (partial deliveries)
     purchase_order = models.ForeignKey(
-        'procurement.PurchaseOrder', null=False, blank=False,
+        PurchaseOrder, null=False, blank=False,
         on_delete=models.PROTECT,
         related_name='goods_receipt_notes',
     )
