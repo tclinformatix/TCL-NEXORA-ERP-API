@@ -59,8 +59,7 @@ class WorkTypeUtils:
 
             if search:
                 queryset = queryset.filter(
-                    Q(work_type__icontains=search) |
-                    Q(company__company_name__icontains=search)
+                    Q(work_type__icontains=search)
                 )
 
             paginator = Pagination()

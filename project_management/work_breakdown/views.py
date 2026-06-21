@@ -31,8 +31,22 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
     @property
     def work_breakdown_utils(self):
         return WorkBreakdownUtils(self.request)
+    
+    # @require_hrm_permission('work-breakdowns', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            data = self.work_breakdown_utils.utility_information()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching utility information of work breakdowns. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching utility information of work types. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
-    @require_hrm_permission('work-breakdowns', 'view')
+    # @require_hrm_permission('work-breakdowns', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-work-breakdowns', permission_classes=[IsAuthenticated])
     def fetch_work_breakdowns(self, request):
         try:
@@ -46,7 +60,7 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-breakdowns', 'view')
+    # @require_hrm_permission('work-breakdowns', 'view')
     @action(detail=True, methods=['GET'], url_path='get-work-breakdown', permission_classes=[IsAuthenticated])
     def get_work_breakdown_detail(self, request, pk=None):
         try:
@@ -62,7 +76,7 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-breakdowns', 'create')
+    # @require_hrm_permission('work-breakdowns', 'create')
     @action(detail=False, methods=['POST'], url_path='create-work-breakdown', permission_classes=[IsAuthenticated])
     def create_work_breakdown(self, request):
         try:
@@ -82,7 +96,7 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-breakdowns', 'update')
+    # @require_hrm_permission('work-breakdowns', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-work-breakdown', permission_classes=[IsAuthenticated])
     def update_work_breakdown(self, request, pk=None):
         try:
@@ -109,7 +123,7 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-breakdowns', 'delete')
+    # @require_hrm_permission('work-breakdowns', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-work-breakdown', permission_classes=[IsAuthenticated])
     def delete_work_breakdown(self, request, pk=None):
         try:
@@ -133,7 +147,7 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-breakdowns', 'audit-view')
+    # @require_hrm_permission('work-breakdowns', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-work-breakdown-history', permission_classes=[IsAuthenticated])
     def get_work_breakdown_history(self, request, pk=None):
         try:
@@ -153,7 +167,7 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
             logger.error(f"Unexpected error in get Work Breakdown history: {message}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('work-breakdowns', 'audit-view-model')
+    # @require_hrm_permission('work-breakdowns', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-work-breakdown-model-history', permission_classes=[IsAuthenticated])
     def get_work_breakdown_model_history(self, request):
         try:
