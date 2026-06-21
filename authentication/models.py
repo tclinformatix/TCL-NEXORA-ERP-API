@@ -479,3 +479,7 @@ class ERPUserModel(AbstractBaseUser,PermissionsMixin):
 
     def __str__(self):
         return f"{self.username}"
+
+    @property
+    def employee_id(self):
+        return self.username
