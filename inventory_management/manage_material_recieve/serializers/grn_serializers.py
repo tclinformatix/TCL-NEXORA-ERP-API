@@ -104,7 +104,7 @@ class GRNDetailSerializer(serializers.ModelSerializer):
             return False
 
     def get_can_submit(self,obj):
-        if obj.staus == GoodsReceiptNoteStatus.DRAFT:
+        if obj.status == GoodsReceiptNoteStatus.DRAFT:
             return True
         return False
 
