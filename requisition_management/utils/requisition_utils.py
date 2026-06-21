@@ -31,6 +31,7 @@ from snapshot.serializers import EmployeeModelSnapshotListSerializer,LocationMod
 from django.utils.timezone import localtime,now
 from inventory_management.warehouse_management.models import Warehouse
 from cost_center.models import CostCenter
+from inventory_management.models import UnitOfMeasure
 
 NOTIFICATION_LINK_DICT = {
     'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
@@ -64,6 +65,7 @@ class RequisitionUtils:
             informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
             informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
+                informations['unit'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','sumbol'))
                 informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
                 informations['projects'] = self._get_projects(company_id)
                 informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
