@@ -156,10 +156,9 @@ class WorkBreakdownUtils:
 
     def get_work_breakdown_history(self, pk):
         try:
-            user_company_ids = self._get_user_company_ids()
             work_breakdown = WorkBreakdown.objects.select_related(
                 'work_type', 'work_type__company'
-            ).get(id=pk, work_type__company__id__in=user_company_ids)
+            ).get(id=pk)
 
             history_queryset = CRUDLog.objects.for_object(work_breakdown).order_by('-timestamp')
 

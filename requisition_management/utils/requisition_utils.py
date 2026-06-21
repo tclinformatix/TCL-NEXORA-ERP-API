@@ -65,11 +65,13 @@ class RequisitionUtils:
             informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 informations['unit'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
-                informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
                 informations['projects'] = self._get_projects(company_id)
-                informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
                 informations['employees'] = self._get_employees(company_id)
                 if project_code:
+                    informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
+                                                                                 cost_center_project__project_code=project_code).values('id','cost_center_name'))
+                    informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
+                                                                              project__project_code=project_code).values('id','code','name'))
                     informations['project_works'] = list(ProjectWorks.objects.filter(project__project_code=project_code).values('project_work_id','project_work_name'))
                 if requisition_id:
                     informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
