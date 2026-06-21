@@ -29,6 +29,7 @@ from django.utils.text import capfirst
 from project_management.models import Project
 from snapshot.serializers import EmployeeModelSnapshotListSerializer,LocationModelSnapshot
 from django.utils.timezone import localtime,now
+from inventory_management.warehouse_management.models import Warehouse
 
 NOTIFICATION_LINK_DICT = {
     'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
@@ -63,6 +64,7 @@ class RequisitionUtils:
             informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 informations['projects'] = self._get_projects(company_id)
+                informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
                 informations['employees'] = self._get_employees(company_id)
                 if requisition_id:
                     informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
