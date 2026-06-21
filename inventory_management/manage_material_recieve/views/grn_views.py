@@ -67,6 +67,15 @@ class GRNViewSet(viewsets.ViewSet):
             return grn.line_items.select_related('po_line_item__item').get(pk=line_id), None
         except GoodsReceiptNoteLineItem.DoesNotExist:
             return None, 'GRN line item not found.'
+        
+    @action(detail=False, methods=['GET'], url_path='utils',permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            utils = self.utils._utility_information()
+            return Response(utils,status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Error fetching utility information for GRN: %s', e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # ── List ──────────────────────────────────────────────────────────────────
 
@@ -104,8 +113,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['GET'], url_path='detail',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         grn, error = self._get_grn(pk)
         if error:
@@ -114,15 +122,13 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Create ────────────────────────────────────────────────────────────────
 
-    @action(detail=False, methods=['POST'], url_path='create',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['POST'], url_path='create',permission_classes=[IsAuthenticated])
     def create_grn(self, request):
         return self.utils.create_grn(request.data)
 
     # ── Update ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['PATCH'], url_path='update',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PATCH'], url_path='update',permission_classes=[IsAuthenticated])
     def update_grn(self, request, pk=None):
         grn, error = self._get_grn(pk)
         if error:
@@ -131,8 +137,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Delete ────────────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['DELETE'], url_path='delete',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['DELETE'], url_path='delete',permission_classes=[IsAuthenticated])
     def delete_grn(self, request, pk=None):
         grn, error = self._get_grn(pk)
         if error:
@@ -141,18 +146,23 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Line Item: Add ────────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='lines/add',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='lines/add',permission_classes=[IsAuthenticated])
     def add_line(self, request, pk=None):
         grn, error = self._get_grn(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.add_line_item(grn, request.data)
 
+    @action(detail=True, methods=['POST'], url_path='lines/bulk-add', permission_classes=[IsAuthenticated])
+    def bulk_add_line(self, request, pk=None):
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.bulk_add_line_items(grn, request.data)
+
     # ── Line Item: Update ─────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['PATCH'], url_path=r'lines/(?P<line_id>[^/.]+)/update',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PATCH'], url_path=r'lines/(?P<line_id>[^/.]+)/update',permission_classes=[IsAuthenticated])
     def update_line(self, request, pk=None, line_id=None):
         grn, error = self._get_grn(pk)
         if error:
@@ -164,8 +174,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Line Item: Delete ─────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['DELETE'], url_path=r'lines/(?P<line_id>[^/.]+)/delete',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['DELETE'], url_path=r'lines/(?P<line_id>[^/.]+)/delete',permission_classes=[IsAuthenticated])
     def delete_line(self, request, pk=None, line_id=None):
         grn, error = self._get_grn(pk)
         if error:
@@ -176,9 +185,8 @@ class GRNViewSet(viewsets.ViewSet):
         return self.utils.delete_line_item(grn, line)
 
     # ── Lifecycle: Submit for Inspection ──────────────────────────────────────
-
-    @action(detail=True, methods=['POST'], url_path='submit-inspection',
-            permission_classes=[IsAuthenticated])
+    # TODO: Complete feature
+    @action(detail=True, methods=['POST'], url_path='submit-inspection',permission_classes=[IsAuthenticated])
     def submit_inspection(self, request, pk=None):
         """DRAFT → PENDING_INSPECTION"""
         grn, error = self._get_grn(pk)
@@ -187,9 +195,8 @@ class GRNViewSet(viewsets.ViewSet):
         return self.utils.submit_for_inspection(grn)
 
     # ── Lifecycle: Mark Inspected ─────────────────────────────────────────────
-
-    @action(detail=True, methods=['POST'], url_path='inspect',
-            permission_classes=[IsAuthenticated])
+    # TODO: Complete feature
+    @action(detail=True, methods=['POST'], url_path='inspect',permission_classes=[IsAuthenticated])
     def inspect(self, request, pk=None):
         """
         PENDING_INSPECTION → INSPECTED.
@@ -202,8 +209,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Lifecycle: Submit for Approval ────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='submit-approval',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='submit-approval',permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
         """INSPECTED → PENDING_APPROVAL (triggers signatory workflow)"""
         grn, error = self._get_grn(pk)
@@ -213,8 +219,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Lifecycle: Reject ─────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='reject',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='reject',permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
         """Reject from PENDING_INSPECTION, INSPECTED, or PENDING_APPROVAL. Body: rejection_reason"""
         grn, error = self._get_grn(pk)
@@ -224,8 +229,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Lifecycle: Reverse ────────────────────────────────────────────────────
 
-    @action(detail=True, methods=['POST'], url_path='reverse',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='reverse',permission_classes=[IsAuthenticated])
     def reverse(self, request, pk=None):
         """
         Reverse an APPROVED GRN. Undoes all stock, accounting, and PO effects atomically.

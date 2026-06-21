@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from .models import TermsandConditions
-
+from snapshot.models import EmployeeModelSnapshot
 
 class TermsandConditionsListSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name', read_only=True)
@@ -40,9 +40,10 @@ class TermsandConditionsCreateSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         request = self.context.get('request')
         for_supplier = validated_data.pop('for_supplier', [])
+        creator = EmployeeModelSnapshot.objects.get(employee_id=request.user.username)
         instance = TermsandConditions.objects.create(
             **validated_data,
-            created_by=request.user.employee_snapshot,
+            created_by=creator
         )
         instance.for_supplier.set(for_supplier)
         return instance
@@ -59,7 +60,8 @@ class TermsandConditionsUpdateSerializer(serializers.ModelSerializer):
         for_supplier = validated_data.pop('for_supplier', None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-        instance.updated_by = request.user.employee_snapshot
+        updator = EmployeeModelSnapshot.objects.get(employee_id=request.user.username)
+        instance.updated_by = updator
         instance.updated_at = timezone.now()
         instance.save()
         if for_supplier is not None:
