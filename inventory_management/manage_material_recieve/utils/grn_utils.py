@@ -221,6 +221,8 @@ class GRNUtils:
                 changes={'grn_no': grn.grn_no, 'po_no': po.po_no},
             )
 
+            self.bulk_add_line_items(grn,payload)
+
             from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
             return Response({
                 'message': f'Goods Receipt Note {grn.grn_no} created.',
@@ -368,7 +370,7 @@ class GRNUtils:
 
     @transaction.atomic
     def bulk_add_line_items(self, grn, payload):
-        SystemManager._check_user_company_permission(self.user_companies, grn.purchase_order.requisition_no.projec.project_type.company.id)
+        payload = payload.get('lines')
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Line items can only be added to DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
