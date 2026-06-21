@@ -28,7 +28,12 @@ from inventory_management.manage_material_recieve.models import (
 from inventory_management.manage_material_recieve.utils.grn_approval_service import (
     GRNApprovalService,
 )
-
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from django.db.models import Q
+from system_manager.utils.system_manager_utils import SystemManager
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from procurement.purchase_order.models import PurchaseOrder
+from inventory_management.warehouse_management.models import Warehouse
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
@@ -48,6 +53,11 @@ class GRNUtils:
     def __init__(self, request):
         self.request = request
         self._approval_service = GRNApprovalService()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee(self):
         try:
@@ -60,6 +70,21 @@ class GRNUtils:
         except Exception:
             pass
         return None
+    
+    def _utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['goods_receipt_note_status'] = dict(GoodsReceiptNoteStatus.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['purchase_orders'] = list(PurchaseOrder.objects.filter(requisition__requisition_no__project__project_type__company__id=company_id)
+                                                      .values('id','po_no'))
+                information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
 
@@ -68,10 +93,14 @@ class GRNUtils:
         Return filtered GRN queryset.
         Params: status, purchase_order, warehouse, date_from, date_to, is_reversed
         """
+        company_id = params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        
         qs = GoodsReceiptNote.objects.select_related(
             'purchase_order__supplier', 'warehouse', 'received_by',
             'purchase_order__purchaser',
-        ).order_by('-created_at')
+        ).filter(purchase_order__requisition_no__project__project_type__company__id=company_id).order_by('-created_at')
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])
@@ -85,6 +114,11 @@ class GRNUtils:
             qs = qs.filter(receive_date__lte=params['date_to'])
         if params.get('is_reversed') is not None:
             qs = qs.filter(is_reversed=params['is_reversed'])
+        if params.get('search'):
+            search = params.get('search')
+            qs = qs.filter(Q(grn_no__icontains=search)|
+                           Q(challan_no__icontains=search)|
+                           Q(status__icontains=search))
 
         return qs
 
@@ -126,7 +160,7 @@ class GRNUtils:
         from procurement.purchase_order.models import PurchaseOrder
 
         employee = self._get_employee()
-
+        SystemManager._check_user_company_permission(self.user_companies,self.user_company.id)
         po_id = payload.get('purchase_order_id')
         if not po_id:
             return Response({'error': 'purchase_order_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -197,6 +231,7 @@ class GRNUtils:
 
     @transaction.atomic
     def update_grn(self, grn, payload):
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
         if grn.status not in _EDITABLE_STATUSES:
             return Response({
                 'error': f'Only DRAFT GRNs can be updated. Current status: {grn.get_status_display()}.'
@@ -229,6 +264,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_grn(self, grn):
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
         if grn.status != GoodsReceiptNoteStatus.DRAFT:
             return Response({
                 'error': f'Only DRAFT GRNs can be deleted. Current status: {grn.get_status_display()}.'
@@ -253,6 +289,7 @@ class GRNUtils:
             load_unload_cost (decimal, optional)
             remarks          (str, optional)
         """
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({
                 'error': f'Line items can only be added to DRAFT GRNs.'
@@ -325,6 +362,7 @@ class GRNUtils:
 
     @transaction.atomic
     def update_line_item(self, grn, line, payload):
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be modified on DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -345,6 +383,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_line_item(self, grn, line):
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
         line.delete()
