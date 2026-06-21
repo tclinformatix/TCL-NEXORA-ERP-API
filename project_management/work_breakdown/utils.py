@@ -1,0 +1,257 @@
+from django.core.exceptions import ValidationError
+from django.db import transaction, DatabaseError
+from django.db.models import Q
+from django.utils.timezone import localtime
+import logging
+
+from ..models import WorkBreakdown, WorkType
+from ..serializers.work_breakdown_serializers import (
+    WorkBreakdownListSerializer,
+    WorkBreakdownDetailSerializer,
+    WorkBreakdownCreateSerializer,
+    WorkBreakdownUpdateSerializer,
+)
+from audit.models import CRUDLog
+from audit.utils import _format_field_name, _format_change_display
+from audit.mixins import AuditLogMixin
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
+
+logger = logging.getLogger(__name__)
+
+
+class WorkBreakdownUtils:
+
+    def __init__(self, request):
+        self.request = request
+        self.audit_logger = AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+    def _get_user_company_ids(self):
+        return [str(c.id) for c in self.user_companies]
+
+    def fetch_work_breakdowns(self):
+        try:
+            work_type_id = self.request.query_params.get('work_type_id')
+            company_id = self.request.query_params.get('company_id')
+            search = self.request.query_params.get('search', None)
+
+            if not work_type_id and not company_id:
+                raise ValidationError("Either work_type_id or company_id is required.")
+
+            user_company_ids = self._get_user_company_ids()
+
+            queryset = WorkBreakdown.objects.filter(
+                work_type__company__id__in=user_company_ids
+            ).select_related('work_type', 'work_type__company').order_by('name')
+
+            if work_type_id:
+                queryset = queryset.filter(work_type__id=work_type_id)
+
+            if company_id:
+                SystemManager._check_user_company_permission(self.user_companies, company_id)
+                queryset = queryset.filter(work_type__company__id=company_id)
+
+            if search:
+                queryset = queryset.filter(
+                    Q(name__icontains=search) |
+                    Q(code__icontains=search) |
+                    Q(work_type__work_type__icontains=search)
+                )
+
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = WorkBreakdownListSerializer(page, many=True)
+            return paginator.get_paginated_response(serializer.data)
+
+        except Exception:
+            raise
+
+    def get_work_breakdown_detail(self, pk):
+        try:
+            user_company_ids = self._get_user_company_ids()
+            work_breakdown = WorkBreakdown.objects.select_related(
+                'work_type', 'work_type__company'
+            ).get(id=pk, work_type__company__id__in=user_company_ids)
+            return WorkBreakdownDetailSerializer(work_breakdown).data
+        except WorkBreakdown.DoesNotExist:
+            raise ValidationError(f"Work breakdown with ID {pk} not found.")
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def create_work_breakdown(self, payload):
+        try:
+            work_type_id = payload.get('work_type')
+            if work_type_id:
+                work_type = WorkType.objects.select_related('company').get(id=work_type_id)
+                SystemManager._check_user_company_permission(self.user_companies, work_type.company.id)
+
+            serializer = WorkBreakdownCreateSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=instance,
+            )
+
+            return WorkBreakdownDetailSerializer(instance).data
+        except WorkType.DoesNotExist:
+            raise ValidationError("Work type not found.")
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def update_work_breakdown(self, work_breakdown, payload):
+        try:
+            SystemManager._check_user_company_permission(
+                self.user_companies, work_breakdown.work_type.company.id
+            )
+            previous_data = WorkBreakdownDetailSerializer(work_breakdown).data
+
+            serializer = WorkBreakdownUpdateSerializer(work_breakdown, data=payload, partial=True)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+
+            changed_data = WorkBreakdownDetailSerializer(instance).data
+            changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=instance,
+                changes=changes,
+            )
+
+            return True, "Work breakdown updated successfully.", WorkBreakdownDetailSerializer(instance).data
+        except Exception:
+            raise
+
+    @transaction.atomic
+    def delete_work_breakdown(self, work_breakdown):
+        try:
+            SystemManager._check_user_company_permission(
+                self.user_companies, work_breakdown.work_type.company.id
+            )
+
+            self.audit_logger.log_action(
+                request=self.request,
+                action='DELETE',
+                instance=work_breakdown,
+            )
+
+            work_breakdown.delete()
+            return True, "Work breakdown deleted successfully."
+        except Exception:
+            raise
+
+    def get_work_breakdown_history(self, pk):
+        try:
+            user_company_ids = self._get_user_company_ids()
+            work_breakdown = WorkBreakdown.objects.select_related(
+                'work_type', 'work_type__company'
+            ).get(id=pk, work_type__company__id__in=user_company_ids)
+
+            history_queryset = CRUDLog.objects.for_object(work_breakdown).order_by('-timestamp')
+
+            if not history_queryset.exists():
+                return {
+                    "id": str(work_breakdown.pk),
+                    "name": work_breakdown.name,
+                    "code": work_breakdown.code,
+                    "work_type_id": work_breakdown.work_type.id,
+                    "total_changes": 0,
+                    "message": "No history available for this work breakdown",
+                    "history": [],
+                }
+
+            formatted_history = []
+            for log_entry in history_queryset:
+                entry = {
+                    "id": str(log_entry.id),
+                    "timestamp": localtime(log_entry.timestamp).isoformat(),
+                    "action": log_entry.action,
+                    "action_type": log_entry.get_action_display(),
+                    "performed_by": log_entry.user_display_name,
+                    "user_type": log_entry.get_user_type_display_verbose(),
+                    "description": log_entry.operation or log_entry.get_action_display(),
+                    "ip_address": log_entry.ip_address or "Unknown",
+                }
+
+                changes_made = []
+                if log_entry.changes:
+                    for field_name, change_data in log_entry.changes.items():
+                        old_value = change_data.get('old', 'N/A')
+                        new_value = change_data.get('new', 'N/A')
+                        changes_made.append({
+                            "field": field_name,
+                            "field_name": _format_field_name(field_name),
+                            "old_value": str(old_value),
+                            "new_value": str(new_value),
+                            "display": _format_change_display(field_name, old_value, new_value),
+                        })
+
+                entry["changes_made"] = changes_made
+                entry["changes_count"] = len(changes_made)
+
+                if log_entry.action == 'CREATE':
+                    entry["summary"] = "Work Breakdown created"
+                elif log_entry.action == 'DELETE':
+                    entry["summary"] = "Work Breakdown deleted"
+                elif log_entry.action == 'UPDATE':
+                    if changes_made:
+                        changed_fields = [c['field'] for c in changes_made]
+                        entry["summary"] = (
+                            f"Updated {changed_fields[0]}"
+                            if len(changed_fields) == 1
+                            else f"Updated {len(changed_fields)} fields: {', '.join(changed_fields)}"
+                        )
+                    else:
+                        entry["summary"] = "Updated (no changes recorded)"
+                else:
+                    entry["summary"] = log_entry.get_action_display()
+
+                formatted_history.append(entry)
+
+            creation_log = history_queryset.filter(action='CREATE').first()
+            last_modification = history_queryset.exclude(action='CREATE').first()
+
+            response_data = {
+                "work_breakdown_id": str(work_breakdown.pk),
+                "name": work_breakdown.name,
+                "code": work_breakdown.code,
+                "work_type_id": work_breakdown.work_type.id,
+                "work_type": work_breakdown.work_type.work_type,
+                "company_id": work_breakdown.work_type.company.id,
+                "company_reference_id": work_breakdown.work_type.company.reference_id,
+                "company_name": work_breakdown.work_type.company.company_name,
+                "total_changes": history_queryset.count(),
+                "history": formatted_history,
+            }
+
+            if creation_log:
+                response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
+                response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+
+            if last_modification:
+                response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
+                response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+
+            return response_data
+
+        except WorkBreakdown.DoesNotExist:
+            raise ValidationError(f"Work Breakdown with ID {pk} does not exist.")
+        except DatabaseError as e:
+            logger.error(f"Database error fetching Work Breakdown history: {str(e)}", exc_info=True)
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error fetching Work Breakdown history: {str(e)}", exc_info=True)
+            raise
