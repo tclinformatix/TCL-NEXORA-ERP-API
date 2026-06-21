@@ -73,6 +73,7 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
     """Detailed serializer for single requisition view"""
     
     # Project details
+    company_id = serializers.CharField(source='project.project_type.company.id',read_only=True)
     project_code = serializers.CharField(source='project.project_code', read_only=True)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     project_short_name = serializers.CharField(source='project.short_name', read_only=True, allow_null=True)
@@ -117,7 +118,7 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = Requisition
         fields = [
-            'id', 'requisition_no',
+            'id', 'company_id','requisition_no',
             # Project
             'project', 'project_code', 'project_name', 'project_short_name',
             # Cost Center
