@@ -14,9 +14,9 @@ class CostCenterTypeAdmin(admin.ModelAdmin):
 class CostCenterAdmin(admin.ModelAdmin):
     list_display=[
         'id','cost_center_type','cost_center_location',
-        'cost_center_name','cost_center_project','manager','short_name',
+        'cost_center_name','center_kind','cost_center_project','manager','short_name',
     ]
     list_filter=[
-        'cost_center_type'
+        'cost_center_type','center_kind'
     ]
     readonly_fields=['id']

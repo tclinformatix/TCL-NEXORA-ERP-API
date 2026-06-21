@@ -176,27 +176,15 @@ class ChequePrintService:
         return buf.getvalue()
 
     def test_print(self, template, sample_cheque_values=None):
-        """Calibration sheet: a cheque-sized page with corner crop marks, a faint
-        1-cm grid, and the field layout filled with sample text so the user can
-        nudge the calibration offsets until it lines up on real cheque paper."""
+        """Calibration sheet: a cheque-sized page with corner crop marks and the
+        field layout filled with sample text so the user can nudge the calibration
+        offsets until it lines up on real cheque paper."""
         layout = self._layout(template)
         ox, oy = self._offsets(template)
         w, h = float(template.page_width_mm), float(template.page_height_mm)
 
         buf = io.BytesIO()
         c = canvas.Canvas(buf, pagesize=(w * mm, h * mm))
-
-        # faint grid every 10mm
-        c.setStrokeColorRGB(0.85, 0.85, 0.85)
-        c.setLineWidth(0.25)
-        x = 0
-        while x <= w:
-            c.line(x * mm, 0, x * mm, h * mm)
-            x += 10
-        y = 0
-        while y <= h:
-            c.line(0, y * mm, w * mm, y * mm)
-            y += 10
 
         # corner crop marks
         c.setStrokeColorRGB(0, 0, 0)

@@ -137,6 +137,102 @@ def sync_all_task(self):
         raise self.retry(exc=e, countdown=60 * (2 ** self.request.retries))
 
 
+@shared_task(bind=True, max_retries=3)
+def sync_skills_task(self):
+    """Celery task to sync employee skills from HRM into ResourceSkill."""
+    notification_service = NotificationService()
+    try:
+        client = HRMServiceClient()
+        if not client.check_health():
+            raise self.retry(countdown=1800, exc=Exception("HRM service is down"))
+
+        sync_service = SyncService()
+        stats = sync_service.sync_skills(triggered_by='celery_schedule')
+
+        if stats['failed'] > 0:
+            notification_service.notify_partial_sync_failure(entity_type='Skill', stats=stats)
+        return stats
+    except Exception as e:
+        notification_service.notify_sync_failure(
+            entity_type='Skill', error_message=str(e), task_id=self.request.id)
+        raise self.retry(exc=e, countdown=60 * (2 ** self.request.retries))
+
+
+@shared_task(bind=True, max_retries=3)
+def sync_pay_rates_task(self):
+    """Celery task to sync employee salaries from HRM into ResourceRate."""
+    notification_service = NotificationService()
+    try:
+        client = HRMServiceClient()
+        if not client.check_health():
+            raise self.retry(countdown=1800, exc=Exception("HRM service is down"))
+
+        sync_service = SyncService()
+        stats = sync_service.sync_pay_rates(triggered_by='celery_schedule')
+
+        if stats['failed'] > 0:
+            notification_service.notify_partial_sync_failure(entity_type='Pay Rate', stats=stats)
+        return stats
+    except Exception as e:
+        notification_service.notify_sync_failure(
+            entity_type='Pay Rate', error_message=str(e), task_id=self.request.id)
+        raise self.retry(exc=e, countdown=60 * (2 ** self.request.retries))
+
+
+@shared_task(bind=True, max_retries=3)
+def sync_leave_task(self):
+    """Celery task to sync approved leave from HRM into ResourceAvailability."""
+    notification_service = NotificationService()
+    try:
+        client = HRMServiceClient()
+        if not client.check_health():
+            raise self.retry(countdown=1800, exc=Exception("HRM service is down"))
+        sync_service = SyncService()
+        stats = sync_service.sync_leave(triggered_by='celery_schedule')
+        if stats['failed'] > 0:
+            notification_service.notify_partial_sync_failure(entity_type='Leave', stats=stats)
+        return stats
+    except Exception as e:
+        notification_service.notify_sync_failure(entity_type='Leave', error_message=str(e), task_id=self.request.id)
+        raise self.retry(exc=e, countdown=60 * (2 ** self.request.retries))
+
+
+@shared_task(bind=True, max_retries=3)
+def sync_attendance_task(self):
+    """Celery task to sync attendance from HRM into ResourceAvailability."""
+    notification_service = NotificationService()
+    try:
+        client = HRMServiceClient()
+        if not client.check_health():
+            raise self.retry(countdown=1800, exc=Exception("HRM service is down"))
+        sync_service = SyncService()
+        stats = sync_service.sync_attendance(triggered_by='celery_schedule')
+        if stats['failed'] > 0:
+            notification_service.notify_partial_sync_failure(entity_type='Attendance', stats=stats)
+        return stats
+    except Exception as e:
+        notification_service.notify_sync_failure(entity_type='Attendance', error_message=str(e), task_id=self.request.id)
+        raise self.retry(exc=e, countdown=60 * (2 ** self.request.retries))
+
+
+@shared_task(bind=True, max_retries=3)
+def sync_shifts_task(self):
+    """Celery task to sync employee shifts from HRM into ResourceShift."""
+    notification_service = NotificationService()
+    try:
+        client = HRMServiceClient()
+        if not client.check_health():
+            raise self.retry(countdown=1800, exc=Exception("HRM service is down"))
+        sync_service = SyncService()
+        stats = sync_service.sync_shifts(triggered_by='celery_schedule')
+        if stats['failed'] > 0:
+            notification_service.notify_partial_sync_failure(entity_type='Shift', stats=stats)
+        return stats
+    except Exception as e:
+        notification_service.notify_sync_failure(entity_type='Shift', error_message=str(e), task_id=self.request.id)
+        raise self.retry(exc=e, countdown=60 * (2 ** self.request.retries))
+
+
 @shared_task
 def check_hrm_health_task():
     """

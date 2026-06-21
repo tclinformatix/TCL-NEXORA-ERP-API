@@ -7,8 +7,9 @@ from project_management.models import ProjectType, Project, ProjectWorks
 from accounting.models import FiscalYear,FiscalPeriod
 from snapshot.models import CompanyModelSnapShot, LocationModelSnapshot
 from django.contrib.auth import get_user_model
+from unittest.mock import patch
 
-from tests.db.base import TestBaseDatabase 
+from tests.db.base import TestBaseDatabase
 
 User = get_user_model()
 
@@ -18,7 +19,17 @@ class DashboardViewSetTestCase(TestBaseDatabase):
     
     def setUp(self):
         super().setUp()
-        self.client=APIClient()
+        # Re-apply auth credentials after instantiating a fresh client
+        # (otherwise the Bearer token set by the base setUp is discarded).
+        self.client = APIClient()
+        self.authenticate()
+        # Resolve the user's company deterministically (mirrors other API tests).
+        self.company_patcher = patch(
+            'system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company'
+        )
+        self.mock_company = self.company_patcher.start()
+        self.mock_company.return_value = self.mock_get_user_company
+        self.addCleanup(self.company_patcher.stop)
         # Create test location
         self.location = LocationModelSnapshot.objects.create(
             reference_id='LOC001',

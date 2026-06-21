@@ -1,0 +1,122 @@
+"""
+Planning & Forecasting models package.
+
+Models are grouped by domain into sub-modules and re-exported here so the rest
+of the codebase can keep importing from ``planning_and_forecasting.models``.
+"""
+
+from .calendar import (
+    Calendar,
+    CalendarWorkday,
+    CalendarHoliday,
+    CalendarShift,
+)
+from .definition import (
+    Portfolio,
+    Program,
+    ProgramProject,
+    BusinessUnit,
+    ProjectCategory,
+    StrategicGoal,
+    ProjectStrategicAlignment,
+    ProjectPlanningProfile,
+    PlanningTemplate,
+    PlanningTemplateItem,
+)
+from .scope import (
+    ScopeBaseline,
+    Deliverable,
+    ScopeItem,
+    ScopeChangeRequest,
+    ScopeChangeLine,
+)
+from .schedule_core import (
+    ProjectSchedule,
+    ScheduleTask,
+    TaskDependency,
+    ResourceAssignment,
+    Milestone,
+    TaskProgressLog,
+    ForecastSnapshot,
+    TaskBaselineSnapshot,
+    PlanVariance,
+)
+from .resource_core import (
+    Resource,
+    Team,
+    TeamMember,
+    Skill,
+    ResourceSkill,
+    ResourceRate,
+    ResourceAvailability,
+    ResourceShift,
+    CapacityPlan,
+    CapacityBucket,
+    ResourceUtilisationFact,
+    ResourceConflict,
+    ResourceRecommendation,
+)
+from .budget import (
+    ProjectBudget,
+    BudgetVersion,
+    BudgetCategory,
+    BudgetLine,
+    BudgetCostCenterAllocation,
+    BudgetActualLink,
+    BudgetVariance,
+    CashflowPlan,
+    CashflowBucket,
+    RollingForecast,
+)
+from .forecast import (
+    ScheduleAnalysis,
+    TaskScheduleResult,
+    TaskEstimate,
+    BurnSeries,
+    MilestonePrediction,
+    DelayEvent,
+    SimulationRun,
+)
+from .risk import (
+    RiskMatrixConfig,
+    RiskCategory,
+    Risk,
+    RiskResponse,
+    RiskEscalation,
+    Issue,
+    Assumption,
+    Constraint,
+    PlanningDependency,
+    RootCauseAnalysis,
+    LessonLearned,
+)
+
+__all__ = [
+    # calendar
+    'Calendar', 'CalendarWorkday', 'CalendarHoliday', 'CalendarShift',
+    # definition
+    'Portfolio', 'Program', 'ProgramProject', 'BusinessUnit', 'ProjectCategory',
+    'StrategicGoal', 'ProjectStrategicAlignment', 'ProjectPlanningProfile',
+    'PlanningTemplate', 'PlanningTemplateItem',
+    # scope
+    'ScopeBaseline', 'Deliverable', 'ScopeItem', 'ScopeChangeRequest', 'ScopeChangeLine',
+    # schedule core
+    'ProjectSchedule', 'ScheduleTask', 'TaskDependency', 'ResourceAssignment',
+    'Milestone', 'TaskProgressLog', 'ForecastSnapshot',
+    'TaskBaselineSnapshot', 'PlanVariance',
+    # resource core (Phase 2)
+    'Resource', 'Team', 'TeamMember', 'Skill', 'ResourceSkill', 'ResourceRate',
+    'ResourceAvailability', 'ResourceShift',
+    'CapacityPlan', 'CapacityBucket', 'ResourceUtilisationFact', 'ResourceConflict',
+    'ResourceRecommendation',
+    # budget (Phase 3)
+    'ProjectBudget', 'BudgetVersion', 'BudgetCategory', 'BudgetLine', 'BudgetCostCenterAllocation',
+    'BudgetActualLink', 'BudgetVariance',
+    'CashflowPlan', 'CashflowBucket', 'RollingForecast',
+    # schedule forecast (Phase 4)
+    'ScheduleAnalysis', 'TaskScheduleResult', 'TaskEstimate',
+    'BurnSeries', 'MilestonePrediction', 'DelayEvent', 'SimulationRun',
+    # risk management (Phase 5)
+    'RiskMatrixConfig', 'RiskCategory', 'Risk', 'RiskResponse', 'RiskEscalation',
+    'Issue', 'Assumption', 'Constraint', 'PlanningDependency', 'RootCauseAnalysis', 'LessonLearned',
+]

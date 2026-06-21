@@ -10,6 +10,35 @@ from .budgeting_and_estimation.boq_budgeting_header.views import BOQBudgetingHea
 from .budgeting_and_estimation.boq_budgeting_version.views import BOQBudgetVersionViewSet
 from .budgeting_and_estimation.boq_budgeting_line.views import BOQBudgetingLineViewSet
 from .utility_funcs.utility_views import ProjectManagementUtilityViewset
+from .planning_and_forecasting.calendar_feature.views import CalendarViewSet
+from .planning_and_forecasting.project_definition.views import (
+    PortfolioViewSet, ProgramViewSet, BusinessUnitViewSet,
+    ProjectCategoryViewSet, StrategicGoalViewSet, PlanningProfileViewSet,
+    PlanningTemplateViewSet,
+)
+from .planning_and_forecasting.scope_feature.views import (
+    ScopeBaselineViewSet, DeliverableViewSet, ScopeItemViewSet, ScopeChangeRequestViewSet,
+)
+from .planning_and_forecasting.project_schedule.views import ProjectScheduleViewSet
+from .planning_and_forecasting.wbs_feature.views import (
+    WBSTaskViewSet, TaskDependencyViewSet, MilestoneViewSet,
+)
+from .planning_and_forecasting.resource_feature.views import ResourceViewSet, TeamViewSet
+from .planning_and_forecasting.skill_feature.views import SkillViewSet
+from .planning_and_forecasting.allocation_feature.views import AssignmentViewSet, CapacityViewSet
+from .planning_and_forecasting.optimisation_feature.views import RecommendationViewSet
+from .planning_and_forecasting.budget_feature.views import (
+    ProjectBudgetViewSet, BudgetVersionViewSet, BudgetLineViewSet, BudgetCategoryViewSet,
+    CashflowViewSet, RollingForecastViewSet,
+)
+from .planning_and_forecasting.forecast_feature.views import (
+    ScheduleForecastViewSet, DelayEventViewSet, SimulationRunViewSet,
+)
+from .planning_and_forecasting.risk_feature.views import (
+    RiskMatrixConfigViewSet, RiskCategoryViewSet, RiskViewSet, RiskResponseViewSet,
+    RiskAnalyticsViewSet, IssueViewSet, AssumptionViewSet, ConstraintViewSet,
+    PlanningDependencyViewSet, RootCauseAnalysisViewSet, LessonLearnedViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -26,6 +55,58 @@ router.register(r'budgeting-and-estimation/boq-budgeting-version',BOQBudgetVersi
 router.register(r'budgeting-and-estimation/boq-budgeting-line',BOQBudgetingLineViewSet,basename='boq-budgeting-line')
 
 router.register(r'project-management-utils',ProjectManagementUtilityViewset,basename='project-management-utils')
+
+# ---- Planning & Forecasting (Phase 1) ----
+router.register(r'planning/calendars', CalendarViewSet, basename='planning-calendar')
+router.register(r'planning/portfolios', PortfolioViewSet, basename='planning-portfolio')
+router.register(r'planning/programs', ProgramViewSet, basename='planning-program')
+router.register(r'planning/business-units', BusinessUnitViewSet, basename='planning-business-unit')
+router.register(r'planning/categories', ProjectCategoryViewSet, basename='planning-category')
+router.register(r'planning/strategic-goals', StrategicGoalViewSet, basename='planning-strategic-goal')
+router.register(r'planning/projects', PlanningProfileViewSet, basename='planning-project-profile')
+router.register(r'planning/templates', PlanningTemplateViewSet, basename='planning-template')
+router.register(r'planning/scope', ScopeBaselineViewSet, basename='planning-scope')
+router.register(r'planning/deliverables', DeliverableViewSet, basename='planning-deliverable')
+router.register(r'planning/scope-items', ScopeItemViewSet, basename='planning-scope-item')
+router.register(r'planning/scope-change-requests', ScopeChangeRequestViewSet, basename='planning-scope-cr')
+router.register(r'planning/schedules', ProjectScheduleViewSet, basename='planning-schedule')
+router.register(r'planning/wbs', WBSTaskViewSet, basename='planning-wbs')
+router.register(r'planning/dependencies', TaskDependencyViewSet, basename='planning-dependency')
+router.register(r'planning/milestones', MilestoneViewSet, basename='planning-milestone')
+
+# ---- Resource Planning (Phase 2) ----
+router.register(r'resource-planning/resources', ResourceViewSet, basename='resource-planning-resource')
+router.register(r'resource-planning/teams', TeamViewSet, basename='resource-planning-team')
+router.register(r'resource-planning/skills', SkillViewSet, basename='resource-planning-skill')
+router.register(r'resource-planning/assignments', AssignmentViewSet, basename='resource-planning-assignment')
+router.register(r'resource-planning/capacity', CapacityViewSet, basename='resource-planning-capacity')
+router.register(r'resource-planning/recommendations', RecommendationViewSet, basename='resource-planning-recommendation')
+
+# ---- Budget Planning (Phase 3) ----
+router.register(r'budget-planning/budgets', ProjectBudgetViewSet, basename='budget-planning-budget')
+router.register(r'budget-planning/versions', BudgetVersionViewSet, basename='budget-planning-version')
+router.register(r'budget-planning/lines', BudgetLineViewSet, basename='budget-planning-line')
+router.register(r'budget-planning/categories', BudgetCategoryViewSet, basename='budget-planning-category')
+router.register(r'budget-planning/cashflow', CashflowViewSet, basename='budget-planning-cashflow')
+router.register(r'budget-planning/rolling-forecast', RollingForecastViewSet, basename='budget-planning-rolling-forecast')
+
+# ---- Schedule Forecast Engine (Phase 4) ----
+router.register(r'forecast/schedules', ScheduleForecastViewSet, basename='forecast-schedule')
+router.register(r'forecast/delay-events', DelayEventViewSet, basename='forecast-delay-event')
+router.register(r'forecast/simulations', SimulationRunViewSet, basename='forecast-simulation')
+
+# ---- Risk Management (Phase 5) ----
+router.register(r'risk/matrix-config', RiskMatrixConfigViewSet, basename='risk-matrix-config')
+router.register(r'risk/categories', RiskCategoryViewSet, basename='risk-category')
+router.register(r'risk/register', RiskViewSet, basename='risk-register')
+router.register(r'risk/responses', RiskResponseViewSet, basename='risk-response')
+router.register(r'risk/analytics', RiskAnalyticsViewSet, basename='risk-analytics')
+router.register(r'risk/issues', IssueViewSet, basename='risk-issue')
+router.register(r'risk/assumptions', AssumptionViewSet, basename='risk-assumption')
+router.register(r'risk/constraints', ConstraintViewSet, basename='risk-constraint')
+router.register(r'risk/dependencies', PlanningDependencyViewSet, basename='risk-dependency')
+router.register(r'risk/rca', RootCauseAnalysisViewSet, basename='risk-rca')
+router.register(r'risk/lessons', LessonLearnedViewSet, basename='risk-lesson')
 
 app_name = 'project_management'
 
