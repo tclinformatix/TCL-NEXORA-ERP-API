@@ -130,7 +130,7 @@ class DailyRequisitionSummaryHeaderViewset(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred. {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
-    @require_hrm_permission('top-sheet', 'audit-model-view')
+    @require_hrm_permission('top-sheet', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="model-history", permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:
