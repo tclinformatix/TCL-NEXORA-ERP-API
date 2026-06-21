@@ -40,6 +40,21 @@ class VariableType(models.TextChoices):
     ITEM_WIDTH = 'item_width','Item Width'
     ITEM_HEIGHT= 'item_height', 'Item Height'
 
+class OperatorType(models.TextChoices):
+    ADD = '+', 'Addition'
+    SUB = '-', 'Subtraction'
+    MUL = '*', 'Multiplication'
+    DIV = '/', 'Division'
+    FLOOR_DIV = '//', 'Floor Division'
+    MOD = '%', 'Modulo'
+    POW = '**', 'Power'
+
+class AllowedFunctionType(models.TextChoices):
+    MIN = 'min', 'Minimum'
+    MAX = 'max', 'Maximum'
+    ABS = 'abs', 'Absolute Value'
+    ROUND = 'round', 'Round'
+
 class UoMConversion(models.Model):
     """
     Reusable conversion between two units of measure within a company.
