@@ -51,8 +51,6 @@ class WorkTypeUtils:
 
             search = self.request.query_params.get('search', None)
 
-            SystemManager._check_user_company_permission(self.user_companies, company_id)
-
             queryset = WorkType.objects.filter(
                 company__id=company_id
             ).select_related('company').order_by('work_type')
