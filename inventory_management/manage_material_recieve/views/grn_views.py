@@ -153,6 +153,13 @@ class GRNViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.add_line_item(grn, request.data)
 
+    @action(detail=True, methods=['POST'], url_path='lines/bulk-add', permission_classes=[IsAuthenticated])
+    def bulk_add_line(self, request, pk=None):
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.bulk_add_line_items(grn, request.data)
+
     # ── Line Item: Update ─────────────────────────────────────────────────────
 
     @action(detail=True, methods=['PATCH'], url_path=r'lines/(?P<line_id>[^/.]+)/update',permission_classes=[IsAuthenticated])
