@@ -31,7 +31,15 @@ class UnitOfMeasure(models.Model):
 class ConversionType(models.TextChoices):
     FACTOR = 'FACTOR', 'Linear factor'
     FORMULA = 'FORMULA', 'Algebraic formula'
-    
+
+class VariableType(models.TextChoices):
+    X = 'x','X',
+    QTY = 'qty', 'Quantity'
+    ITEM_WEIGHT = 'item_weight','Item Weight'
+    ITEM_LENGTH = 'item_length', 'Item Length'
+    ITEM_WIDTH = 'item_width','Item Width'
+    ITEM_HEIGHT= 'item_height', 'Item Height'
+
 class UoMConversion(models.Model):
     """
     Reusable conversion between two units of measure within a company.

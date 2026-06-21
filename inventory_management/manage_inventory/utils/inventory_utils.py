@@ -7,7 +7,7 @@ import logging
 from audit.mixins import AuditLogMixin
 from ...models import (
     UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
-    ItemSupplier, Batch, SerialNumber,ValuationMethods,ConversionType
+    ItemSupplier, Batch, SerialNumber,ValuationMethods,ConversionType,VariableType
 )
 from accounting.tax_management.models import TaxCode
 from inventory_management.warehouse_management.models import Warehouse
@@ -84,6 +84,7 @@ class InventoryUtils:
             information = {}
             company_id = self.request.query_params.get('company_id')
             information['conversion_type'] = dict(ConversionType.choices)
+            information['variabler_types'] = dict(VariableType.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
             if company_id:
                 information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'name', 'symbol'))
