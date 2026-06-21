@@ -1,6 +1,6 @@
 # Planning & Forecasting — Module Documentation
 
-**Last reviewed:** 2026-06-18
+**Last reviewed:** 2026-06-20
 **App covered:** `project_management.planning_and_forecasting` (own Django app, label `planning_and_forecasting`), with hand-offs to `project_management` (Project/ProjectWorks), `snapshot` (Employee/Company/Location), `system_manager.signatory_layer` (approvals), `audit` (history), and `permission_manager` (HRM permissions).
 
 > _As a planner I want to define the strategic structure (Portfolio → Program → Project),
@@ -115,6 +115,11 @@ flowchart TD
 | **Budget Planning — Approval & Freeze** | Version submit → signatory engine, post-approval/rejection hooks (reject re-opens a draft), freeze as immutable baseline | [budget_planning/budget_approval_workflow.md](budget_planning/budget_approval_workflow.md) |
 | **Budget Planning — Cost Loading & Variance** | Seed lines from BOQ estimate + resource assignments (idempotent), pull GL actuals (`BudgetActualLink`) + open-PO commitments, materialise planned-vs-committed-vs-actual `BudgetVariance` | [budget_planning/budget_variance_workflow.md](budget_planning/budget_variance_workflow.md) |
 | **Budget Planning — Cashflow & Forecast** | Time-phased `CashflowPlan`/`CashflowBucket` (outflow by cost loading, inflow by milestones) pushed to treasury, and `RollingForecast` ETC/EAC (EVM CPI / trend / manual) | [budget_planning/budget_cashflow_forecast_workflow.md](budget_planning/budget_cashflow_forecast_workflow.md) |
+| **Schedule Forecast — CPM / PERT** | Calendar-aware critical path, early/late dates, total/free float (multiple critical paths), 3-point PERT, re-runnable `ScheduleAnalysis`/`TaskScheduleResult` with write-back onto `ScheduleTask` | [schedule_forecast/cpm_workflow.md](schedule_forecast/cpm_workflow.md) |
+| **Schedule Forecast — EVM** | SPI/CPI/SV/CV/EAC/ETC/VAC/TCPI + earned-schedule SV-days from Phase 3 budget (BAC/PV/AC) and progress (EV); dated `ForecastSnapshot` trend; schedule-only graceful degrade | [schedule_forecast/evm_workflow.md](schedule_forecast/evm_workflow.md) |
+| **Schedule Forecast — Prediction & Burn** | Completion-date prediction (SPI/earned-schedule/velocity/regression/composite Strategy interface), burn-down/up/S-curve + velocity (`BurnSeries`), milestone slip prediction (`MilestonePrediction`) | [schedule_forecast/forecasting_workflow.md](schedule_forecast/forecasting_workflow.md) |
+| **Schedule Forecast — Reschedule & Delays** | Auto-reschedule (keep-logic + resource-constrained levelling) with preview/apply + re-analysis, and `DelayEvent` register with critical-path impact | [schedule_forecast/reschedule_delay_workflow.md](schedule_forecast/reschedule_delay_workflow.md) |
+| **Schedule Forecast — Monte-Carlo** | Async Celery Monte-Carlo over 3-point estimates → P10/P50/P80/P90 finish + per-task criticality index (`SimulationRun`); queue/poll | [schedule_forecast/simulation_workflow.md](schedule_forecast/simulation_workflow.md) |
 
 ---
 
@@ -131,6 +136,7 @@ flowchart TD
 | `resource-planning` | Resources, teams, rates (Phase 2) | view, create, update, delete, view-rates |
 | `resource-skill` | Skill catalogue (Phase 2) | view, create, update, delete |
 | `budget-planning` | Project budgets, versions, lines, categories, allocations, cost-loading, variance (Phase 3) | view, create, update, delete, revise, freeze, sync-actuals (submit via update; approve/reject via signatory layer) |
+| `schedule-forecast` | CPM/PERT, critical path, float, EVM, prediction/burn, auto-reschedule, delays, Monte-Carlo (Phase 4) | view, recalculate, reschedule, simulate, create/update/delete (delays) |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -148,9 +154,8 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-CPM/PERT forecast & auto-reschedule (Phase 4 — the `early/late/float` fields exist and are
-populated by that phase), risk/stakeholder/quality governance (5–7), dashboards/reports/AI
-(8–10), and construction contract execution (11).
+Risk/stakeholder/quality governance (Phases 5–7), dashboards/reports/AI (8–10),
+and construction contract execution (11).
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -202,3 +207,41 @@ populated by that phase), risk/stakeholder/quality governance (5–7), dashboard
 > `engine_core/budget/cashflow.py` (time-phasing) + `forecast.py` (ETC/EAC), `cashflow/generate`
 > (outflow time-phased by task dates, inflow netting, optional push to `accounting.cash_forecasting`)
 > and `rolling-forecast/recompute` (EVM CPI / trend / manual). 6 feature docs under budget_planning/.
+>
+> **Phase 4 · Part 1 built:** Schedule Forecast — CPM/PERT — `ScheduleAnalysis`/`TaskScheduleResult`/
+> `TaskEstimate` (migration `0012`), the pure `engine_core/scheduling/cpm.py` (calendar-aware
+> forward/backward passes, total/free float, multiple critical paths, PERT expected/variance +
+> Primavera constraints), and the `forecast/schedules` endpoints `recalculate` (persists the
+> analysis, rebuilds per-task results, writes ES/EF/LS/LF + float + `is_critical_path` back onto
+> `ScheduleTask`), `critical-path`, `analysis?as_of=`, `float-analysis`. Slug `schedule-forecast`
+> (view + recalculate). 1 feature doc under schedule_forecast/.
+>
+> **Phase 4 · Part 2 built:** Schedule Forecast — EVM — `ForecastSnapshot` extended (migration `0013`:
+> schedule_variance_days/cost_variance/vac/tcpi/velocity/method/confidence), the pure
+> `engine_core/evm/metrics.py` (`evm_indices` + `planned_value` PV curve + `earned_schedule_days`),
+> and `forecast/schedules/{id}/evm?as_of=` (assembles BAC/PV/EV/AC from the linked Phase 3 budget,
+> materialises a dated `ForecastSnapshot`, idempotent; schedule-only graceful degrade when no budget)
+> + `snapshots` trend. 2 feature docs under schedule_forecast/.
+>
+> **Phase 4 · Part 3 built:** Schedule Forecast — Prediction & Burn — `BurnSeries` +
+> `MilestonePrediction` (migration `0014`), the pure `engine_core/forecasting/` (`strategies.py`
+> behind a `CompletionStrategy` interface = Phase 10 ML hook: spi_extrapolation/earned_schedule/
+> velocity_trend/linear_regression/composite via `get_strategy`; `burn.py` series shaping + velocity),
+> and `completion-prediction?method=`, `burn?type=&period=` (materialises `BurnSeries`),
+> `milestone-predictions` (slip vs latest analysis → `MilestonePrediction`). 3 feature docs under
+> schedule_forecast/.
+>
+> **Phase 4 · Part 4 built:** Schedule Forecast — Reschedule & Delays — `DelayEvent` (migration
+> `0015`), the pure `engine_core/scheduling/reschedule.py` (keep-logic forward reflow pinning
+> actuals + resource-constrained greedy levelling within Phase 2 availability), `auto-reschedule?mode=
+> &apply=` (preview diff → apply mutates `ScheduleTask` + re-runs CPM, audited), and the
+> `forecast/delay-events` CRUD viewset (impact-on-critical from the latest analysis). 4 feature docs
+> under schedule_forecast/.
+>
+> **Phase 4 · Part 5 built (Schedule Forecast FEATURE-COMPLETE):** Monte-Carlo simulation —
+> `SimulationRun` (migration `0016`), the pure `engine_core/simulation/montecarlo.py` (PERT-beta/
+> triangular sampling × CPM per iteration → P10/P50/P80/P90 + mean + std-dev + per-task criticality
+> index; deterministic under a seed), the first `planning_and_forecasting/tasks.py` Celery tasks
+> (`run_simulation_task` + `nightly_forecast_refresh_task`/`recompute_cpm_writeback`), and the
+> `simulate` (202, queue via `transaction.on_commit`) + `simulations` list + `forecast/simulations/{id}/
+> get-simulation` poll endpoints. **Phase 4 is feature-complete — 5 feature docs under schedule_forecast/.**

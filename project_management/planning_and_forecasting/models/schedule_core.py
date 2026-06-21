@@ -510,6 +510,26 @@ class ForecastSnapshot(models.Model):
     estimate_at_completion = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True, help_text="EAC = BAC / CPI")
     estimate_to_complete = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True, help_text="ETC = EAC - AC")
 
+    # ---- EVM extension (Phase 4 Part 2) ----
+    schedule_variance_days = models.IntegerField(null=True, blank=True,
+                                                 help_text="Earned-schedule SV in working days (+ve = ahead)")
+    cost_variance = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True, help_text="CV = EV - AC")
+    vac = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True, help_text="VAC = BAC - EAC")
+    tcpi = models.DecimalField(max_digits=6, decimal_places=4, null=True, blank=True,
+                               help_text="To-Complete Performance Index = (BAC-EV)/(BAC-AC)")
+    velocity = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True,
+                                   help_text="Progress/earned-value rate (set by Part 3)")
+
+    FORECAST_METHOD_CHOICES = (
+        ('cpi', 'CPI-based'),
+        ('spi', 'SPI-based'),
+        ('composite', 'Composite'),
+        ('manual', 'Manual'),
+    )
+    method = models.CharField(choices=FORECAST_METHOD_CHOICES, max_length=10, default='cpi')
+    confidence = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+                                     help_text="0..1 confidence in the forecast (lower when budget absent)")
+
     overall_progress_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     forecasted_end_date = models.DateField(null=True, blank=True, help_text="Projected completion date based on current velocity")
 

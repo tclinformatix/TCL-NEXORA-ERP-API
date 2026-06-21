@@ -68,6 +68,15 @@ from .budget import (
     CashflowBucket,
     RollingForecast,
 )
+from .forecast import (
+    ScheduleAnalysis,
+    TaskScheduleResult,
+    TaskEstimate,
+    BurnSeries,
+    MilestonePrediction,
+    DelayEvent,
+    SimulationRun,
+)
 
 __all__ = [
     # calendar
@@ -91,4 +100,7 @@ __all__ = [
     'ProjectBudget', 'BudgetVersion', 'BudgetCategory', 'BudgetLine', 'BudgetCostCenterAllocation',
     'BudgetActualLink', 'BudgetVariance',
     'CashflowPlan', 'CashflowBucket', 'RollingForecast',
+    # schedule forecast (Phase 4)
+    'ScheduleAnalysis', 'TaskScheduleResult', 'TaskEstimate',
+    'BurnSeries', 'MilestonePrediction', 'DelayEvent', 'SimulationRun',
 ]

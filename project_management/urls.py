@@ -31,6 +31,9 @@ from .planning_and_forecasting.budget_feature.views import (
     ProjectBudgetViewSet, BudgetVersionViewSet, BudgetLineViewSet, BudgetCategoryViewSet,
     CashflowViewSet, RollingForecastViewSet,
 )
+from .planning_and_forecasting.forecast_feature.views import (
+    ScheduleForecastViewSet, DelayEventViewSet, SimulationRunViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -81,6 +84,11 @@ router.register(r'budget-planning/lines', BudgetLineViewSet, basename='budget-pl
 router.register(r'budget-planning/categories', BudgetCategoryViewSet, basename='budget-planning-category')
 router.register(r'budget-planning/cashflow', CashflowViewSet, basename='budget-planning-cashflow')
 router.register(r'budget-planning/rolling-forecast', RollingForecastViewSet, basename='budget-planning-rolling-forecast')
+
+# ---- Schedule Forecast Engine (Phase 4) ----
+router.register(r'forecast/schedules', ScheduleForecastViewSet, basename='forecast-schedule')
+router.register(r'forecast/delay-events', DelayEventViewSet, basename='forecast-delay-event')
+router.register(r'forecast/simulations', SimulationRunViewSet, basename='forecast-simulation')
 
 app_name = 'project_management'
 

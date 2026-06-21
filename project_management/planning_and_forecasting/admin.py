@@ -27,6 +27,9 @@ from .models import (
     # budget (Phase 3)
     ProjectBudget, BudgetVersion, BudgetCategory, BudgetLine, BudgetCostCenterAllocation,
     BudgetActualLink, BudgetVariance, CashflowPlan, CashflowBucket, RollingForecast,
+    # schedule forecast (Phase 4)
+    ScheduleAnalysis, TaskScheduleResult, TaskEstimate, BurnSeries, MilestonePrediction, DelayEvent,
+    SimulationRun,
 )
 
 
@@ -257,7 +260,9 @@ class TaskProgressLogAdmin(admin.ModelAdmin):
 
 @admin.register(ForecastSnapshot)
 class ForecastSnapshotAdmin(admin.ModelAdmin):
-    list_display = ['schedule', 'snapshot_date', 'schedule_performance_index', 'cost_performance_index', 'estimate_at_completion']
+    list_display = ['schedule', 'snapshot_date', 'method', 'schedule_performance_index', 'cost_performance_index',
+                    'schedule_variance_days', 'estimate_at_completion', 'vac', 'confidence']
+    list_filter = ['method']
     search_fields = ['schedule__title']
     raw_id_fields = ['schedule', 'created_by']
     date_hierarchy = 'snapshot_date'
@@ -506,3 +511,78 @@ class RollingForecastAdmin(admin.ModelAdmin):
     search_fields = ['budget__title']
     raw_id_fields = ['budget', 'version', 'created_by']
     date_hierarchy = 'as_of_date'
+
+
+# ============================================================ Schedule Forecast (Phase 4)
+class TaskScheduleResultInline(admin.TabularInline):
+    model = TaskScheduleResult
+    extra = 0
+    raw_id_fields = ['task']
+    readonly_fields = ['task', 'early_start', 'early_finish', 'late_start', 'late_finish',
+                       'total_float_days', 'free_float_days', 'is_critical',
+                       'pert_expected_duration', 'pert_variance', 'schedule_variance_days', 'predicted_finish']
+
+
+@admin.register(ScheduleAnalysis)
+class ScheduleAnalysisAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'as_of_date', 'method', 'project_finish_date',
+                    'critical_path_length_days', 'total_float_min', 'status', 'computed_at']
+    list_filter = ['method', 'status']
+    search_fields = ['schedule__title']
+    raw_id_fields = ['schedule', 'computed_by']
+    date_hierarchy = 'as_of_date'
+    inlines = [TaskScheduleResultInline]
+
+
+@admin.register(TaskScheduleResult)
+class TaskScheduleResultAdmin(admin.ModelAdmin):
+    list_display = ['analysis', 'task', 'early_start', 'early_finish', 'total_float_days', 'is_critical', 'predicted_finish']
+    list_filter = ['is_critical']
+    search_fields = ['task__task_name']
+    raw_id_fields = ['analysis', 'task']
+
+
+@admin.register(TaskEstimate)
+class TaskEstimateAdmin(admin.ModelAdmin):
+    list_display = ['task', 'optimistic_days', 'most_likely_days', 'pessimistic_days', 'updated_at']
+    search_fields = ['task__task_name']
+    raw_id_fields = ['task']
+
+
+@admin.register(BurnSeries)
+class BurnSeriesAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'series_type', 'as_of_date', 'planned_value', 'actual_value', 'remaining', 'velocity']
+    list_filter = ['series_type']
+    search_fields = ['schedule__title']
+    raw_id_fields = ['schedule']
+    date_hierarchy = 'as_of_date'
+
+
+@admin.register(MilestonePrediction)
+class MilestonePredictionAdmin(admin.ModelAdmin):
+    list_display = ['milestone', 'analysis', 'target_date', 'predicted_date', 'slip_days', 'risk_level', 'confidence']
+    list_filter = ['risk_level']
+    search_fields = ['milestone__name']
+    raw_id_fields = ['analysis', 'milestone']
+
+
+@admin.register(DelayEvent)
+class DelayEventAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'task', 'delay_type', 'start_date', 'expected_days', 'actual_days',
+                    'impact_on_critical', 'status']
+    list_filter = ['delay_type', 'status', 'impact_on_critical']
+    search_fields = ['schedule__title', 'description', 'source_reference']
+    raw_id_fields = ['schedule', 'task', 'created_by']
+    date_hierarchy = 'start_date'
+
+
+@admin.register(SimulationRun)
+class SimulationRunAdmin(admin.ModelAdmin):
+    list_display = ['schedule', 'method', 'iterations', 'status', 'p50_finish', 'p80_finish',
+                    'mean_finish', 'std_dev_days', 'run_at']
+    list_filter = ['method', 'status']
+    search_fields = ['schedule__title']
+    raw_id_fields = ['schedule', 'run_by']
+    readonly_fields = ['p10_finish', 'p50_finish', 'p80_finish', 'p90_finish', 'mean_finish',
+                       'std_dev_days', 'critical_index', 'error_message', 'run_at', 'completed_at']
+    date_hierarchy = 'run_at'
