@@ -32,6 +32,20 @@ class WorkTypeViewSet(viewsets.ViewSet):
     @property
     def work_type_utils(self):
         return WorkTypeUtils(self.request)
+    
+    @require_hrm_permission('work-types', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            data = self.work_type_utils.utility_informations()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching utility information of work types. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching utility information of work types. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @require_hrm_permission('work-types', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-work-types', permission_classes=[IsAuthenticated])
