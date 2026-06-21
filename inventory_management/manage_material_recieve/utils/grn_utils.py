@@ -453,7 +453,7 @@ class GRNUtils:
 
     @transaction.atomic
     def update_line_item(self, grn, line, payload):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be modified on DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
