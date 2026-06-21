@@ -17,6 +17,8 @@ from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from ..models import WorkType
 
 logger = logging.getLogger(__name__)
 
@@ -31,31 +33,33 @@ class WorkBreakdownUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-
-    def _get_user_company_ids(self):
-        return [str(c.id) for c in self.user_companies]
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['work_types'] = list(WorkType.objects.filter(company__id=company_id).values('id','work_type'))
+            return information
+        except Exception:
+            raise
 
     def fetch_work_breakdowns(self):
         try:
-            work_type_id = self.request.query_params.get('work_type_id')
             company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            
+            work_type_id = self.request.query_params.get('work_type_id')
             search = self.request.query_params.get('search', None)
 
-            if not work_type_id and not company_id:
-                raise ValidationError("Either work_type_id or company_id is required.")
-
-            user_company_ids = self._get_user_company_ids()
-
             queryset = WorkBreakdown.objects.filter(
-                work_type__company__id__in=user_company_ids
+                work_type__company__id=company_id
             ).select_related('work_type', 'work_type__company').order_by('name')
 
             if work_type_id:
                 queryset = queryset.filter(work_type__id=work_type_id)
-
-            if company_id:
-                SystemManager._check_user_company_permission(self.user_companies, company_id)
-                queryset = queryset.filter(work_type__company__id=company_id)
 
             if search:
                 queryset = queryset.filter(
@@ -74,10 +78,9 @@ class WorkBreakdownUtils:
 
     def get_work_breakdown_detail(self, pk):
         try:
-            user_company_ids = self._get_user_company_ids()
             work_breakdown = WorkBreakdown.objects.select_related(
                 'work_type', 'work_type__company'
-            ).get(id=pk, work_type__company__id__in=user_company_ids)
+            ).get(id=pk)
             return WorkBreakdownDetailSerializer(work_breakdown).data
         except WorkBreakdown.DoesNotExist:
             raise ValidationError(f"Work breakdown with ID {pk} not found.")

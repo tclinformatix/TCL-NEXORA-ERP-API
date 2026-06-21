@@ -31,6 +31,20 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
     @property
     def work_breakdown_utils(self):
         return WorkBreakdownUtils(self.request)
+    
+    @require_hrm_permission('work-breakdowns', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            data = self.work_breakdown_utils.utility_information()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching utility information of work breakdowns. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching utility information of work types. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
     @require_hrm_permission('work-breakdowns', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-work-breakdowns', permission_classes=[IsAuthenticated])
