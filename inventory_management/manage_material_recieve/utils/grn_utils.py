@@ -367,6 +367,89 @@ class GRNUtils:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @transaction.atomic
+    def bulk_add_line_items(self, grn, payload):
+        SystemManager._check_user_company_permission(self.user_companies, grn.purchase_order.requisition_no.projec.project_type.company.id)
+        if grn.status not in _LINE_EDITABLE_STATUSES:
+            return Response({'error': 'Line items can only be added to DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        if not isinstance(payload, list) or not payload:
+            return Response({'error': 'Payload must be a non-empty array of line items.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        from procurement.purchase_order.models import PurchaseOrderLineItems
+        from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
+
+        employee = self._get_employee()
+        created_lines = []
+        errors = []
+
+        for index, item in enumerate(payload):
+            po_line_id = item.get('po_line_item_id')
+            if not po_line_id:
+                errors.append({'index': index, 'error': 'po_line_item_id is required.'})
+                continue
+
+            try:
+                received_qty = Decimal(str(item.get('received_quantity', 0)))
+            except Exception:
+                errors.append({'index': index, 'error': 'received_quantity must be a valid number.'})
+                continue
+
+            if received_qty <= _ZERO:
+                errors.append({'index': index, 'error': 'received_quantity must be greater than 0.'})
+                continue
+
+            try:
+                po_line = PurchaseOrderLineItems.objects.select_related('item', 'purchase_order').get(pk=po_line_id)
+            except PurchaseOrderLineItems.DoesNotExist:
+                errors.append({'index': index, 'error': f'PO line item {po_line_id} not found.'})
+                continue
+
+            if po_line.purchase_order_id != grn.purchase_order_id:
+                errors.append({'index': index, 'error': f'PO line item {po_line_id} does not belong to this GRN\'s purchase order.'})
+                continue
+
+            if grn.line_items.filter(po_line_item=po_line).exists():
+                errors.append({'index': index, 'error': f'A line item for PO line {po_line.line_no} ({po_line.item.name}) already exists in this GRN.'})
+                continue
+
+            already_received = po_line.received_quantity or _ZERO
+            remaining = po_line.ordered_quantity - already_received
+            if received_qty > remaining:
+                errors.append({'index': index, 'error': (
+                    f'Received quantity ({received_qty}) exceeds remaining quantity '
+                    f'({remaining}) for item "{po_line.item.name}". '
+                    f'Ordered: {po_line.ordered_quantity}, Already received: {already_received}.'
+                )})
+                continue
+
+            try:
+                next_line_no = (grn.line_items.count() or 0) + len(created_lines) + 1
+                line = GoodsReceiptNoteLineItem(
+                    grn=grn,
+                    line_no=next_line_no,
+                    po_line_item=po_line,
+                    received_quantity=received_qty,
+                    transport_cost=Decimal(str(item.get('transport_cost', 0))),
+                    load_unload_cost=Decimal(str(item.get('load_unload_cost', 0))),
+                    remarks=item.get('remarks', ''),
+                    created_by=employee,
+                    last_updated_by=employee,
+                )
+                line.full_clean()
+                line.save()
+                created_lines.append(line)
+            except ValidationError as e:
+                errors.append({'index': index, 'error': flatten_error(e)})
+
+        if errors and not created_lines:
+            return Response({'errors': errors}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        response = {'message': f'{len(created_lines)} line item(s) added.', 'data': GRNLineDetailSerializer(created_lines, many=True).data}
+        if errors:
+            response['errors'] = errors
+        return Response(response, status=STATUS.HTTP_201_CREATED)
+
+    @transaction.atomic
     def update_line_item(self, grn, line, payload):
         SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
