@@ -34,49 +34,24 @@ class WorkBreakdownDetailSerializer(serializers.ModelSerializer):
 class WorkBreakdownCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkBreakdown
-        fields = ['name', 'code', 'work_type']
+        fields = ['name', 'work_type']
 
     def validate_name(self, value):
         if not value or not value.strip():
             raise serializers.ValidationError("Work breakdown name cannot be empty.")
+        if WorkBreakdown.objects.filter(name__iexact=value.strip()).exists():
+            raise serializers.ValidationError(f"Work breakdown '{value.strip()}' already exists.")
         return value.strip()
-
-    def validate_code(self, value):
-        if not value or not value.strip():
-            raise serializers.ValidationError("Work breakdown code cannot be empty.")
-        return value.strip().upper()
-
-    def validate(self, data):
-        name = data.get('name', '').strip()
-        code = data.get('code', '').strip().upper()
-        if WorkBreakdown.objects.filter(name__iexact=name).exists():
-            raise serializers.ValidationError({'name': f"Work breakdown '{name}' already exists."})
-        if WorkBreakdown.objects.filter(code__iexact=code).exists():
-            raise serializers.ValidationError({'code': f"Work breakdown code '{code}' already exists."})
-        return data
 
 
 class WorkBreakdownUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkBreakdown
-        fields = ['name', 'code', 'work_type']
+        fields = ['name', 'work_type']
 
     def validate_name(self, value):
         if not value or not value.strip():
             raise serializers.ValidationError("Work breakdown name cannot be empty.")
+        if WorkBreakdown.objects.filter(name__iexact=value.strip()).exclude(id=self.instance.id).exists():
+            raise serializers.ValidationError(f"Work breakdown '{value.strip()}' already exists.")
         return value.strip()
-
-    def validate_code(self, value):
-        if not value or not value.strip():
-            raise serializers.ValidationError("Work breakdown code cannot be empty.")
-        return value.strip().upper()
-
-    def validate(self, data):
-        instance = self.instance
-        name = data.get('name', instance.name).strip()
-        code = data.get('code', instance.code).strip().upper()
-        if WorkBreakdown.objects.filter(name__iexact=name).exclude(id=instance.id).exists():
-            raise serializers.ValidationError({'name': f"Work breakdown '{name}' already exists."})
-        if WorkBreakdown.objects.filter(code__iexact=code).exclude(id=instance.id).exists():
-            raise serializers.ValidationError({'code': f"Work breakdown code '{code}' already exists."})
-        return data
