@@ -285,6 +285,13 @@ class SyncAuditLog(models.Model):
         ('company', 'Company'),
         ('location', 'Location'),
         ('employee', 'Employee'),
+        # Planning & Forecasting — Resource Planning (Phase 2)
+        ('resource', 'Resource'),
+        ('leave', 'Leave'),
+        ('attendance', 'Attendance'),
+        ('shift', 'Shift'),
+        ('skill', 'Skill'),
+        ('pay_rate', 'Pay Rate'),
     )
     
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
