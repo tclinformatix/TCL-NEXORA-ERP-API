@@ -1,7 +1,8 @@
 from rest_framework import serializers
-from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+from inventory_management.manage_material_recieve.models import GoodsReceiptNote,GoodsReceiptNoteStatus
 from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from ..utils.grn_approval_service import GRNApprovalService
 
 class GRNListSerializer(serializers.ModelSerializer):
     supplier_name = serializers.CharField(
@@ -65,6 +66,11 @@ class GRNDetailSerializer(serializers.ModelSerializer):
 
     line_items = GRNLineDetailSerializer(many=True, read_only=True)
 
+    can_submit = serializers.SerializerMethodField()
+    can_reverse = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
+
     class Meta:
         model = GoodsReceiptNote
         fields = [
@@ -86,5 +92,26 @@ class GRNDetailSerializer(serializers.ModelSerializer):
             'received_by_name', 'inspected_by_name',
             'approved_by_name', 'rejected_by_name', 'created_by_name',
             'created_at', 'last_updated_at',
-            'line_items',
+            'line_items','can_submit','can_reverse','signatory_details','signatory_history'
         ]
+
+    def get_can_reverse(self,obj):
+        service = GRNApprovalService()
+        try:
+            service._validate_reversal_preconditions(obj)
+            return True
+        except Exception:
+            return False
+
+    def get_can_submit(self,obj):
+        if obj.staus == GoodsReceiptNoteStatus.DRAFT:
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)

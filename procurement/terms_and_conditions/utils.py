@@ -16,6 +16,7 @@ from .serializer import (
     TermsandConditionsCreateSerializer,
     TermsandConditionsUpdateSerializer,
 )
+from system_manager.utils.pagination_utils import Pagination
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +59,11 @@ class TermsandConditionsUtils:
             if is_active is not None:
                 qs = qs.filter(is_active=is_active.lower() in ('true', '1'))
 
-            serializer = TermsandConditionsListSerializer(qs, many=True)
-            return {'results': serializer.data}
+            paginator = Pagination()
+            page = paginator.paginate_queryset(qs, self.request)
+            serializer = TermsandConditionsListSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
         except Exception:
             raise
 

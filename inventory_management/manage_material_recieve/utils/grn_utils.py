@@ -221,7 +221,7 @@ class GRNUtils:
             from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
             return Response({
                 'message': f'Goods Receipt Note {grn.grn_no} created.',
-                'data': GRNDetailSerializer(grn).data,
+                'data': GRNDetailSerializer(grn,context={'request':self.request}).data,
             }, status=STATUS.HTTP_201_CREATED)
 
         except ValidationError as e:
@@ -255,7 +255,7 @@ class GRNUtils:
             AuditLogMixin().log_action(request=self.request, action='UPDATE', instance=grn, changes=payload)
 
             from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
-            return Response({'message': f'GRN {grn.grn_no} updated.', 'data': GRNDetailSerializer(grn).data})
+            return Response({'message': f'GRN {grn.grn_no} updated.', 'data': GRNDetailSerializer(grn,context={'request':self.request}).data})
 
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
