@@ -1,0 +1,49 @@
+from rest_framework import serializers
+
+from inventory_management.stock_adjustment.models import (
+    StockAdjustment, StockAdjustmentLineItem,
+)
+
+
+class StockAdjustmentLineSerializer(serializers.ModelSerializer):
+    item_name = serializers.CharField(source='item.name', read_only=True)
+    item_sku = serializers.CharField(source='item.sku', read_only=True)
+    direction_display = serializers.CharField(source='get_direction_display', read_only=True)
+
+    class Meta:
+        model = StockAdjustmentLineItem
+        fields = [
+            'id', 'line_no', 'item', 'item_name', 'item_sku',
+            'direction', 'direction_display', 'quantity', 'unit_cost', 'total_cost', 'remarks',
+        ]
+
+
+class StockAdjustmentListSerializer(serializers.ModelSerializer):
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+
+    class Meta:
+        model = StockAdjustment
+        fields = [
+            'id', 'adjustment_no', 'status', 'status_display', 'warehouse', 'warehouse_name',
+            'adjustment_date', 'adjustment_value_base', 'is_reversed', 'created_at',
+        ]
+
+
+class StockAdjustmentDetailSerializer(serializers.ModelSerializer):
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+    cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
+    line_items = StockAdjustmentLineSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = StockAdjustment
+        fields = [
+            'id', 'adjustment_no', 'company', 'status', 'status_display',
+            'warehouse', 'warehouse_name', 'cost_center', 'cost_center_name', 'physical_count',
+            'adjustment_date', 'reason',
+            'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
+            'journal_entry', 'adjustment_value_base', 'is_reversed', 'reversal_of',
+            'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
+            'line_items',
+        ]

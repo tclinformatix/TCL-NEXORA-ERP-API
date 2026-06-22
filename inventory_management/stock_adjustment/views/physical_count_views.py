@@ -1,0 +1,79 @@
+import logging
+
+from rest_framework import viewsets, status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from authentication.permissions import IsAuthenticated
+from requisition_management.pagination import CustomPageNumberPagination
+from system_manager.error_flattener import flatten_error
+
+from inventory_management.stock_adjustment.utils.physical_count_utils import PhysicalCountUtils
+from inventory_management.stock_adjustment.serializers.physical_count_serializers import (
+    PhysicalCountListSerializer, PhysicalCountDetailSerializer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class PhysicalCountViewSet(viewsets.ViewSet):
+    """
+    ViewSet for Physical Count (count sheet → variance → spawn adjustment).
+    Mounted at inventory-management/adjustment/physical-count/.
+    """
+
+    pagination_class = CustomPageNumberPagination
+
+    @property
+    def utils(self):
+        return PhysicalCountUtils(self.request)
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+
+    @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
+    def fetch(self, request):
+        try:
+            params = {k: v for k, v in {
+                'company_id': request.query_params.get('company_id'),
+                'status': request.query_params.get('status'),
+                'warehouse': request.query_params.get('warehouse'),
+                'search': request.query_params.get('search'),
+            }.items() if v is not None}
+            queryset = self.utils.fetch_counts(params)
+            page = self.paginator.paginate_queryset(queryset, request)
+            if page is not None:
+                return self.paginator.get_paginated_response(
+                    PhysicalCountListSerializer(page, many=True).data)
+            return Response({'results': PhysicalCountListSerializer(queryset, many=True).data},
+                            status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
+    def get_detail(self, request, pk=None):
+        count, error = self.utils.get_count(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return Response({'data': PhysicalCountDetailSerializer(count).data})
+
+    @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
+    def create_count(self, request):
+        return self.utils.create_count(request.data)
+
+    @action(detail=True, methods=['POST'], url_path='snapshot', permission_classes=[IsAuthenticated])
+    def snapshot(self, request, pk=None):
+        count, error = self.utils.get_count(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.snapshot(count)
+
+    @action(detail=True, methods=['POST'], url_path='generate-adjustment', permission_classes=[IsAuthenticated])
+    def generate_adjustment(self, request, pk=None):
+        count, error = self.utils.get_count(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.generate_adjustment(count, request.data)

@@ -153,6 +153,18 @@ class InventoryStockLedger(models.Model):
         related_name='stock_ledger_entries',
     )
 
+    # Stock Adjustment source links (write-on / write-off, incl. physical-count variance)
+    stock_adjustment = models.ForeignKey(
+        'stock_adjustment.StockAdjustment', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    stock_adjustment_line = models.ForeignKey(
+        'stock_adjustment.StockAdjustmentLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+
     # Reversal tracking — original entry is kept intact
     is_reversal = models.BooleanField(default=False)
     reversal_of = models.ForeignKey(
