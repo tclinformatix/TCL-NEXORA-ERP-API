@@ -1,8 +1,9 @@
 # Inventory Management Module — Complete Workflow Documentation
 
-**Last reviewed:** 2026-06-16 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-22 · branch `farhan_project_management`
 **Apps covered:** `inventory_management` (item master), `.warehouse_management`,
-`.manage_material_recieve` (GRN), `.quality_control` (QC), `.stock_management` (ledger & balances).
+`.manage_material_recieve` (GRN), `.quality_control` (QC), `.stock_management` (ledger, balances &
+analytics), `.material_issue`, `.stock_transfer`, `.stock_adjustment`, `.opening_stock`.
 
 > _As a store/QC officer, I want received goods to land in a controlled state, be inspected,
 > and only become usable stock once accepted — with every movement valued and posted to the
@@ -18,12 +19,17 @@ inventory_management/
 ├── manage_inventory/               ← views/serializers for the masters above (UOM, category, item)
 ├── warehouse_management/           ← Warehouse, BinLocation
 ├── manage_material_recieve/        ← GoodsReceiptNote (GRN) + lifecycle services
-├── quality_control/                ← QCInspection, QCInspectionLine, QCChecklistResult + services   ← NEW
-└── stock_management/               ← InventoryStockLedger, WarehouseStockBalance (StockStatus buckets)
+├── quality_control/                ← QCInspection, QCInspectionLine, QCChecklistResult + services
+├── stock_management/               ← InventoryStockLedger, WarehouseStockBalance (StockStatus buckets)
+├── material_issue/                 ← MaterialIssue (outbound consumption to project/cost center)
+├── stock_transfer/                 ← StockTransfer (inter-warehouse movement)
+├── stock_adjustment/               ← StockAdjustment + PhysicalCount (write-on/off + count variance)
+└── opening_stock/                  ← OpeningStock (go-live initial load + equity journal)            ← NEW
 ```
 
 Registered apps (`INSTALLED_APPS`): `inventory_management`, `.warehouse_management`,
-`.manage_material_recieve`, `.stock_management`, `.quality_control`.
+`.manage_material_recieve`, `.stock_management`, `.quality_control`, `.material_issue`,
+`.stock_transfer`, `.stock_adjustment`, `.opening_stock`.
 
 ---
 
@@ -148,7 +154,13 @@ Mounted under `/api/inventory-management/` (see [`inventory_management/urls.py`]
 | Masters | `uom/`, `item-category/`, `item-subcategory/`, `item/`, `warehouses/` |
 | Receiving (GRN) | `receiving/grn/` (`create`, `lines/add`, `submit-approval`, `reject`, `reverse`, `detail`, `fetch`) |
 | QC Inspection | `quality-control/qc/` (`create-from-grn`, `record-result`, `submit-approval`, `reject`, `detail`, `fetch`) |
+| Material Issue | `issue/material-issue/` (`create`, `create-from-requisition`, `lines/add`, `submit-approval`, `reject`, `reverse`, `detail`, `fetch`) |
+| Stock Transfer | `transfer/stock-transfer/` (`create`, `lines/add`, `submit-approval`, `reject`, `reverse`, `detail`, `fetch`) |
+| Stock Adjustment | `adjustment/stock-adjustment/` (`create`, `lines/add`, `submit-approval`, `reject`, `reverse`, `detail`, `fetch`) |
+| Physical Count | `adjustment/physical-count/` (`create`, `snapshot`, `generate-adjustment`, `detail`, `fetch`) |
+| Opening Stock | `opening/opening-stock/` (`create`, `lines/add`, `submit-approval`, `reject`, `reverse`, `detail`, `fetch`) |
 | Stock (read-only) | `stock/balance/`, `stock/ledger/` (filter by `stock_status`) |
+| Analytics (read-only) | `stock/analytics/` (`valuation`, `aging`, `abc`, `gl-reconciliation`) |
 
 ---
 
@@ -157,10 +169,22 @@ Mounted under `/api/inventory-management/` (see [`inventory_management/urls.py`]
 See the **[roadmap & integration doc](roadmap/inventory_roadmap_and_integration.md)** for the
 prioritised plan and dependency ordering. In short:
 
-- **Material issue / consumption**: the entire outbound half — received stock has no way *out* yet
-  (top priority; unlocks requisition fulfilment & production).
-- **Inter-warehouse transfer / adjustment / physical count / opening stock**: movement types exist;
-  the services that write them (and must filter `AVAILABLE`) are not built.
+- ✅ **Material issue / consumption** — **SHIPPED 2026-06-21**: outbound withdrawal from `AVAILABLE`
+  to a project / cost center, free-form or requisition-seeded, with `Dr COGS / Cr Inventory` posting
+  and reversal. See [material_issue/material_issue_workflow.md](material_issue/material_issue_workflow.md).
+- ✅ **Inter-warehouse transfer** — **SHIPPED 2026-06-21**: two-leg AVAILABLE move (value-neutral,
+  no GL), signatory-approved + reversible. See [stock_transfer/stock_transfer_workflow.md](stock_transfer/stock_transfer_workflow.md).
+- ✅ **Stock adjustment & physical count** — **SHIPPED 2026-06-21**: write-on/off + count variance,
+  GL via `adjustment_account` (cost-center tagged), signatory-approved + reversible. See
+  [stock_adjustment/stock_adjustment_workflow.md](stock_adjustment/stock_adjustment_workflow.md).
+- ✅ **Opening stock** — **SHIPPED 2026-06-21**: go-live load into AVAILABLE + balancing equity
+  journal, idempotent, signatory-approved + reversible. See
+  [opening_stock/opening_stock_workflow.md](opening_stock/opening_stock_workflow.md).
+- ✅ **Stock analytics / valuation / GL reconciliation** — **SHIPPED 2026-06-22**: valuation, aging,
+  ABC, and subledger-vs-GL reconciliation under `stock/analytics/`. See
+  [stock_management/stock_analytics.md](stock_management/stock_analytics.md).
+- **Still open**: production/manufacturing (BOM → production order → FG receipt), FIFO costing,
+  batch/serial-resolved movements, reorder auto-generation, bin-level stock. See the roadmap.
 - **Production (RMC/Asphalt)**: `is_producible` / `PLANT` / `is_consumable` flags point here; BOM +
   production order + FG receipt not built.
 - **Batch / serial tracking**: `Batch` / `SerialNumber` master registers now exist (item-master

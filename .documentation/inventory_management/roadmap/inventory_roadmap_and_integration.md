@@ -1,6 +1,6 @@
 # Inventory — Roadmap & Cross-Module Integration Plan
 
-**Last reviewed:** 2026-06-16 · branch `farhan_accounting`
+**Last reviewed:** 2026-06-21 · branch `farhan_project_management`
 **Purpose:** the single place that answers *"what is built, what is next, and how does inventory
 plug into the other ERP modules?"* Read this with the [inventory README](../README.md).
 
@@ -21,12 +21,12 @@ flowchart LR
       QC[QC inspection + disposition]
       DN[Debit Note return/scrap/price-adj]
       ST[Stock ledger + balances + WAVG]
+      ISS[Material Issue / Consumption + GL]
+      TR[Inter-warehouse Transfer]
+      ADJ[Adjustment / Physical Count + GL]
+      OPN[Opening Stock load + GL]
     end
     subgraph NEXT[Not built ⛔]
-      ISS[Material Issue / Consumption]
-      TR[Inter-warehouse Transfer]
-      ADJ[Adjustment / Physical Count]
-      OPN[Opening Stock load]
       RPL[Reorder / replenishment]
       PRD[Production consumption + FG receipt]
       RET[Tool / returnable issue-return]
@@ -44,8 +44,11 @@ flowchart LR
 | Warehouse + Bin | ✅ model + read lookup (CRUD via admin only) | [warehouse_management](../warehouse_management/warehouse_workflow.md) |
 | GRN (receiving) | ✅ full cascade (stock + GL + PO + payable) | [GRN](../good_reciept_note/GRN_workflow.md) |
 | QC + Debit Note | ✅ full disposition + posting | [quality_control](../quality_control/qc_and_debit_note_workflow.md) |
-| Stock ledger / balances / WAVG | ✅ inbound writers only | [stock_management](../stock_management/stock_ledger_and_valuation.md) |
-| Issue / Transfer / Adjustment / Opening | ⛔ enum only | this doc §3 |
+| Stock ledger / balances / WAVG | ✅ inbound + issue writers | [stock_management](../stock_management/stock_ledger_and_valuation.md) |
+| **Material Issue (consumption)** | ✅ full cascade (AVAILABLE withdrawal + GL Dr COGS / Cr Inventory, cost-center tagged) | [material_issue](../material_issue/material_issue_workflow.md) |
+| **Inter-Warehouse Transfer** | ✅ two-leg AVAILABLE move (value-neutral, no GL); signatory-approved + reversible | [stock_transfer](../stock_transfer/stock_transfer_workflow.md) |
+| **Stock Adjustment & Physical Count** | ✅ write-on/off + count variance; GL via `adjustment_account`, cost-center tagged | [stock_adjustment](../stock_adjustment/stock_adjustment_workflow.md) |
+| **Opening Stock load** | ✅ go-live load into AVAILABLE + balancing equity journal; idempotent | [opening_stock](../opening_stock/opening_stock_workflow.md) |
 
 ---
 
@@ -85,34 +88,48 @@ registration (if it needs approval) → doc. Every stock-moving doc **must** wri
 `InventoryStockLedger` row and update `WarehouseStockBalance`, and **must filter `AVAILABLE`** when
 consuming.
 
-### 🥇 Priority 1 — Material Issue / Consumption (the missing outbound half)
-**Why first:** received stock currently has no way *out*. This unlocks requisition fulfilment,
-project material consumption, and is the precondition for production and reorder reporting.
+### ✅ Priority 1 — Material Issue / Consumption — **SHIPPED 2026-06-21**
+Received stock now has a way *out*. Built in `inventory_management.material_issue`; see the
+[Material Issue workflow](../material_issue/material_issue_workflow.md).
 
-- **New doc:** `MaterialIssue` + lines (item, warehouse, qty, cost_center/project, requisition link).
+- **`MaterialIssue` + lines** (item, warehouse, qty, cost_center/project, optional requisition link).
 - **State machine:** `DRAFT → PENDING_APPROVAL → APPROVED` (signatory), mirroring GRN.
-- **Stock:** withdraw from `AVAILABLE` only; movement `SALES_ISSUE` (or a new `MATERIAL_ISSUE`);
-  cost at current `average_unit_cost`.
-- **GL:** `Dr expense/WIP/COGS (by cost center/project) / Cr ItemCategory.inventory_account`.
-  (`cogs_account` on the category becomes live here.)
-- **Integrates:** `requisition_management` (issue against an approved requisition),
-  `project_management` / `cost_center` (cost dimension), `accounting`.
+- **Stock:** withdraws from `AVAILABLE` only via new movement `MATERIAL_ISSUE_OUT` at current
+  `average_unit_cost`; reversal restores via `MATERIAL_ISSUE_REVERSAL`.
+- **GL:** `Dr ItemCategory.cogs_account / Cr ItemCategory.inventory_account`, every line tagged with
+  the document's `cost_center` (the only GL line dimension; project carried on the document and
+  reachable via `cost_center.cost_center_project`). `cogs_account` is now live.
+- **Integrates:** `requisition_management` (free-form **or** seeded from an approved requisition),
+  `cost_center` / `project_management` (cost dimension), `accounting`.
+- **Remaining deepening:** requisition open-qty enforcement, UoM conversion, batch/serial on the
+  issue ledger, dedicated material-issue journal in config.
 
-### 🥈 Priority 2 — Inter-Warehouse Transfer
-- `StockTransfer` doc: out of source `AVAILABLE` (`INTERNAL_TRANSFER_OUT`), into destination
-  (`INTERNAL_TRANSFER_IN`), value preserved at source avg cost; optional **in-transit** bucket.
-- Usually **no net GL impact** (or only a transfer-clearing/freight entry).
+### ✅ Priority 2 — Inter-Warehouse Transfer — **SHIPPED 2026-06-21**
+Built in `inventory_management.stock_transfer`; see the
+[Stock Transfer workflow](../stock_transfer/stock_transfer_workflow.md).
+
+- `StockTransfer` + lines: out of source `AVAILABLE` (`INTERNAL_TRANSFER_OUT`), into destination
+  (`INTERNAL_TRANSFER_IN`), value preserved at source WAVG; signatory-approved; reversible.
+- **No net GL impact** (company inventory total unchanged — only per-warehouse subledger shifts).
+- **Remaining deepening:** in-transit two-step transfer, cost-center/freight GL entry, UoM/batch.
 - **Integrates:** two `Warehouse`s; site logistics for SITE/PLANT/YARD stores.
 
-### 🥉 Priority 3 — Stock Adjustment & Physical Count
-- `StockAdjustment` (write-on/write-off) + `PhysicalCount` (count sheet → variance → adjustment).
-- Movements `ADJUSTMENT_IN/OUT`; **GL uses `ItemCategory.adjustment_account`** (currently declared
-  but unused).
+### ✅ Priority 3 — Stock Adjustment & Physical Count — **SHIPPED 2026-06-21**
+Built in `inventory_management.stock_adjustment`; see the
+[Stock Adjustment workflow](../stock_adjustment/stock_adjustment_workflow.md).
+
+- `StockAdjustment` (per-line write-on IN / write-off OUT) + `PhysicalCount` (count sheet → variance
+  → spawns a DRAFT adjustment).
+- Movements `ADJUSTMENT_IN/OUT`; **GL uses `ItemCategory.adjustment_account`** (now live), cost-center
+  tagged. Signatory-approved + reversible.
 - **Integrates:** `accounting`; closes the loop on stock accuracy.
 
-### Priority 4 — Opening Stock load
-- Go-live importer writing `OPENING_STOCK` rows with qty + value into `AVAILABLE`; one-time, with a
-  balancing equity/opening journal.
+### ✅ Priority 4 — Opening Stock load — **SHIPPED 2026-06-21**
+Built in `inventory_management.opening_stock`; see the
+[Opening Stock workflow](../opening_stock/opening_stock_workflow.md).
+
+- `OpeningStock` + lines writing `OPENING_STOCK` rows (qty + value) into `AVAILABLE`; balancing
+  `Dr Inventory / Cr equity_account` journal; idempotency guard; signatory-approved + reversible.
 - **Integrates:** `accounting` (opening balance equity).
 
 ### Priority 5 — Production / Manufacturing (RMC & Asphalt)
@@ -138,7 +155,9 @@ flags all point here.
 - **Batch / serial** — ✅ `Batch` / `SerialNumber` master registers built (2026-06-16); still need to
   be resolved on ledger + balance movements.
 - **Warehouse/Bin REST CRUD** + bin-level stock.
-- **Inventory valuation report + GL reconciliation** (prove ledger = inventory account).
+- ✅ **Inventory valuation report + GL reconciliation** — **SHIPPED 2026-06-22**: valuation, aging,
+  ABC, and `Σ subledger = inventory GL accounts` reconciliation under `stock/analytics/`. See
+  [stock_analytics](../stock_management/stock_analytics.md).
 - **FIFO** costing engine (category already offers the choice; `Item.valuation_method_override` now exists).
 
 ---
