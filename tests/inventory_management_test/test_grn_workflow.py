@@ -222,6 +222,37 @@ class GRNWorkflowBase(TestCase):
         self.patcher_user.start()
         self.addCleanup(self.patcher_user.stop)
 
+        # Mock HRM company resolution (avoids a live call to the HRM service at :8000)
+        self.patcher_company = patch(
+            "system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company",
+            return_value=(self.company, [self.company]),
+        )
+        self.patcher_company.start()
+        self.addCleanup(self.patcher_company.stop)
+
+        # Mock the company-permission guard (HRM-backed) to a no-op
+        self.patcher_perm = patch(
+            "system_manager.utils.system_manager_utils.SystemManager._check_user_company_permission",
+            return_value=None,
+        )
+        self.patcher_perm.start()
+        self.addCleanup(self.patcher_perm.stop)
+
+        # Mock signatory detail/history lookups used by GRNDetailSerializer (need a real
+        # employee profile / HRM context that isn't available offline).
+        self.patcher_sig_details = patch(
+            "system_manager.signatory_layer.erp_signatory_approval.utils.ERPSignatoryApprovalUtils.get_signatory_details",
+            return_value=[],
+        )
+        self.patcher_sig_details.start()
+        self.addCleanup(self.patcher_sig_details.stop)
+        self.patcher_sig_history = patch(
+            "system_manager.signatory_layer.erp_signatory_approval.utils.ERPSignatoryApprovalUtils.get_signatory_history",
+            return_value=[],
+        )
+        self.patcher_sig_history.start()
+        self.addCleanup(self.patcher_sig_history.stop)
+
         # Mock AuditLogMixin to avoid side-effects
         self.patcher_audit = patch("audit.mixins.AuditLogMixin.log_action", return_value=None)
         self.patcher_audit.start()
@@ -249,45 +280,6 @@ class GRNWorkflowBase(TestCase):
             },
             format="json",
         )
-
-    def _submit_inspection(self, grn_id):
-        return self.client.post(
-            f"/api/inventory-management/receiving/grn/{grn_id}/submit-inspection/",
-            format="json",
-        )
-
-    def _mark_inspected(self, grn_id, line_id, accepted_qty="50.000"):
-        return self.client.post(
-            f"/api/inventory-management/receiving/grn/{grn_id}/inspect/",
-            {
-                "lines": [
-                    {
-                        "line_id": str(line_id),
-                        "accepted_quantity": accepted_qty,
-                        "rejected_quantity": "0.000",
-                    }
-                ]
-            },
-            format="json",
-        )
-
-    def _build_grn_to_inspected(self, challan_suffix=""):
-        """Helper: create a GRN, add line, submit inspection, mark inspected."""
-        resp = self._create_grn(challan_no=f"CHN-{challan_suffix or 'X'}")
-        self.assertEqual(resp.status_code, 201, resp.data)
-        grn_id = resp.data["data"]["id"]
-
-        resp = self._add_line(grn_id)
-        self.assertEqual(resp.status_code, 201, resp.data)
-        line_id = resp.data["data"]["id"]
-
-        resp = self._submit_inspection(grn_id)
-        self.assertEqual(resp.status_code, 200, resp.data)
-
-        resp = self._mark_inspected(grn_id, line_id)
-        self.assertEqual(resp.status_code, 200, resp.data)
-
-        return grn_id, line_id
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -330,7 +322,8 @@ class TestGRNCRUD(GRNWorkflowBase):
     def test_03_list_grns(self):
         """GET fetch returns paginated GRN list."""
         self._create_grn(challan_no="CHN-LIST-01")
-        resp = self.client.get("/api/inventory-management/receiving/grn/fetch/")
+        resp = self.client.get(
+            f"/api/inventory-management/receiving/grn/fetch/?company_id={self.company.id}")
         self.assertIn(resp.status_code, [200])
 
     def test_04_get_grn_detail(self):
@@ -451,67 +444,46 @@ class TestGRNLineItems(GRNWorkflowBase):
 
 class TestGRNLifecycle(GRNWorkflowBase):
 
-    def test_14_submit_for_inspection_deprecated(self):
-        """Inline GRN inspection is deprecated — submit-inspection now returns 400."""
+    def test_14_inline_inspection_endpoints_removed(self):
+        """Inline GRN inspection has been removed — submit-inspection / inspect routes 404.
+
+        Inspection now lives in the standalone QC Inspection module (receive-to-quarantine):
+        an approved GRN books goods into QUARANTINE and QC dispositions them afterwards.
+        """
         resp = self._create_grn(challan_no="CHN-INSP-01")
         grn_id = resp.data["data"]["id"]
         self._add_line(grn_id)
-        resp = self._submit_inspection(grn_id)
-        self.assertEqual(resp.status_code, 400)
+
+        resp = self.client.post(
+            f"/api/inventory-management/receiving/grn/{grn_id}/submit-inspection/",
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 404)
+        resp = self.client.post(
+            f"/api/inventory-management/receiving/grn/{grn_id}/inspect/",
+            {"lines": []},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 404)
+
         grn = GoodsReceiptNote.objects.get(pk=grn_id)
         self.assertEqual(grn.status, GoodsReceiptNoteStatus.DRAFT)
 
-    def test_15_submit_no_lines_blocked(self):
-        """Submitting a GRN with no line items returns 400."""
+    def test_15_submit_approval_no_lines_blocked(self):
+        """Submitting a GRN with no line items for approval returns 400."""
         resp = self._create_grn(challan_no="CHN-NOLINE-01")
         grn_id = resp.data["data"]["id"]
-        resp = self._submit_inspection(grn_id)
-        self.assertEqual(resp.status_code, 400)
-
-    def test_16_mark_inspected_deprecated(self):
-        """Inline inspect endpoint is deprecated — accept/reject now lives on QC Inspection."""
-        resp = self._create_grn(challan_no="CHN-MARK-01")
-        grn_id = resp.data["data"]["id"]
-        add_resp = self._add_line(grn_id, qty="50.000")
-        line_id = add_resp.data["data"]["id"]
-        resp = self._mark_inspected(grn_id, line_id, accepted_qty="45.000")
-        self.assertEqual(resp.status_code, 400)
-
-    def test_17_inspect_qty_overflow(self):
-        """accepted + rejected > received → 400."""
-        resp = self._create_grn(challan_no="CHN-OVERFLOW-01")
-        grn_id = resp.data["data"]["id"]
-        add_resp = self._add_line(grn_id, qty="50.000")
-        line_id = add_resp.data["data"]["id"]
-        self._submit_inspection(grn_id)
         resp = self.client.post(
-            f"/api/inventory-management/receiving/grn/{grn_id}/inspect/",
-            {"lines": [{"line_id": str(line_id), "accepted_quantity": "40.000", "rejected_quantity": "20.000"}]},
+            f"/api/inventory-management/receiving/grn/{grn_id}/submit-approval/",
             format="json",
         )
         self.assertEqual(resp.status_code, 400)
 
-    def test_18_inspect_no_rejection_reason(self):
-        """rejected_qty > 0 without rejection_reason → 400."""
-        resp = self._create_grn(challan_no="CHN-NOREJ-01")
-        grn_id = resp.data["data"]["id"]
-        add_resp = self._add_line(grn_id, qty="50.000")
-        line_id = add_resp.data["data"]["id"]
-        self._submit_inspection(grn_id)
-        resp = self.client.post(
-            f"/api/inventory-management/receiving/grn/{grn_id}/inspect/",
-            {"lines": [{"line_id": str(line_id), "accepted_quantity": "30.000",
-                        "rejected_quantity": "10.000"}]},
-            format="json",
-        )
-        self.assertEqual(resp.status_code, 400)
-
-    def test_19_reject_grn_from_pending_inspection(self):
-        """GRN PENDING_INSPECTION → REJECTED."""
+    def test_19_reject_grn_from_draft(self):
+        """GRN DRAFT → REJECTED."""
         resp = self._create_grn(challan_no="CHN-REJ-01")
         grn_id = resp.data["data"]["id"]
         self._add_line(grn_id)
-        self._submit_inspection(grn_id)
         resp = self.client.post(
             f"/api/inventory-management/receiving/grn/{grn_id}/reject/",
             {"rejection_reason": "Goods damaged in transit"},
