@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     'inventory_management.stock_management',
     'inventory_management.quality_control',
     'inventory_management.material_issue',
+    'inventory_management.stock_transfer',
 
     'procurement',
     

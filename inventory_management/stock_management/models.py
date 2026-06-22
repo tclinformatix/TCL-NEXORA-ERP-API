@@ -141,6 +141,18 @@ class InventoryStockLedger(models.Model):
         related_name='stock_ledger_entries',
     )
 
+    # Stock Transfer source links (inter-warehouse movement)
+    stock_transfer = models.ForeignKey(
+        'stock_transfer.StockTransfer', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    stock_transfer_line = models.ForeignKey(
+        'stock_transfer.StockTransferLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+
     # Reversal tracking — original entry is kept intact
     is_reversal = models.BooleanField(default=False)
     reversal_of = models.ForeignKey(
