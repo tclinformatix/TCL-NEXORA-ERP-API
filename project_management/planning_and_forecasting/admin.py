@@ -33,6 +33,8 @@ from .models import (
     # risk management (Phase 5)
     RiskMatrixConfig, RiskCategory, Risk, RiskResponse, RiskEscalation,
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
+    Stakeholder, Comment, Mention, Notification,
+    CommunicationPlan, CommunicationActivity,
 )
 
 
@@ -696,3 +698,67 @@ class LessonLearnedAdmin(admin.ModelAdmin):
     search_fields = ['title', 'what_happened', 'recommendation']
     raw_id_fields = ['company', 'project', 'category', 'created_by']
     date_hierarchy = 'created_at'
+
+
+# ============================================================ Stakeholder Management (Phase 6)
+@admin.register(Stakeholder)
+class StakeholderAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'level', 'stakeholder_kind', 'role', 'influence', 'interest',
+                    'quadrant', 'engagement_current', 'engagement_desired', 'project']
+    list_filter = ['level', 'stakeholder_kind', 'role', 'influence', 'interest', 'quadrant', 'sentiment']
+    search_fields = ['external_name', 'external_org', 'external_email', 'employee__employee_full_name']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'employee', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(Comment)
+class CommentAdmin(admin.ModelAdmin):
+    list_display = ['content_type', 'object_id', 'author', 'parent_comment', 'is_edited', 'created_at']
+    list_filter = ['is_edited', 'content_type']
+    search_fields = ['body', 'object_id']
+    raw_id_fields = ['content_type', 'author', 'parent_comment']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(Mention)
+class MentionAdmin(admin.ModelAdmin):
+    list_display = ['mentioned_employee', 'content_type', 'object_id', 'comment', 'is_read', 'created_at']
+    list_filter = ['is_read', 'content_type']
+    raw_id_fields = ['comment', 'content_type', 'mentioned_employee', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ['recipient_employee', 'category', 'title', 'channel', 'status', 'sent_at', 'created_at']
+    list_filter = ['category', 'channel', 'status']
+    search_fields = ['title', 'body']
+    raw_id_fields = ['recipient_employee', 'content_type']
+    date_hierarchy = 'created_at'
+
+
+class CommunicationActivityInline(admin.TabularInline):
+    model = CommunicationActivity
+    extra = 0
+    raw_id_fields = ['owner', 'created_by']
+    filter_horizontal = ['audience']
+
+
+@admin.register(CommunicationPlan)
+class CommunicationPlanAdmin(admin.ModelAdmin):
+    list_display = ['name', 'level', 'project', 'owner', 'created_at']
+    list_filter = ['level']
+    search_fields = ['name', 'objective']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'owner', 'created_by']
+    date_hierarchy = 'created_at'
+    inlines = [CommunicationActivityInline]
+
+
+@admin.register(CommunicationActivity)
+class CommunicationActivityAdmin(admin.ModelAdmin):
+    list_display = ['title', 'plan', 'channel', 'frequency', 'status', 'next_due_date', 'owner']
+    list_filter = ['channel', 'frequency', 'status']
+    search_fields = ['title', 'plan__name']
+    raw_id_fields = ['plan', 'owner', 'created_by']
+    filter_horizontal = ['audience']
+    date_hierarchy = 'next_due_date'

@@ -39,6 +39,10 @@ from .planning_and_forecasting.risk_feature.views import (
     RiskAnalyticsViewSet, IssueViewSet, AssumptionViewSet, ConstraintViewSet,
     PlanningDependencyViewSet, RootCauseAnalysisViewSet, LessonLearnedViewSet,
 )
+from .planning_and_forecasting.stakeholder_feature.views import (
+    StakeholderViewSet, CommentViewSet, MentionViewSet, NotificationViewSet,
+    CommunicationPlanViewSet, CommunicationActivityViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -107,6 +111,15 @@ router.register(r'risk/constraints', ConstraintViewSet, basename='risk-constrain
 router.register(r'risk/dependencies', PlanningDependencyViewSet, basename='risk-dependency')
 router.register(r'risk/rca', RootCauseAnalysisViewSet, basename='risk-rca')
 router.register(r'risk/lessons', LessonLearnedViewSet, basename='risk-lesson')
+
+# ---- Stakeholder Management (Phase 6) ----
+router.register(r'stakeholders/register', StakeholderViewSet, basename='stakeholder-register')
+# Module-wide generic engagement services (any phase's entity can use them)
+router.register(r'pf/comments', CommentViewSet, basename='pf-comment')
+router.register(r'pf/mentions', MentionViewSet, basename='pf-mention')
+router.register(r'pf/notifications', NotificationViewSet, basename='pf-notification')
+router.register(r'stakeholders/communication-plans', CommunicationPlanViewSet, basename='stakeholder-communication-plan')
+router.register(r'stakeholders/communication-activities', CommunicationActivityViewSet, basename='stakeholder-communication-activity')
 
 app_name = 'project_management'
 

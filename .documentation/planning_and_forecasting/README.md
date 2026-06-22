@@ -124,6 +124,9 @@ flowchart TD
 | **Risk Management — Responses, Escalation & Approval** | Mitigation/contingency responses (`RiskResponse`), escalation trail (`RiskEscalation`), and signatory-backed risk acceptance + response sign-off (generic engine), with the high/critical-needs-a-response rule | [risk_management/risk_response_escalation_workflow.md](risk_management/risk_response_escalation_workflow.md) |
 | **Risk Management — Matrix, Heatmap, Exposure & Impact** | Read-only probability×impact matrix/heatmap, total/cost exposure + top-N + trend, and the Phase-4 `DelayEvent(delay_type='risk')` schedule-impact injection (idempotent on `risk_ref`) | [risk_management/risk_analytics_impact_workflow.md](risk_management/risk_analytics_impact_workflow.md) |
 | **Risk Management — Issues, Logs, RCA & Lessons** | Issue register (risk→issue spawn), assumptions/constraints/dependencies logs, generic root-cause analysis (5whys/fishbone), searchable lessons-learned library, risk `close`, and Celery review-reminder / exposure-recompute tasks | [risk_management/issue_log_rca_lessons_workflow.md](risk_management/issue_log_rca_lessons_workflow.md) |
+| **Stakeholder Management — Register & Matrix** | Scoped stakeholder register (internal/external), influence×interest **quadrant** derivation + engagement-gap (pure engine), and the `interest-matrix` aggregation | [stakeholder_management/stakeholder_register_workflow.md](stakeholder_management/stakeholder_register_workflow.md) |
+| **Stakeholder Management — Comments, Mentions & Notifications** | Generic (GenericFK) threaded comments, @mention fan-out, and the ERP-side notification ledger with best-effort HRM delivery — module-wide `pf/...` services usable by any planning entity | [stakeholder_management/comments_notifications_workflow.md](stakeholder_management/comments_notifications_workflow.md) |
+| **Stakeholder Management — Communication Plan & Dispatch** | Scoped communication plans + activities (audience M2M, channel, frequency), pure `next_due` scheduler, and the `communication_activity_dispatch_task` Celery dispatch (internal audience → notification ledger, advances `next_due_date`) | [stakeholder_management/communication_plan_workflow.md](stakeholder_management/communication_plan_workflow.md) |
 
 ---
 
@@ -142,6 +145,7 @@ flowchart TD
 | `budget-planning` | Project budgets, versions, lines, categories, allocations, cost-loading, variance (Phase 3) | view, create, update, delete, revise, freeze, sync-actuals (submit via update; approve/reject via signatory layer) |
 | `schedule-forecast` | CPM/PERT, critical path, float, EVM, prediction/burn, auto-reschedule, delays, Monte-Carlo (Phase 4) | view, recalculate, reschedule, simulate, create/update/delete (delays) |
 | `risk-management` | Risk matrix config, categories, register + scoring, responses, escalation, acceptance/sign-off, analytics, issues, assumptions/constraints/dependencies, RCA, lessons (Phase 5) | view, create, update, delete, approve (acceptance + response sign-off via signatory), escalate |
+| `stakeholder-management` | Stakeholder register + influence/interest matrix (Phase 6, more in later parts) | view, create, update, delete |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -159,8 +163,8 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-Stakeholder & quality governance (Phases 6–7), dashboards/reports/AI (8–10), and construction
-contract execution (11). **Phases 1–5 are feature-complete.**
+Quality governance (Phase 7), dashboards/reports/AI (8–10), and construction
+contract execution (11). **Phases 1–5 are feature-complete; Phase 6 (Stakeholder Management) is in progress.**
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -286,3 +290,26 @@ contract execution (11). **Phases 1–5 are feature-complete.**
 > `close` action (reason + resolve delay + prompt-lesson), and the `risk_review_reminder_task` /
 > `risk_exposure_recompute_task` Celery tasks. **Phase 5 is feature-complete — 4 feature docs under
 > risk_management/; migrations 0017–0019.**
+>
+> **Phase 6 · Part 1 built:** Stakeholder Management — register & influence/interest matrix —
+> `Stakeholder` (migration `0020`), the pure `engine_core/stakeholder/matrix.py`
+> (`derive_quadrant`/`engagement_gap`/`build_interest_matrix`), and the `stakeholders/register`
+> endpoints (auto-derived engagement quadrant on create + re-derive on influence/interest change,
+> internal `EmployeeModelSnapshot` or external contacts) plus `interest-matrix` (company-scoped 2×2
+> quadrant grid + engagement-gap summary). Slug `stakeholder-management` view/create/update/delete.
+> 1 feature doc under stakeholder_management/.
+>
+> **Phase 6 · Part 2 built:** Stakeholder Management — generic Comment/Mention/Notification backbone —
+> `Comment`/`Mention`/`Notification` (GenericFK, migration `0021`), the `stakeholder_feature/notify.py::
+> dispatch_notification` helper (writes the ledger + best-effort HRM `send-notification/` delivery,
+> reused module-wide), and the cross-phase `pf/comments` (threaded, @mention fan-out), `pf/mentions`
+> (my unread + mark-read), `pf/notifications` (my ledger + mark-read) services. Any planning entity can
+> be the target (`entity_type` resolves a ContentType). 2 feature docs under stakeholder_management/.
+>
+> **Phase 6 · Part 3 built:** Stakeholder Management — communication plan & dispatch —
+> `CommunicationPlan` (reuses `_ScopedPlanningItem`) + `CommunicationActivity` (audience M2M→Stakeholder,
+> channel/frequency/next_due_date, migration `0022`), the pure `engine_core/stakeholder/communication.py::
+> next_due` (daily/weekly/biweekly/monthly day-clamped roll; None for once/milestone), the
+> `stakeholders/communication-plans` + `communication-activities` endpoints, and the
+> `communication_activity_dispatch_task` Celery task (due active activities → `dispatch_notification` to
+> internal audience, advance `next_due_date` or mark once 'done'). 3 feature docs under stakeholder_management/.

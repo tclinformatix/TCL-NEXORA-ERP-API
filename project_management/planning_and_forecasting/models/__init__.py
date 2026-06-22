@@ -90,6 +90,14 @@ from .risk import (
     RootCauseAnalysis,
     LessonLearned,
 )
+from .stakeholder import (
+    Stakeholder,
+    Comment,
+    Mention,
+    Notification,
+    CommunicationPlan,
+    CommunicationActivity,
+)
 
 __all__ = [
     # calendar
@@ -119,4 +127,7 @@ __all__ = [
     # risk management (Phase 5)
     'RiskMatrixConfig', 'RiskCategory', 'Risk', 'RiskResponse', 'RiskEscalation',
     'Issue', 'Assumption', 'Constraint', 'PlanningDependency', 'RootCauseAnalysis', 'LessonLearned',
+    # stakeholder management (Phase 6)
+    'Stakeholder', 'Comment', 'Mention', 'Notification',
+    'CommunicationPlan', 'CommunicationActivity',
 ]
