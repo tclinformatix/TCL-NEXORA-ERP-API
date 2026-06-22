@@ -165,6 +165,18 @@ class InventoryStockLedger(models.Model):
         related_name='stock_ledger_entries',
     )
 
+    # Opening Stock source links (go-live initial load)
+    opening_stock = models.ForeignKey(
+        'opening_stock.OpeningStock', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    opening_stock_line = models.ForeignKey(
+        'opening_stock.OpeningStockLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+
     # Reversal tracking — original entry is kept intact
     is_reversal = models.BooleanField(default=False)
     reversal_of = models.ForeignKey(
