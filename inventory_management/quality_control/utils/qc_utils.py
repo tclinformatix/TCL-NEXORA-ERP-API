@@ -21,7 +21,8 @@ from system_manager.error_flattener import flatten_error
 
 from inventory_management.manage_material_recieve.models import GoodsReceiptNote
 from inventory_management.quality_control.models import (
-    QCInspection, QCInspectionLine, QCInspectionStatus, QCInspectionType
+    QCInspection, QCInspectionLine, QCInspectionStatus, QCInspectionType,
+    QCLineDisposition,QCChecklistResultChoice
 )
 from inventory_management.quality_control.utils.qc_inspection_service import (
     QCInspectionService,
@@ -66,6 +67,8 @@ class QCUtils:
 
             information['qc_inspection_status'] = dict(QCInspectionStatus.choices)
             information['qc_inspection_type'] = dict(QCInspectionType.choices)
+            information['qc_line_disposition'] = dict(QCLineDisposition.choices)
+            information['qc_check_list_result'] = dict(QCChecklistResultChoice.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['grn'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id,
