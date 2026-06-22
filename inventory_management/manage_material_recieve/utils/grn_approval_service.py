@@ -11,7 +11,7 @@ Orchestrates the full GRN approval cascade atomically:
 Also handles GRN reversal (undoes all of the above with traceability preserved).
 
 Signatory integration:
-  - submit_for_approval()   → INSPECTED → PENDING_APPROVAL (creates ERPSignatoryApproval)
+  - submit_for_approval()   → DRAFT → PENDING_APPROVAL (creates ERPSignatoryApproval)
   - post_approval_logic()   → static, called by signatory engine on full approval
   - post_rejection_logic()  → static, called by signatory engine on rejection
 """
@@ -33,8 +33,14 @@ from inventory_management.manage_material_recieve.utils.grn_stock_posting_servic
 from inventory_management.manage_material_recieve.utils.grn_journal_posting_service import (
     GRNJournalPostingService,
 )
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 
 logger = logging.getLogger(__name__)
+
+NOTIFICATION_LINK_DICT = {
+    'Goods receipt note': 'inventory-management/manage-meterials-received/{id}/',
+}
 
 _ZERO = Decimal('0')
 _THREE = Decimal('0.001')
@@ -120,6 +126,7 @@ class GRNApprovalService:
             'purchase_order__purchaser',
             'purchase_order__purchase_currency',
             'warehouse',
+            'created_by',
         ).prefetch_related(
             'line_items__po_line_item__item__sub_category__category',
         ).get(pk=task_object_id)
@@ -130,6 +137,12 @@ class GRNApprovalService:
         service = GRNApprovalService()
         service._execute_approval_cascade(grn, approver_employee)
 
+        GRNApprovalService._notify_receiver(
+            grn,
+            title=f'GRN {grn.grn_no} Approved',
+            description=f'Goods Receipt Note {grn.grn_no} has been approved.',
+        )
+
     @staticmethod
     @transaction.atomic
     def post_rejection_logic(task_object_id):
@@ -137,11 +150,45 @@ class GRNApprovalService:
         Called by the signatory engine when any layer rejects.
         Reverts GRN to REJECTED status.
         """
-        grn = GoodsReceiptNote.objects.get(pk=task_object_id)
+        grn = GoodsReceiptNote.objects.select_related(
+            'purchase_order__purchaser', 'created_by',
+        ).get(pk=task_object_id)
         GoodsReceiptNote.objects.filter(pk=grn.pk).update(
             status=GoodsReceiptNoteStatus.REJECTED,
         )
         logger.info('GRN %s rejected via signatory workflow.', grn.grn_no)
+
+        GRNApprovalService._notify_receiver(
+            grn,
+            title=f'GRN {grn.grn_no} Rejected',
+            description=f'Goods Receipt Note {grn.grn_no} has been rejected. Please review and resubmit.',
+        )
+
+    @staticmethod
+    def _notify_receiver(grn: GoodsReceiptNote, title: str, description: str):
+        notified_by = grn.purchase_order.purchaser or grn.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_LINK_DICT.get('Goods receipt note')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=grn.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
 
     @staticmethod
     def get_main_status(task_object_id):

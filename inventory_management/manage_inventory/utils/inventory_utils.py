@@ -52,7 +52,7 @@ class InventoryUtils:
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
-                if config.coa_type == 'SINGLE':
+                if config and config.coa_type == 'SINGLE':
                     information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
                 else:
                     information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))

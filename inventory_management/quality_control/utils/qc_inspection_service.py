@@ -34,11 +34,16 @@ from inventory_management.quality_control.models import (
 from inventory_management.quality_control.utils.qc_stock_service import (
     QCStockDispositionService,
 )
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
 
+NOTIFICATION_LINK_DICT = {
+    'QC Inspection': 'inventory/quality-control/qc/{id}/detail/',
+}
 
 class QCInspectionService:
 
@@ -70,7 +75,6 @@ class QCInspectionService:
                 f'An active QC inspection ({existing.qc_no}) already exists for GRN {grn.grn_no}.'
             )
 
-        from snapshot.models import CompanyModelSnapShot
         purchaser = grn.purchase_order.purchaser
         company = CompanyModelSnapShot.objects.filter(
             reference_id=purchaser.company_reference_id
@@ -146,10 +150,16 @@ class QCInspectionService:
             ERPSignatoryApproval.notify_current_layer(qc, title, description, model_name)
         else:
             company_ref_id = employee.company_reference_id if employee else None
-            engine = ERPSignatoryEngine.objects.get(
-                task_content_type=content_type,
-                company__reference_id=company_ref_id,
-            )
+            try:
+                engine = ERPSignatoryEngine.objects.get(
+                    task_content_type=content_type,
+                    company__reference_id=company_ref_id,
+                )
+            except ERPSignatoryEngine.DoesNotExist:
+                raise ValidationError(
+                    'Signatory settings are not configured for QC Inspection in this company. '
+                    'Please configure them in System Manager before submitting.'
+                )
             ERPSignatoryApproval.create_approvals_for_task(qc, engine, {})
 
     # ── Signatory callbacks ───────────────────────────────────────────────────
@@ -163,6 +173,7 @@ class QCInspectionService:
             'grn__purchase_order__supplier',
             'grn__purchase_order__purchaser',
             'grn__warehouse',
+            'inspected_by', 'created_by',
         ).prefetch_related(
             'line_items__grn_line__po_line_item__item__sub_category__category',
         ).get(pk=task_object_id)
@@ -173,15 +184,55 @@ class QCInspectionService:
         service = QCInspectionService()
         service._execute_disposition_cascade(qc, approver_employee)
 
+        QCInspectionService._notify_inspector(
+            qc,
+            title=f'QC Inspection {qc.qc_no} Approved',
+            description=f'QC Inspection {qc.qc_no} for GRN {qc.grn.grn_no} has been approved.',
+        )
+
     @staticmethod
     @transaction.atomic
     def post_rejection_logic(task_object_id):
-        qc = QCInspection.objects.get(pk=task_object_id)
+        qc = QCInspection.objects.select_related(
+            'inspected_by', 'created_by', 'grn',
+        ).get(pk=task_object_id)
         QCInspection.objects.filter(pk=qc.pk).update(
             status=QCInspectionStatus.REJECTED,
             rejected_at=timezone.now(),
         )
         logger.info('QC Inspection %s rejected via signatory workflow.', qc.qc_no)
+
+        QCInspectionService._notify_inspector(
+            qc,
+            title=f'QC Inspection {qc.qc_no} Rejected',
+            description=f'QC Inspection {qc.qc_no} for GRN {qc.grn.grn_no} has been rejected. Please review and resubmit.',
+        )
+
+    @staticmethod
+    def _notify_inspector(qc: QCInspection, title: str, description: str):
+        notified_by = qc.inspected_by or qc.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_LINK_DICT.get('Qc inspection')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=qc.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
 
     @staticmethod
     def get_main_status(task_object_id):

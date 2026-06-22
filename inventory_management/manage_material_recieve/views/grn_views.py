@@ -32,11 +32,13 @@ class GRNViewSet(viewsets.ViewSet):
         POST   /{id}/lines/add/          – add line item to DRAFT GRN
         PATCH  /{id}/lines/{line_id}/update/ – update line item
         DELETE /{id}/lines/{line_id}/delete/ – remove line item
-        POST   /{id}/submit-inspection/  – DRAFT → PENDING_INSPECTION
-        POST   /{id}/inspect/            – PENDING_INSPECTION → INSPECTED
-        POST   /{id}/submit-approval/    – INSPECTED → PENDING_APPROVAL (signatory)
+        POST   /{id}/submit-approval/    – DRAFT → PENDING_APPROVAL (signatory)
         POST   /{id}/reject/             – reject GRN (any pre-approved status)
         POST   /{id}/reverse/            – reverse APPROVED GRN
+
+    Receive-to-quarantine flow: an approved GRN receives goods into the QUARANTINE
+    stock bucket; quality control then runs as a separate QC Inspection document
+    against the approved GRN (see inventory_management.quality_control).
     """
 
     pagination_class = CustomPageNumberPagination
@@ -177,34 +179,11 @@ class GRNViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.delete_line_item(grn, line)
 
-    # ── Lifecycle: Submit for Inspection ──────────────────────────────────────
-    # TODO: Complete feature
-    @action(detail=True, methods=['POST'], url_path='submit-inspection',permission_classes=[IsAuthenticated])
-    def submit_inspection(self, request, pk=None):
-        """DRAFT → PENDING_INSPECTION"""
-        grn, error = self._get_grn(pk)
-        if error:
-            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.submit_for_inspection(grn)
-
-    # ── Lifecycle: Mark Inspected ─────────────────────────────────────────────
-    # TODO: Complete feature
-    @action(detail=True, methods=['POST'], url_path='inspect',permission_classes=[IsAuthenticated])
-    def inspect(self, request, pk=None):
-        """
-        PENDING_INSPECTION → INSPECTED.
-        Body: inspection_remarks, inspected_by_id, lines: [{line_id, accepted_quantity, rejected_quantity, rejection_reason}]
-        """
-        grn, error = self._get_grn(pk)
-        if error:
-            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.mark_inspected(grn, request.data)
-
     # ── Lifecycle: Submit for Approval ────────────────────────────────────────
 
     @action(detail=True, methods=['POST'], url_path='submit-approval',permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
-        """INSPECTED → PENDING_APPROVAL (triggers signatory workflow)"""
+        """DRAFT → PENDING_APPROVAL (triggers signatory workflow)"""
         grn, error = self._get_grn(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -214,7 +193,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     @action(detail=True, methods=['POST'], url_path='reject',permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
-        """Reject from PENDING_INSPECTION, INSPECTED, or PENDING_APPROVAL. Body: rejection_reason"""
+        """Reject from DRAFT or PENDING_APPROVAL. Body: rejection_reason"""
         grn, error = self._get_grn(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)

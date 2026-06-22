@@ -158,7 +158,7 @@ class UoMConversion(models.Model):
 class ItemCategory(models.Model):
 
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
-    code=models.CharField(max_length=50)
+    code=models.CharField(max_length=50,null=False,blank=False)
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
 
     name=models.CharField(max_length=100)
@@ -239,6 +239,7 @@ class ItemCategory(models.Model):
 
 class ItemSubCategory(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    code = models.CharField(max_length=50,null=False,blank=False)
     category=models.ForeignKey(ItemCategory,null=False,blank=False,on_delete=models.PROTECT,related_name='subcategories')
     name=models.CharField(max_length=100)
 
@@ -250,7 +251,27 @@ class ItemSubCategory(models.Model):
         ]
 
     def __str__(self):
-        return f"Item Sub Category: {self.name} | Category: {self.category.name}"
+        return f"Item Sub Category: {self.name} | Category: {self.category.name} | Code: {self.code}"
+    
+    def generate_code(self):
+        category_code = self.category.code
+        prefix = f"{category_code}-IS-"
+        existing_numbers = []
+        siblings = ItemSubCategory.objects.filter(
+            category=self.category
+        ).exclude(pk=self.pk)
+        for subcategory in siblings:
+            if subcategory.code.startswith(prefix):
+                suffix = subcategory.code[len(prefix):]
+                if suffix.isdigit():
+                    existing_numbers.append(int(suffix))
+        next_num = max(existing_numbers) + 1 if existing_numbers else 1
+        return f"{prefix}{next_num:03d}"
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self.generate_code()
+        super().save(*args, **kwargs)
 
 
 
@@ -324,6 +345,24 @@ class Item(models.Model):
     def __str__(self):
         return f"Item ({self.company.company_name}): {self.name} | Category: {self.sub_category.category.name} | Sub-Category: {self.sub_category.name} | SKU: {self.sku}"
 
+    def generate_sku(self):
+        prefix = self.sub_category.code
+        existing_numbers = []
+        items = Item.objects.filter(
+            sub_category=self.sub_category
+        ).exclude(pk=self.pk)
+        for item in items:
+            if item.sku.startswith(f"{prefix}-"):
+                suffix = item.sku[len(prefix) + 1:]
+                if suffix.isdigit():
+                    existing_numbers.append(int(suffix))
+        next_num = max(existing_numbers) + 1 if existing_numbers else 1
+        return f"{prefix}-{next_num:03d}"
+
+    def save(self, *args, **kwargs):
+        if not self.sku:
+            self.sku = self.generate_sku()
+        super().save(*args, **kwargs)
 
 class ItemSupplier(models.Model):
     """

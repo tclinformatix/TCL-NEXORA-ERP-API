@@ -1,0 +1,150 @@
+"""
+Stock Adjustment Journal Posting Service
+========================================
+Posts the GL journal when a stock adjustment is approved. Per item category and
+direction, every line tagged with the document cost_center:
+
+  Write-off (OUT):  Dr ItemCategory.adjustment_account  / Cr ItemCategory.inventory_account
+  Write-on  (IN):   Dr ItemCategory.inventory_account   / Cr ItemCategory.adjustment_account
+
+Mirrors the _build_and_post_entry pattern of MaterialIssueJournalPostingService.
+"""
+
+from decimal import Decimal
+from collections import defaultdict
+
+from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+
+from accounting.models import JournalEntry, JournalLine, FiscalPeriod
+from accounting.journal.posting_engine import PostingEngine
+
+from inventory_management.stock_adjustment.models import AdjustmentDirection
+
+_THREE = Decimal('0.001')
+_ZERO = Decimal('0')
+
+
+class StockAdjustmentJournalPostingService:
+
+    def post_adjustment_journal(self, adjustment):
+        company = adjustment.company
+        cost_center = adjustment.cost_center
+        if not cost_center:
+            raise ValidationError(
+                'A cost center is required to post the stock-adjustment journal. '
+                'Set the cost center before submitting for approval.'
+            )
+
+        journal = self._get_journal(company)
+        period = self._get_open_period(company, adjustment.adjustment_date)
+        currency = self._get_base_currency(company)
+
+        # (category, direction) → amount
+        bucket = defaultdict(Decimal)
+        net_value = _ZERO
+        for line in adjustment.line_items.select_related('item__sub_category__category').all():
+            amount = line.total_cost or _ZERO
+            if amount <= _ZERO:
+                continue
+            category = line.item.sub_category.category
+            if not category.adjustment_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no adjustment account configured. '
+                    f'Set adjustment_account on the category before approving adjustments.'
+                )
+            if not category.inventory_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no inventory account configured.'
+                )
+            bucket[(category, line.direction)] += amount
+            net_value += amount if line.direction == AdjustmentDirection.IN else -amount
+
+        if not bucket:
+            raise ValidationError(
+                f'Stock adjustment {adjustment.adjustment_no} has no positive-value lines.'
+            )
+
+        lines_data = []
+        for (category, direction), amount in bucket.items():
+            if direction == AdjustmentDirection.OUT:
+                # Write-off: Dr adjustment (loss) / Cr inventory
+                lines_data.append({'account': category.adjustment_account,
+                                   'description': f'Write-off {category.name} — {adjustment.adjustment_no}',
+                                   'debit': amount, 'credit': _ZERO})
+                lines_data.append({'account': category.inventory_account,
+                                   'description': f'Relieve inventory {category.name} — {adjustment.adjustment_no}',
+                                   'debit': _ZERO, 'credit': amount})
+            else:
+                # Write-on: Dr inventory / Cr adjustment (gain)
+                lines_data.append({'account': category.inventory_account,
+                                   'description': f'Write-on {category.name} — {adjustment.adjustment_no}',
+                                   'debit': amount, 'credit': _ZERO})
+                lines_data.append({'account': category.adjustment_account,
+                                   'description': f'Adjustment gain {category.name} — {adjustment.adjustment_no}',
+                                   'debit': _ZERO, 'credit': amount})
+
+        entry = self._build_and_post_entry(
+            adjustment=adjustment, journal=journal, period=period, currency=currency,
+            cost_center=cost_center,
+            narration=f'Stock Adjustment — {adjustment.adjustment_no}',
+            reference=adjustment.adjustment_no, lines_data=lines_data,
+        )
+        return entry, net_value
+
+    # ── Helpers ─────────────────────────────────────────────────────────────────
+
+    def _build_and_post_entry(self, adjustment, journal, period, currency, cost_center,
+                              narration, reference, lines_data):
+        from inventory_management.stock_adjustment.models import StockAdjustment
+        ct = ContentType.objects.get_for_model(StockAdjustment)
+        entry = JournalEntry.objects.create(
+            company=adjustment.company, journal=journal, date=adjustment.adjustment_date,
+            period=period, currency=currency, narration=narration, reference=reference,
+            status='SUBMITTED', external_model_content_type=ct, external_id=str(adjustment.pk),
+        )
+        line_objs = [
+            JournalLine(entry=entry, line_no=i, account=ld['account'],
+                        description=ld.get('description', ''),
+                        debit=ld.get('debit', _ZERO), credit=ld.get('credit', _ZERO),
+                        cost_center=cost_center)
+            for i, ld in enumerate(lines_data, start=1)
+        ]
+        JournalLine.objects.bulk_create(line_objs)
+        PostingEngine().post_entry(entry, create=True)
+        return entry
+
+    def _get_journal(self, company):
+        from procurement.purchase_payable.models import ProcurementAccountingConfig
+        try:
+            config = ProcurementAccountingConfig.objects.select_related(
+                'default_grn_journal').get(company=company)
+        except ProcurementAccountingConfig.DoesNotExist:
+            raise ValidationError(
+                f'No Procurement Accounting Config found for company '
+                f'"{getattr(company, "company_name", company.pk)}".'
+            )
+        journal = config.default_grn_journal
+        if not journal:
+            raise ValidationError('No default inventory journal configured (default_grn_journal).')
+        return journal
+
+    def _get_open_period(self, company, date):
+        period = FiscalPeriod.objects.filter(
+            fiscal_year__company=company, start_date__lte=date,
+            end_date__gte=date, status='OPEN',
+        ).first()
+        if not period:
+            raise ValidationError(
+                f'No OPEN fiscal period found for date {date}. Open it before approving.'
+            )
+        return period
+
+    def _get_base_currency(self, company):
+        from accounting.models import CompanyAccountingConfig
+        try:
+            config = CompanyAccountingConfig.objects.select_related('currency').get(
+                company_reference_id=company.reference_id)
+            return config.currency
+        except Exception:
+            raise ValidationError('Could not determine base currency from accounting config.')

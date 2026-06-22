@@ -26,6 +26,9 @@ class StockMovementType(models.TextChoices):
     SALES_RETURN = 'SALES_RETURN', 'Sales Return'
     INTERNAL_TRANSFER_IN = 'INTERNAL_TRANSFER_IN', 'Internal Transfer In'
     INTERNAL_TRANSFER_OUT = 'INTERNAL_TRANSFER_OUT', 'Internal Transfer Out'
+    # Material issue / consumption (warehouse → project / cost center)
+    MATERIAL_ISSUE_OUT = 'MATERIAL_ISSUE_OUT', 'Material Issue — Out of Available'
+    MATERIAL_ISSUE_REVERSAL = 'MATERIAL_ISSUE_REVERSAL', 'Material Issue Reversal — Back to Available'
     ADJUSTMENT_IN = 'ADJUSTMENT_IN', 'Adjustment In'
     ADJUSTMENT_OUT = 'ADJUSTMENT_OUT', 'Adjustment Out'
     OPENING_STOCK = 'OPENING_STOCK', 'Opening Stock'
@@ -124,6 +127,54 @@ class InventoryStockLedger(models.Model):
         'accounting.JournalEntry', null=True, blank=True,
         on_delete=models.PROTECT,
         related_name='inventory_stock_ledger_entries',
+    )
+
+    # Material Issue source links (outbound consumption to project / cost center)
+    material_issue = models.ForeignKey(
+        'material_issue.MaterialIssue', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    material_issue_line = models.ForeignKey(
+        'material_issue.MaterialIssueLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+
+    # Stock Transfer source links (inter-warehouse movement)
+    stock_transfer = models.ForeignKey(
+        'stock_transfer.StockTransfer', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    stock_transfer_line = models.ForeignKey(
+        'stock_transfer.StockTransferLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+
+    # Stock Adjustment source links (write-on / write-off, incl. physical-count variance)
+    stock_adjustment = models.ForeignKey(
+        'stock_adjustment.StockAdjustment', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    stock_adjustment_line = models.ForeignKey(
+        'stock_adjustment.StockAdjustmentLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+
+    # Opening Stock source links (go-live initial load)
+    opening_stock = models.ForeignKey(
+        'opening_stock.OpeningStock', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    opening_stock_line = models.ForeignKey(
+        'opening_stock.OpeningStockLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
     )
 
     # Reversal tracking — original entry is kept intact

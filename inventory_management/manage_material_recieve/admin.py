@@ -77,18 +77,20 @@ class GoodsReceiptNoteAdmin(admin.ModelAdmin):
     list_per_page   = 50
     ordering        = ['-created_at']
 
-    readonly_fields = [
-        'id', 'grn_no', 'purchase_order', 'challan_no', 'receive_date', 'received_by',
-        'warehouse', 'status',
-        'total_transport_cost', 'total_transport_cost_base',
-        'total_load_unload_cost', 'total_load_unload_cost_base',
-        'inspection_remarks', 'inspected_by', 'inspected_at',
-        'approved_by', 'approved_at',
-        'rejected_by', 'rejected_at', 'rejection_reason',
-        'journal_entry', 'purchase_payable', 'grn_value_base',
-        'is_reversed', 'reversal_of',
-        'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
-    ]
+    readonly_fields = ['id','created_at','last_updated_at']
+
+    # readonly_fields = [
+    #     'id', 'grn_no', 'purchase_order', 'challan_no', 'receive_date', 'received_by',
+    #     'warehouse', 'status',
+    #     'total_transport_cost', 'total_transport_cost_base',
+    #     'total_load_unload_cost', 'total_load_unload_cost_base',
+    #     'inspection_remarks', 'inspected_by', 'inspected_at',
+    #     'approved_by', 'approved_at',
+    #     'rejected_by', 'rejected_at', 'rejection_reason',
+    #     'journal_entry', 'purchase_payable', 'grn_value_base',
+    #     'is_reversed', 'reversal_of',
+    #     'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
+    # ]
 
     fieldsets = (
         ('Identification', {
@@ -130,11 +132,11 @@ class GoodsReceiptNoteAdmin(admin.ModelAdmin):
     )
     inlines = [GRNLineItemInline]
 
-    def has_add_permission(self, request):
-        return False  # GRNs created via API only
+    # def has_add_permission(self, request):
+    #     return False  # GRNs created via API only
 
-    def has_change_permission(self, request, obj=None):
-        return False  # lifecycle managed via API
+    # def has_change_permission(self, request, obj=None):
+    #     return False  # lifecycle managed via API
 
     @admin.display(description='GRN No', ordering='grn_no')
     def grn_no(self, obj):

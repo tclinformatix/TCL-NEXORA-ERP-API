@@ -9,7 +9,7 @@ Lifecycle actions delegate to GRNApprovalService.
 
 import logging
 from decimal import Decimal
-
+from datetime import datetime, date
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -71,6 +71,29 @@ class GRNUtils:
                 ).order_by('-created_at').first()
         except Exception:
             pass
+        return None
+
+    def _grn_company_id(self, grn):
+        """
+        Resolve the company snapshot id for the GRN's company-permission check.
+        Prefers the requisition → project → company chain; falls back to the
+        purchaser's company snapshot so a PO without a linked requisition does not 500.
+        """
+        po = grn.purchase_order
+        req = getattr(po, 'requisition', None)
+        req_no = getattr(req, 'requisition_no', None) if req else None
+        if req_no is not None:
+            try:
+                return req_no.project.project_type.company.id
+            except AttributeError:
+                pass
+        purchaser = getattr(po, 'purchaser', None)
+        company_ref_id = getattr(purchaser, 'company_reference_id', None)
+        if company_ref_id:
+            from snapshot.models import CompanyModelSnapShot
+            snap = CompanyModelSnapShot.objects.filter(reference_id=company_ref_id).first()
+            if snap:
+                return snap.id
         return None
     
     def _utility_information(self):
@@ -182,6 +205,20 @@ class GRNUtils:
         receive_date = payload.get('receive_date')
         if not receive_date:
             return Response({'error': 'receive_date is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        
+        try:
+            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
+        except ValueError:
+            return Response(
+                {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+
+        if receive_date > date.today():
+            return Response(
+                {'error': 'Receive Date cannot be a future date.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
 
         try:
             po = PurchaseOrder.objects.select_related('supplier', 'purchaser').get(pk=po_id)
@@ -239,7 +276,7 @@ class GRNUtils:
 
     @transaction.atomic
     def update_grn(self, grn, payload):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
         if grn.status not in _EDITABLE_STATUSES:
             return Response({
                 'error': f'Only DRAFT GRNs can be updated. Current status: {grn.get_status_display()}.'
@@ -250,6 +287,21 @@ class GRNUtils:
             'challan_no', 'receive_date', 'warehouse_id',
             'transport_cost_currency_id', 'transport_cost_exchange_rate', 'remarks',
         ]
+
+        try:
+            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
+        except ValueError:
+            return Response(
+                {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+
+        if receive_date > date.today():
+            return Response(
+                {'error': 'Receive Date cannot be a future date.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        
         try:
             for field in updatable:
                 if field in payload:
@@ -484,33 +536,6 @@ class GRNUtils:
     # ── Lifecycle actions ─────────────────────────────────────────────────────
 
     @transaction.atomic
-    def submit_for_inspection(self, grn):
-        """
-        DEPRECATED. Inline GRN inspection has been replaced by the standalone
-        QC Inspection module, which runs AFTER GRN approval (receive-to-quarantine).
-        Submit the GRN directly for approval instead.
-        """
-        return Response({
-            'error': (
-                'Inline GRN inspection is deprecated. Submit the GRN for approval '
-                '(goods are received into quarantine), then run QC Inspection.'
-            )
-        }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-    @transaction.atomic
-    def mark_inspected(self, grn, payload):
-        """
-        DEPRECATED. Accept/reject is now recorded on a QC Inspection document
-        created from the approved GRN, not on the GRN itself.
-        """
-        return Response({
-            'error': (
-                'Inline GRN inspection is deprecated. Create a QC Inspection against '
-                'the approved GRN to record accepted / rejected quantities.'
-            )
-        }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-    @transaction.atomic
     def submit_for_approval(self, grn):
         """DRAFT → PENDING_APPROVAL (triggers signatory workflow)"""
         employee = self._get_employee()
@@ -525,11 +550,9 @@ class GRNUtils:
 
     @transaction.atomic
     def reject(self, grn, payload):
-        """Reject from DRAFT or PENDING_APPROVAL (also legacy PENDING_INSPECTION / INSPECTED)."""
+        """Reject from DRAFT or PENDING_APPROVAL."""
         rejectable = {
             GoodsReceiptNoteStatus.DRAFT,
-            GoodsReceiptNoteStatus.PENDING_INSPECTION,
-            GoodsReceiptNoteStatus.INSPECTED,
             GoodsReceiptNoteStatus.PENDING_APPROVAL,
         }
         if grn.status not in rejectable:

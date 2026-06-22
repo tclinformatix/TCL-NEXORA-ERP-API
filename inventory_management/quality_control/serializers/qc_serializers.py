@@ -2,8 +2,9 @@ from rest_framework import serializers
 
 from inventory_management.quality_control.models import (
     QCInspection, QCInspectionLine, QCChecklistResult,
+    QCInspectionStatus
 )
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 class QCChecklistResultSerializer(serializers.ModelSerializer):
     result_display = serializers.CharField(source='get_result_display', read_only=True)
@@ -61,6 +62,10 @@ class QCDetailSerializer(serializers.ModelSerializer):
     approved_by_name = serializers.CharField(source='approved_by.employee_full_name', read_only=True, default=None)
     line_items = QCLineSerializer(many=True, read_only=True)
 
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
+
     class Meta:
         model = QCInspection
         fields = [
@@ -73,4 +78,19 @@ class QCDetailSerializer(serializers.ModelSerializer):
             'rejected_by', 'rejected_at', 'rejection_reason',
             'created_at', 'last_updated_at',
             'line_items',
+            'can_submit',
+            'signatory_details','signatory_history'
         ]
+
+    def get_can_submit(self,obj):
+        if obj.status == QCInspectionStatus.DRAFT:
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
