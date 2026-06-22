@@ -195,8 +195,10 @@ class BOQBudgetingLineUtils:
         """Fetch boq budgeting line with optional filters"""
         try:
             queryset = BOQBudgetingLine.objects.all().order_by('-created_at')
+            vat = None
             if boq_budgeting_header:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
+                vat = boq_budgeting_header.vat
             if version_id:
                 queryset = queryset.filter(version_id=version_id)
             if search:
@@ -271,7 +273,10 @@ class BOQBudgetingLineUtils:
                 'grand_total': { 
                     'total_cost': overall_total_cost,
                     'total_quantity': overall_total_quantity
-                }
+                },
+                'grand_total_before_vat_addition': overall_total_cost,
+                'grand_total_after_vat_addition': Decimal(overall_total_cost + (overall_total_cost * (vat/100)))
+                
             }
 
             return paginator.get_paginated_response(final_result)

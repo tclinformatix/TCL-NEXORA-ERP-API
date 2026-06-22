@@ -16,7 +16,7 @@ class BOQBudgetingHeaderListSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQBudgetingHeader
         fields = [
-            'id','title','boq_header_pk','boq_header_code','boq_header_project_code',
+            'id','title','boq_header_pk','boq_header_code','boq_header_project_code','vat',
             'status_display','created_at','boq_budget_versions'
         ]
     
@@ -45,7 +45,7 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQBudgetingHeader
         fields = [
-            'id','title','boq_header_pk','boq_header_code','boq_header_project_code','boq_header_project_name',
+            'id','title','boq_header_pk','vat','boq_header_code','boq_header_project_code','boq_header_project_name',
             'status_display','can_submit','can_resubmit','boq_budget_latest_version_pk','boq_budget_versions','signatory_details','signatory_history','created_at','created_by',
             'boq_header_line_estimated_cost'
         ]
@@ -111,7 +111,7 @@ class BOQBudgetingHeaderCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQBudgetingHeader
         fields = [
-            'title','boq_header_line','created_by'
+            'title','boq_header_line','vat','created_by'
         ]
     
     def validate_title(self,value):
@@ -137,7 +137,7 @@ class BOQBudgetingHeaderUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = BOQBudgetingHeader
         fields = [
-            'title'
+            'title','vat'
         ]
     
     def validate_title(self,value):
