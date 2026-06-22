@@ -28,4 +28,8 @@ urlpatterns = [
     path('receiving/', include('inventory_management.manage_material_recieve.urls')),
     path('stock/', include('inventory_management.stock_management.urls')),
     path('quality-control/', include('inventory_management.quality_control.urls')),
+    path('issue/', include('inventory_management.material_issue.urls')),
+    path('transfer/', include('inventory_management.stock_transfer.urls')),
+    path('adjustment/', include('inventory_management.stock_adjustment.urls')),
+    path('opening/', include('inventory_management.opening_stock.urls')),
 ]

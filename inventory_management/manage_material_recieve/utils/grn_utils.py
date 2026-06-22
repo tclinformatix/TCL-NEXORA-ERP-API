@@ -72,6 +72,29 @@ class GRNUtils:
         except Exception:
             pass
         return None
+
+    def _grn_company_id(self, grn):
+        """
+        Resolve the company snapshot id for the GRN's company-permission check.
+        Prefers the requisition → project → company chain; falls back to the
+        purchaser's company snapshot so a PO without a linked requisition does not 500.
+        """
+        po = grn.purchase_order
+        req = getattr(po, 'requisition', None)
+        req_no = getattr(req, 'requisition_no', None) if req else None
+        if req_no is not None:
+            try:
+                return req_no.project.project_type.company.id
+            except AttributeError:
+                pass
+        purchaser = getattr(po, 'purchaser', None)
+        company_ref_id = getattr(purchaser, 'company_reference_id', None)
+        if company_ref_id:
+            from snapshot.models import CompanyModelSnapShot
+            snap = CompanyModelSnapShot.objects.filter(reference_id=company_ref_id).first()
+            if snap:
+                return snap.id
+        return None
     
     def _utility_information(self):
         try:
@@ -253,7 +276,7 @@ class GRNUtils:
 
     @transaction.atomic
     def update_grn(self, grn, payload):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition_no.projec.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
         if grn.status not in _EDITABLE_STATUSES:
             return Response({
                 'error': f'Only DRAFT GRNs can be updated. Current status: {grn.get_status_display()}.'
@@ -513,33 +536,6 @@ class GRNUtils:
     # ── Lifecycle actions ─────────────────────────────────────────────────────
 
     @transaction.atomic
-    def submit_for_inspection(self, grn):
-        """
-        DEPRECATED. Inline GRN inspection has been replaced by the standalone
-        QC Inspection module, which runs AFTER GRN approval (receive-to-quarantine).
-        Submit the GRN directly for approval instead.
-        """
-        return Response({
-            'error': (
-                'Inline GRN inspection is deprecated. Submit the GRN for approval '
-                '(goods are received into quarantine), then run QC Inspection.'
-            )
-        }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-    @transaction.atomic
-    def mark_inspected(self, grn, payload):
-        """
-        DEPRECATED. Accept/reject is now recorded on a QC Inspection document
-        created from the approved GRN, not on the GRN itself.
-        """
-        return Response({
-            'error': (
-                'Inline GRN inspection is deprecated. Create a QC Inspection against '
-                'the approved GRN to record accepted / rejected quantities.'
-            )
-        }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-    @transaction.atomic
     def submit_for_approval(self, grn):
         """DRAFT → PENDING_APPROVAL (triggers signatory workflow)"""
         employee = self._get_employee()
@@ -554,11 +550,9 @@ class GRNUtils:
 
     @transaction.atomic
     def reject(self, grn, payload):
-        """Reject from DRAFT or PENDING_APPROVAL (also legacy PENDING_INSPECTION / INSPECTED)."""
+        """Reject from DRAFT or PENDING_APPROVAL."""
         rejectable = {
             GoodsReceiptNoteStatus.DRAFT,
-            GoodsReceiptNoteStatus.PENDING_INSPECTION,
-            GoodsReceiptNoteStatus.INSPECTED,
             GoodsReceiptNoteStatus.PENDING_APPROVAL,
         }
         if grn.status not in rejectable:

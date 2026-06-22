@@ -79,6 +79,10 @@ INSTALLED_APPS = [
     'inventory_management.manage_material_recieve',
     'inventory_management.stock_management',
     'inventory_management.quality_control',
+    'inventory_management.material_issue',
+    'inventory_management.stock_transfer',
+    'inventory_management.stock_adjustment',
+    'inventory_management.opening_stock',
 
     'procurement',
     

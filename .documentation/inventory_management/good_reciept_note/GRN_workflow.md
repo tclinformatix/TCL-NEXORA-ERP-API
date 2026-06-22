@@ -1,7 +1,7 @@
 # Goods Receipt Note (GRN) — Full Feature Plan
 ## Touches: `inventory_management` · `procurement` · `accounting`
 
-> **Last reviewed:** 2026-06-03 · branch `farhan_procurement_management`
+> **Last reviewed:** 2026-06-21 · branch `farhan_project_management`
 
 ---
 
@@ -14,8 +14,10 @@ marked **“(LEGACY)”** describe the original inline-inspection design and are
 
 **What changed:**
 - **State machine is now:** `DRAFT → PENDING_APPROVAL → APPROVED` (`→ REJECTED`; `APPROVED → REVERSED`).
-  The `PENDING_INSPECTION` / `INSPECTED` statuses and the `submit-inspection` / `inspect`
-  endpoints are **deprecated** (the endpoints return HTTP 400). Accept/reject moved to QC.
+  The `submit-inspection` / `inspect` endpoints have been **removed** (the routes now 404, and the
+  `submit_for_inspection` / `mark_inspected` service methods were deleted). The
+  `PENDING_INSPECTION` / `INSPECTED` enum values are retained only for historical rows and are no
+  longer reachable. Accept/reject moved to QC.
 - **`submit-approval` now starts from `DRAFT`** (not `INSPECTED`).
 - **Approval cascade books the FULL `received_quantity` into the `QUARANTINE` stock bucket**
   (`movement_type = QC_RECEIPT_QUARANTINE`), not just an accepted quantity. The journal
@@ -333,9 +335,9 @@ DELETE /inventory/grn/{id}/lines/{line_id}/ → delete line (DRAFT only)
 POST   /inventory/receiving/grn/{id}/submit-approval/ → DRAFT → PENDING_APPROVAL (signatory)
 POST   /inventory/receiving/grn/{id}/reject/          → DRAFT|PENDING_APPROVAL → REJECTED
 POST   /inventory/receiving/grn/{id}/reverse/         → reverse APPROVED GRN (blocked once QC dispositioned)
-# DEPRECATED (return HTTP 400 — accept/reject moved to QC Inspection):
-POST   /inventory/receiving/grn/{id}/submit-inspection/   ✗ deprecated
-POST   /inventory/receiving/grn/{id}/inspect/             ✗ deprecated
+# REMOVED (routes now 404 — accept/reject moved to QC Inspection):
+POST   /inventory/receiving/grn/{id}/submit-inspection/   ✗ removed
+POST   /inventory/receiving/grn/{id}/inspect/             ✗ removed
 ```
 
 ### Stock (Read-only)

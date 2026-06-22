@@ -95,10 +95,11 @@ three balance rows (one per quality bucket). **Only `AVAILABLE` is consumable.**
 |-------|-------|--------|
 | Purchase | `PURCHASE_RECEIPT`, `REVERSAL_RECEIPT` | ✅ (reversal type defined; receipts currently use the QC type below) |
 | QC / receive-to-quarantine | `QC_RECEIPT_QUARANTINE`, `QC_RELEASE_OUT`, `QC_RELEASE_IN`, `QC_REJECT_OUT`, `QC_SCRAP_OUT` | ✅ used by GRN + QC engines |
+| Material Issue | `MATERIAL_ISSUE_OUT`, `MATERIAL_ISSUE_REVERSAL` | ✅ used by the Material Issue engine (withdraw from `AVAILABLE` + reversal) |
 | Sales | `SALES_ISSUE`, `SALES_RETURN` | ⛔ enum only — no writer yet |
-| Transfer | `INTERNAL_TRANSFER_IN/OUT` | ⛔ enum only |
-| Adjustment | `ADJUSTMENT_IN/OUT` | ⛔ enum only (QC price-adjust reuses `ADJUSTMENT_OUT` for value-only) |
-| Opening | `OPENING_STOCK` | ⛔ enum only — no opening-balance loader yet |
+| Transfer | `INTERNAL_TRANSFER_IN/OUT` | ✅ used by the Stock Transfer engine (two-leg AVAILABLE move) |
+| Adjustment | `ADJUSTMENT_IN/OUT` | ✅ used by the Stock Adjustment engine (write-on/off + count variance); QC price-adjust also reuses `ADJUSTMENT_OUT` for value-only |
+| Opening | `OPENING_STOCK` | ✅ used by the Opening Stock loader (go-live load into AVAILABLE) |
 
 > **The receipt path actually writes `QC_RECEIPT_QUARANTINE`, not `PURCHASE_RECEIPT`** — because the
 > receive-to-quarantine model books goods into QUARANTINE first. `PURCHASE_RECEIPT` remains for a
@@ -194,7 +195,7 @@ linked `grn_no` / `journal_doc_no`.
 
 | Gap | Why it matters | Standard-ERP target |
 |-----|----------------|---------------------|
-| **No issue / consumption service** | `AVAILABLE` stock can be received but not yet *issued* | Material Issue / Requisition-issue doc → `SALES_ISSUE`/issue type, **filter `AVAILABLE`**, Dr COGS/expense or WIP / Cr Inventory |
+| ✅ **Material Issue (consumption)** | `MaterialIssueStockService` withdraws from `AVAILABLE` at WAVG (`MATERIAL_ISSUE_OUT`); journal `Dr COGS / Cr Inventory` (cost-center tagged); reversal restores via `MATERIAL_ISSUE_REVERSAL` | SHIPPED 2026-06-21 — see [material_issue workflow](../material_issue/material_issue_workflow.md) |
 | **No inter-warehouse transfer** | `INTERNAL_TRANSFER_IN/OUT` unused | Transfer doc: out of source AVAILABLE, into dest (optionally in-transit) |
 | **No stock adjustment / count** | `ADJUSTMENT_IN/OUT` + `adjustment_account` unused | Physical-count / write-on-off doc posting to `ItemCategory.adjustment_account` |
 | **No opening-stock loader** | `OPENING_STOCK` unused | go-live balance import with value |

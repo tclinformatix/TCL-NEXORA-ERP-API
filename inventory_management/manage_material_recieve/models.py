@@ -14,6 +14,8 @@ _ZERO = Decimal('0')
 
 class GoodsReceiptNoteStatus(models.TextChoices):
     DRAFT = 'DRAFT', 'Draft'
+    # legacy — no longer reachable (inline inspection replaced by receive-to-quarantine + QC).
+    # Retained for historical rows / migration safety.
     PENDING_INSPECTION = 'PENDING_INSPECTION', 'Pending Inspection'
     INSPECTED = 'INSPECTED', 'Inspected'
     PENDING_APPROVAL = 'PENDING_APPROVAL', 'Pending Approval'

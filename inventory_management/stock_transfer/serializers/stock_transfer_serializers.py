@@ -1,0 +1,52 @@
+from rest_framework import serializers
+
+from inventory_management.stock_transfer.models import (
+    StockTransfer, StockTransferLineItem,
+)
+
+
+class StockTransferLineSerializer(serializers.ModelSerializer):
+    item_name = serializers.CharField(source='item.name', read_only=True)
+    item_sku = serializers.CharField(source='item.sku', read_only=True)
+
+    class Meta:
+        model = StockTransferLineItem
+        fields = [
+            'id', 'line_no', 'item', 'item_name', 'item_sku',
+            'quantity', 'unit_cost', 'total_cost', 'remarks',
+        ]
+
+
+class StockTransferListSerializer(serializers.ModelSerializer):
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    source_warehouse_name = serializers.CharField(source='source_warehouse.name', read_only=True)
+    destination_warehouse_name = serializers.CharField(source='destination_warehouse.name', read_only=True)
+
+    class Meta:
+        model = StockTransfer
+        fields = [
+            'id', 'transfer_no', 'status', 'status_display',
+            'source_warehouse', 'source_warehouse_name',
+            'destination_warehouse', 'destination_warehouse_name',
+            'transfer_date', 'transfer_value_base', 'is_reversed', 'created_at',
+        ]
+
+
+class StockTransferDetailSerializer(serializers.ModelSerializer):
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    source_warehouse_name = serializers.CharField(source='source_warehouse.name', read_only=True)
+    destination_warehouse_name = serializers.CharField(source='destination_warehouse.name', read_only=True)
+    line_items = StockTransferLineSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = StockTransfer
+        fields = [
+            'id', 'transfer_no', 'company', 'status', 'status_display',
+            'source_warehouse', 'source_warehouse_name',
+            'destination_warehouse', 'destination_warehouse_name',
+            'transfer_date', 'transferred_by', 'reason',
+            'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
+            'transfer_value_base', 'is_reversed', 'reversal_of',
+            'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
+            'line_items',
+        ]

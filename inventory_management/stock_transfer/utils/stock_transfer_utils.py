@@ -1,0 +1,290 @@
+"""
+Stock Transfer Utils
+====================
+Request-scoped CRUD + lifecycle utility class for StockTransfer.
+Follows the same pattern as GRNUtils / MaterialIssueUtils.
+"""
+
+import logging
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Q
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+from rest_framework.response import Response
+from rest_framework import status as STATUS
+
+from authentication.user_handler import UserHandler
+from audit.mixins import AuditLogMixin
+from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from system_manager.error_flattener import flatten_error
+
+from inventory_management.stock_transfer.models import (
+    StockTransfer, StockTransferLineItem, StockTransferStatus,
+)
+from inventory_management.stock_transfer.utils.stock_transfer_service import (
+    StockTransferService,
+)
+
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+_EDITABLE_STATUSES = {StockTransferStatus.DRAFT}
+
+
+class StockTransferUtils:
+
+    def __init__(self, request):
+        self.request = request
+        self._service = StockTransferService()
+
+    def _get_employee(self):
+        try:
+            user_data = UserHandler(self.request).prepare_user_data(self.request.user)
+            employee_id = user_data.get('user_id')
+            if employee_id:
+                return EmployeeModelSnapshot.objects.filter(
+                    employee_id=employee_id
+                ).order_by('-created_at').first()
+        except Exception:
+            pass
+        return None
+
+    def _get_company(self, employee):
+        if employee and employee.company_reference_id:
+            return CompanyModelSnapShot.objects.filter(
+                reference_id=employee.company_reference_id
+            ).first()
+        return None
+
+    def _utility_information(self):
+        from inventory_management.warehouse_management.models import Warehouse
+        information = {'stock_transfer_status': dict(StockTransferStatus.choices)}
+        company_id = self.request.query_params.get('company_id')
+        if company_id:
+            information['warehouses'] = list(
+                Warehouse.objects.filter(
+                    project__project_type__company__id=company_id
+                ).values('id', 'code', 'name')
+            )
+        return information
+
+    # ── Fetch ─────────────────────────────────────────────────────────────────
+
+    def fetch_transfers(self, params):
+        company_id = params.get('company_id')
+        if not company_id:
+            raise ValidationError('Company ID is required')
+        qs = StockTransfer.objects.select_related(
+            'company', 'source_warehouse', 'destination_warehouse', 'transferred_by',
+        ).filter(company__id=company_id).order_by('-created_at')
+        if params.get('status'):
+            qs = qs.filter(status=params['status'])
+        if params.get('source_warehouse'):
+            qs = qs.filter(source_warehouse_id=params['source_warehouse'])
+        if params.get('destination_warehouse'):
+            qs = qs.filter(destination_warehouse_id=params['destination_warehouse'])
+        if params.get('date_from'):
+            qs = qs.filter(transfer_date__gte=params['date_from'])
+        if params.get('date_to'):
+            qs = qs.filter(transfer_date__lte=params['date_to'])
+        if params.get('is_reversed') is not None:
+            qs = qs.filter(is_reversed=params['is_reversed'])
+        if params.get('search'):
+            qs = qs.filter(Q(transfer_no__icontains=params['search']) |
+                           Q(status__icontains=params['search']))
+        return qs
+
+    def get_transfer(self, pk):
+        try:
+            return StockTransfer.objects.select_related(
+                'company', 'source_warehouse', 'destination_warehouse', 'transferred_by',
+                'approved_by', 'rejected_by', 'created_by', 'last_updated_by',
+            ).prefetch_related('line_items__item').get(pk=pk), None
+        except StockTransfer.DoesNotExist:
+            return None, 'Stock Transfer not found.'
+
+    def get_line(self, transfer, line_id):
+        try:
+            return transfer.line_items.select_related('item').get(pk=line_id), None
+        except StockTransferLineItem.DoesNotExist:
+            return None, 'Stock Transfer line item not found.'
+
+    # ── Create / update ─────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def create_transfer(self, payload):
+        from inventory_management.warehouse_management.models import Warehouse
+        from inventory_management.models import Item
+
+        employee = self._get_employee()
+        company = self._get_company(employee)
+        if not company:
+            return Response({'error': 'Could not resolve company for the current user.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            transfer = StockTransfer(
+                company=company,
+                source_warehouse=Warehouse.objects.get(pk=payload['source_warehouse_id']),
+                destination_warehouse=Warehouse.objects.get(pk=payload['destination_warehouse_id']),
+                status=StockTransferStatus.DRAFT,
+                transfer_date=payload.get('transfer_date') or timezone.now().date(),
+                transferred_by=employee,
+                reason=payload.get('reason'),
+                remarks=payload.get('remarks'),
+                created_by=employee,
+                last_updated_by=employee,
+            )
+            transfer.save()
+
+            for idx, ld in enumerate(payload.get('lines', []), start=1):
+                StockTransferLineItem(
+                    stock_transfer=transfer,
+                    line_no=idx,
+                    item=Item.objects.get(pk=ld['item_id']),
+                    quantity=Decimal(str(ld.get('quantity', 0))),
+                    remarks=ld.get('remarks'),
+                    created_by=employee,
+                    last_updated_by=employee,
+                ).save()
+
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=transfer,
+                                       operation='Stock Transfer created (DRAFT)')
+            from inventory_management.stock_transfer.serializers.stock_transfer_serializers import (
+                StockTransferDetailSerializer,
+            )
+            return Response({'message': f'Stock Transfer {transfer.transfer_no} created.',
+                             'data': StockTransferDetailSerializer(transfer).data},
+                            status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def update_transfer(self, transfer, payload):
+        if transfer.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Only DRAFT stock transfers can be updated.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        for field in ('transfer_date', 'reason', 'remarks'):
+            if field in payload:
+                setattr(transfer, field, payload[field])
+        if 'source_warehouse_id' in payload:
+            transfer.source_warehouse_id = payload['source_warehouse_id']
+        if 'destination_warehouse_id' in payload:
+            transfer.destination_warehouse_id = payload['destination_warehouse_id']
+        transfer.last_updated_by = employee
+        try:
+            transfer.save()
+            return Response({'message': 'Stock Transfer updated.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def delete_transfer(self, transfer):
+        if transfer.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Only DRAFT stock transfers can be deleted.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        transfer.delete()
+        return Response({'message': 'Stock Transfer deleted.'}, status=STATUS.HTTP_200_OK)
+
+    # ── Lines ─────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def add_line_item(self, transfer, payload):
+        from inventory_management.models import Item
+        if transfer.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be added to DRAFT stock transfers.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        try:
+            next_no = (transfer.line_items.count() or 0) + 1
+            StockTransferLineItem(
+                stock_transfer=transfer,
+                line_no=next_no,
+                item=Item.objects.get(pk=payload['item_id']),
+                quantity=Decimal(str(payload.get('quantity', 0))),
+                remarks=payload.get('remarks'),
+                created_by=employee,
+                last_updated_by=employee,
+            ).save()
+            return Response({'message': 'Line item added.'}, status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def update_line_item(self, transfer, line, payload):
+        if transfer.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be updated on DRAFT stock transfers.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        if 'quantity' in payload:
+            line.quantity = Decimal(str(payload['quantity']))
+        if 'remarks' in payload:
+            line.remarks = payload['remarks']
+        line.last_updated_by = employee
+        try:
+            line.save()
+            return Response({'message': 'Line item updated.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def delete_line_item(self, transfer, line):
+        if transfer.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be deleted from DRAFT stock transfers.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        line.delete()
+        return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
+
+    # ── Lifecycle ─────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def submit_for_approval(self, transfer):
+        employee = self._get_employee()
+        try:
+            self._service.submit_for_approval(transfer, employee)
+            return Response({'message': f'Stock Transfer {transfer.transfer_no} submitted for approval.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('submit_for_approval failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def reject(self, transfer, payload):
+        rejectable = {StockTransferStatus.DRAFT, StockTransferStatus.PENDING_APPROVAL}
+        if transfer.status not in rejectable:
+            return Response({'error': f'Stock Transfer cannot be rejected from status: '
+                                      f'{transfer.get_status_display()}.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        reason = (payload.get('rejection_reason') or '').strip()
+        if not reason:
+            return Response({'error': 'rejection_reason is required.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        StockTransfer.objects.filter(pk=transfer.pk).update(
+            status=StockTransferStatus.REJECTED,
+            rejected_by=employee,
+            rejected_at=timezone.now(),
+            rejection_reason=reason,
+            last_updated_by=employee,
+        )
+        return Response({'message': f'Stock Transfer {transfer.transfer_no} rejected.'})
+
+    @transaction.atomic
+    def reverse(self, transfer, payload):
+        reason = (payload.get('reversal_reason') or '').strip()
+        if not reason:
+            return Response({'error': 'reversal_reason is required.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        try:
+            self._service.reverse(transfer, reversed_by=employee, reason=reason)
+            return Response({'message': f'Stock Transfer {transfer.transfer_no} reversed.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('reverse failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

@@ -1,0 +1,349 @@
+"""
+Material Issue Utils
+====================
+Request-scoped CRUD + lifecycle utility class for MaterialIssue.
+Follows the same pattern as GRNUtils / QCUtils. Lifecycle actions delegate to
+MaterialIssueService.
+"""
+
+import logging
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Q
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+from rest_framework.response import Response
+from rest_framework import status as STATUS
+
+from authentication.user_handler import UserHandler
+from audit.mixins import AuditLogMixin
+from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from system_manager.error_flattener import flatten_error
+
+from inventory_management.material_issue.models import (
+    MaterialIssue, MaterialIssueLineItem, MaterialIssueStatus,
+)
+from inventory_management.material_issue.utils.material_issue_service import (
+    MaterialIssueService,
+)
+
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+
+_EDITABLE_STATUSES = {MaterialIssueStatus.DRAFT}
+
+
+class MaterialIssueUtils:
+
+    def __init__(self, request):
+        self.request = request
+        self._service = MaterialIssueService()
+
+    # ── Context helpers ─────────────────────────────────────────────────────────
+
+    def _get_employee(self):
+        try:
+            user_data = UserHandler(self.request).prepare_user_data(self.request.user)
+            employee_id = user_data.get('user_id')
+            if employee_id:
+                return EmployeeModelSnapshot.objects.filter(
+                    employee_id=employee_id
+                ).order_by('-created_at').first()
+        except Exception:
+            pass
+        return None
+
+    def _get_company(self, employee):
+        if employee and employee.company_reference_id:
+            return CompanyModelSnapShot.objects.filter(
+                reference_id=employee.company_reference_id
+            ).first()
+        return None
+
+    def _utility_information(self):
+        from inventory_management.warehouse_management.models import Warehouse
+        from project_management.models import Project
+        from cost_center.models import CostCenter
+
+        information = {'material_issue_status': dict(MaterialIssueStatus.choices)}
+        company_id = self.request.query_params.get('company_id')
+        if company_id:
+            information['warehouses'] = list(
+                Warehouse.objects.filter(
+                    project__project_type__company__id=company_id
+                ).values('id', 'code', 'name')
+            )
+            information['projects'] = list(
+                Project.objects.filter(
+                    project_type__company__id=company_id
+                ).values('project_code', 'project_name')
+            )
+            information['cost_centers'] = list(
+                CostCenter.objects.filter(
+                    cost_center_project__project_type__company__id=company_id
+                ).values('id', 'cost_center_name')
+            )
+        return information
+
+    # ── Fetch ─────────────────────────────────────────────────────────────────
+
+    def fetch_issues(self, params):
+        company_id = params.get('company_id')
+        if not company_id:
+            raise ValidationError('Company ID is required')
+
+        qs = MaterialIssue.objects.select_related(
+            'company', 'warehouse', 'project', 'cost_center', 'issued_by', 'created_by',
+        ).filter(company__id=company_id).order_by('-created_at')
+
+        if params.get('status'):
+            qs = qs.filter(status=params['status'])
+        if params.get('warehouse'):
+            qs = qs.filter(warehouse_id=params['warehouse'])
+        if params.get('project'):
+            qs = qs.filter(project_id=params['project'])
+        if params.get('requisition'):
+            qs = qs.filter(requisition_id=params['requisition'])
+        if params.get('date_from'):
+            qs = qs.filter(issue_date__gte=params['date_from'])
+        if params.get('date_to'):
+            qs = qs.filter(issue_date__lte=params['date_to'])
+        if params.get('is_reversed') is not None:
+            qs = qs.filter(is_reversed=params['is_reversed'])
+        if params.get('search'):
+            search = params['search']
+            qs = qs.filter(Q(issue_no__icontains=search) | Q(status__icontains=search))
+        return qs
+
+    def get_issue(self, pk):
+        try:
+            return MaterialIssue.objects.select_related(
+                'company', 'warehouse', 'project', 'cost_center', 'requisition',
+                'issued_by', 'approved_by', 'rejected_by', 'created_by',
+                'last_updated_by', 'journal_entry',
+            ).prefetch_related('line_items__item').get(pk=pk), None
+        except MaterialIssue.DoesNotExist:
+            return None, 'Material Issue not found.'
+
+    def get_line(self, issue, line_id):
+        try:
+            return issue.line_items.select_related('item').get(pk=line_id), None
+        except MaterialIssueLineItem.DoesNotExist:
+            return None, 'Material Issue line item not found.'
+
+    # ── Create ────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def create_issue(self, payload):
+        """Free-form material issue create with optional bulk lines."""
+        from inventory_management.warehouse_management.models import Warehouse
+        from inventory_management.models import Item
+
+        employee = self._get_employee()
+        company = self._get_company(employee)
+        if not company:
+            return Response({'error': 'Could not resolve company for the current user.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+
+        try:
+            warehouse = Warehouse.objects.get(pk=payload['warehouse_id'])
+            issue = MaterialIssue(
+                company=company,
+                warehouse=warehouse,
+                project_id=payload.get('project_code'),
+                cost_center_id=payload.get('cost_center_id'),
+                requisition_id=payload.get('requisition_id'),
+                status=MaterialIssueStatus.DRAFT,
+                issue_date=payload.get('issue_date') or timezone.now().date(),
+                issued_by=employee,
+                purpose=payload.get('purpose'),
+                remarks=payload.get('remarks'),
+                created_by=employee,
+                last_updated_by=employee,
+            )
+            issue.save()
+
+            for idx, ld in enumerate(payload.get('lines', []), start=1):
+                MaterialIssueLineItem(
+                    material_issue=issue,
+                    line_no=idx,
+                    item=Item.objects.get(pk=ld['item_id']),
+                    requisition_line_id=ld.get('requisition_line_id'),
+                    quantity=Decimal(str(ld.get('quantity', 0))),
+                    remarks=ld.get('remarks'),
+                    created_by=employee,
+                    last_updated_by=employee,
+                ).save()
+
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=issue,
+                                       operation='Material Issue created (DRAFT)')
+            from inventory_management.material_issue.serializers.material_issue_serializers import (
+                MaterialIssueDetailSerializer,
+            )
+            return Response({'message': f'Material Issue {issue.issue_no} created.',
+                             'data': MaterialIssueDetailSerializer(issue).data},
+                            status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def create_from_requisition(self, payload):
+        from requisition_management.models import Requisition
+
+        employee = self._get_employee()
+        company = self._get_company(employee)
+        if not company:
+            return Response({'error': 'Could not resolve company for the current user.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            requisition = Requisition.objects.get(pk=payload['requisition_id'])
+            issue = self._service.create_from_requisition(
+                requisition, company, employee,
+                issue_date=payload.get('issue_date'),
+                cost_center=None,
+                purpose=payload.get('purpose'),
+            )
+            from inventory_management.material_issue.serializers.material_issue_serializers import (
+                MaterialIssueDetailSerializer,
+            )
+            return Response({'message': f'Material Issue {issue.issue_no} created from requisition.',
+                             'data': MaterialIssueDetailSerializer(issue).data},
+                            status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError, Requisition.DoesNotExist) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── Update / Delete (DRAFT only) ────────────────────────────────────────────
+
+    @transaction.atomic
+    def update_issue(self, issue, payload):
+        if issue.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Only DRAFT material issues can be updated.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        for field in ('issue_date', 'purpose', 'remarks'):
+            if field in payload:
+                setattr(issue, field, payload[field])
+        for fk in ('project_code', 'cost_center_id', 'requisition_id', 'warehouse_id'):
+            if fk in payload:
+                attr = {'project_code': 'project_id', 'cost_center_id': 'cost_center_id',
+                        'requisition_id': 'requisition_id', 'warehouse_id': 'warehouse_id'}[fk]
+                setattr(issue, attr, payload[fk])
+        issue.last_updated_by = employee
+        try:
+            issue.save()
+            return Response({'message': 'Material Issue updated.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def delete_issue(self, issue):
+        if issue.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Only DRAFT material issues can be deleted.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        issue.delete()
+        return Response({'message': 'Material Issue deleted.'}, status=STATUS.HTTP_200_OK)
+
+    # ── Line items (DRAFT only) ──────────────────────────────────────────────────
+
+    @transaction.atomic
+    def add_line_item(self, issue, payload):
+        from inventory_management.models import Item
+        if issue.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be added to DRAFT material issues.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        try:
+            next_no = (issue.line_items.count() or 0) + 1
+            line = MaterialIssueLineItem(
+                material_issue=issue,
+                line_no=next_no,
+                item=Item.objects.get(pk=payload['item_id']),
+                requisition_line_id=payload.get('requisition_line_id'),
+                quantity=Decimal(str(payload.get('quantity', 0))),
+                remarks=payload.get('remarks'),
+                created_by=employee,
+                last_updated_by=employee,
+            )
+            line.save()
+            return Response({'message': 'Line item added.'}, status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def update_line_item(self, issue, line, payload):
+        if issue.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be updated on DRAFT material issues.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        if 'quantity' in payload:
+            line.quantity = Decimal(str(payload['quantity']))
+        if 'remarks' in payload:
+            line.remarks = payload['remarks']
+        line.last_updated_by = employee
+        try:
+            line.save()
+            return Response({'message': 'Line item updated.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def delete_line_item(self, issue, line):
+        if issue.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be deleted from DRAFT material issues.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        line.delete()
+        return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
+
+    # ── Lifecycle ────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def submit_for_approval(self, issue):
+        employee = self._get_employee()
+        try:
+            self._service.submit_for_approval(issue, employee)
+            return Response({'message': f'Material Issue {issue.issue_no} submitted for approval.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('submit_for_approval failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def reject(self, issue, payload):
+        rejectable = {MaterialIssueStatus.DRAFT, MaterialIssueStatus.PENDING_APPROVAL}
+        if issue.status not in rejectable:
+            return Response({'error': f'Material Issue cannot be rejected from status: '
+                                      f'{issue.get_status_display()}.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        reason = (payload.get('rejection_reason') or '').strip()
+        if not reason:
+            return Response({'error': 'rejection_reason is required.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        MaterialIssue.objects.filter(pk=issue.pk).update(
+            status=MaterialIssueStatus.REJECTED,
+            rejected_by=employee,
+            rejected_at=timezone.now(),
+            rejection_reason=reason,
+            last_updated_by=employee,
+        )
+        return Response({'message': f'Material Issue {issue.issue_no} rejected.'})
+
+    @transaction.atomic
+    def reverse(self, issue, payload):
+        reason = (payload.get('reversal_reason') or '').strip()
+        if not reason:
+            return Response({'error': 'reversal_reason is required.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        try:
+            self._service.reverse(issue, reversed_by=employee, reason=reason)
+            return Response({'message': f'Material Issue {issue.issue_no} reversed.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('reverse failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
