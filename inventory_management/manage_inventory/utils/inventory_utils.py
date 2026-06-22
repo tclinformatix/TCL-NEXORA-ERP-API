@@ -26,6 +26,7 @@ from ..serializers import (
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
+from django.db.models import Q
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ class InventoryUtils:
                     information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
 
                 information['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
-                information['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
+                information['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name','code'))
             return information
         except Exception:
             raise
@@ -329,7 +330,8 @@ class InventoryUtils:
         search = self.request.query_params.get('search')
         category_id = self.request.query_params.get('category_id')
         if search:
-            qs = qs.filter(name__icontains=search)
+            qs = qs.filter(Q(name__icontains=search)|
+                           Q(code__icontains=search))
         if category_id:
             qs = qs.filter(category__id=category_id)
 

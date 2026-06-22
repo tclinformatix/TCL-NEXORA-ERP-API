@@ -26,10 +26,6 @@ class UnitOfMeasureCreateSerializer(serializers.ModelSerializer):
         model = UnitOfMeasure
         fields = ['company', 'name', 'symbol']
     
-    def validate_symbol(self, value):
-        """Ensure symbol is uppercase and clean"""
-        return value.strip().upper()
-    
     def validate(self, attrs):
         """Ensure unique name and symbol per company"""
         company = attrs.get('company')
@@ -56,10 +52,6 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = UnitOfMeasure
         fields = ['name', 'symbol']
-    
-    def validate_symbol(self, value):
-        """Ensure symbol is uppercase and clean"""
-        return value.strip().upper()
     
     def validate(self, attrs):
         """Ensure unique name and symbol per company on update"""
