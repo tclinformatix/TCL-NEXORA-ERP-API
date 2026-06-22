@@ -22,7 +22,8 @@ from ..serializers import (
     ItemSupplierListSerializer, ItemSupplierCreateSerializer, ItemSupplierUpdateSerializer,
     BatchListSerializer, BatchCreateSerializer, BatchUpdateSerializer,
     SerialNumberListSerializer, SerialNumberCreateSerializer, SerialNumberUpdateSerializer,
-    UnitOfMeasureDetailSerializer, UoMConversionDetailSerializer
+    UnitOfMeasureDetailSerializer, UoMConversionDetailSerializer,
+    ItemCategoryDetailSerializer,ItemSubCategoryDetailSerializer
 )
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
@@ -245,6 +246,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_category(self, category: ItemCategory, payload: dict, partial: bool = False):
         """Update an item category"""
+        previous_data = ItemCategoryDetailSerializer(category).data
         SystemManager._check_user_company_permission(self.user_companies,category.company.id)
         serializer = ItemCategoryUpdateSerializer(
             category, data=payload, partial=partial
@@ -256,12 +258,15 @@ class InventoryUtils:
             return False, str(first_error), None
         
         instance = serializer.save()
+        changed_data = ItemCategoryDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
         
         # Audit log
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
-            instance=instance
+            instance=instance,
+            changes=changes
         )
         
         return True, f"Category '{instance.name}' updated successfully.", ItemCategoryListSerializer(instance).data
@@ -366,6 +371,7 @@ class InventoryUtils:
     def update_subcategory(self, subcategory: ItemSubCategory, payload: dict, partial: bool = False):
         """Update an item sub-category"""
         SystemManager._check_user_company_permission(self.user_companies,subcategory.category.company.id)
+        previous_data = ItemSubCategoryDetailSerializer(subcategory).data
         serializer = ItemSubCategoryUpdateSerializer(
             subcategory, data=payload, partial=partial
         )
@@ -376,12 +382,14 @@ class InventoryUtils:
             return False, str(first_error), None
         
         instance = serializer.save()
-        
+        changed_data = ItemSubCategoryDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
         # Audit log
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
-            instance=instance
+            instance=instance,
+            changes=changes
         )
         
         return True, f"Sub-category '{instance.name}' updated successfully.", ItemSubCategoryListSerializer(instance).data
@@ -513,6 +521,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_item(self, item: Item, payload: dict, partial: bool = False):
         SystemManager._check_user_company_permission(self.user_companies,item.company.id)
+        previous_data = ItemDetailSerializer(item).data
         serializer = ItemUpdateSerializer(
             item, data=payload, partial=partial
         )
@@ -523,12 +532,15 @@ class InventoryUtils:
             return False, str(first_error), None
         
         instance = serializer.save()
+        changed_data = ItemDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
         
         # Audit log
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
-            instance=instance
+            instance=instance,
+            changes=changes
         )
         
         return True, f"Item '{instance.name}' updated successfully.", ItemDetailSerializer(instance).data
