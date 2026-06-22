@@ -153,7 +153,7 @@ class BOQBudgetingLineUtils:
 
     def _get_item_category(self,company_id):
         try:
-            items_category = ItemCategory.objects.filter(company__id=company_id)
+            items_category = ItemCategory.objects.filter(company__id=company_id,is_active=True)
             return ItemCategoryListSerializer(items_category,many=True).data
         except Exception:
             raise
@@ -167,7 +167,8 @@ class BOQBudgetingLineUtils:
 
     def _get_item(self,company_id,item_sub_category_pk):
         try:
-            items = Item.objects.filter(company__id=company_id,sub_category__id=item_sub_category_pk)
+            items = Item.objects.filter(company__id=company_id,sub_category__id=item_sub_category_pk,
+                                        is_active=True)
             return ItemListSerializer(items,many=True).data
         except Exception:
             raise
