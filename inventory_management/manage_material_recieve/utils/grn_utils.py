@@ -9,7 +9,7 @@ Lifecycle actions delegate to GRNApprovalService.
 
 import logging
 from decimal import Decimal
-
+from datetime import datetime, date
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -182,6 +182,20 @@ class GRNUtils:
         receive_date = payload.get('receive_date')
         if not receive_date:
             return Response({'error': 'receive_date is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        
+        try:
+            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
+        except ValueError:
+            return Response(
+                {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+
+        if receive_date > date.today():
+            return Response(
+                {'error': 'Receive Date cannot be a future date.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
 
         try:
             po = PurchaseOrder.objects.select_related('supplier', 'purchaser').get(pk=po_id)
@@ -250,6 +264,21 @@ class GRNUtils:
             'challan_no', 'receive_date', 'warehouse_id',
             'transport_cost_currency_id', 'transport_cost_exchange_rate', 'remarks',
         ]
+
+        try:
+            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
+        except ValueError:
+            return Response(
+                {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+
+        if receive_date > date.today():
+            return Response(
+                {'error': 'Receive Date cannot be a future date.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        
         try:
             for field in updatable:
                 if field in payload:
