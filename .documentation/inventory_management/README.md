@@ -46,9 +46,9 @@ flowchart LR
 | Master | Key fields | Notes |
 |--------|-----------|-------|
 | **UnitOfMeasure** | name, symbol | base/purchase/sale UoM on each item |
-| **ItemCategory** | code (unique), `valuation_method` (WEIGHTED_AVG/FIFO), **`inventory_account`**, `cogs_account`, `adjustment_account` | `inventory_account` is **required to approve a GRN** (the Dr side) |
-| **ItemSubCategory** | category, name | Item → SubCategory → Category hierarchy |
-| **Item** | sku, sub_category, base/purchase/sale UoM, `is_stock_item`, `is_batch_tracked`, `is_serial_tracked`, `min_stock_level` | the thing being received/stocked |
+| **ItemCategory** | code (**auto-gen** `IC-NNN`/`{parent.code}-NNN`), `valuation_method` (WEIGHTED_AVG/FIFO), **`inventory_account`**, `cogs_account`, `adjustment_account` | `inventory_account` is **required to approve a GRN** (the Dr side) |
+| **ItemSubCategory** | category, name, code (**auto-gen** `{category.code}-IS-NNN`) | Item → SubCategory → Category hierarchy |
+| **Item** | sku (**auto-gen** `{sub_category.code}-NNN`), sub_category, base/purchase/sale UoM, `is_stock_item`, `is_batch_tracked`, `is_serial_tracked`, `min_stock_level` | the thing being received/stocked |
 | **Warehouse** | code (unique), `warehouse_type` (CENTRAL/SITE/PLANT/YARD), project, cost_center | GRN destination |
 | **BinLocation** | warehouse, code (unique per warehouse) | optional sub-location |
 

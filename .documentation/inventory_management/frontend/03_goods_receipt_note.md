@@ -170,6 +170,7 @@ export interface GRNListRow {
 }
 
 export interface GRNDetail extends GRNListRow {
+  status_display: string        // human label, e.g. "Draft" (use `status` for logic, this for display)
   supplier_id: string | null; warehouse_code: string
   transport_cost_currency: string | null; transport_cost_exchange_rate: string
   total_transport_cost: string; total_load_unload_cost: string
