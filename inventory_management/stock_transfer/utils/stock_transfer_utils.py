@@ -28,6 +28,7 @@ from inventory_management.stock_transfer.utils.stock_transfer_service import (
     StockTransferService,
 )
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
+from inventory_management.stock_management.utils.bin_resolver import resolve_bin
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,8 @@ class StockTransferUtils:
                     quantity=base_qty,
                     entered_quantity=entered_qty,
                     entered_uom=entered_uom,
+                    source_bin=resolve_bin(transfer.source_warehouse, ld.get('source_bin_id')),
+                    destination_bin=resolve_bin(transfer.destination_warehouse, ld.get('destination_bin_id')),
                     remarks=ld.get('remarks'),
                     created_by=employee,
                     last_updated_by=employee,
@@ -214,6 +217,8 @@ class StockTransferUtils:
                 quantity=base_qty,
                 entered_quantity=entered_qty,
                 entered_uom=entered_uom,
+                source_bin=resolve_bin(transfer.source_warehouse, payload.get('source_bin_id')),
+                destination_bin=resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id')),
                 remarks=payload.get('remarks'),
                 created_by=employee,
                 last_updated_by=employee,
@@ -233,6 +238,10 @@ class StockTransferUtils:
             line.quantity = base_qty
             line.entered_quantity = entered_qty
             line.entered_uom = entered_uom
+        if 'source_bin_id' in payload:
+            line.source_bin = resolve_bin(transfer.source_warehouse, payload.get('source_bin_id'))
+        if 'destination_bin_id' in payload:
+            line.destination_bin = resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id'))
         if 'remarks' in payload:
             line.remarks = payload['remarks']
         line.last_updated_by = employee

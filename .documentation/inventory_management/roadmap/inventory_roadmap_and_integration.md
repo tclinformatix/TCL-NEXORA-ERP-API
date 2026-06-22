@@ -159,7 +159,10 @@ flags all point here.
   (`apply_in`/`apply_out`) — the single point future bin/batch/reservation/FIFO phases extend.
 - **Batch / serial** — ✅ `Batch` / `SerialNumber` master registers built (2026-06-16); still need to
   be resolved on ledger + balance movements.
-- **Warehouse/Bin REST CRUD** + bin-level stock.
+- **Warehouse/Bin REST CRUD** + bin-level stock — ✅ **SHIPPED 2026-06-22**: nullable `bin` on the
+  ledger + balance (key = item·warehouse·bin·status, `nulls_distinct=False` default bucket); threaded
+  through Material Issue / Transfer (source+dest) / Adjustment / Opening / GRN put-away; all six stock
+  services delegate to the shared `StockMovementService`. Bin master CRUD via `bin-location/`.
 - ✅ **Inventory valuation report + GL reconciliation** — **SHIPPED 2026-06-22**: valuation, aging,
   ABC, and `Σ subledger = inventory GL accounts` reconciliation under `stock/analytics/`. See
   [stock_analytics](../stock_management/stock_analytics.md).

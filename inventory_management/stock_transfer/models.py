@@ -197,6 +197,15 @@ class StockTransferLineItem(models.Model):
         'inventory_management.UnitOfMeasure', null=True, blank=True,
         on_delete=models.PROTECT, related_name='stock_transfer_lines',
     )
+    # Optional bins: pick from source_bin, put away into destination_bin. NULL = default bucket.
+    source_bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_transfer_source_lines',
+    )
+    destination_bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_transfer_destination_lines',
+    )
     # Valuation snapshot — set at approval from the source warehouse weighted-average cost
     unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)

@@ -11,13 +11,14 @@ class StockAdjustmentLineSerializer(serializers.ModelSerializer):
     direction_display = serializers.CharField(source='get_direction_display', read_only=True)
     base_uom_symbol = serializers.CharField(source='item.base_uom.symbol', read_only=True)
     entered_uom_symbol = serializers.CharField(source='entered_uom.symbol', read_only=True)
+    bin_code = serializers.CharField(source='bin.code', read_only=True)
 
     class Meta:
         model = StockAdjustmentLineItem
         fields = [
             'id', 'line_no', 'item', 'item_name', 'item_sku',
             'direction', 'direction_display', 'quantity', 'base_uom_symbol',
-            'entered_quantity', 'entered_uom', 'entered_uom_symbol',
+            'entered_quantity', 'entered_uom', 'entered_uom_symbol', 'bin', 'bin_code',
             'unit_cost', 'total_cost', 'remarks',
         ]
 

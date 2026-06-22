@@ -168,9 +168,24 @@ primitives compose every movement:
   `recompute_avg=True` re-derives the average when withdrawing at an externally-supplied cost.
 
 Higher-level moves compose them (transfer = out+in across warehouses; QC release = out+in across
-buckets). The balance key lives in one `_balance_lookup` method — the extension point the upcoming
-**bin / batch / reservation / FIFO** phases widen so the movement services inherit it unchanged.
-Material Issue already delegates here; the remaining services migrate in the bin phase.
+buckets). The balance key lives in one `_balance_lookup` method — the extension point the
+**batch / reservation / FIFO** phases widen so the movement services inherit it unchanged.
+**All six** stock services (GRN, QC, Material Issue, Transfer, Adjustment, Opening) now delegate
+here; GRN's receipt-unwind uses `apply_out(recompute_avg=True)` to re-derive the average when
+withdrawing at the original landed cost.
+
+### 5.7 Bin / location-level stock — *2026-06-22*
+`InventoryStockLedger` and `WarehouseStockBalance` carry an optional `bin`
+(`warehouse_management.BinLocation`). The balance key is now
+**(item, warehouse, bin, stock_status)**; `bin = NULL` is the warehouse-level *default bucket*, and
+a `UniqueConstraint(..., nulls_distinct=False)` keeps exactly one default row per
+(item, warehouse, status) even though the column is NULL. Every pre-bin movement keeps `bin = NULL`
+and is unchanged.
+
+Entry documents thread an optional bin per line — Material Issue / Adjustment / Opening (`bin`),
+Stock Transfer (`source_bin` + `destination_bin`), GRN (`bin`, put-away — QC disposition follows it).
+`stock_management/utils/bin_resolver.py` resolves a payload `*_bin_id` and validates it belongs to
+the movement's warehouse. Bin master CRUD is the existing `bin-location/` API.
 
 ---
 

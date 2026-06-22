@@ -23,6 +23,9 @@ from inventory_management.stock_management.models import (
     StockMovementType,
     StockStatus,
 )
+from inventory_management.stock_management.utils.stock_movement_service import (
+    StockMovementService,
+)
 
 _SIX = Decimal('0.000001')
 _THREE = Decimal('0.001')
@@ -31,6 +34,9 @@ _ZERO = Decimal('0')
 
 class QCStockDispositionService:
     """Stateless service — instantiate per QC operation."""
+
+    def __init__(self):
+        self._movement = StockMovementService()
 
     def release_to_available(self, qc_line, qty, employee=None):
         """
@@ -44,45 +50,25 @@ class QCStockDispositionService:
             return _ZERO
 
         item, warehouse, company, grn, grn_line = self._line_context(qc_line)
-        quarantine = self._locked_quarantine_balance(item, warehouse, qty)
-        unit_cost = quarantine.average_unit_cost or _ZERO
-        move_value = (qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+        bin = getattr(grn_line, 'bin', None)
+        links = {'grn': grn, 'grn_line': grn_line}
 
-        # ── Decrement QUARANTINE bucket (avg cost unchanged) ──
-        new_q_qty = quarantine.quantity - qty
-        new_q_value = max(_ZERO, quarantine.total_value - move_value)
-        self._write_ledger(
-            company=company, movement_type=StockMovementType.QC_RELEASE_OUT,
-            stock_status=StockStatus.QUARANTINE, item=item, warehouse=warehouse,
-            date=grn.receive_date, quantity_in=_ZERO, quantity_out=qty,
-            unit_cost=unit_cost, total_cost=move_value,
-            running_quantity=new_q_qty, running_value=new_q_value,
-            grn=grn, grn_line=grn_line, employee=employee,
+        # Withdraw from QUARANTINE at its average cost, then receive that exact
+        # value into AVAILABLE (status reclassification — total valuation unchanged).
+        _out, unit_cost, move_value = self._movement.apply_out(
+            company=company, item=item, warehouse=warehouse,
+            movement_type=StockMovementType.QC_RELEASE_OUT,
+            stock_status=StockStatus.QUARANTINE, bin=bin,
+            date=grn.receive_date, quantity=qty,
+            source_links=links, employee=employee,
         )
-        WarehouseStockBalance.objects.filter(pk=quarantine.pk).update(
-            quantity=new_q_qty, total_value=new_q_value,
+        self._movement.apply_in(
+            company=company, item=item, warehouse=warehouse,
+            movement_type=StockMovementType.QC_RELEASE_IN,
+            stock_status=StockStatus.AVAILABLE, bin=bin,
+            date=grn.receive_date, quantity=qty, unit_cost=unit_cost,
+            source_links=links, employee=employee,
         )
-
-        # ── Increment AVAILABLE bucket (weighted-average) ──
-        available = self._get_or_create_balance(item, warehouse, company, StockStatus.AVAILABLE)
-        new_a_qty = available.quantity + qty
-        new_a_value = available.total_value + move_value
-        new_a_avg = (
-            (new_a_value / new_a_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
-            if new_a_qty > _ZERO else unit_cost
-        )
-        self._write_ledger(
-            company=company, movement_type=StockMovementType.QC_RELEASE_IN,
-            stock_status=StockStatus.AVAILABLE, item=item, warehouse=warehouse,
-            date=grn.receive_date, quantity_in=qty, quantity_out=_ZERO,
-            unit_cost=unit_cost, total_cost=move_value,
-            running_quantity=new_a_qty, running_value=new_a_value,
-            grn=grn, grn_line=grn_line, employee=employee,
-        )
-        WarehouseStockBalance.objects.filter(pk=available.pk).update(
-            quantity=new_a_qty, total_value=new_a_value, average_unit_cost=new_a_avg,
-        )
-
         return move_value
 
     def withdraw_for_return(self, qc_line, qty, employee=None):
@@ -136,22 +122,12 @@ class QCStockDispositionService:
             return _ZERO
 
         item, warehouse, company, grn, grn_line = self._line_context(qc_line)
-        quarantine = self._locked_quarantine_balance(item, warehouse, qty)
-        unit_cost = quarantine.average_unit_cost or _ZERO
-        move_value = (qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
-
-        new_q_qty = quarantine.quantity - qty
-        new_q_value = max(_ZERO, quarantine.total_value - move_value)
-        self._write_ledger(
-            company=company, movement_type=movement_type,
-            stock_status=StockStatus.QUARANTINE, item=item, warehouse=warehouse,
-            date=grn.receive_date, quantity_in=_ZERO, quantity_out=qty,
-            unit_cost=unit_cost, total_cost=move_value,
-            running_quantity=new_q_qty, running_value=new_q_value,
-            grn=grn, grn_line=grn_line, employee=employee,
-        )
-        WarehouseStockBalance.objects.filter(pk=quarantine.pk).update(
-            quantity=new_q_qty, total_value=new_q_value,
+        _out, _unit_cost, move_value = self._movement.apply_out(
+            company=company, item=item, warehouse=warehouse,
+            movement_type=movement_type, stock_status=StockStatus.QUARANTINE,
+            bin=getattr(grn_line, 'bin', None),
+            date=grn.receive_date, quantity=qty,
+            source_links={'grn': grn, 'grn_line': grn_line}, employee=employee,
         )
         return move_value
 

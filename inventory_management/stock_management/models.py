@@ -80,6 +80,13 @@ class InventoryStockLedger(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_ledger_entries',
     )
+    # Optional bin/location within the warehouse. NULL = warehouse-level (un-binned)
+    # default bucket — keeps every pre-bin movement valid and unchanged.
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
 
     date = models.DateField(null=False, blank=False)
 
@@ -250,6 +257,14 @@ class WarehouseStockBalance(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_balances',
     )
+    # Optional bin/location within the warehouse. NULL = warehouse-level (un-binned)
+    # default bucket; the unique constraint treats NULLs as equal (nulls_distinct=False)
+    # so there is still exactly one default row per (item, warehouse, status).
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_balances',
+    )
 
     # Quality bucket — balances are tracked per status. Only AVAILABLE is consumable.
     stock_status = models.CharField(
@@ -277,11 +292,20 @@ class WarehouseStockBalance(models.Model):
         app_label = 'stock_management'
         verbose_name = 'Warehouse Stock Balance'
         verbose_name_plural = 'Warehouse Stock Balances'
-        unique_together = [['item', 'warehouse', 'stock_status']]
+        constraints = [
+            # bin is part of the key; nulls_distinct=False keeps the un-binned default
+            # bucket unique per (item, warehouse, status) even though bin is NULL there.
+            models.UniqueConstraint(
+                fields=['item', 'warehouse', 'bin', 'stock_status'],
+                name='uniq_stock_balance_item_wh_bin_status',
+                nulls_distinct=False,
+            ),
+        ]
         indexes = [
             models.Index(fields=['company', 'item']),
             models.Index(fields=['company', 'warehouse']),
             models.Index(fields=['item', 'warehouse', 'stock_status']),
+            models.Index(fields=['item', 'warehouse', 'bin', 'stock_status']),
         ]
 
     def __str__(self):

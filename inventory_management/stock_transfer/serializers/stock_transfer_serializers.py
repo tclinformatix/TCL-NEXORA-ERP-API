@@ -10,12 +10,15 @@ class StockTransferLineSerializer(serializers.ModelSerializer):
     item_sku = serializers.CharField(source='item.sku', read_only=True)
     base_uom_symbol = serializers.CharField(source='item.base_uom.symbol', read_only=True)
     entered_uom_symbol = serializers.CharField(source='entered_uom.symbol', read_only=True)
+    source_bin_code = serializers.CharField(source='source_bin.code', read_only=True)
+    destination_bin_code = serializers.CharField(source='destination_bin.code', read_only=True)
 
     class Meta:
         model = StockTransferLineItem
         fields = [
             'id', 'line_no', 'item', 'item_name', 'item_sku',
             'quantity', 'base_uom_symbol', 'entered_quantity', 'entered_uom', 'entered_uom_symbol',
+            'source_bin', 'source_bin_code', 'destination_bin', 'destination_bin_code',
             'unit_cost', 'total_cost', 'remarks',
         ]
 

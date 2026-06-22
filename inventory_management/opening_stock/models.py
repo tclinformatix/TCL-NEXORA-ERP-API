@@ -167,6 +167,11 @@ class OpeningStockLineItem(models.Model):
         'inventory_management.UnitOfMeasure', null=True, blank=True,
         on_delete=models.PROTECT, related_name='opening_stock_lines',
     )
+    # Optional bin/location within the opening warehouse. NULL = default bucket.
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='opening_stock_lines',
+    )
     unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     remarks = models.TextField(null=True, blank=True)

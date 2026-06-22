@@ -21,6 +21,9 @@ from inventory_management.stock_management.models import (
     StockMovementType,
     StockStatus,
 )
+from inventory_management.stock_management.utils.stock_movement_service import (
+    StockMovementService,
+)
 
 _SIX = Decimal('0.000001')
 _THREE = Decimal('0.001')
@@ -31,7 +34,11 @@ class GRNStockPostingService:
     """
     Stateless service — instantiate per GRN operation.
     All public methods run inside the caller's @transaction.atomic block.
+    Per-line ledger-write + balance-upsert is delegated to StockMovementService.
     """
+
+    def __init__(self):
+        self._movement = StockMovementService()
 
     def post_receipt(self, grn, employee=None):
         """
@@ -61,44 +68,16 @@ class GRNStockPostingService:
                 continue
 
             unit_cost = self._compute_landed_unit_cost(line, grn)
-            total_cost = (received_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
-
             item = line.po_line_item.item
-            warehouse = grn.warehouse
 
-            balance = self._get_or_create_balance(
-                item, warehouse, company, stock_status=StockStatus.QUARANTINE,
-            )
-            new_qty = balance.quantity + received_qty
-            new_value = balance.total_value + total_cost
-            new_avg = (new_value / new_qty).quantize(_SIX, rounding=ROUND_HALF_UP) if new_qty > _ZERO else unit_cost
-
-            ledger = InventoryStockLedger(
-                company=company,
+            ledger, _total = self._movement.apply_in(
+                company=company, item=item, warehouse=grn.warehouse,
                 movement_type=StockMovementType.QC_RECEIPT_QUARANTINE,
-                stock_status=StockStatus.QUARANTINE,
-                item=item,
-                warehouse=warehouse,
-                date=grn.receive_date,
-                quantity_in=received_qty,
-                quantity_out=_ZERO,
-                unit_cost=unit_cost,
-                total_cost=total_cost,
-                running_quantity=new_qty,
-                running_value=new_value,
-                grn=grn,
-                grn_line=line,
-                is_reversal=False,
-                created_by=employee,
+                stock_status=StockStatus.QUARANTINE, bin=getattr(line, 'bin', None),
+                date=grn.receive_date, quantity=received_qty, unit_cost=unit_cost,
+                source_links={'grn': grn, 'grn_line': line}, employee=employee,
             )
-            ledger.save()
             ledger_entries.append(ledger)
-
-            WarehouseStockBalance.objects.filter(pk=balance.pk).update(
-                quantity=new_qty,
-                total_value=new_value,
-                average_unit_cost=new_avg,
-            )
 
         return ledger_entries
 
@@ -139,64 +118,18 @@ class GRNStockPostingService:
         reversal_entries = []
 
         for original in original_entries:
-            item = original.item
-            warehouse = original.warehouse
-
-            try:
-                balance = WarehouseStockBalance.objects.select_for_update().get(
-                    item=item, warehouse=warehouse,
-                    stock_status=StockStatus.QUARANTINE,
-                )
-            except WarehouseStockBalance.DoesNotExist:
-                raise ValidationError(
-                    f'No stock balance found for item {item.name} in warehouse '
-                    f'{warehouse.name}. Cannot reverse GRN {grn.grn_no}.'
-                )
-
-            if balance.quantity < original.quantity_in:
-                raise ValidationError(
-                    f'Insufficient stock for item "{item.name}" in warehouse '
-                    f'"{warehouse.name}". Available: {balance.quantity}, '
-                    f'Required for reversal: {original.quantity_in}.'
-                )
-
-            new_qty = balance.quantity - original.quantity_in
-            cost_to_deduct = (original.quantity_in * original.unit_cost).quantize(
-                _THREE, rounding=ROUND_HALF_UP
-            )
-            new_value = max(_ZERO, balance.total_value - cost_to_deduct)
-            new_avg = (
-                (new_value / new_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
-                if new_qty > _ZERO else _ZERO
-            )
-
-            reversal = InventoryStockLedger(
-                company=original.company,
+            # Unwind the receipt at the original landed cost (not the current average),
+            # re-deriving the bucket average so value removed == value added.
+            reversal, _uc, _tc = self._movement.apply_out(
+                company=original.company, item=original.item, warehouse=original.warehouse,
                 movement_type=StockMovementType.REVERSAL_RECEIPT,
-                stock_status=StockStatus.QUARANTINE,
-                item=item,
-                warehouse=warehouse,
-                date=grn.receive_date,
-                quantity_in=_ZERO,
-                quantity_out=original.quantity_in,
-                unit_cost=original.unit_cost,
-                total_cost=cost_to_deduct,
-                running_quantity=new_qty,
-                running_value=new_value,
-                grn=grn,
-                grn_line=original.grn_line,
-                is_reversal=True,
-                reversal_of=original,
-                created_by=employee,
+                stock_status=StockStatus.QUARANTINE, bin=original.bin,
+                date=grn.receive_date, quantity=original.quantity_in,
+                unit_cost=original.unit_cost, recompute_avg=True,
+                is_reversal=True, reversal_of=original,
+                source_links={'grn': grn, 'grn_line': original.grn_line}, employee=employee,
             )
-            reversal.save()
             reversal_entries.append(reversal)
-
-            WarehouseStockBalance.objects.filter(pk=balance.pk).update(
-                quantity=new_qty,
-                total_value=new_value,
-                average_unit_cost=new_avg,
-            )
 
         return reversal_entries
 

@@ -47,12 +47,12 @@ class StockMovementService:
     # (item, warehouse, stock_status). Keeping it in one method means the six
     # services never learn the new dimensions directly.
 
-    def _balance_lookup(self, *, item, warehouse, stock_status):
-        return {'item': item, 'warehouse': warehouse, 'stock_status': stock_status}
+    def _balance_lookup(self, *, item, warehouse, stock_status, bin=None):
+        return {'item': item, 'warehouse': warehouse, 'bin': bin, 'stock_status': stock_status}
 
-    def _get_or_create_balance(self, *, company, item, warehouse, stock_status):
+    def _get_or_create_balance(self, *, company, item, warehouse, stock_status, bin=None):
         balance, _ = WarehouseStockBalance.objects.select_for_update().get_or_create(
-            **self._balance_lookup(item=item, warehouse=warehouse, stock_status=stock_status),
+            **self._balance_lookup(item=item, warehouse=warehouse, stock_status=stock_status, bin=bin),
             defaults={
                 'company': company,
                 'quantity': _ZERO,
@@ -62,10 +62,10 @@ class StockMovementService:
         )
         return balance
 
-    def _locked_balance(self, *, item, warehouse, stock_status):
+    def _locked_balance(self, *, item, warehouse, stock_status, bin=None):
         try:
             return WarehouseStockBalance.objects.select_for_update().get(
-                **self._balance_lookup(item=item, warehouse=warehouse, stock_status=stock_status)
+                **self._balance_lookup(item=item, warehouse=warehouse, stock_status=stock_status, bin=bin)
             )
         except WarehouseStockBalance.DoesNotExist:
             return None
@@ -73,7 +73,7 @@ class StockMovementService:
     # ── primitives ─────────────────────────────────────────────────────────
 
     def apply_in(self, *, company, item, warehouse, movement_type, date, quantity,
-                 unit_cost, stock_status=StockStatus.AVAILABLE, source_links=None,
+                 unit_cost, stock_status=StockStatus.AVAILABLE, bin=None, source_links=None,
                  is_reversal=False, reversal_of=None, employee=None):
         """
         Book `quantity` INTO a bucket at `unit_cost`, weighted-average upsert.
@@ -84,7 +84,7 @@ class StockMovementService:
         total_cost = (qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         balance = self._get_or_create_balance(
-            company=company, item=item, warehouse=warehouse, stock_status=stock_status,
+            company=company, item=item, warehouse=warehouse, stock_status=stock_status, bin=bin,
         )
         new_qty = balance.quantity + qty
         new_value = balance.total_value + total_cost
@@ -95,7 +95,7 @@ class StockMovementService:
 
         ledger = self._write_ledger(
             company=company, movement_type=movement_type, stock_status=stock_status,
-            item=item, warehouse=warehouse, date=date,
+            item=item, warehouse=warehouse, bin=bin, date=date,
             quantity_in=qty, quantity_out=_ZERO,
             unit_cost=unit_cost, total_cost=total_cost,
             running_quantity=new_qty, running_value=new_value,
@@ -108,7 +108,7 @@ class StockMovementService:
         return ledger, total_cost
 
     def apply_out(self, *, company, item, warehouse, movement_type, date, quantity,
-                  stock_status=StockStatus.AVAILABLE, unit_cost=None, source_links=None,
+                  stock_status=StockStatus.AVAILABLE, bin=None, unit_cost=None, source_links=None,
                   is_reversal=False, reversal_of=None, recompute_avg=False, employee=None):
         """
         Withdraw `quantity` FROM a bucket. When `unit_cost` is None the bucket's
@@ -123,11 +123,13 @@ class StockMovementService:
         """
         qty = Decimal(str(quantity or _ZERO))
 
-        balance = self._locked_balance(item=item, warehouse=warehouse, stock_status=stock_status)
+        balance = self._locked_balance(item=item, warehouse=warehouse, stock_status=stock_status, bin=bin)
         if balance is None:
+            where = f'warehouse "{getattr(warehouse, "name", warehouse.pk)}"'
+            if bin is not None:
+                where += f', bin "{getattr(bin, "code", bin.pk)}"'
             raise ValidationError(
-                f'No {stock_status} stock for item "{getattr(item, "name", item.pk)}" '
-                f'in warehouse "{getattr(warehouse, "name", warehouse.pk)}".'
+                f'No {stock_status} stock for item "{getattr(item, "name", item.pk)}" in {where}.'
             )
         if balance.quantity < qty:
             raise ValidationError(
@@ -146,7 +148,7 @@ class StockMovementService:
 
         ledger = self._write_ledger(
             company=company, movement_type=movement_type, stock_status=stock_status,
-            item=item, warehouse=warehouse, date=date,
+            item=item, warehouse=warehouse, bin=bin, date=date,
             quantity_in=_ZERO, quantity_out=qty,
             unit_cost=resolved_unit_cost, total_cost=total_cost,
             running_quantity=new_qty, running_value=new_value,
@@ -167,13 +169,14 @@ class StockMovementService:
     def _write_ledger(self, *, company, movement_type, stock_status, item, warehouse,
                       date, quantity_in, quantity_out, unit_cost, total_cost,
                       running_quantity, running_value, source_links, is_reversal,
-                      reversal_of, employee):
+                      reversal_of, employee, bin=None):
         ledger = InventoryStockLedger(
             company=company,
             movement_type=movement_type,
             stock_status=stock_status,
             item=item,
             warehouse=warehouse,
+            bin=bin,
             date=date,
             quantity_in=quantity_in,
             quantity_out=quantity_out,

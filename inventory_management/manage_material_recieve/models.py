@@ -336,6 +336,13 @@ class GoodsReceiptNoteLineItem(models.Model):
         max_digits=18, decimal_places=3, null=False, blank=False, default=0
     )
 
+    # Optional put-away bin within the GRN's warehouse (NULL = warehouse-level default).
+    # The received stock — and its later QC disposition — are keyed to this bin.
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='grn_line_items',
+    )
+
     # Inspection outcome — populated when GRN moves to INSPECTED
     accepted_quantity = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,

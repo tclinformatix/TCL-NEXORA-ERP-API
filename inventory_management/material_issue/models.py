@@ -262,6 +262,12 @@ class MaterialIssueLineItem(models.Model):
         on_delete=models.PROTECT, related_name='material_issue_lines',
     )
 
+    # Optional bin/location to pick from (within the issue's warehouse). NULL = default bucket.
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='material_issue_lines',
+    )
+
     # Valuation snapshot — set at approval from the warehouse weighted-average cost
     unit_cost = models.DecimalField(
         max_digits=18, decimal_places=6, default=0,

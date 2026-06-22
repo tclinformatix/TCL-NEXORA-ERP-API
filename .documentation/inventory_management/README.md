@@ -183,8 +183,11 @@ prioritised plan and dependency ordering. In short:
 - ✅ **Stock analytics / valuation / GL reconciliation** — **SHIPPED 2026-06-22**: valuation, aging,
   ABC, and subledger-vs-GL reconciliation under `stock/analytics/`. See
   [stock_management/stock_analytics.md](stock_management/stock_analytics.md).
+- ✅ **Bin / location-level stock** — **SHIPPED 2026-06-22**: nullable `bin` dimension on the ledger +
+  balance (default bucket when NULL), threaded through every entry document; all six stock services
+  share one `StockMovementService`. See [stock ledger §5.7](stock_management/stock_ledger_and_valuation.md).
 - **Still open**: production/manufacturing (BOM → production order → FG receipt), FIFO costing,
-  batch/serial-resolved movements, reorder auto-generation, bin-level stock. See the roadmap.
+  batch/serial-resolved movements, reorder auto-generation. See the roadmap.
 - **Production (RMC/Asphalt)**: `is_producible` / `PLANT` / `is_consumable` flags point here; BOM +
   production order + FG receipt not built.
 - **Batch / serial tracking**: `Batch` / `SerialNumber` master registers now exist (item-master

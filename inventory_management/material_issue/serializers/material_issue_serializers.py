@@ -10,13 +10,14 @@ class MaterialIssueLineSerializer(serializers.ModelSerializer):
     item_sku = serializers.CharField(source='item.sku', read_only=True)
     base_uom_symbol = serializers.CharField(source='item.base_uom.symbol', read_only=True)
     entered_uom_symbol = serializers.CharField(source='entered_uom.symbol', read_only=True)
+    bin_code = serializers.CharField(source='bin.code', read_only=True)
 
     class Meta:
         model = MaterialIssueLineItem
         fields = [
             'id', 'line_no', 'item', 'item_name', 'item_sku', 'requisition_line',
             'quantity', 'base_uom_symbol', 'entered_quantity', 'entered_uom', 'entered_uom_symbol',
-            'unit_cost', 'total_cost', 'remarks',
+            'bin', 'bin_code', 'unit_cost', 'total_cost', 'remarks',
         ]
 
 
