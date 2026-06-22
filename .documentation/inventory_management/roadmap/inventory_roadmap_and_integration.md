@@ -174,7 +174,10 @@ flags all point here.
 - ✅ **Inventory valuation report + GL reconciliation** — **SHIPPED 2026-06-22**: valuation, aging,
   ABC, and `Σ subledger = inventory GL accounts` reconciliation under `stock/analytics/`. See
   [stock_analytics](../stock_management/stock_analytics.md).
-- **FIFO** costing engine (category already offers the choice; `Item.valuation_method_override` now exists).
+- **FIFO** costing engine — ✅ **SHIPPED 2026-06-22**: `StockCostLayer` + `costing_service` strategy
+  (FIFO consumes oldest layers, weighted-average unchanged) inside the shared `apply_in`/`apply_out`,
+  so all six services inherit it; effective method = `valuation_method_override` else category. Stored
+  monetary/quantity decimals capped at 3 dp (FX rates / UoM factors keep 6 dp as ratios).
 
 ---
 

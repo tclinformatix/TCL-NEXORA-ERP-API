@@ -213,7 +213,7 @@ class StockTransferLineItem(models.Model):
         on_delete=models.PROTECT, related_name='stock_transfer_lines',
     )
     # Valuation snapshot — set at approval from the source warehouse weighted-average cost
-    unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
 
     remarks = models.TextField(null=True, blank=True)

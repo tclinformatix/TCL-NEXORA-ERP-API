@@ -100,7 +100,7 @@ class QCStockDispositionService:
 
         new_value = max(_ZERO, available.total_value - amount)
         new_avg = (
-            (new_value / available.quantity).quantize(_SIX, rounding=ROUND_HALF_UP)
+            (new_value / available.quantity).quantize(_THREE, rounding=ROUND_HALF_UP)
             if available.quantity > _ZERO else _ZERO
         )
         self._write_ledger(

@@ -109,8 +109,9 @@ three balance rows (one per quality bucket). **Only `AVAILABLE` is consumable.**
 
 ## 5. Weighted-average valuation (IAS 2)
 
-Implemented in `GRNStockPostingService` (`manage_material_recieve/utils/grn_stock_posting_service.py`).
-**Only `WEIGHTED_AVG` is implemented**, even though `ItemCategory.valuation_method` also offers `FIFO`.
+Weighted-average is the **default** (`ItemCategory.valuation_method` / `Item.valuation_method_override`);
+**FIFO** is also implemented via cost layers — see §5.11. The roll-forward below is the weighted-average
+path; FIFO prices withdrawals from layers instead.
 
 ### 5.1 Landed unit cost (`_compute_landed_unit_cost`)
 ```
@@ -232,6 +233,25 @@ batch; `ACTIVE → CONSUMED | RELEASED`) lets any demand reserve through `reserv
 approval after the withdrawal, and **releases** on rejection — so the same units are never promised
 twice. The design is demand-agnostic: a future Sales Order / production order reserves via the same
 calls.
+
+### 5.11 FIFO costing — *2026-06-22*
+The effective method of an item is `valuation_method_override`, else its category's
+`valuation_method`. **Weighted-average** (default) is unchanged. **FIFO** keeps **cost layers**
+(`StockCostLayer`, one per inbound, keyed like the balance) consumed oldest-first:
+- `apply_in` opens a layer for FIFO items (`costing_service.create_layer`).
+- `apply_out`, when the cost isn't supplied by the caller and it isn't a reversal, prices a FIFO
+  withdrawal from the oldest layers (`consume_fifo_layers`) — the issue unit cost is the
+  quantity-weighted blend of the layers consumed, and the bucket average is re-derived. Weighted-
+  average items keep the running-average path. Legacy stock with no layers falls back to the average.
+
+Because the cost lives in `StockMovementService.apply_out`, **all six** services get FIFO with no
+per-service change — the OUT journal simply debits/credits at the FIFO cost (no new accounts). It is
+go-forward: layers accrue from receipts after deployment.
+
+> **Decimal precision:** stored monetary/quantity values across the module are capped at **3 decimal
+> places** (quantities, unit costs, average cost, totals, layer costs). FX **exchange rates** and UoM
+> **conversion factors** keep 6 dp — they are ratios, not values, and rounding them would distort
+> conversions.
 
 ---
 

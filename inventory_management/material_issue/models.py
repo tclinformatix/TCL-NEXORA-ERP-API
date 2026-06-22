@@ -279,7 +279,7 @@ class MaterialIssueLineItem(models.Model):
 
     # Valuation snapshot — set at approval from the warehouse weighted-average cost
     unit_cost = models.DecimalField(
-        max_digits=18, decimal_places=6, default=0,
+        max_digits=18, decimal_places=3, default=0,
         help_text='Weighted-average unit cost applied at approval.',
     )
     total_cost = models.DecimalField(

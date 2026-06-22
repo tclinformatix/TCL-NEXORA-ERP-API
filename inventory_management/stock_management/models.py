@@ -108,7 +108,7 @@ class InventoryStockLedger(models.Model):
 
     # Valuation
     unit_cost = models.DecimalField(
-        max_digits=18, decimal_places=6, default=0,
+        max_digits=18, decimal_places=3, default=0,
         help_text='Landed cost per unit (IAS 2: includes proportional transport/handling)',
     )
     total_cost = models.DecimalField(
@@ -240,6 +240,65 @@ class InventoryStockLedger(models.Model):
         )
 
 
+class StockCostLayer(models.Model):
+    """
+    A FIFO cost layer: one row per inbound movement of a FIFO-valued item, holding
+    the quantity received at a given unit cost and how much of it remains. Outbound
+    movements consume layers oldest-first (`received_date`, then `created_at`), so the
+    cost of goods issued reflects the actual purchase order. Weighted-average items do
+    not create layers. The key mirrors the balance: (item, warehouse, bin, batch, status).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    item = models.ForeignKey(
+        'inventory_management.Item', null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    warehouse = models.ForeignKey(
+        Warehouse, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    stock_status = models.CharField(
+        max_length=20, choices=StockStatus.choices, default=StockStatus.AVAILABLE,
+    )
+
+    received_date = models.DateField(null=False, blank=False)
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    original_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    remaining_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    source_ledger_entry = models.ForeignKey(
+        InventoryStockLedger, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='cost_layers',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        app_label = 'stock_management'
+        verbose_name = 'Stock Cost Layer'
+        verbose_name_plural = 'Stock Cost Layers'
+        ordering = ['received_date', 'created_at']
+        indexes = [
+            models.Index(fields=['item', 'warehouse', 'bin', 'batch', 'stock_status']),
+            models.Index(fields=['remaining_quantity']),
+        ]
+
+    def __str__(self):
+        return f"Layer {self.item_id} @ {self.unit_cost} ({self.remaining_quantity} left)"
+
+
 class StockLedgerSerial(models.Model):
     """
     Which specific serial numbers moved on a serial-tracked stock movement.
@@ -332,7 +391,7 @@ class WarehouseStockBalance(models.Model):
         help_text='Total inventory value in base currency (quantity × avg cost)',
     )
     average_unit_cost = models.DecimalField(
-        max_digits=18, decimal_places=6, default=0,
+        max_digits=18, decimal_places=3, default=0,
         help_text='Weighted-average cost per unit (recalculated on every receipt)',
     )
 

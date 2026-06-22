@@ -194,11 +194,11 @@ class GRNStockPostingService:
         po_unit_price = po_line.unit_price or _ZERO
 
         po_exchange_rate = getattr(grn.purchase_order, 'exchange_rate', Decimal('1')) or Decimal('1')
-        po_unit_price_base = (po_unit_price * po_exchange_rate).quantize(_SIX, rounding=ROUND_HALF_UP)
+        po_unit_price_base = (po_unit_price * po_exchange_rate).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         line_landed_base = self.compute_line_landed_base(grn_line, grn)
         landed_per_unit = (
-            (line_landed_base / received_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
+            (line_landed_base / received_qty).quantize(_THREE, rounding=ROUND_HALF_UP)
             if received_qty > _ZERO else _ZERO
         )
         return po_unit_price_base + landed_per_unit

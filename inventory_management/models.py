@@ -344,7 +344,7 @@ class ItemSupplier(models.Model):
     )
 
     supplier_sku = models.CharField(max_length=100, null=True, blank=True)
-    last_purchase_price = models.DecimalField(max_digits=18, decimal_places=4, null=True, blank=True)
+    last_purchase_price = models.DecimalField(max_digits=18, decimal_places=3, null=True, blank=True)
     lead_time_days = models.PositiveIntegerField(null=True, blank=True)
     is_preferred = models.BooleanField(default=False)
 

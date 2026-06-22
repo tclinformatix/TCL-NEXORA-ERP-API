@@ -33,6 +33,7 @@ from inventory_management.stock_management.models import (
     WarehouseStockBalance,
     StockStatus,
 )
+from inventory_management.stock_management.utils import costing_service
 
 _SIX = Decimal('0.000001')
 _THREE = Decimal('0.001')
@@ -95,7 +96,7 @@ class StockMovementService:
         new_qty = balance.quantity + qty
         new_value = balance.total_value + total_cost
         new_avg = (
-            (new_value / new_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
+            (new_value / new_qty).quantize(_THREE, rounding=ROUND_HALF_UP)
             if new_qty > _ZERO else unit_cost
         )
 
@@ -110,6 +111,12 @@ class StockMovementService:
         )
         WarehouseStockBalance.objects.filter(pk=balance.pk).update(
             quantity=new_qty, total_value=new_value, average_unit_cost=new_avg,
+        )
+        # FIFO items: open a cost layer for this receipt (no-op for weighted-average).
+        costing_service.create_layer(
+            company=company, item=item, warehouse=warehouse, stock_status=stock_status,
+            unit_cost=unit_cost, quantity=qty, received_date=date, bin=bin, batch=batch,
+            ledger_entry=ledger,
         )
         return ledger, total_cost
 
@@ -148,11 +155,24 @@ class StockMovementService:
                 f'Available: {balance.quantity}, Required: {qty}.'
             )
 
-        resolved_unit_cost = (
-            Decimal(str(unit_cost)) if unit_cost is not None
-            else (balance.average_unit_cost or _ZERO)
-        )
-        total_cost = (qty * resolved_unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+        if unit_cost is not None:
+            # Cost supplied by the caller (reversals, value-preserving second legs).
+            resolved_unit_cost = Decimal(str(unit_cost))
+            total_cost = (qty * resolved_unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+        else:
+            # Cost determined by the bucket's strategy: FIFO consumes oldest layers,
+            # otherwise the running weighted-average prices the withdrawal.
+            fifo = None
+            if not is_reversal and costing_service.is_fifo(item):
+                fifo = costing_service.consume_fifo_layers(
+                    item=item, warehouse=warehouse, stock_status=stock_status,
+                    quantity=qty, bin=bin, batch=batch)
+            if fifo is not None:
+                resolved_unit_cost, total_cost = fifo
+                recompute_avg = True  # FIFO cost is not the proportional average
+            else:
+                resolved_unit_cost = balance.average_unit_cost or _ZERO
+                total_cost = (qty * resolved_unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
         new_qty = balance.quantity - qty
         new_value = max(_ZERO, balance.total_value - total_cost)
 
@@ -168,7 +188,7 @@ class StockMovementService:
         balance_update = {'quantity': new_qty, 'total_value': new_value}
         if recompute_avg:
             balance_update['average_unit_cost'] = (
-                (new_value / new_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
+                (new_value / new_qty).quantize(_THREE, rounding=ROUND_HALF_UP)
                 if new_qty > _ZERO else _ZERO
             )
         WarehouseStockBalance.objects.filter(pk=balance.pk).update(**balance_update)

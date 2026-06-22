@@ -186,8 +186,8 @@ prioritised plan and dependency ordering. In short:
 - ✅ **Bin / location-level stock** — **SHIPPED 2026-06-22**: nullable `bin` dimension on the ledger +
   balance (default bucket when NULL), threaded through every entry document; all six stock services
   share one `StockMovementService`. See [stock ledger §5.7](stock_management/stock_ledger_and_valuation.md).
-- **Still open**: production/manufacturing (BOM → production order → FG receipt), FIFO costing,
-  reorder auto-generation. See the roadmap.
+- **Still open**: production/manufacturing (BOM → production order → FG receipt),
+  reorder auto-generation, sell-side delivery & returns. See the roadmap.
 - **Production (RMC/Asphalt)**: `is_producible` / `PLANT` / `is_consumable` flags point here; BOM +
   production order + FG receipt not built.
 - **Batch / lot tracking**: ✅ **shipped 2026-06-22** — `batch` dimension on the ledger + balance,
@@ -204,8 +204,10 @@ prioritised plan and dependency ordering. In short:
   `entered_quantity` + `entered_uom` and convert to the item base UoM (the ledger/balance unit) via
   `stock_management/utils/uom_resolver.py`. Live for Material Issue, Stock Transfer, Stock Adjustment
   and Opening Stock; GRN purchase-UoM conversion is the remaining follow-up.
-- **FIFO valuation**: `ItemCategory.valuation_method` (+ per-item `valuation_method_override`)
-  support `FIFO` but only weighted-average is implemented in the posting service.
+- **FIFO valuation**: ✅ **shipped 2026-06-22** — `StockCostLayer` + costing strategy (FIFO consumes
+  oldest layers; weighted-average unchanged), inside the shared movement helper so all six services
+  inherit it (see [stock ledger §5.11](stock_management/stock_ledger_and_valuation.md)). Stored
+  monetary/quantity decimals are capped at 3 dp.
 
 > **Item-master enrichment (2026-06-16):** live low-stock/reorder analytics, UoM conversion, rich item
 > attributes, `ItemSupplier` preferred-vendor, batch/serial masters and DB uniqueness constraints
