@@ -46,7 +46,8 @@ class BOQBudgetVersion(models.Model):
         ('approved', 'Approved'),
         ('rejected','Rejected'),
         ('deleted','Deleted'),
-        ('revised','Revised')
+        ('revised','Revised'),
+        ('obsolete','Obsolete')
     )
 
     budget_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.CASCADE,related_name='boq_budget_versions')
