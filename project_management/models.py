@@ -148,11 +148,20 @@ class WorkType(models.Model):
 class WorkBreakdown(models.Model):
     work_type=models.ForeignKey(WorkType,null=False,blank=False,on_delete=models.PROTECT)
     name=models.CharField(null=False,blank=False,max_length=100,unique=True)
-    code=models.CharField(null=False,blank=False,unique=True)
-    
+    code=models.CharField(null=False,blank=True,unique=True,default='')
+
     class Meta:
         verbose_name="Work Breakdown"
-    
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self.generate_code()
+        super().save(*args, **kwargs)
+
+    def generate_code(self):
+        from .utils import generate_work_breakdown_code
+        return generate_work_breakdown_code(self)
+
     def __str__(self):
         return f"Work Breakdown: {self.name} | Code: {self.code} | Work Type: {self.work_type.work_type}"
     

@@ -26,10 +26,6 @@ class UnitOfMeasureCreateSerializer(serializers.ModelSerializer):
         model = UnitOfMeasure
         fields = ['company', 'name', 'symbol']
     
-    def validate_symbol(self, value):
-        """Ensure symbol is uppercase and clean"""
-        return value.strip().upper()
-    
     def validate(self, attrs):
         """Ensure unique name and symbol per company"""
         company = attrs.get('company')
@@ -56,10 +52,6 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = UnitOfMeasure
         fields = ['name', 'symbol']
-    
-    def validate_symbol(self, value):
-        """Ensure symbol is uppercase and clean"""
-        return value.strip().upper()
     
     def validate(self, attrs):
         """Ensure unique name and symbol per company on update"""
@@ -284,7 +276,7 @@ class ItemSubCategoryListSerializer(serializers.ModelSerializer):
         model = ItemSubCategory
         fields = [
             'id', 'category', 'category_name', 'category_code',
-            'company_name', 'name'
+            'company_name', 'name','code'
         ]
         read_only_fields = ['id']
 
@@ -342,7 +334,7 @@ class ItemSubCategoryDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = ItemSubCategory
         fields = [
-            'id', 'name',
+            'id', 'name','code',
             'category', 'category_name', 'category_code',
             'company', 'company_name',
             'items_count',
@@ -448,7 +440,7 @@ class ItemCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Item
         fields = [
-            'sku', 'company', 'sub_category', 'name', 'base_uom',
+            'company', 'sub_category', 'name', 'base_uom',
             'purchase_uom', 'sale_uom', 'is_stock_item', 'is_service',
             'is_producible', 'is_tool', 'min_stock_level', 'reorder_qty',
             'is_batch_tracked', 'is_serial_tracked',
@@ -457,10 +449,6 @@ class ItemCreateSerializer(serializers.ModelSerializer):
             'default_tax_code', 'image_url', 'default_warehouse',
             'valuation_method_override', 'is_active'
         ]
-
-    def validate_sku(self, value):
-        """Ensure SKU is uppercase and clean"""
-        return value.strip().upper()
     
     def validate_min_stock_level(self, value):
         """Ensure minimum stock level is not negative"""
@@ -477,17 +465,10 @@ class ItemCreateSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         """Custom validation for item creation"""
         company = attrs.get('company')
-        sku = attrs.get('sku')
         sub_category = attrs.get('sub_category')
         base_uom = attrs.get('base_uom')
         purchase_uom = attrs.get('purchase_uom')
         sale_uom = attrs.get('sale_uom')
-        
-        # SKU must be unique per company
-        if Item.objects.filter(company=company, sku__iexact=sku).exists():
-            raise serializers.ValidationError({
-                'sku': f"Item with SKU '{sku}' already exists for this company."
-            })
         
         # Sub-category must belong to same company
         if sub_category.category.company != company:
@@ -712,6 +693,14 @@ class UoMConversionUpdateSerializer(serializers.ModelSerializer):
 
         _validate_conversion_payload(conversion_type, factor, formula, inverse_formula)
         return attrs
+    
+class UoMConversionDetailSerializer(serializers.ModelSerializer):
+    """Serializer for updating a UoM conversion"""
+
+    class Meta:
+        model = UoMConversion
+        fields = ['id','from_uom','to_uom','conversion_type','factor',
+                  'formula','inverse_formula','is_active','created_at','updated_at']
 
 
 # ============================================================================

@@ -282,7 +282,10 @@ class BankAccountAdmin(admin.ModelAdmin):
                 return '-'
         
         if amount:
-            return format_html('<span style="color:#e67e22;">{:,.2f}</span>', amount)
+            return format_html(
+                '<span style="color:#e67e22;">{}</span>',
+                f"{amount:,.2f}"
+            )
         return '0.00'
     
     @admin.display(description='Bounced', ordering='_bounced_count')

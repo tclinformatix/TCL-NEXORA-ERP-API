@@ -8,7 +8,6 @@ from django.utils.html import format_html
 from django.db.models import Count,Sum
 from django.db.models.functions import Coalesce
 from django.urls import reverse
-from django.utils.safestring import mark_safe
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from accounting.accounts.utility_funcs.account_funcs import AccountUtils

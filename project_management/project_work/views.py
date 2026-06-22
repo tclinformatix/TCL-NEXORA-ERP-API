@@ -226,7 +226,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('project-works', 'view')
+    @require_hrm_permission('project-works', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='get-project-works-history', permission_classes=[IsAuthenticated])
     def get_project_works_history(self, request, pk=None):
         try:
@@ -253,7 +253,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-works', 'view')  
+    @require_hrm_permission('project-works', 'audit-view-model')  
     @action(detail=False,methods=['GET'],url_path='get-project-works-model-history', permission_classes=[IsAuthenticated])
     def get_project_works_model_history(self,request):
         try:

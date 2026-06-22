@@ -89,6 +89,7 @@ class WarehouseUtils:
     @transaction.atomic
     def update_warehouse(self, warehouse: Warehouse, payload: dict, partial: bool = False):
         SystemManager._check_user_company_permission(self.user_companies,warehouse.project.project_type.company.id)
+        previous_data = WarehouseDetailSerializer(warehouse).data
         serializer = WarehouseUpdateSerializer(warehouse, data=payload, partial=partial)
         if not serializer.is_valid():
             errors = serializer.errors
@@ -96,7 +97,9 @@ class WarehouseUtils:
             return False, str(first_error), None
 
         instance = serializer.save()
-        self.audit_logger.log_action(request=self.request, action='UPDATE', instance=instance)
+        changed_data = WarehouseDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+        self.audit_logger.log_action(request=self.request, action='UPDATE', instance=instance,changes=changes)
         return True, f"Warehouse '{instance.name}' updated successfully.", WarehouseListSerializer(
             Warehouse.objects.annotate(bin_count=Count('bins')).get(pk=instance.pk)
         ).data

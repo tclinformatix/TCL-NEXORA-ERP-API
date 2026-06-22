@@ -16,14 +16,15 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Asset Request':        'asset-management/all-asset-requests/{id}?company={company_id}',
     'Asset Return Request': 'asset-management/all-asset-return-requests/{id}?company={company_id}',
     'Requisition':          'requisition-management/requisitions/{id}?company_id={company_id}',
-    'Purchase Order':       'procurement/purchase-orders/{id}?company_id={company_id}',
-    'Goods Receipt Note':             'inventory/receiving/grn/{id}/detail/?company_id={company_id}',
+    'Purchase Order':       'procurement-management/purchase-order/{id}?company_id={company_id}',
+    'Goods Receipt Note':             'inventory-management/manage-meterials-received/{id}?company={company_id}',
     'Supplier Quotation Comparison':  'procurement/rfq/comparative-statement/{id}?company_id={company_id}',
     'Scope Baseline':       'project-management/planning/scope-baselines/{id}?company_id={company_id}',
     'Scope Change Request': 'project-management/planning/scope-change-requests/{id}?company_id={company_id}',
     'Budget Version':       'project-management/budget-planning/versions/{id}?company_id={company_id}',
     'Risk':                 'project-management/risk-management/register/{id}?company_id={company_id}',
     'Risk Response':        'project-management/risk-management/responses/{id}?company_id={company_id}',
+    'QC Inspection':        'inventory-management/qc-inspection/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -602,7 +603,6 @@ class ERPSignatoryApproval(models.Model):
 
         hrm_server = HRMServiceClient()
         current_approval_layer = ERPSignatoryApproval.get_current_layer_approval(task)
-
         path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
 
         api_endpoint = 'sync_provider/send-notification/'

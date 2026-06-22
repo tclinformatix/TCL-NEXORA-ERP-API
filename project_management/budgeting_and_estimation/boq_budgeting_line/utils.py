@@ -153,7 +153,7 @@ class BOQBudgetingLineUtils:
 
     def _get_item_category(self,company_id):
         try:
-            items_category = ItemCategory.objects.filter(company__id=company_id)
+            items_category = ItemCategory.objects.filter(company__id=company_id,is_active=True)
             return ItemCategoryListSerializer(items_category,many=True).data
         except Exception:
             raise
@@ -167,7 +167,8 @@ class BOQBudgetingLineUtils:
 
     def _get_item(self,company_id,item_sub_category_pk):
         try:
-            items = Item.objects.filter(company__id=company_id,sub_category__id=item_sub_category_pk)
+            items = Item.objects.filter(company__id=company_id,sub_category__id=item_sub_category_pk,
+                                        is_active=True)
             return ItemListSerializer(items,many=True).data
         except Exception:
             raise
@@ -195,8 +196,10 @@ class BOQBudgetingLineUtils:
         """Fetch boq budgeting line with optional filters"""
         try:
             queryset = BOQBudgetingLine.objects.all().order_by('-created_at')
+            vat = None
             if boq_budgeting_header:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
+                vat = boq_budgeting_header.vat
             if version_id:
                 queryset = queryset.filter(version_id=version_id)
             if search:
@@ -271,7 +274,10 @@ class BOQBudgetingLineUtils:
                 'grand_total': { 
                     'total_cost': overall_total_cost,
                     'total_quantity': overall_total_quantity
-                }
+                },
+                'grand_total_before_vat_addition': overall_total_cost,
+                'grand_total_after_vat_addition': Decimal(overall_total_cost + (overall_total_cost * (vat/100)))
+                
             }
 
             return paginator.get_paginated_response(final_result)

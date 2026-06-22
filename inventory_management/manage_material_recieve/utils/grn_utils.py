@@ -9,7 +9,7 @@ Lifecycle actions delegate to GRNApprovalService.
 
 import logging
 from decimal import Decimal
-
+from datetime import datetime, date
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -205,6 +205,20 @@ class GRNUtils:
         receive_date = payload.get('receive_date')
         if not receive_date:
             return Response({'error': 'receive_date is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        
+        try:
+            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
+        except ValueError:
+            return Response(
+                {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+
+        if receive_date > date.today():
+            return Response(
+                {'error': 'Receive Date cannot be a future date.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
 
         try:
             po = PurchaseOrder.objects.select_related('supplier', 'purchaser').get(pk=po_id)
@@ -273,6 +287,21 @@ class GRNUtils:
             'challan_no', 'receive_date', 'warehouse_id',
             'transport_cost_currency_id', 'transport_cost_exchange_rate', 'remarks',
         ]
+
+        try:
+            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
+        except ValueError:
+            return Response(
+                {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+
+        if receive_date > date.today():
+            return Response(
+                {'error': 'Receive Date cannot be a future date.'},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        
         try:
             for field in updatable:
                 if field in payload:
@@ -295,7 +324,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_grn(self, grn):
-        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status != GoodsReceiptNoteStatus.DRAFT:
             return Response({
                 'error': f'Only DRAFT GRNs can be deleted. Current status: {grn.get_status_display()}.'
@@ -320,7 +349,7 @@ class GRNUtils:
             load_unload_cost (decimal, optional)
             remarks          (str, optional)
         """
-        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({
                 'error': f'Line items can only be added to DRAFT GRNs.'
@@ -381,6 +410,7 @@ class GRNUtils:
                 last_updated_by=employee,
             )
             line.save()
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=grn)
 
             from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
             return Response({
@@ -393,6 +423,7 @@ class GRNUtils:
 
     @transaction.atomic
     def bulk_add_line_items(self, grn, payload):
+        
         payload = payload.get('lines')
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Line items can only be added to DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -462,6 +493,7 @@ class GRNUtils:
                 )
                 line.full_clean()
                 line.save()
+                AuditLogMixin().log_action(request=self.request, action='CREATE', instance=line)
                 created_lines.append(line)
             except ValidationError as e:
                 errors.append({'index': index, 'error': flatten_error(e)})
@@ -476,20 +508,24 @@ class GRNUtils:
 
     @transaction.atomic
     def update_line_item(self, grn, line, payload):
-        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be modified on DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
+        from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
         employee = self._get_employee()
         updatable = ['received_quantity', 'transport_cost', 'load_unload_cost', 'remarks']
         try:
+            previous_data = GRNLineDetailSerializer(line).data
             for field in updatable:
                 if field in payload:
                     setattr(line, field, Decimal(str(payload[field])) if field != 'remarks' else payload[field])
             line.last_updated_by = employee
             line.save()
-
-            from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
+            new_data = GRNLineDetailSerializer(line).data
+            audit = AuditLogMixin()
+            changes = audit._get_changes(new_data=new_data, old_data=previous_data)
+            AuditLogMixin().log_action(request=self.request, action='UPDATE', instance=line,changes=changes)
+            
             return Response({'message': 'Line item updated.', 'data': GRNLineDetailSerializer(line).data})
 
         except ValidationError as e:
@@ -497,7 +533,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_line_item(self, grn, line):
-        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
         line.delete()
@@ -549,6 +585,7 @@ class GRNUtils:
     @transaction.atomic
     def reverse(self, grn, payload):
         """Reverse an APPROVED GRN. All downstream effects are undone atomically."""
+        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         reason = payload.get('reversal_reason', '').strip()
         if not reason:
             return Response({'error': 'reversal_reason is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)

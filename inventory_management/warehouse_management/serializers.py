@@ -30,6 +30,11 @@ class WarehouseCreateSerializer(serializers.ModelSerializer):
         fields = [
             'name', 'warehouse_type', 'project', 'cost_center', 'address', 'is_active',
         ]
+    
+    def validate_project(self,value):
+        if not value:
+            raise serializers.ValidationError("Project is required")
+        return value
 
     def validate_name(self, value):
         return value.strip()
@@ -47,6 +52,11 @@ class WarehouseUpdateSerializer(serializers.ModelSerializer):
         fields = [
             'name', 'warehouse_type', 'project', 'cost_center', 'address', 'is_active',
         ]
+
+    def validate_project(self,value):
+        if not value:
+            raise serializers.ValidationError("Project is required")
+        return value
 
     def validate_name(self, value):
         return value.strip()

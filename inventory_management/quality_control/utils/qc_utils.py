@@ -21,12 +21,17 @@ from system_manager.error_flattener import flatten_error
 
 from inventory_management.manage_material_recieve.models import GoodsReceiptNote
 from inventory_management.quality_control.models import (
-    QCInspection, QCInspectionLine, QCInspectionStatus, QCLineDisposition,
+    QCInspection, QCInspectionLine, QCInspectionStatus, QCInspectionType,
+    QCLineDisposition,QCChecklistResultChoice
 )
 from inventory_management.quality_control.utils.qc_inspection_service import (
     QCInspectionService,
 )
-
+from ...manage_material_recieve.models import (GoodsReceiptNote,GoodsReceiptNoteStatus)
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from django.db.models import Q
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
@@ -37,6 +42,11 @@ class QCUtils:
     def __init__(self, request):
         self.request = request
         self._service = QCInspectionService()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee(self):
         try:
@@ -49,14 +59,36 @@ class QCUtils:
         except Exception:
             pass
         return None
+    
+    def _utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+
+            information['qc_inspection_status'] = dict(QCInspectionStatus.choices)
+            information['qc_inspection_type'] = dict(QCInspectionType.choices)
+            information['qc_line_disposition'] = dict(QCLineDisposition.choices)
+            information['qc_check_list_result'] = dict(QCChecklistResultChoice.choices)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['grn'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id,
+                                                                          status=GoodsReceiptNoteStatus.APPROVED).values('id','grn_no','challan_no'))
+
+            return information
+        except Exception:
+            raise
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
 
     def fetch_inspections(self, params):
+        company_id = params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        
         qs = QCInspection.objects.select_related(
             'grn__purchase_order__supplier', 'grn__warehouse',
             'inspected_by', 'created_by',
-        ).order_by('-created_at')
+        ).filter(company__id=company_id).order_by('-created_at')
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])
@@ -66,6 +98,11 @@ class QCUtils:
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
             qs = qs.filter(created_at__date__lte=params['date_to'])
+        search = params.get('search')
+        if search:
+            qs = qs.filter(Q(qc_no__icontains=search)|
+                           Q(status__icontains=search)|
+                           Q(inspection_type__icontains=search))
         return qs
 
     def get_detail(self, pk):
@@ -85,6 +122,7 @@ class QCUtils:
 
     @transaction.atomic
     def create_from_grn(self, payload):
+        SystemManager._check_user_company_permission(self.user_companies,self.user_company.id)
         employee = self._get_employee()
         grn_id = payload.get('grn_id')
         if not grn_id:
@@ -106,7 +144,7 @@ class QCUtils:
             from inventory_management.quality_control.serializers.qc_serializers import QCDetailSerializer
             return Response({
                 'message': f'QC Inspection {qc.qc_no} created.',
-                'data': QCDetailSerializer(qc).data,
+                'data': QCDetailSerializer(qc,context={'request':self.request}).data,
             }, status=STATUS.HTTP_201_CREATED)
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -128,6 +166,7 @@ class QCUtils:
                      rejected_quantity, disposition, defect_reason,
                      price_adjustment, remarks}]
         """
+        SystemManager._check_user_company_permission(self.user_companies,qc.company.id)
         if qc.status != QCInspectionStatus.DRAFT:
             return Response({
                 'error': f'Only DRAFT QC inspections can be edited. Status: {qc.get_status_display()}.'
@@ -176,7 +215,17 @@ class QCUtils:
                 if inspected_by_id else employee
             )
             QCInspection.objects.filter(pk=qc.pk).update(**updates)
-
+            AuditLogMixin().log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=qc,
+                changes={
+                    'qc_no': qc.qc_no,
+                    'grn_no': qc.grn.grn_no if qc.grn else None,
+                    'inspection_type': payload.get('inspection_type'),
+                    'updated_lines': len(lines_data),
+                },
+            )
             return Response({'message': f'QC Inspection {qc.qc_no} updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -188,6 +237,7 @@ class QCUtils:
 
     @transaction.atomic
     def submit_for_approval(self, qc):
+        SystemManager._check_user_company_permission(self.user_companies,qc.company.id)
         employee = self._get_employee()
         try:
             self._service.submit_for_approval(qc, employee)
@@ -202,6 +252,7 @@ class QCUtils:
 
     @transaction.atomic
     def reject(self, qc, payload):
+        SystemManager._check_user_company_permission(self.user_companies,qc.company.id)
         rejectable = {QCInspectionStatus.DRAFT, QCInspectionStatus.PENDING_APPROVAL}
         if qc.status not in rejectable:
             return Response({

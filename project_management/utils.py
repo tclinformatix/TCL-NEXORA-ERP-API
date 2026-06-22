@@ -1,6 +1,6 @@
 import re
 
-from .models import ProjectType,Project,ProjectWorks
+from .models import ProjectType,Project,ProjectWorks,WorkBreakdown
 
 def generate_project_code(project_instance:Project):
     """
@@ -84,6 +84,34 @@ def generate_project_work_id(work_instance:ProjectWorks):
     work_id = f"{work_prefix}-{project_code}-{next_counter:03d}"
     
     return work_id
+
+
+def generate_work_breakdown_code(wb_instance: WorkBreakdown) -> str:
+    """
+    Generate work breakdown code in format: WBD-{name[:3]}-{counter:04d}
+    e.g. WBD-EXC-0001
+    """
+    clean_name = re.sub(r'[^A-Za-z0-9]', '', wb_instance.name)
+    name_prefix = clean_name[:3].upper() if clean_name else 'WBD'
+
+    base = f"WBD-{name_prefix}"
+    prefix_pattern = f"{base}-"
+
+    existing_codes = WorkBreakdown.objects.filter(
+        code__startswith=prefix_pattern
+    ).values_list('code', flat=True)
+
+    counters = []
+    for code in existing_codes:
+        try:
+            counter_str = code.split('-')[-1]
+            if counter_str.isdigit():
+                counters.append(int(counter_str))
+        except (IndexError, ValueError):
+            continue
+
+    next_counter = max(counters) + 1 if counters else 1
+    return f"{base}-{next_counter:04d}"
 
 
 def validate_project_code_format(code):

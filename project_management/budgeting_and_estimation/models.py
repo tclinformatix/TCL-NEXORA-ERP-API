@@ -4,6 +4,7 @@ from inventory_management.models import Item,UnitOfMeasure
 from project_management.boq_management.models import BOQHeaderLineItem
 import uuid
 from system_manager.utils.model_utils import ModelSettings
+from decimal import Decimal
 
 class BOQBudgetingHeader(models.Model):
     
@@ -25,6 +26,7 @@ class BOQBudgetingHeader(models.Model):
         max_length=15,
         default='draft'
     )
+    vat = models.DecimalField(null=False,blank=False,decimal_places=ModelSettings.DECIMAL_PLACES,max_digits=ModelSettings.DECIMAL_MAX_DIGIT,default=Decimal('0.00'))
     
     created_by=models.ForeignKey(EmployeeModelSnapshot,null=False,blank=False,on_delete=models.PROTECT)
     created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
@@ -44,7 +46,8 @@ class BOQBudgetVersion(models.Model):
         ('approved', 'Approved'),
         ('rejected','Rejected'),
         ('deleted','Deleted'),
-        ('revised','Revised')
+        ('revised','Revised'),
+        ('obsolete','Obsolete')
     )
 
     budget_header=models.ForeignKey(BOQBudgetingHeader,null=False,blank=False,on_delete=models.CASCADE,related_name='boq_budget_versions')

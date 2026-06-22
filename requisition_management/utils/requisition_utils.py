@@ -10,13 +10,11 @@ from snapshot.models import EmployeeModelSnapshot
 from audit.utils import _format_field_name, _format_change_display
 from requisition_management.models import Requisition, RequisitionLineItem
 from requisition_management.serializers.requisition_serializers import (
-    RequisitionListSerializer,
     RequisitionDetailSerializer,
     RequisitionCreateSerializer,
     RequisitionUpdateSerializer
 )
 from requisition_management.filters import RequisitionFilter
-from requisition_management.pagination import CustomPageNumberPagination
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
@@ -26,11 +24,12 @@ from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
-from project_management.models import Project
+from project_management.models import Project,ProjectWorks
 from snapshot.serializers import EmployeeModelSnapshotListSerializer,LocationModelSnapshot
 from django.utils.timezone import localtime,now
 from inventory_management.warehouse_management.models import Warehouse
 from cost_center.models import CostCenter
+from inventory_management.models import UnitOfMeasure
 
 NOTIFICATION_LINK_DICT = {
     'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
@@ -59,15 +58,21 @@ class RequisitionUtils:
             informations={}
             company_id = self.request.query_params.get('company_id')
             requisition_id = self.request.query_params.get('requisition_id')
+            project_code = self.request.query_params.get('project_code')
 
             informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
             informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
             informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
+                informations['unit'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
                 informations['projects'] = self._get_projects(company_id)
-                informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
                 informations['employees'] = self._get_employees(company_id)
+                if project_code:
+                    informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
+                                                                                 cost_center_project__project_code=project_code).values('id','cost_center_name'))
+                    informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
+                                                                              project__project_code=project_code).values('id','code','name'))
+                    informations['project_works'] = list(ProjectWorks.objects.filter(project__project_code=project_code).values('project_work_id','project_work_name'))
                 if requisition_id:
                     informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
             return informations
