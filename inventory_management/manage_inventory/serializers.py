@@ -693,6 +693,14 @@ class UoMConversionUpdateSerializer(serializers.ModelSerializer):
 
         _validate_conversion_payload(conversion_type, factor, formula, inverse_formula)
         return attrs
+    
+class UoMConversionDetailSerializer(serializers.ModelSerializer):
+    """Serializer for updating a UoM conversion"""
+
+    class Meta:
+        model = UoMConversion
+        fields = ['id','from_uom','to_uom','conversion_type','factor',
+                  'formula','inverse_formula','is_active','created_at','updated_at']
 
 
 # ============================================================================
