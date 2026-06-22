@@ -119,6 +119,7 @@ Detailed docs:
 - **GRN**: [good_reciept_note/GRN_workflow.md](good_reciept_note/GRN_workflow.md)
 - **QC + Debit Note**: [quality_control/qc_and_debit_note_workflow.md](quality_control/qc_and_debit_note_workflow.md)
 - **Roadmap & cross-module integration** (what's next): [roadmap/inventory_roadmap_and_integration.md](roadmap/inventory_roadmap_and_integration.md)
+- **🖥️ Frontend implementation guide** (for the FE team — screens, exact API contracts, TS types, prerequisites, button matrices): [frontend/README.md](frontend/README.md)
 
 ---
 
