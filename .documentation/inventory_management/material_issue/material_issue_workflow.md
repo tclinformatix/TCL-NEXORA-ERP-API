@@ -59,6 +59,7 @@ consumption-based analytics.
 | `entered_quantity` / `entered_uom` | decimal / FK UnitOfMeasure (nullable) | optional non-base entry unit; converted to base via `uom_resolver` (see [stock ledger §5.5](../stock_management/stock_ledger_and_valuation.md)) |
 | `bin` | FK BinLocation (nullable) | optional pick bin within the warehouse; NULL = default bucket (see [stock ledger §5.7](../stock_management/stock_ledger_and_valuation.md)) |
 | `batch` | FK Batch (nullable) | batch-tracked items: explicit or FEFO-filled at approval (see [stock ledger §5.8](../stock_management/stock_ledger_and_valuation.md)) |
+| `serial_numbers` | JSON list | serial-tracked items: count must equal `quantity`; consumed → ISSUED at approval (see [stock ledger §5.9](../stock_management/stock_ledger_and_valuation.md)) |
 | `unit_cost` / `total_cost` | decimal | **valuation snapshot set at approval** from WAVG |
 | audit | created/updated by+at | |
 

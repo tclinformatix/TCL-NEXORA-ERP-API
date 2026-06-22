@@ -187,13 +187,15 @@ prioritised plan and dependency ordering. In short:
   balance (default bucket when NULL), threaded through every entry document; all six stock services
   share one `StockMovementService`. See [stock ledger §5.7](stock_management/stock_ledger_and_valuation.md).
 - **Still open**: production/manufacturing (BOM → production order → FG receipt), FIFO costing,
-  batch/serial-resolved movements, reorder auto-generation. See the roadmap.
+  stock reservation / available-to-promise, reorder auto-generation. See the roadmap.
 - **Production (RMC/Asphalt)**: `is_producible` / `PLANT` / `is_consumable` flags point here; BOM +
   production order + FG receipt not built.
 - **Batch / lot tracking**: ✅ **shipped 2026-06-22** — `batch` dimension on the ledger + balance,
   registered on inbound and FEFO-picked on outbound across all six stock services (see
-  [stock ledger §5.8](stock_management/stock_ledger_and_valuation.md)). **Serial** number resolution
-  on movements is the remaining sub-item (`SerialNumber` master exists).
+  [stock ledger §5.8](stock_management/stock_ledger_and_valuation.md)).
+- **Serial tracking**: ✅ **shipped 2026-06-22** — `StockLedgerSerial` link + serial register/consume
+  with status flips, wired into Opening Stock + Material Issue (see
+  [stock ledger §5.9](stock_management/stock_ledger_and_valuation.md)).
 - **UoM conversion**: ✅ **wired into transactions (2026-06-22)** — entry-document lines accept
   `entered_quantity` + `entered_uom` and convert to the item base UoM (the ledger/balance unit) via
   `stock_management/utils/uom_resolver.py`. Live for Material Issue, Stock Transfer, Stock Adjustment

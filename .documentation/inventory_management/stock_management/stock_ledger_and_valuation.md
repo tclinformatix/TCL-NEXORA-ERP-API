@@ -206,6 +206,17 @@ Threaded through all six services: receipts/opening/write-on register and key by
 Issue, Transfer-out and write-off FEFO-pick (snapshotting the chosen batch onto the line); Transfer
 carries the same batch to the destination; QC disposition follows the GRN line's batch.
 
+### 5.9 Serial numbers — *2026-06-22*
+Serial-tracked items move one unit per serial. A serial-tracked line carries a `serial_numbers`
+list whose count must equal the line quantity (`serial_service.validate_line_serials`). On a movement
+the serials are recorded against the ledger row via the **`StockLedgerSerial`** link table:
+- **Inbound** (`register_serials_in`) — get-or-create each `SerialNumber`, set status `IN_STOCK`.
+- **Outbound** (`consume_serials_out`) — validate each is `IN_STOCK`, flip to `ISSUED` (or `SCRAPPED`).
+
+Wired into **Opening Stock** (register; reversal scraps) and **Material Issue** (consume; reversal
+returns serials to `IN_STOCK`). The other documents adopt the same `serial_service` calls when serial
+capture is needed there.
+
 ---
 
 ## 6. Movement matrix — who writes what

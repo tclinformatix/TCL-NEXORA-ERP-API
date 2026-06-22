@@ -273,6 +273,9 @@ class MaterialIssueLineItem(models.Model):
         'inventory_management.Batch', null=True, blank=True,
         on_delete=models.PROTECT, related_name='material_issue_lines',
     )
+    # Serial numbers consumed (serial-tracked items); count must equal quantity. Flipped
+    # to ISSUED on approval and linked to the ledger row via StockLedgerSerial.
+    serial_numbers = models.JSONField(default=list, blank=True)
 
     # Valuation snapshot — set at approval from the warehouse weighted-average cost
     unit_cost = models.DecimalField(

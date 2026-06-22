@@ -25,6 +25,7 @@ from inventory_management.stock_management.utils.stock_movement_service import (
     StockMovementService,
 )
 from inventory_management.stock_management.utils.batch_service import resolve_out_batch
+from inventory_management.stock_management.utils import serial_service
 
 _ZERO = Decimal('0')
 
@@ -55,7 +56,7 @@ class MaterialIssueStockService:
             bin = getattr(line, 'bin', None)
             batch = resolve_out_batch(line.item, warehouse, qty, bin=bin, batch_id=line.batch_id)
 
-            _ledger, unit_cost, move_value = self._movement.apply_out(
+            ledger, unit_cost, move_value = self._movement.apply_out(
                 company=company, item=line.item, warehouse=warehouse,
                 movement_type=StockMovementType.MATERIAL_ISSUE_OUT,
                 stock_status=StockStatus.AVAILABLE, bin=bin, batch=batch,
@@ -63,6 +64,8 @@ class MaterialIssueStockService:
                 source_links={'material_issue': issue, 'material_issue_line': line},
                 employee=employee,
             )
+            serial_service.consume_serials_out(
+                ledger, line.item, getattr(line, 'serial_numbers', None))
 
             line.unit_cost = unit_cost
             line.total_cost = move_value
@@ -89,7 +92,7 @@ class MaterialIssueStockService:
             if qty <= _ZERO:
                 continue
 
-            self._movement.apply_in(
+            ledger, _tc = self._movement.apply_in(
                 company=company, item=line.item, warehouse=warehouse,
                 movement_type=StockMovementType.MATERIAL_ISSUE_REVERSAL,
                 stock_status=StockStatus.AVAILABLE,
@@ -99,6 +102,9 @@ class MaterialIssueStockService:
                 source_links={'material_issue': issue, 'material_issue_line': line},
                 is_reversal=True, employee=employee,
             )
+            # Reversal returns the issued units to stock — serials go back IN_STOCK.
+            serial_service.register_serials_in(
+                ledger, line.item, getattr(line, 'serial_numbers', None), company=company)
 
     def link_journal_to_ledger_entries(self, issue, journal_entry):
         InventoryStockLedger.objects.filter(material_issue=issue).update(

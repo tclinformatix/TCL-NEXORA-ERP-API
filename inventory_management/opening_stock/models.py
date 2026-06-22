@@ -177,6 +177,8 @@ class OpeningStockLineItem(models.Model):
         'inventory_management.Batch', null=True, blank=True,
         on_delete=models.PROTECT, related_name='opening_stock_lines',
     )
+    # Serial numbers registered (serial-tracked items); count must equal quantity.
+    serial_numbers = models.JSONField(default=list, blank=True)
     unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     remarks = models.TextField(null=True, blank=True)

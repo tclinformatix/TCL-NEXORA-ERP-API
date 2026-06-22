@@ -19,6 +19,8 @@ from inventory_management.stock_management.models import (
 from inventory_management.stock_management.utils.stock_movement_service import (
     StockMovementService,
 )
+from inventory_management.stock_management.utils import serial_service
+from inventory_management.models import SerialNumber
 
 _ZERO = Decimal('0')
 
@@ -39,7 +41,7 @@ class OpeningStockStockService:
             if qty <= _ZERO:
                 continue
 
-            _ledger, move_value = self._movement.apply_in(
+            ledger, move_value = self._movement.apply_in(
                 company=company, item=line.item, warehouse=warehouse,
                 stock_status=StockStatus.AVAILABLE, bin=getattr(line, 'bin', None),
                 batch=getattr(line, 'batch', None),
@@ -48,6 +50,8 @@ class OpeningStockStockService:
                 source_links={'opening_stock': opening, 'opening_stock_line': line},
                 employee=employee,
             )
+            serial_service.register_serials_in(
+                ledger, line.item, getattr(line, 'serial_numbers', None), company=company)
             line.total_cost = move_value
             line.last_updated_by = employee
             line.save(update_fields=['total_cost', 'last_updated_by', 'last_updated_at'])
@@ -61,7 +65,7 @@ class OpeningStockStockService:
             qty = line.quantity or _ZERO
             if qty <= _ZERO:
                 continue
-            self._movement.apply_out(
+            ledger, _uc, _tc = self._movement.apply_out(
                 company=opening.company, item=line.item, warehouse=warehouse,
                 stock_status=StockStatus.AVAILABLE, bin=getattr(line, 'bin', None),
                 batch=getattr(line, 'batch', None),
@@ -70,6 +74,10 @@ class OpeningStockStockService:
                 source_links={'opening_stock': opening, 'opening_stock_line': line},
                 is_reversal=True, employee=employee,
             )
+            # Undo the registration — the serials leave stock again.
+            serial_service.consume_serials_out(
+                ledger, line.item, getattr(line, 'serial_numbers', None),
+                new_status=SerialNumber.SerialStatus.SCRAPPED)
 
     def link_journal_to_ledger_entries(self, opening, journal_entry):
         InventoryStockLedger.objects.filter(opening_stock=opening).update(journal_entry=journal_entry)

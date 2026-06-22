@@ -18,7 +18,8 @@ class MaterialIssueLineSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'line_no', 'item', 'item_name', 'item_sku', 'requisition_line',
             'quantity', 'base_uom_symbol', 'entered_quantity', 'entered_uom', 'entered_uom_symbol',
-            'bin', 'bin_code', 'batch', 'batch_number', 'unit_cost', 'total_cost', 'remarks',
+            'bin', 'bin_code', 'batch', 'batch_number', 'serial_numbers',
+            'unit_cost', 'total_cost', 'remarks',
         ]
 
 

@@ -240,6 +240,37 @@ class InventoryStockLedger(models.Model):
         )
 
 
+class StockLedgerSerial(models.Model):
+    """
+    Which specific serial numbers moved on a serial-tracked stock movement.
+    One row per (ledger entry, serial) — serials are quantity-1, so the count of
+    links on an entry equals its quantity. Inbound links register a serial into
+    stock (status IN_STOCK); outbound links consume it (ISSUED / SCRAPPED).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ledger_entry = models.ForeignKey(
+        InventoryStockLedger, null=False, blank=False,
+        on_delete=models.CASCADE, related_name='serial_links',
+    )
+    serial_number = models.ForeignKey(
+        'inventory_management.SerialNumber', null=False, blank=False,
+        on_delete=models.PROTECT, related_name='ledger_links',
+    )
+
+    class Meta:
+        app_label = 'stock_management'
+        verbose_name = 'Stock Ledger Serial'
+        verbose_name_plural = 'Stock Ledger Serials'
+        indexes = [
+            models.Index(fields=['ledger_entry']),
+            models.Index(fields=['serial_number']),
+        ]
+
+    def __str__(self):
+        return f"{self.serial_number_id} @ {self.ledger_entry_id}"
+
+
 class WarehouseStockBalance(models.Model):
     """
     Running on-hand balance per (item, warehouse).

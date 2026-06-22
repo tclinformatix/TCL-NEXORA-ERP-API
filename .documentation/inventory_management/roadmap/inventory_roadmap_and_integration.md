@@ -159,8 +159,10 @@ flags all point here.
   (`apply_in`/`apply_out`) — the single point future bin/batch/reservation/FIFO phases extend.
 - **Batch / lot on movements** — ✅ **SHIPPED 2026-06-22**: `batch` on the ledger + balance (key
   = item·warehouse·bin·batch·status), registered on inbound and **FEFO**-picked on outbound via
-  `stock_management/utils/batch_service.py`; threaded through all six stock services. **Serial**
-  number resolution on movements is the remaining sub-item (masters exist).
+  `stock_management/utils/batch_service.py`; threaded through all six stock services.
+- **Serial numbers on movements** — ✅ **SHIPPED 2026-06-22**: `StockLedgerSerial` link +
+  `serial_service` (register IN_STOCK on inbound, consume → ISSUED/SCRAPPED on outbound, count ==
+  qty). Wired into Opening Stock + Material Issue; same calls extend to the other documents.
 - **Warehouse/Bin REST CRUD** + bin-level stock — ✅ **SHIPPED 2026-06-22**: nullable `bin` on the
   ledger + balance (key = item·warehouse·bin·status, `nulls_distinct=False` default bucket); threaded
   through Material Issue / Transfer (source+dest) / Adjustment / Opening / GRN put-away; all six stock
