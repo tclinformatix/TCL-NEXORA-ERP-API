@@ -86,7 +86,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
         qc, error = self._get_qc(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': QCDetailSerializer(qc).data})
+        return Response({'data': QCDetailSerializer(qc,context={'request':self.request}).data})
 
     # ── Create from GRN ───────────────────────────────────────────────────────
 

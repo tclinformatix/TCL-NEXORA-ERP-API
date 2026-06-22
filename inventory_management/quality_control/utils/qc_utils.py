@@ -141,7 +141,7 @@ class QCUtils:
             from inventory_management.quality_control.serializers.qc_serializers import QCDetailSerializer
             return Response({
                 'message': f'QC Inspection {qc.qc_no} created.',
-                'data': QCDetailSerializer(qc).data,
+                'data': QCDetailSerializer(qc,context={'request':self.request}).data,
             }, status=STATUS.HTTP_201_CREATED)
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
