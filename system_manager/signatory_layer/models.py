@@ -25,6 +25,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Risk':                 'project-management/risk-management/register/{id}?company_id={company_id}',
     'Risk Response':        'project-management/risk-management/responses/{id}?company_id={company_id}',
     'QC Inspection':        'inventory-management/qc-inspection/{id}?company_id={company_id}',
+    'Decision Log':         'project-management/stakeholder-management/decisions/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):

@@ -17,6 +17,8 @@ from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from project_management.models import Project
@@ -24,15 +26,24 @@ from project_management.models import Project
 from ..models import (
     Stakeholder, Comment, Mention, Notification,
     CommunicationPlan, CommunicationActivity,
+    Meeting, MeetingAttendee, MeetingActionItem, DecisionLog,
+    DocumentReview, DocumentSignature, StakeholderEscalation,
 )
-from ..common import build_object_history
+from ..common import build_object_history, generate_unique_code
 from ..engine_core.stakeholder import matrix as stakeholder_matrix
 from ..serializers.stakeholder_serializer import (
     StakeholderListSerializer, StakeholderDetailSerializer, StakeholderWriteSerializer,
     CommentSerializer, MentionSerializer, NotificationSerializer,
     CommunicationPlanSerializer, CommunicationActivitySerializer,
+    MeetingListSerializer, MeetingDetailSerializer, MeetingWriteSerializer,
+    MeetingAttendeeSerializer, MeetingActionItemSerializer,
+    DecisionLogListSerializer, DecisionLogDetailSerializer, DecisionLogWriteSerializer,
+    DocumentReviewListSerializer, DocumentReviewDetailSerializer, DocumentReviewWriteSerializer,
+    DocumentSignatureSerializer, StakeholderEscalationSerializer,
 )
 from .notify import dispatch_notification
+
+import hashlib
 
 import logging
 logger = logging.getLogger(__name__)
@@ -557,3 +568,618 @@ class CommunicationActivityUtils(_BaseStakeholderUtils):
     def history(self, activity_id):
         obj = self._get(activity_id)
         return build_object_history(obj, {'id': str(obj.id), 'title': obj.title, 'status': obj.status})
+
+
+# ===================== Meetings =====================
+class MeetingUtils(_BaseStakeholderUtils):
+
+    def _get(self, meeting_id):
+        obj = (Meeting.objects.select_related('company', 'project', 'organizer')
+               .filter(pk=meeting_id, company__in=self.user_companies).first())
+        if not obj:
+            raise Meeting.DoesNotExist(f"Meeting {meeting_id} not found.")
+        return obj
+
+    def fetch(self):
+        qs = (Meeting.objects.select_related('company', 'project', 'organizer')
+              .prefetch_related('attendees', 'action_items')
+              .filter(company__in=self.user_companies))
+        params = self.request.query_params
+        company_id = params.get('company_id')
+        if company_id:
+            self._require_company(company_id)
+            qs = qs.filter(company__id=company_id)
+        project = params.get('project')
+        if project:
+            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        for field in ('level', 'meeting_type', 'status'):
+            value = params.get(field)
+            if value and value != 'All':
+                qs = qs.filter(**{field: value})
+        search = params.get('search')
+        if search:
+            qs = qs.filter(Q(title__icontains=search.strip()) | Q(agenda__icontains=search.strip()))
+        qs = qs.order_by('-scheduled_at', '-created_at')
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        return paginator.get_paginated_response(MeetingListSerializer(page, many=True).data)
+
+    def detail(self, meeting_id):
+        return MeetingDetailSerializer(self._get(meeting_id)).data
+
+    @transaction.atomic
+    def create(self, payload):
+        company = self._resolve_company(payload)
+        data = dict(payload)
+        if data.get('project'):
+            data['project'] = self._resolve_project(data['project']).pk
+        serializer = MeetingWriteSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save(company=company)
+        self._log('CREATE', instance, operation=f"Meeting scheduled ({instance.title})",
+                  additional_context={'event': 'meeting_created', 'meeting_type': instance.meeting_type})
+        return MeetingDetailSerializer(instance).data
+
+    @transaction.atomic
+    def update(self, meeting_id, payload):
+        obj = self._get(meeting_id)
+        previous = MeetingDetailSerializer(obj).data
+        data = dict(payload)
+        if data.get('project'):
+            data['project'] = self._resolve_project(data['project']).pk
+        serializer = MeetingWriteSerializer(obj, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, MeetingDetailSerializer(instance).data))
+        return MeetingDetailSerializer(instance).data
+
+    @transaction.atomic
+    def delete(self, meeting_id):
+        obj = self._get(meeting_id)
+        self._log('DELETE', obj)
+        obj.delete()
+        return "Meeting deleted successfully."
+
+    def history(self, meeting_id):
+        obj = self._get(meeting_id)
+        return build_object_history(obj, {'id': str(obj.id), 'title': obj.title, 'status': obj.status})
+
+
+# ===================== Meeting attendees =====================
+class MeetingAttendeeUtils(_BaseStakeholderUtils):
+
+    def _get_meeting(self, meeting_id):
+        meeting = Meeting.objects.filter(pk=meeting_id, company__in=self.user_companies).first()
+        if not meeting:
+            raise ValidationError("Meeting not found or not accessible.")
+        return meeting
+
+    def _get(self, attendee_id):
+        obj = (MeetingAttendee.objects.select_related('meeting__company', 'employee', 'stakeholder')
+               .filter(pk=attendee_id, meeting__company__in=self.user_companies).first())
+        if not obj:
+            raise MeetingAttendee.DoesNotExist(f"Meeting attendee {attendee_id} not found.")
+        return obj
+
+    def fetch(self, meeting_id):
+        meeting = self._get_meeting(meeting_id)
+        qs = meeting.attendees.select_related('employee', 'stakeholder').order_by('created_at')
+        return MeetingAttendeeSerializer(qs, many=True).data
+
+    def detail(self, attendee_id):
+        return MeetingAttendeeSerializer(self._get(attendee_id)).data
+
+    @transaction.atomic
+    def create(self, payload):
+        meeting = self._get_meeting(payload.get('meeting'))
+        if not payload.get('employee') and not payload.get('stakeholder'):
+            raise ValidationError("An attendee must reference an employee or a stakeholder.")
+        serializer = MeetingAttendeeSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save(meeting=meeting)
+        self._log('CREATE', instance, operation="Meeting attendee added",
+                  additional_context={'event': 'meeting_attendee_added', 'meeting': str(meeting.pk)})
+        return MeetingAttendeeSerializer(instance).data
+
+    @transaction.atomic
+    def update(self, attendee_id, payload):
+        obj = self._get(attendee_id)
+        previous = MeetingAttendeeSerializer(obj).data
+        serializer = MeetingAttendeeSerializer(obj, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, MeetingAttendeeSerializer(instance).data))
+        return MeetingAttendeeSerializer(instance).data
+
+    @transaction.atomic
+    def delete(self, attendee_id):
+        obj = self._get(attendee_id)
+        self._log('DELETE', obj)
+        obj.delete()
+        return "Meeting attendee removed successfully."
+
+
+# ===================== Meeting action items =====================
+class MeetingActionItemUtils(_BaseStakeholderUtils):
+
+    def _get_meeting(self, meeting_id):
+        meeting = Meeting.objects.filter(pk=meeting_id, company__in=self.user_companies).first()
+        if not meeting:
+            raise ValidationError("Meeting not found or not accessible.")
+        return meeting
+
+    def _get(self, item_id):
+        obj = (MeetingActionItem.objects.select_related('meeting__company', 'owner', 'linked_risk', 'linked_issue')
+               .filter(pk=item_id, meeting__company__in=self.user_companies).first())
+        if not obj:
+            raise MeetingActionItem.DoesNotExist(f"Meeting action item {item_id} not found.")
+        return obj
+
+    def fetch(self, meeting_id):
+        meeting = self._get_meeting(meeting_id)
+        qs = meeting.action_items.select_related('owner', 'linked_risk', 'linked_issue').order_by('due_date')
+        status_filter = self.request.query_params.get('status')
+        if status_filter and status_filter != 'All':
+            qs = qs.filter(status=status_filter)
+        return MeetingActionItemSerializer(qs, many=True).data
+
+    def detail(self, item_id):
+        return MeetingActionItemSerializer(self._get(item_id)).data
+
+    @transaction.atomic
+    def create(self, payload):
+        meeting = self._get_meeting(payload.get('meeting'))
+        serializer = MeetingActionItemSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save(meeting=meeting)
+        self._log('CREATE', instance, operation="Action item added",
+                  additional_context={'event': 'action_item_created', 'meeting': str(meeting.pk)})
+        return MeetingActionItemSerializer(instance).data
+
+    @transaction.atomic
+    def update(self, item_id, payload):
+        obj = self._get(item_id)
+        previous = MeetingActionItemSerializer(obj).data
+        serializer = MeetingActionItemSerializer(obj, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, MeetingActionItemSerializer(instance).data))
+        return MeetingActionItemSerializer(instance).data
+
+    @transaction.atomic
+    def delete(self, item_id):
+        obj = self._get(item_id)
+        self._log('DELETE', obj)
+        obj.delete()
+        return "Meeting action item deleted successfully."
+
+
+# ===================== Decision log =====================
+class DecisionLogUtils(_BaseStakeholderUtils):
+
+    def __init__(self, request):
+        super().__init__(request)
+        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
+
+    def _get(self, decision_id):
+        obj = (DecisionLog.objects.select_related('company', 'project', 'decided_by', 'linked_meeting')
+               .filter(pk=decision_id, company__in=self.user_companies).first())
+        if not obj:
+            raise DecisionLog.DoesNotExist(f"Decision {decision_id} not found.")
+        return obj
+
+    def fetch(self):
+        qs = (DecisionLog.objects.select_related('company', 'project', 'decided_by')
+              .filter(company__in=self.user_companies))
+        params = self.request.query_params
+        company_id = params.get('company_id')
+        if company_id:
+            self._require_company(company_id)
+            qs = qs.filter(company__id=company_id)
+        project = params.get('project')
+        if project:
+            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        for field in ('level', 'decision_type', 'status'):
+            value = params.get(field)
+            if value and value != 'All':
+                qs = qs.filter(**{field: value})
+        search = params.get('search')
+        if search:
+            qs = qs.filter(Q(title__icontains=search.strip()) | Q(decision_ref__icontains=search.strip()))
+        qs = qs.order_by('-created_at')
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        return paginator.get_paginated_response(DecisionLogListSerializer(page, many=True).data)
+
+    def detail(self, decision_id):
+        return DecisionLogDetailSerializer(self._get(decision_id)).data
+
+    @transaction.atomic
+    def create(self, payload):
+        company = self._resolve_company(payload)
+        data = dict(payload)
+        if data.get('project'):
+            data['project'] = self._resolve_project(data['project']).pk
+        serializer = DecisionLogWriteSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        decision_ref = payload.get('decision_ref') or generate_unique_code(
+            DecisionLog, company, 'DEC', field='decision_ref')
+        instance = serializer.save(company=company, decision_ref=decision_ref)
+        self._log('CREATE', instance, operation=f"Decision logged ({instance.decision_ref})",
+                  additional_context={'event': 'decision_created', 'decision_type': instance.decision_type})
+        return DecisionLogDetailSerializer(instance).data
+
+    @transaction.atomic
+    def update(self, decision_id, payload):
+        obj = self._get(decision_id)
+        previous = DecisionLogDetailSerializer(obj).data
+        data = dict(payload)
+        if data.get('project'):
+            data['project'] = self._resolve_project(data['project']).pk
+        serializer = DecisionLogWriteSerializer(obj, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, DecisionLogDetailSerializer(instance).data))
+        return DecisionLogDetailSerializer(instance).data
+
+    @transaction.atomic
+    def delete(self, decision_id):
+        obj = self._get(decision_id)
+        self._log('DELETE', obj)
+        obj.delete()
+        return "Decision deleted successfully."
+
+    @transaction.atomic
+    def submit(self, decision_id):
+        """Route a proposed decision through the generic Signatory Engine for approval."""
+        decision = self._get(decision_id)
+        if decision.status != 'proposed':
+            raise ValidationError(f"Only a 'proposed' decision can be submitted (currently '{decision.status}').")
+
+        content_type = SystemManager._get_content_type("DecisionLog")
+        try:
+            engine = ERPSignatoryEngine.objects.get(company=decision.company, task_content_type=content_type)
+        except ERPSignatoryEngine.DoesNotExist:
+            raise ValidationError("No signatory engine is configured for Decision approval for this company.")
+
+        self.erp_signatory_approval_utils.create_approvals_for_task({
+            'signatory_engine_id': engine.pk,
+            'task_object_id': decision.pk,
+            'model_name': 'DecisionLog',
+        })
+        self._log('UPDATE', decision, operation="Decision submitted for approval",
+                  additional_context={'event': 'decision_submitted'})
+        return {
+            'decision_id': str(decision.pk), 'status': decision.status,
+            'approval_status': ERPSignatoryApproval.get_task_status(decision),
+        }
+
+    @transaction.atomic
+    def supersede(self, decision_id, payload):
+        """Mark a decision superseded by a newer one (links old → new)."""
+        decision = self._get(decision_id)
+        new_id = payload.get('superseded_by') or payload.get('superseding_decision')
+        if not new_id:
+            raise ValidationError("superseded_by (the new decision id) is required.")
+        new_decision = DecisionLog.objects.filter(pk=new_id, company__in=self.user_companies).first()
+        if not new_decision:
+            raise ValidationError("The superseding decision was not found or is not accessible.")
+        if str(new_decision.pk) == str(decision.pk):
+            raise ValidationError("A decision cannot supersede itself.")
+        decision.superseded_by = new_decision
+        decision.status = 'superseded'
+        decision.save(update_fields=['superseded_by', 'status', 'updated_at'])
+        self._log('UPDATE', decision, operation=f"Decision superseded by {new_decision.decision_ref}",
+                  additional_context={'event': 'decision_superseded', 'superseded_by': str(new_decision.pk)})
+        return DecisionLogDetailSerializer(decision).data
+
+    def history(self, decision_id):
+        obj = self._get(decision_id)
+        return build_object_history(obj, {'id': str(obj.id), 'decision_ref': obj.decision_ref,
+                                          'title': obj.title, 'status': obj.status})
+
+    # ---- signatory post-resolution hooks (system-triggered) ----
+    @staticmethod
+    @transaction.atomic
+    def post_decision_approval(decision_id):
+        decision = DecisionLog.objects.filter(pk=decision_id).first()
+        if not decision:
+            return
+        decision.status = 'approved'
+        decision.save(update_fields=['status', 'updated_at'])
+
+    @staticmethod
+    @transaction.atomic
+    def post_decision_rejection(decision_id):
+        decision = DecisionLog.objects.filter(pk=decision_id).first()
+        if not decision:
+            return
+        decision.status = 'rejected'
+        decision.save(update_fields=['status', 'updated_at'])
+
+
+# ===================== Document review & per-document signatures =====================
+class DocumentReviewUtils(_BaseStakeholderUtils):
+
+    TERMINAL_STATUSES = {'signed', 'rejected'}
+
+    def _client_ip(self):
+        xff = self.request.META.get('HTTP_X_FORWARDED_FOR')
+        if xff:
+            return xff.split(',')[0].strip()
+        return self.request.META.get('REMOTE_ADDR')
+
+    def _get(self, review_id):
+        obj = (DocumentReview.objects.select_related('company', 'project', 'initiated_by')
+               .prefetch_related('signatures__signer')
+               .filter(pk=review_id, company__in=self.user_companies).first())
+        if not obj:
+            raise DocumentReview.DoesNotExist(f"Document review {review_id} not found.")
+        return obj
+
+    def fetch(self):
+        qs = (DocumentReview.objects.select_related('company', 'project', 'initiated_by')
+              .filter(company__in=self.user_companies))
+        params = self.request.query_params
+        company_id = params.get('company_id')
+        if company_id:
+            self._require_company(company_id)
+            qs = qs.filter(company__id=company_id)
+        project = params.get('project')
+        if project:
+            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        for field in ('level', 'review_type', 'status'):
+            value = params.get(field)
+            if value and value != 'All':
+                qs = qs.filter(**{field: value})
+        search = params.get('search')
+        if search:
+            qs = qs.filter(Q(title__icontains=search.strip()) | Q(document_ref__icontains=search.strip()))
+        qs = qs.order_by('-created_at')
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        return paginator.get_paginated_response(DocumentReviewListSerializer(page, many=True).data)
+
+    def detail(self, review_id):
+        return DocumentReviewDetailSerializer(self._get(review_id)).data
+
+    @transaction.atomic
+    def create(self, payload):
+        company = self._resolve_company(payload)
+        data = dict(payload)
+        if data.get('project'):
+            data['project'] = self._resolve_project(data['project']).pk
+        serializer = DocumentReviewWriteSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save(company=company)
+        self._log('CREATE', instance, operation=f"Document review created ({instance.title})",
+                  additional_context={'event': 'document_review_created', 'review_type': instance.review_type})
+        return DocumentReviewDetailSerializer(instance).data
+
+    @transaction.atomic
+    def update(self, review_id, payload):
+        obj = self._get(review_id)
+        if obj.status in self.TERMINAL_STATUSES:
+            raise ValidationError(f"A {obj.status} document review can no longer be edited.")
+        previous = DocumentReviewDetailSerializer(obj).data
+        data = dict(payload)
+        if data.get('project'):
+            data['project'] = self._resolve_project(data['project']).pk
+        serializer = DocumentReviewWriteSerializer(obj, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, DocumentReviewDetailSerializer(instance).data))
+        return DocumentReviewDetailSerializer(instance).data
+
+    @transaction.atomic
+    def delete(self, review_id):
+        obj = self._get(review_id)
+        self._log('DELETE', obj)
+        obj.delete()
+        return "Document review deleted successfully."
+
+    @transaction.atomic
+    def request_signatures(self, review_id, payload):
+        """Open a per-document multi-signer flow: create pending signatures + notify signers."""
+        review = self._get(review_id)
+        if review.status in self.TERMINAL_STATUSES:
+            raise ValidationError(f"Document review is already {review.status}.")
+        signer_ids = payload.get('signers') or []
+        if not isinstance(signer_ids, (list, tuple)) or not signer_ids:
+            raise ValidationError("A non-empty 'signers' list (employee ids) is required.")
+        signers = list(EmployeeModelSnapshot.objects.filter(employee_id__in=[str(s) for s in signer_ids]))
+        if not signers:
+            raise ValidationError("None of the supplied signers were found.")
+
+        created = 0
+        link = (f"project-management/stakeholder-management/document-reviews/"
+                f"{review.pk}?company_id={review.company_id}")
+        for signer in signers:
+            signature, was_created = DocumentSignature.objects.get_or_create(
+                review=review, signer=signer, defaults={'signature_status': 'pending'})
+            if was_created:
+                created += 1
+                dispatch_notification(
+                    recipient_employee=signer,
+                    title=f"Signature requested: {review.title}",
+                    body=f"You are requested to sign '{review.title}' (v{review.version}).",
+                    category='approval', link=link, content_object=review,
+                )
+        review.status = 'in_review'
+        review.save(update_fields=['status', 'updated_at'])
+        self._log('UPDATE', review, operation="Signatures requested",
+                  additional_context={'event': 'document_signatures_requested', 'signers_added': created})
+        return DocumentReviewDetailSerializer(review).data
+
+    def _my_signature(self, review):
+        me = self._current_employee()
+        if not me:
+            raise ValidationError("An employee profile is required to sign.")
+        signature = DocumentSignature.objects.filter(review=review, signer=me).first()
+        if not signature:
+            raise ValidationError("You are not a designated signer on this document.")
+        return me, signature
+
+    @transaction.atomic
+    def sign(self, review_id, payload):
+        """Record the acting signer's signature with an integrity hash; finalise when all sign."""
+        review = self._get(review_id)
+        if review.status in self.TERMINAL_STATUSES:
+            raise ValidationError(f"Document review is already {review.status}.")
+        me, signature = self._my_signature(review)
+        if signature.signature_status == 'signed':
+            raise ValidationError("You have already signed this document.")
+
+        signed_at = now()
+        digest_source = f"{review.document_ref}|{review.version}|{me.employee_id}|{signed_at.isoformat()}"
+        signature.signature_hash = hashlib.sha256(digest_source.encode('utf-8')).hexdigest()
+        signature.signature_status = 'signed'
+        signature.signed_at = signed_at
+        signature.ip_address = self._client_ip()
+        if payload.get('comments'):
+            signature.comments = payload.get('comments')
+        signature.save(update_fields=['signature_hash', 'signature_status', 'signed_at',
+                                      'ip_address', 'comments', 'updated_at'])
+
+        # Finalise the review when every signer has signed (and none declined).
+        statuses = set(review.signatures.values_list('signature_status', flat=True))
+        if statuses == {'signed'}:
+            review.status = 'signed'
+            review.save(update_fields=['status', 'updated_at'])
+
+        self._log('APPROVE', review, operation="Document signed",
+                  additional_context={'event': 'document_signed', 'signature_hash': signature.signature_hash,
+                                      'document_ref': review.document_ref, 'version': review.version,
+                                      'signer': me.employee_id})
+        return DocumentReviewDetailSerializer(review).data
+
+    @transaction.atomic
+    def decline(self, review_id, payload):
+        """The acting signer declines; the whole review is rejected."""
+        review = self._get(review_id)
+        if review.status in self.TERMINAL_STATUSES:
+            raise ValidationError(f"Document review is already {review.status}.")
+        me, signature = self._my_signature(review)
+        signature.signature_status = 'declined'
+        signature.comments = payload.get('comments') or signature.comments
+        signature.save(update_fields=['signature_status', 'comments', 'updated_at'])
+        review.status = 'rejected'
+        review.save(update_fields=['status', 'updated_at'])
+        self._log('REJECT', review, operation="Document sign-off declined",
+                  additional_context={'event': 'document_declined', 'signer': me.employee_id})
+        return DocumentReviewDetailSerializer(review).data
+
+    def history(self, review_id):
+        obj = self._get(review_id)
+        return build_object_history(obj, {'id': str(obj.id), 'title': obj.title,
+                                          'version': obj.version, 'status': obj.status})
+
+
+# ===================== Stakeholder escalation =====================
+class StakeholderEscalationUtils(_BaseStakeholderUtils):
+
+    def _get(self, escalation_id):
+        obj = (StakeholderEscalation.objects.select_related('company', 'project', 'raised_by', 'escalated_to')
+               .filter(pk=escalation_id, company__in=self.user_companies).first())
+        if not obj:
+            raise StakeholderEscalation.DoesNotExist(f"Escalation {escalation_id} not found.")
+        return obj
+
+    def fetch(self):
+        qs = (StakeholderEscalation.objects.select_related('company', 'project', 'raised_by', 'escalated_to')
+              .filter(company__in=self.user_companies))
+        params = self.request.query_params
+        company_id = params.get('company_id')
+        if company_id:
+            self._require_company(company_id)
+            qs = qs.filter(company__id=company_id)
+        project = params.get('project')
+        if project:
+            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        for field in ('level', 'severity', 'status'):
+            value = params.get(field)
+            if value and value != 'All':
+                qs = qs.filter(**{field: value})
+        qs = qs.order_by('-created_at')
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        return paginator.get_paginated_response(StakeholderEscalationSerializer(page, many=True).data)
+
+    def detail(self, escalation_id):
+        return StakeholderEscalationSerializer(self._get(escalation_id)).data
+
+    @transaction.atomic
+    def create(self, payload):
+        company = self._resolve_company(payload)
+        data = dict(payload)
+        if data.get('project'):
+            data['project'] = self._resolve_project(data['project']).pk
+        if not data.get('escalated_to'):
+            raise ValidationError("escalated_to (employee) is required.")
+        if not (data.get('reason') or '').strip():
+            raise ValidationError("A reason is required to raise an escalation.")
+        serializer = StakeholderEscalationSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save(company=company)
+        self._log('CREATE', instance, operation="Stakeholder escalation raised",
+                  additional_context={'event': 'stakeholder_escalation_created', 'severity': instance.severity})
+        self._notify_target(instance)
+        return StakeholderEscalationSerializer(instance).data
+
+    def _notify_target(self, escalation):
+        if escalation.escalated_to_id:
+            link = (f"project-management/stakeholder-management/escalations/"
+                    f"{escalation.pk}?company_id={escalation.company_id}")
+            dispatch_notification(
+                recipient_employee=escalation.escalated_to,
+                title=f"Escalation ({escalation.severity})",
+                body=escalation.reason, category='escalation', link=link, content_object=escalation,
+            )
+
+    @transaction.atomic
+    def update(self, escalation_id, payload):
+        obj = self._get(escalation_id)
+        previous = StakeholderEscalationSerializer(obj).data
+        data = dict(payload)
+        if data.get('project'):
+            data['project'] = self._resolve_project(data['project']).pk
+        serializer = StakeholderEscalationSerializer(obj, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, StakeholderEscalationSerializer(instance).data))
+        return StakeholderEscalationSerializer(instance).data
+
+    @transaction.atomic
+    def acknowledge(self, escalation_id):
+        obj = self._get(escalation_id)
+        if obj.status == 'open':
+            obj.status = 'acknowledged'
+            obj.save(update_fields=['status', 'updated_at'])
+            self._log('UPDATE', obj, operation="Escalation acknowledged",
+                      additional_context={'event': 'escalation_acknowledged'})
+        return StakeholderEscalationSerializer(obj).data
+
+    @transaction.atomic
+    def resolve(self, escalation_id, payload):
+        obj = self._get(escalation_id)
+        resolution = (payload.get('resolution') or '').strip()
+        if not resolution:
+            raise ValidationError("A resolution note is required to resolve an escalation.")
+        obj.status = 'resolved'
+        obj.resolution = resolution
+        obj.resolved_at = now()
+        obj.save(update_fields=['status', 'resolution', 'resolved_at', 'updated_at'])
+        self._log('UPDATE', obj, operation="Escalation resolved",
+                  additional_context={'event': 'escalation_resolved'})
+        return StakeholderEscalationSerializer(obj).data
+
+    @transaction.atomic
+    def delete(self, escalation_id):
+        obj = self._get(escalation_id)
+        self._log('DELETE', obj)
+        obj.delete()
+        return "Escalation deleted successfully."
+
+    def history(self, escalation_id):
+        obj = self._get(escalation_id)
+        return build_object_history(obj, {'id': str(obj.id), 'severity': obj.severity, 'status': obj.status})

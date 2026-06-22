@@ -35,6 +35,8 @@ from .models import (
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
     Stakeholder, Comment, Mention, Notification,
     CommunicationPlan, CommunicationActivity,
+    Meeting, MeetingAttendee, MeetingActionItem, DecisionLog,
+    DocumentReview, DocumentSignature, StakeholderEscalation,
 )
 
 
@@ -762,3 +764,90 @@ class CommunicationActivityAdmin(admin.ModelAdmin):
     raw_id_fields = ['plan', 'owner', 'created_by']
     filter_horizontal = ['audience']
     date_hierarchy = 'next_due_date'
+
+
+class MeetingAttendeeInline(admin.TabularInline):
+    model = MeetingAttendee
+    extra = 0
+    raw_id_fields = ['stakeholder', 'employee']
+
+
+class MeetingActionItemInline(admin.TabularInline):
+    model = MeetingActionItem
+    extra = 0
+    raw_id_fields = ['owner', 'linked_risk', 'linked_issue']
+
+
+@admin.register(Meeting)
+class MeetingAdmin(admin.ModelAdmin):
+    list_display = ['title', 'meeting_type', 'level', 'status', 'scheduled_at', 'project', 'organizer']
+    list_filter = ['meeting_type', 'status', 'level']
+    search_fields = ['title', 'agenda', 'minutes']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'organizer', 'created_by']
+    date_hierarchy = 'scheduled_at'
+    inlines = [MeetingAttendeeInline, MeetingActionItemInline]
+
+
+@admin.register(MeetingAttendee)
+class MeetingAttendeeAdmin(admin.ModelAdmin):
+    list_display = ['meeting', 'employee', 'stakeholder', 'attendance', 'role']
+    list_filter = ['attendance']
+    raw_id_fields = ['meeting', 'stakeholder', 'employee']
+
+
+@admin.register(MeetingActionItem)
+class MeetingActionItemAdmin(admin.ModelAdmin):
+    list_display = ['description', 'meeting', 'owner', 'due_date', 'status', 'linked_risk', 'linked_issue']
+    list_filter = ['status']
+    search_fields = ['description']
+    raw_id_fields = ['meeting', 'owner', 'linked_risk', 'linked_issue']
+    date_hierarchy = 'due_date'
+
+
+@admin.register(DecisionLog)
+class DecisionLogAdmin(admin.ModelAdmin):
+    list_display = ['decision_ref', 'title', 'decision_type', 'status', 'level', 'project',
+                    'decided_by', 'decision_date']
+    list_filter = ['decision_type', 'status', 'level']
+    search_fields = ['decision_ref', 'title', 'description', 'rationale']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'decided_by',
+                     'linked_meeting', 'superseded_by', 'created_by']
+    date_hierarchy = 'decision_date'
+
+
+class DocumentSignatureInline(admin.TabularInline):
+    model = DocumentSignature
+    extra = 0
+    raw_id_fields = ['signer']
+    readonly_fields = ['signature_hash', 'signed_at', 'ip_address']
+
+
+@admin.register(DocumentReview)
+class DocumentReviewAdmin(admin.ModelAdmin):
+    list_display = ['title', 'version', 'review_type', 'status', 'level', 'project',
+                    'initiated_by', 'due_date']
+    list_filter = ['review_type', 'status', 'level']
+    search_fields = ['title', 'document_ref']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'initiated_by', 'created_by']
+    date_hierarchy = 'created_at'
+    inlines = [DocumentSignatureInline]
+
+
+@admin.register(DocumentSignature)
+class DocumentSignatureAdmin(admin.ModelAdmin):
+    list_display = ['review', 'signer', 'signature_status', 'signed_at', 'ip_address']
+    list_filter = ['signature_status']
+    search_fields = ['review__title', 'signature_hash']
+    raw_id_fields = ['review', 'signer']
+    readonly_fields = ['signature_hash', 'signed_at']
+
+
+@admin.register(StakeholderEscalation)
+class StakeholderEscalationAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'severity', 'status', 'level', 'project', 'raised_by',
+                    'escalated_to', 'resolved_at']
+    list_filter = ['severity', 'status', 'level']
+    search_fields = ['reason', 'resolution']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'raised_by', 'escalated_to',
+                     'linked_decision', 'linked_meeting', 'created_by']
+    date_hierarchy = 'created_at'

@@ -97,6 +97,13 @@ from .stakeholder import (
     Notification,
     CommunicationPlan,
     CommunicationActivity,
+    Meeting,
+    MeetingAttendee,
+    MeetingActionItem,
+    DecisionLog,
+    DocumentReview,
+    DocumentSignature,
+    StakeholderEscalation,
 )
 
 __all__ = [
@@ -130,4 +137,6 @@ __all__ = [
     # stakeholder management (Phase 6)
     'Stakeholder', 'Comment', 'Mention', 'Notification',
     'CommunicationPlan', 'CommunicationActivity',
+    'Meeting', 'MeetingAttendee', 'MeetingActionItem', 'DecisionLog',
+    'DocumentReview', 'DocumentSignature', 'StakeholderEscalation',
 ]

@@ -579,3 +579,140 @@ class DecisionLog(_ScopedPlanningItem):
     def get_approval_version(self):
         """DecisionLog is not versioned — it is its own approval task."""
         return self
+
+
+# ===================================================================
+# Part 5 — Document review, per-document e-signatures & escalation
+# ===================================================================
+
+DOCUMENT_REVIEW_TYPE_CHOICES = (
+    ('review', 'Review'),
+    ('approval', 'Approval'),
+    ('sign_off', 'Sign-off'),
+)
+
+DOCUMENT_REVIEW_STATUS_CHOICES = (
+    ('draft', 'Draft'),
+    ('in_review', 'In Review'),
+    ('approved', 'Approved'),
+    ('rejected', 'Rejected'),
+    ('signed', 'Signed'),
+)
+
+SIGNATURE_STATUS_CHOICES = (
+    ('pending', 'Pending'),
+    ('signed', 'Signed'),
+    ('declined', 'Declined'),
+)
+
+ESCALATION_SEVERITY_CHOICES = (
+    ('low', 'Low'),
+    ('medium', 'Medium'),
+    ('high', 'High'),
+    ('critical', 'Critical'),
+)
+
+ESCALATION_STATUS_CHOICES = (
+    ('open', 'Open'),
+    ('acknowledged', 'Acknowledged'),
+    ('resolved', 'Resolved'),
+)
+
+
+class DocumentReview(_ScopedPlanningItem):
+    """
+    A document review / approval / sign-off request. Multi-signer sign-off is
+    managed by a per-document set of ``DocumentSignature`` rows (not the company
+    signatory engine): the review becomes ``signed`` only when every signer signs,
+    and ``rejected`` if any signer declines.
+    """
+
+    title = models.CharField(max_length=255)
+    document_ref = models.CharField(max_length=500, help_text="File / DMS reference")
+    version = models.CharField(max_length=50, default='1.0')
+    review_type = models.CharField(choices=DOCUMENT_REVIEW_TYPE_CHOICES, max_length=10, default='review')
+    status = models.CharField(choices=DOCUMENT_REVIEW_STATUS_CHOICES, max_length=10, default='draft')
+    due_date = models.DateField(null=True, blank=True)
+    initiated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='initiated_document_reviews'
+    )
+
+    class Meta:
+        verbose_name = "Document Review"
+        verbose_name_plural = "Document Reviews"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['company', 'status']),
+            models.Index(fields=['project', 'review_type']),
+        ]
+
+    def __str__(self):
+        return f"DocumentReview: {self.title} v{self.version} ({self.status})"
+
+
+class DocumentSignature(models.Model):
+    """
+    One signer's signature line on a ``DocumentReview``. The integrity
+    ``signature_hash`` = sha256(document_ref + version + signer + timestamp) is
+    captured at signing time alongside the IP for an auditable trail.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    review = models.ForeignKey(DocumentReview, on_delete=models.CASCADE, related_name='signatures')
+    signer = models.ForeignKey(
+        EmployeeModelSnapshot, on_delete=models.CASCADE, related_name='document_signatures'
+    )
+    signature_status = models.CharField(choices=SIGNATURE_STATUS_CHOICES, max_length=10, default='pending')
+    signed_at = models.DateTimeField(null=True, blank=True)
+    signature_hash = models.CharField(max_length=128, null=True, blank=True, help_text="sha256 integrity hash")
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    comments = models.TextField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Document Signature"
+        verbose_name_plural = "Document Signatures"
+        ordering = ['review', 'created_at']
+        unique_together = [['review', 'signer']]
+        indexes = [
+            models.Index(fields=['review', 'signature_status']),
+        ]
+
+    def __str__(self):
+        return f"Signature[{self.signature_status}] of {self.signer_id} on {self.review_id}"
+
+
+class StakeholderEscalation(_ScopedPlanningItem):
+    """Escalation routing for stakeholder / communication / governance issues."""
+
+    raised_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='raised_stakeholder_escalations'
+    )
+    escalated_to = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='received_stakeholder_escalations'
+    )
+    reason = models.TextField()
+    severity = models.CharField(choices=ESCALATION_SEVERITY_CHOICES, max_length=10, default='medium')
+    status = models.CharField(choices=ESCALATION_STATUS_CHOICES, max_length=12, default='open')
+    linked_decision = models.ForeignKey(
+        DecisionLog, null=True, blank=True, on_delete=models.SET_NULL, related_name='escalations'
+    )
+    linked_meeting = models.ForeignKey(
+        Meeting, null=True, blank=True, on_delete=models.SET_NULL, related_name='escalations'
+    )
+    resolution = models.TextField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Stakeholder Escalation"
+        verbose_name_plural = "Stakeholder Escalations"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['company', 'status']),
+            models.Index(fields=['severity']),
+        ]
+
+    def __str__(self):
+        return f"StakeholderEscalation ({self.severity}/{self.status})"

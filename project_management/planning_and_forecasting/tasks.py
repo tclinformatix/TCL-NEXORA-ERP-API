@@ -276,3 +276,39 @@ def communication_activity_dispatch_task(self, as_of=None):
             activity.save(update_fields=['next_due_date', 'updated_at'])
 
     return {'activities_processed': activities_processed, 'notifications_dispatched': dispatched}
+
+
+@shared_task(bind=True)
+def meeting_action_item_reminder_task(self, as_of=None):
+    """
+    Flag open meeting action items whose ``due_date`` has passed as ``overdue`` and
+    notify their owner (best-effort via HRM). Returns counts.
+    """
+    from .models import MeetingActionItem
+    from .stakeholder_feature.notify import dispatch_notification
+
+    today = date.fromisoformat(as_of) if as_of else now().date()
+    overdue = (MeetingActionItem.objects
+               .filter(due_date__isnull=False, due_date__lt=today,
+                       status__in=('open', 'in_progress'))
+               .select_related('meeting', 'meeting__company', 'owner'))
+
+    flagged = 0
+    notified = 0
+    for item in overdue.iterator(chunk_size=200):
+        item.status = 'overdue'
+        item.save(update_fields=['status', 'updated_at'])
+        flagged += 1
+        if item.owner_id:
+            company_id = item.meeting.company_id
+            link = (f"project-management/stakeholder-management/meetings/"
+                    f"{item.meeting_id}?company_id={company_id}")
+            dispatch_notification(
+                recipient_employee=item.owner,
+                title="Action item overdue",
+                body=f"Action item from meeting '{item.meeting.title}' is overdue "
+                     f"(due {item.due_date}): {item.description[:200]}",
+                category='meeting', link=link, content_object=item,
+            )
+            notified += 1
+    return {'action_items_flagged': flagged, 'owners_notified': notified}

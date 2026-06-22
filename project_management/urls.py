@@ -44,6 +44,8 @@ from .planning_and_forecasting.risk_feature.views import (
 from .planning_and_forecasting.stakeholder_feature.views import (
     StakeholderViewSet, CommentViewSet, MentionViewSet, NotificationViewSet,
     CommunicationPlanViewSet, CommunicationActivityViewSet,
+    MeetingViewSet, MeetingAttendeeViewSet, MeetingActionItemViewSet, DecisionLogViewSet,
+    DocumentReviewViewSet, StakeholderEscalationViewSet,
 )
 
 # Create a router
@@ -124,6 +126,12 @@ router.register(r'pf/mentions', MentionViewSet, basename='pf-mention')
 router.register(r'pf/notifications', NotificationViewSet, basename='pf-notification')
 router.register(r'stakeholders/communication-plans', CommunicationPlanViewSet, basename='stakeholder-communication-plan')
 router.register(r'stakeholders/communication-activities', CommunicationActivityViewSet, basename='stakeholder-communication-activity')
+router.register(r'stakeholders/meetings', MeetingViewSet, basename='stakeholder-meeting')
+router.register(r'stakeholders/meeting-attendees', MeetingAttendeeViewSet, basename='stakeholder-meeting-attendee')
+router.register(r'stakeholders/meeting-action-items', MeetingActionItemViewSet, basename='stakeholder-meeting-action-item')
+router.register(r'stakeholders/decisions', DecisionLogViewSet, basename='stakeholder-decision')
+router.register(r'stakeholders/document-reviews', DocumentReviewViewSet, basename='stakeholder-document-review')
+router.register(r'stakeholders/escalations', StakeholderEscalationViewSet, basename='stakeholder-escalation')
 
 app_name = 'project_management'
 

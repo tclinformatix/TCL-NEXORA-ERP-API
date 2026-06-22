@@ -127,6 +127,8 @@ flowchart TD
 | **Stakeholder Management — Register & Matrix** | Scoped stakeholder register (internal/external), influence×interest **quadrant** derivation + engagement-gap (pure engine), and the `interest-matrix` aggregation | [stakeholder_management/stakeholder_register_workflow.md](stakeholder_management/stakeholder_register_workflow.md) |
 | **Stakeholder Management — Comments, Mentions & Notifications** | Generic (GenericFK) threaded comments, @mention fan-out, and the ERP-side notification ledger with best-effort HRM delivery — module-wide `pf/...` services usable by any planning entity | [stakeholder_management/comments_notifications_workflow.md](stakeholder_management/comments_notifications_workflow.md) |
 | **Stakeholder Management — Communication Plan & Dispatch** | Scoped communication plans + activities (audience M2M, channel, frequency), pure `next_due` scheduler, and the `communication_activity_dispatch_task` Celery dispatch (internal audience → notification ledger, advances `next_due_date`) | [stakeholder_management/communication_plan_workflow.md](stakeholder_management/communication_plan_workflow.md) |
+| **Stakeholder Management — Meetings & Decision Log** | Meetings (agenda/minutes/attendees/action-items, risk/issue links), action-item overdue Celery reminders, and a decision register with `DEC-####` refs + signatory-backed approval and supersession | [stakeholder_management/meetings_decisions_workflow.md](stakeholder_management/meetings_decisions_workflow.md) |
+| **Stakeholder Management — Document Review, E-Signatures & Escalation** | Document reviews with per-document multi-signer digital sign-off (sha256 integrity hash, `sign`/`decline`), and a stakeholder escalation register (notify → acknowledge → resolve) | [stakeholder_management/document_review_escalation_workflow.md](stakeholder_management/document_review_escalation_workflow.md) |
 
 ---
 
@@ -145,7 +147,7 @@ flowchart TD
 | `budget-planning` | Project budgets, versions, lines, categories, allocations, cost-loading, variance (Phase 3) | view, create, update, delete, revise, freeze, sync-actuals (submit via update; approve/reject via signatory layer) |
 | `schedule-forecast` | CPM/PERT, critical path, float, EVM, prediction/burn, auto-reschedule, delays, Monte-Carlo (Phase 4) | view, recalculate, reschedule, simulate, create/update/delete (delays) |
 | `risk-management` | Risk matrix config, categories, register + scoring, responses, escalation, acceptance/sign-off, analytics, issues, assumptions/constraints/dependencies, RCA, lessons (Phase 5) | view, create, update, delete, approve (acceptance + response sign-off via signatory), escalate |
-| `stakeholder-management` | Stakeholder register + influence/interest matrix (Phase 6, more in later parts) | view, create, update, delete |
+| `stakeholder-management` | Stakeholder register + influence/interest matrix; generic comments/mentions/notifications; communication plans & activities; meetings + attendees + action items; decision log (signatory approval); document review + e-signatures; escalations (Phase 6) | view, create, update, delete, sign (document signatures; decision approval via signatory) |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -164,7 +166,7 @@ Company/location scoping is layered on top of every feature permission.
 ## 6. Not yet built
 
 Quality governance (Phase 7), dashboards/reports/AI (8–10), and construction
-contract execution (11). **Phases 1–5 are feature-complete; Phase 6 (Stakeholder Management) is in progress.**
+contract execution (11). **Phases 1–6 are feature-complete.**
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -313,3 +315,20 @@ contract execution (11). **Phases 1–5 are feature-complete; Phase 6 (Stakehold
 > `stakeholders/communication-plans` + `communication-activities` endpoints, and the
 > `communication_activity_dispatch_task` Celery task (due active activities → `dispatch_notification` to
 > internal audience, advance `next_due_date` or mark once 'done'). 3 feature docs under stakeholder_management/.
+>
+> **Phase 6 · Part 4 built:** Stakeholder Management — meetings & decision log — `Meeting`/`MeetingAttendee`/
+> `MeetingActionItem`/`DecisionLog` (migration `0023`; Meeting & DecisionLog reuse `_ScopedPlanningItem`),
+> the `stakeholders/{meetings,meeting-attendees,meeting-action-items,decisions}` endpoints, decision
+> approval wired into the generic Signatory Engine (constant `decisionlog` + approval/rejection dispatcher
+> branches + `NOTIFICATION_APPROVAL_LINK_DICT['Decision Log']`; `submit`/`supersede` actions +
+> `post_decision_approval`/`_rejection` hooks; auto `DEC-####`), action items linkable to Phase-5
+> risks/issues, and the `meeting_action_item_reminder_task` Celery overdue reminder. 4 feature docs under
+> stakeholder_management/.
+>
+> **Phase 6 · Part 5 built (Stakeholder Management FEATURE-COMPLETE):** Document review + e-signatures +
+> escalation — `DocumentReview`/`DocumentSignature`/`StakeholderEscalation` (migration `0024`; DocumentReview
+> & StakeholderEscalation reuse `_ScopedPlanningItem`), the `stakeholders/document-reviews` endpoints with a
+> **per-document multi-signer** flow (`request-signatures` → pending rows + notify; `sign` records an sha256
+> integrity hash + ip and finalises to `signed` when all sign; `decline` → `rejected`; domain verb `sign`),
+> and the `stakeholders/escalations` register (create notifies target, `acknowledge`/`resolve` lifecycle).
+> **Phase 6 is feature-complete — 5 feature docs under stakeholder_management/; migrations 0020–0024.**
