@@ -619,6 +619,7 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
         'versions_count',
         'lines_count',
         'total_planned_cost',
+        'vat',
         'created_by_name',
         'created_at',
     ]
