@@ -163,6 +163,10 @@ flags all point here.
 - **Serial numbers on movements** — ✅ **SHIPPED 2026-06-22**: `StockLedgerSerial` link +
   `serial_service` (register IN_STOCK on inbound, consume → ISSUED/SCRAPPED on outbound, count ==
   qty). Wired into Opening Stock + Material Issue; same calls extend to the other documents.
+- **Reservation / available-to-promise** — ✅ **SHIPPED 2026-06-22**: `reserved_quantity` + ATP on the
+  balance; generic `StockReservation` + `reservation_service` (reserve/consume/release, ATP-guarded).
+  Material Issue reserves on submit → consumes on approval → releases on rejection. Demand-agnostic,
+  so a future Sales/production order reserves through the same calls.
 - **Warehouse/Bin REST CRUD** + bin-level stock — ✅ **SHIPPED 2026-06-22**: nullable `bin` on the
   ledger + balance (key = item·warehouse·bin·status, `nulls_distinct=False` default bucket); threaded
   through Material Issue / Transfer (source+dest) / Adjustment / Opening / GRN put-away; all six stock

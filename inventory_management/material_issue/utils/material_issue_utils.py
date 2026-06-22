@@ -346,6 +346,8 @@ class MaterialIssueUtils:
             return Response({'error': 'rejection_reason is required.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
+        from inventory_management.stock_management.utils import reservation_service
+        reservation_service.release_for_source(issue)  # free any soft-committed stock
         MaterialIssue.objects.filter(pk=issue.pk).update(
             status=MaterialIssueStatus.REJECTED,
             rejected_by=employee,

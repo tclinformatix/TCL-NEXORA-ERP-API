@@ -217,6 +217,22 @@ Wired into **Opening Stock** (register; reversal scraps) and **Material Issue** 
 returns serials to `IN_STOCK`). The other documents adopt the same `serial_service` calls when serial
 capture is needed there.
 
+### 5.10 Reservation / available-to-promise — *2026-06-22*
+`WarehouseStockBalance.reserved_quantity` holds soft commitments against the AVAILABLE bucket;
+**available-to-promise = quantity − reserved_quantity** (a model property, exposed on the
+`stock/balance/` serializer alongside `reserved_quantity`). The generic **`StockReservation`** model
+(demand referenced by content-type + object id, like the signatory engine; per item/warehouse/bin/
+batch; `ACTIVE → CONSUMED | RELEASED`) lets any demand reserve through `reservation_service`:
+- `reserve(...)` — guards ATP, bumps `reserved_quantity`, opens an ACTIVE reservation.
+- `consume(...)` / `consume_for_source(...)` — the demand withdrew its stock; drops
+  `reserved_quantity`, marks CONSUMED.
+- `release(...)` / `release_for_source(...)` — cancel, returning the units to ATP.
+
+**Material Issue** reserves every line on **submit** (blocks if ATP is short), **consumes** on
+approval after the withdrawal, and **releases** on rejection — so the same units are never promised
+twice. The design is demand-agnostic: a future Sales Order / production order reserves via the same
+calls.
+
 ---
 
 ## 6. Movement matrix — who writes what

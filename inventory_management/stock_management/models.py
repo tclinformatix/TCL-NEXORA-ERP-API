@@ -321,6 +321,12 @@ class WarehouseStockBalance(models.Model):
     quantity = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
     )
+    # Soft-committed quantity (open reservations against this bucket). Available-to-promise
+    # = quantity − reserved_quantity. Only the AVAILABLE bucket is ever reserved.
+    reserved_quantity = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text='Quantity reserved by open demand; ATP = quantity − reserved_quantity.',
+    )
     total_value = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
         help_text='Total inventory value in base currency (quantity × avg cost)',
@@ -352,9 +358,85 @@ class WarehouseStockBalance(models.Model):
             models.Index(fields=['item', 'warehouse', 'bin', 'batch', 'stock_status']),
         ]
 
+    @property
+    def available_to_promise(self):
+        """On-hand minus open reservations — the quantity a new demand may claim."""
+        return (self.quantity or _ZERO) - (self.reserved_quantity or _ZERO)
+
     def __str__(self):
         return (
             f"{getattr(self.item, 'name', 'N/A')} | "
             f"{getattr(self.warehouse, 'name', 'N/A')} | "
             f"Qty: {self.quantity} | Avg Cost: {self.average_unit_cost}"
         )
+
+
+class StockReservation(models.Model):
+    """
+    A soft commitment of AVAILABLE stock to a demand document (any model — Material
+    Issue now, Sales Order / production later — referenced generically by content type
+    + object id, the same dispatch style as the signatory engine). While ACTIVE it adds
+    to the bucket's `reserved_quantity` and reduces available-to-promise; it is CONSUMED
+    when the demand withdraws the stock, or RELEASED if cancelled.
+    """
+
+    class ReservationStatus(models.TextChoices):
+        ACTIVE = 'ACTIVE', 'Active'
+        CONSUMED = 'CONSUMED', 'Consumed'
+        RELEASED = 'RELEASED', 'Released'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+
+    # Generic demand source (e.g. a MaterialIssue). Content-type dispatch, like signatory.
+    source_content_type = models.ForeignKey(
+        'contenttypes.ContentType', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='stock_reservations',
+    )
+    source_object_id = models.CharField(max_length=64, null=True, blank=True)
+
+    item = models.ForeignKey(
+        'inventory_management.Item', null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+    warehouse = models.ForeignKey(
+        Warehouse, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+
+    quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    status = models.CharField(
+        max_length=20, choices=ReservationStatus.choices,
+        default=ReservationStatus.ACTIVE,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='created_stock_reservations',
+    )
+    released_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        app_label = 'stock_management'
+        verbose_name = 'Stock Reservation'
+        verbose_name_plural = 'Stock Reservations'
+        indexes = [
+            models.Index(fields=['item', 'warehouse', 'status']),
+            models.Index(fields=['source_content_type', 'source_object_id']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"Reservation {self.item_id} x{self.quantity} ({self.status})"
