@@ -29,6 +29,7 @@ from inventory_management.stock_transfer.utils.stock_transfer_service import (
 )
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
+from inventory_management.stock_management.utils.batch_service import resolve_line_batch
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +154,7 @@ class StockTransferUtils:
                     entered_uom=entered_uom,
                     source_bin=resolve_bin(transfer.source_warehouse, ld.get('source_bin_id')),
                     destination_bin=resolve_bin(transfer.destination_warehouse, ld.get('destination_bin_id')),
+                    batch=resolve_line_batch(item, ld),
                     remarks=ld.get('remarks'),
                     created_by=employee,
                     last_updated_by=employee,
@@ -219,6 +221,7 @@ class StockTransferUtils:
                 entered_uom=entered_uom,
                 source_bin=resolve_bin(transfer.source_warehouse, payload.get('source_bin_id')),
                 destination_bin=resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id')),
+                batch=resolve_line_batch(item, payload),
                 remarks=payload.get('remarks'),
                 created_by=employee,
                 last_updated_by=employee,

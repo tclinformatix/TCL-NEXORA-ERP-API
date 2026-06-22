@@ -42,6 +42,7 @@ class OpeningStockStockService:
             _ledger, move_value = self._movement.apply_in(
                 company=company, item=line.item, warehouse=warehouse,
                 stock_status=StockStatus.AVAILABLE, bin=getattr(line, 'bin', None),
+                batch=getattr(line, 'batch', None),
                 movement_type=StockMovementType.OPENING_STOCK,
                 date=opening.opening_date, quantity=qty, unit_cost=line.unit_cost or _ZERO,
                 source_links={'opening_stock': opening, 'opening_stock_line': line},
@@ -63,6 +64,7 @@ class OpeningStockStockService:
             self._movement.apply_out(
                 company=opening.company, item=line.item, warehouse=warehouse,
                 stock_status=StockStatus.AVAILABLE, bin=getattr(line, 'bin', None),
+                batch=getattr(line, 'batch', None),
                 movement_type=StockMovementType.OPENING_STOCK,
                 date=opening.opening_date, quantity=qty, unit_cost=line.unit_cost or _ZERO,
                 source_links={'opening_stock': opening, 'opening_stock_line': line},

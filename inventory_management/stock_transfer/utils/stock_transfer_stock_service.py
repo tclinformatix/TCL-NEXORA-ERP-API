@@ -21,6 +21,7 @@ from inventory_management.stock_management.models import (
 from inventory_management.stock_management.utils.stock_movement_service import (
     StockMovementService,
 )
+from inventory_management.stock_management.utils.batch_service import resolve_out_batch
 
 _ZERO = Decimal('0')
 
@@ -70,18 +71,25 @@ class StockTransferStockService:
         company = transfer.company
         links = {'stock_transfer': transfer, 'stock_transfer_line': line}
 
+        # Batch (batch-tracked items): explicit/FEFO from the source on the forward move,
+        # the line's recorded batch on reversal. The same batch is received at destination.
+        if is_reversal:
+            batch = line.batch
+        else:
+            batch = resolve_out_batch(item, source, qty, bin=source_bin, batch_id=line.batch_id)
+
         # Withdraw from source AVAILABLE at its current average (or, on reversal, at the
         # cost originally moved), then receive that same value into destination AVAILABLE.
         out_unit_cost = (line.unit_cost or None) if is_reversal else None
         _out, unit_cost, move_value = self._movement.apply_out(
             company=company, item=item, warehouse=source, stock_status=StockStatus.AVAILABLE,
-            bin=source_bin, movement_type=StockMovementType.INTERNAL_TRANSFER_OUT,
+            bin=source_bin, batch=batch, movement_type=StockMovementType.INTERNAL_TRANSFER_OUT,
             date=transfer.transfer_date, quantity=qty, unit_cost=out_unit_cost,
             source_links=links, is_reversal=is_reversal, employee=employee,
         )
         self._movement.apply_in(
             company=company, item=item, warehouse=destination, stock_status=StockStatus.AVAILABLE,
-            bin=destination_bin, movement_type=StockMovementType.INTERNAL_TRANSFER_IN,
+            bin=destination_bin, batch=batch, movement_type=StockMovementType.INTERNAL_TRANSFER_IN,
             date=transfer.transfer_date, quantity=qty, unit_cost=unit_cost,
             source_links=links, is_reversal=is_reversal, employee=employee,
         )
@@ -89,7 +97,9 @@ class StockTransferStockService:
         if set_line_cost:
             line.unit_cost = unit_cost
             line.total_cost = move_value
+            line.batch = batch
             line.last_updated_by = employee
-            line.save(update_fields=['unit_cost', 'total_cost', 'last_updated_by', 'last_updated_at'])
+            line.save(update_fields=['unit_cost', 'total_cost', 'batch',
+                                     'last_updated_by', 'last_updated_at'])
 
         return move_value

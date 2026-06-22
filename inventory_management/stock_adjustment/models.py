@@ -191,6 +191,12 @@ class StockAdjustmentLineItem(models.Model):
         'warehouse_management.BinLocation', null=True, blank=True,
         on_delete=models.PROTECT, related_name='stock_adjustment_lines',
     )
+    # Batch/lot (batch-tracked items): registered on a write-on (IN), picked/FEFO on a
+    # write-off (OUT). NULL for non-batch-tracked items.
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_adjustment_lines',
+    )
     # IN: entered cost of the stock being written on. OUT: snapshot of WAVG at approval.
     unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)

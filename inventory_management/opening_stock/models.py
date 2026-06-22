@@ -172,6 +172,11 @@ class OpeningStockLineItem(models.Model):
         'warehouse_management.BinLocation', null=True, blank=True,
         on_delete=models.PROTECT, related_name='opening_stock_lines',
     )
+    # Batch/lot registered for this opening line (batch-tracked items). NULL otherwise.
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='opening_stock_lines',
+    )
     unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     remarks = models.TextField(null=True, blank=True)

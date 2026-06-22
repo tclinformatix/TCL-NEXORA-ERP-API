@@ -30,6 +30,7 @@ from inventory_management.material_issue.utils.material_issue_service import (
 )
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
+from inventory_management.stock_management.utils.batch_service import resolve_line_batch
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +181,7 @@ class MaterialIssueUtils:
                     entered_quantity=entered_qty,
                     entered_uom=entered_uom,
                     bin=resolve_bin(warehouse, ld.get('bin_id')),
+                    batch=resolve_line_batch(item, ld),
                     remarks=ld.get('remarks'),
                     created_by=employee,
                     last_updated_by=employee,
@@ -275,6 +277,7 @@ class MaterialIssueUtils:
                 entered_quantity=entered_qty,
                 entered_uom=entered_uom,
                 bin=resolve_bin(issue.warehouse, payload.get('bin_id')),
+                batch=resolve_line_batch(item, payload),
                 remarks=payload.get('remarks'),
                 created_by=employee,
                 last_updated_by=employee,

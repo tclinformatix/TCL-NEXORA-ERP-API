@@ -169,7 +169,7 @@ primitives compose every movement:
 
 Higher-level moves compose them (transfer = out+in across warehouses; QC release = out+in across
 buckets). The balance key lives in one `_balance_lookup` method — the extension point the
-**batch / reservation / FIFO** phases widen so the movement services inherit it unchanged.
+**reservation / FIFO** phases widen so the movement services inherit it unchanged.
 **All six** stock services (GRN, QC, Material Issue, Transfer, Adjustment, Opening) now delegate
 here; GRN's receipt-unwind uses `apply_out(recompute_avg=True)` to re-derive the average when
 withdrawing at the original landed cost.
@@ -186,6 +186,25 @@ Entry documents thread an optional bin per line — Material Issue / Adjustment 
 Stock Transfer (`source_bin` + `destination_bin`), GRN (`bin`, put-away — QC disposition follows it).
 `stock_management/utils/bin_resolver.py` resolves a payload `*_bin_id` and validates it belongs to
 the movement's warehouse. Bin master CRUD is the existing `bin-location/` API.
+
+### 5.8 Batch / lot tracking — *2026-06-22*
+`InventoryStockLedger` + `WarehouseStockBalance` carry an optional `batch`
+(`inventory_management.Batch`); the balance key is now
+**(item, warehouse, bin, batch, stock_status)** (`nulls_distinct=False`), so every lot is counted
+and valued independently while non-batch stock keeps a single NULL-batch default row. One batch per
+movement line (mirrors `bin`); a line spanning multiple lots is split rather than auto-allocated.
+
+`stock_management/utils/batch_service.py`:
+- `register_batch(item, batch_number, …)` — get-or-create on **inbound** lines (GRN receipt,
+  Opening, write-on); enforces a batch number for `is_batch_tracked` items.
+- `resolve_out_batch(item, warehouse, qty, bin, batch_id)` — **outbound** pick: explicit `batch_id`,
+  else **FEFO** (earliest `expiry_date`, NULLs last, then oldest registration) with enough on-hand.
+- `resolve_line_batch(item, payload)` — line create/update: `batch_id` (existing) or `batch_number`
+  (register).
+
+Threaded through all six services: receipts/opening/write-on register and key by batch; Material
+Issue, Transfer-out and write-off FEFO-pick (snapshotting the chosen batch onto the line); Transfer
+carries the same batch to the destination; QC disposition follows the GRN line's batch.
 
 ---
 

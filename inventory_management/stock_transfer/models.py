@@ -206,6 +206,12 @@ class StockTransferLineItem(models.Model):
         'warehouse_management.BinLocation', null=True, blank=True,
         on_delete=models.PROTECT, related_name='stock_transfer_destination_lines',
     )
+    # Batch/lot moved (batch-tracked items): explicit or FEFO-picked at the source; the
+    # same batch is received at the destination. NULL for non-batch-tracked items.
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_transfer_lines',
+    )
     # Valuation snapshot — set at approval from the source warehouse weighted-average cost
     unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)

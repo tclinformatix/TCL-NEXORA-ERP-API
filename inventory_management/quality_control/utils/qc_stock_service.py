@@ -51,6 +51,7 @@ class QCStockDispositionService:
 
         item, warehouse, company, grn, grn_line = self._line_context(qc_line)
         bin = getattr(grn_line, 'bin', None)
+        batch = getattr(grn_line, 'batch', None)
         links = {'grn': grn, 'grn_line': grn_line}
 
         # Withdraw from QUARANTINE at its average cost, then receive that exact
@@ -58,14 +59,14 @@ class QCStockDispositionService:
         _out, unit_cost, move_value = self._movement.apply_out(
             company=company, item=item, warehouse=warehouse,
             movement_type=StockMovementType.QC_RELEASE_OUT,
-            stock_status=StockStatus.QUARANTINE, bin=bin,
+            stock_status=StockStatus.QUARANTINE, bin=bin, batch=batch,
             date=grn.receive_date, quantity=qty,
             source_links=links, employee=employee,
         )
         self._movement.apply_in(
             company=company, item=item, warehouse=warehouse,
             movement_type=StockMovementType.QC_RELEASE_IN,
-            stock_status=StockStatus.AVAILABLE, bin=bin,
+            stock_status=StockStatus.AVAILABLE, bin=bin, batch=batch,
             date=grn.receive_date, quantity=qty, unit_cost=unit_cost,
             source_links=links, employee=employee,
         )
@@ -125,7 +126,7 @@ class QCStockDispositionService:
         _out, _unit_cost, move_value = self._movement.apply_out(
             company=company, item=item, warehouse=warehouse,
             movement_type=movement_type, stock_status=StockStatus.QUARANTINE,
-            bin=getattr(grn_line, 'bin', None),
+            bin=getattr(grn_line, 'bin', None), batch=getattr(grn_line, 'batch', None),
             date=grn.receive_date, quantity=qty,
             source_links={'grn': grn, 'grn_line': grn_line}, employee=employee,
         )

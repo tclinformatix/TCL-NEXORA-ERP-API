@@ -87,6 +87,12 @@ class InventoryStockLedger(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_ledger_entries',
     )
+    # Optional batch/lot for batch-tracked items. NULL = non-batch-tracked default.
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
 
     date = models.DateField(null=False, blank=False)
 
@@ -265,6 +271,13 @@ class WarehouseStockBalance(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_balances',
     )
+    # Optional batch/lot for batch-tracked items. Part of the key (nulls_distinct=False),
+    # so non-batch stock keeps a single default row per (item, warehouse, bin, status).
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_balances',
+    )
 
     # Quality bucket — balances are tracked per status. Only AVAILABLE is consumable.
     stock_status = models.CharField(
@@ -293,11 +306,11 @@ class WarehouseStockBalance(models.Model):
         verbose_name = 'Warehouse Stock Balance'
         verbose_name_plural = 'Warehouse Stock Balances'
         constraints = [
-            # bin is part of the key; nulls_distinct=False keeps the un-binned default
-            # bucket unique per (item, warehouse, status) even though bin is NULL there.
+            # bin + batch are part of the key; nulls_distinct=False keeps the default
+            # bucket unique per (item, warehouse, status) even when bin/batch are NULL.
             models.UniqueConstraint(
-                fields=['item', 'warehouse', 'bin', 'stock_status'],
-                name='uniq_stock_balance_item_wh_bin_status',
+                fields=['item', 'warehouse', 'bin', 'batch', 'stock_status'],
+                name='uniq_stock_balance_item_wh_bin_batch_status',
                 nulls_distinct=False,
             ),
         ]
@@ -305,7 +318,7 @@ class WarehouseStockBalance(models.Model):
             models.Index(fields=['company', 'item']),
             models.Index(fields=['company', 'warehouse']),
             models.Index(fields=['item', 'warehouse', 'stock_status']),
-            models.Index(fields=['item', 'warehouse', 'bin', 'stock_status']),
+            models.Index(fields=['item', 'warehouse', 'bin', 'batch', 'stock_status']),
         ]
 
     def __str__(self):

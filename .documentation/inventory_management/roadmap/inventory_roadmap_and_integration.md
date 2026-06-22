@@ -157,8 +157,10 @@ flags all point here.
   Stock Transfer, Stock Adjustment and Opening Stock. GRN (PO-driven purchase-UoM conversion) is a
   follow-up. Also introduced the shared `stock_management/utils/stock_movement_service.py`
   (`apply_in`/`apply_out`) — the single point future bin/batch/reservation/FIFO phases extend.
-- **Batch / serial** — ✅ `Batch` / `SerialNumber` master registers built (2026-06-16); still need to
-  be resolved on ledger + balance movements.
+- **Batch / lot on movements** — ✅ **SHIPPED 2026-06-22**: `batch` on the ledger + balance (key
+  = item·warehouse·bin·batch·status), registered on inbound and **FEFO**-picked on outbound via
+  `stock_management/utils/batch_service.py`; threaded through all six stock services. **Serial**
+  number resolution on movements is the remaining sub-item (masters exist).
 - **Warehouse/Bin REST CRUD** + bin-level stock — ✅ **SHIPPED 2026-06-22**: nullable `bin` on the
   ledger + balance (key = item·warehouse·bin·status, `nulls_distinct=False` default bucket); threaded
   through Material Issue / Transfer (source+dest) / Adjustment / Opening / GRN put-away; all six stock

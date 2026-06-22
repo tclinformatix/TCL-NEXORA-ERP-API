@@ -21,6 +21,7 @@ from inventory_management.stock_management.models import (
 from inventory_management.stock_management.utils.stock_movement_service import (
     StockMovementService,
 )
+from inventory_management.stock_management.utils.batch_service import resolve_out_batch
 from inventory_management.stock_adjustment.models import AdjustmentDirection
 
 _ZERO = Decimal('0')
@@ -64,6 +65,7 @@ class StockAdjustmentStockService:
         _ledger, move_value = self._movement.apply_in(
             company=adjustment.company, item=line.item, warehouse=adjustment.warehouse,
             stock_status=StockStatus.AVAILABLE, bin=getattr(line, 'bin', None),
+            batch=getattr(line, 'batch', None),
             movement_type=StockMovementType.ADJUSTMENT_IN,
             date=adjustment.adjustment_date, quantity=qty, unit_cost=line.unit_cost or _ZERO,
             source_links={'stock_adjustment': adjustment, 'stock_adjustment_line': line},
@@ -81,11 +83,15 @@ class StockAdjustmentStockService:
             return _ZERO
 
         # Original write-off uses current WAVG (unit_cost=None); reversal of a write-on
-        # uses the line's recorded cost.
+        # uses the line's recorded cost. Batch: explicit/FEFO on the original write-off,
+        # the line's own batch when reversing a write-on.
+        bin = getattr(line, 'bin', None)
         out_unit_cost = (line.unit_cost or None) if is_reversal else None
+        batch = line.batch if is_reversal else resolve_out_batch(
+            line.item, adjustment.warehouse, qty, bin=bin, batch_id=line.batch_id)
         _ledger, unit_cost, move_value = self._movement.apply_out(
             company=adjustment.company, item=line.item, warehouse=adjustment.warehouse,
-            stock_status=StockStatus.AVAILABLE, bin=getattr(line, 'bin', None),
+            stock_status=StockStatus.AVAILABLE, bin=bin, batch=batch,
             movement_type=StockMovementType.ADJUSTMENT_OUT,
             date=adjustment.adjustment_date, quantity=qty, unit_cost=out_unit_cost,
             source_links={'stock_adjustment': adjustment, 'stock_adjustment_line': line},
@@ -94,6 +100,8 @@ class StockAdjustmentStockService:
         if not is_reversal:
             line.unit_cost = unit_cost
             line.total_cost = move_value
+            line.batch = batch
             line.last_updated_by = employee
-            line.save(update_fields=['unit_cost', 'total_cost', 'last_updated_by', 'last_updated_at'])
+            line.save(update_fields=['unit_cost', 'total_cost', 'batch',
+                                     'last_updated_by', 'last_updated_at'])
         return move_value

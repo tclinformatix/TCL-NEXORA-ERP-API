@@ -74,6 +74,7 @@ class GRNStockPostingService:
                 company=company, item=item, warehouse=grn.warehouse,
                 movement_type=StockMovementType.QC_RECEIPT_QUARANTINE,
                 stock_status=StockStatus.QUARANTINE, bin=getattr(line, 'bin', None),
+                batch=getattr(line, 'batch', None),
                 date=grn.receive_date, quantity=received_qty, unit_cost=unit_cost,
                 source_links={'grn': grn, 'grn_line': line}, employee=employee,
             )
@@ -123,7 +124,7 @@ class GRNStockPostingService:
             reversal, _uc, _tc = self._movement.apply_out(
                 company=original.company, item=original.item, warehouse=original.warehouse,
                 movement_type=StockMovementType.REVERSAL_RECEIPT,
-                stock_status=StockStatus.QUARANTINE, bin=original.bin,
+                stock_status=StockStatus.QUARANTINE, bin=original.bin, batch=original.batch,
                 date=grn.receive_date, quantity=original.quantity_in,
                 unit_cost=original.unit_cost, recompute_avg=True,
                 is_reversal=True, reversal_of=original,

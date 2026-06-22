@@ -342,6 +342,12 @@ class GoodsReceiptNoteLineItem(models.Model):
         'warehouse_management.BinLocation', null=True, blank=True,
         on_delete=models.PROTECT, related_name='grn_line_items',
     )
+    # Batch/lot received (batch-tracked items); registered at receipt and carried through
+    # QC disposition. NULL for non-batch-tracked items.
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='grn_line_items',
+    )
 
     # Inspection outcome — populated when GRN moves to INSPECTED
     accepted_quantity = models.DecimalField(

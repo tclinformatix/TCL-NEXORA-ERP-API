@@ -24,6 +24,7 @@ from inventory_management.stock_management.models import (
 from inventory_management.stock_management.utils.stock_movement_service import (
     StockMovementService,
 )
+from inventory_management.stock_management.utils.batch_service import resolve_out_batch
 
 _ZERO = Decimal('0')
 
@@ -51,10 +52,13 @@ class MaterialIssueStockService:
             if qty <= _ZERO:
                 continue
 
+            bin = getattr(line, 'bin', None)
+            batch = resolve_out_batch(line.item, warehouse, qty, bin=bin, batch_id=line.batch_id)
+
             _ledger, unit_cost, move_value = self._movement.apply_out(
                 company=company, item=line.item, warehouse=warehouse,
                 movement_type=StockMovementType.MATERIAL_ISSUE_OUT,
-                stock_status=StockStatus.AVAILABLE,
+                stock_status=StockStatus.AVAILABLE, bin=bin, batch=batch,
                 date=issue.issue_date, quantity=qty,
                 source_links={'material_issue': issue, 'material_issue_line': line},
                 employee=employee,
@@ -62,8 +66,10 @@ class MaterialIssueStockService:
 
             line.unit_cost = unit_cost
             line.total_cost = move_value
+            line.batch = batch
             line.last_updated_by = employee
-            line.save(update_fields=['unit_cost', 'total_cost', 'last_updated_by', 'last_updated_at'])
+            line.save(update_fields=['unit_cost', 'total_cost', 'batch',
+                                     'last_updated_by', 'last_updated_at'])
 
             total_value += move_value
 
@@ -87,6 +93,7 @@ class MaterialIssueStockService:
                 company=company, item=line.item, warehouse=warehouse,
                 movement_type=StockMovementType.MATERIAL_ISSUE_REVERSAL,
                 stock_status=StockStatus.AVAILABLE,
+                bin=getattr(line, 'bin', None), batch=line.batch,
                 date=issue.issue_date, quantity=qty,
                 unit_cost=line.unit_cost or _ZERO,
                 source_links={'material_issue': issue, 'material_issue_line': line},

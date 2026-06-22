@@ -48,6 +48,7 @@ is posted** in the base case; it remains signatory-approved because it is value-
 | `quantity` | decimal | > 0, in the item **base UoM** (ledger unit) |
 | `entered_quantity` / `entered_uom` | decimal / FK UnitOfMeasure (nullable) | optional non-base entry unit; converted to base via `uom_resolver` (see [stock ledger §5.5](../stock_management/stock_ledger_and_valuation.md)) |
 | `source_bin` / `destination_bin` | FK BinLocation (nullable) | optional pick / put-away bins (NULL = default bucket); see [stock ledger §5.7](../stock_management/stock_ledger_and_valuation.md) |
+| `batch` | FK Batch (nullable) | batch-tracked items: explicit or FEFO at source, carried to destination (see [stock ledger §5.8](../stock_management/stock_ledger_and_valuation.md)) |
 | `unit_cost` / `total_cost` | decimal | snapshot at approval = source WAVG |
 
 ## 3. State machine

@@ -267,6 +267,12 @@ class MaterialIssueLineItem(models.Model):
         'warehouse_management.BinLocation', null=True, blank=True,
         on_delete=models.PROTECT, related_name='material_issue_lines',
     )
+    # Batch/lot consumed (batch-tracked items): explicit selection, else FEFO-filled at
+    # approval. NULL for non-batch-tracked items.
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='material_issue_lines',
+    )
 
     # Valuation snapshot — set at approval from the warehouse weighted-average cost
     unit_cost = models.DecimalField(

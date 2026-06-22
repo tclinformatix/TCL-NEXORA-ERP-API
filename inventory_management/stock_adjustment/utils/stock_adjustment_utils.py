@@ -29,6 +29,7 @@ from inventory_management.stock_adjustment.utils.stock_adjustment_service import
 )
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
+from inventory_management.stock_management.utils.batch_service import resolve_line_batch
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +146,7 @@ class StockAdjustmentUtils:
                     entered_quantity=entered_qty,
                     entered_uom=entered_uom,
                     bin=resolve_bin(adjustment.warehouse, ld.get('bin_id')),
+                    batch=resolve_line_batch(item, ld),
                     unit_cost=Decimal(str(ld.get('unit_cost', 0))),
                     remarks=ld.get('remarks'),
                     created_by=employee, last_updated_by=employee,
@@ -207,6 +209,7 @@ class StockAdjustmentUtils:
                 entered_quantity=entered_qty,
                 entered_uom=entered_uom,
                 bin=resolve_bin(adjustment.warehouse, payload.get('bin_id')),
+                batch=resolve_line_batch(item, payload),
                 unit_cost=Decimal(str(payload.get('unit_cost', 0))),
                 remarks=payload.get('remarks'),
                 created_by=employee, last_updated_by=employee,

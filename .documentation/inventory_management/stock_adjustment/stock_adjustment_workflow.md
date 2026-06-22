@@ -49,6 +49,7 @@ Two documents:
 | `quantity` | decimal | > 0, in the item **base UoM** (ledger unit) |
 | `entered_quantity` / `entered_uom` | decimal / FK UnitOfMeasure (nullable) | optional non-base entry unit; converted to base via `uom_resolver` (see [stock ledger §5.5](../stock_management/stock_ledger_and_valuation.md)) |
 | `bin` | FK BinLocation (nullable) | optional bin within the warehouse; NULL = default bucket (see [stock ledger §5.7](../stock_management/stock_ledger_and_valuation.md)) |
+| `batch` | FK Batch (nullable) | batch-tracked items: registered on IN, FEFO/explicit on OUT (see [stock ledger §5.8](../stock_management/stock_ledger_and_valuation.md)) |
 | `unit_cost` | decimal | **IN: entered** (required > 0); **OUT: snapshot of WAVG at approval** |
 | `total_cost` | decimal | quantity × unit_cost |
 
