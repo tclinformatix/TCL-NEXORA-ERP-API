@@ -175,6 +175,16 @@ class StockAdjustmentLineItem(models.Model):
     )
     quantity = models.DecimalField(
         max_digits=18, decimal_places=3, null=False, blank=False, default=0,
+        help_text='Quantity adjusted, in the item base UoM (ledger unit).',
+    )
+    # UoM-of-entry — kept for audit when captured in a non-base unit; `quantity` is the
+    # base-UoM result of the conversion.
+    entered_quantity = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+    )
+    entered_uom = models.ForeignKey(
+        'inventory_management.UnitOfMeasure', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_adjustment_lines',
     )
     # IN: entered cost of the stock being written on. OUT: snapshot of WAVG at approval.
     unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)

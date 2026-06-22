@@ -27,6 +27,7 @@ from inventory_management.stock_adjustment.models import (
 from inventory_management.stock_adjustment.utils.stock_adjustment_service import (
     StockAdjustmentService,
 )
+from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 
 logger = logging.getLogger(__name__)
 
@@ -133,11 +134,15 @@ class StockAdjustmentUtils:
             )
             adjustment.save()
             for idx, ld in enumerate(payload.get('lines', []), start=1):
+                item = Item.objects.get(pk=ld['item_id'])
+                base_qty, entered_qty, entered_uom = resolve_line_quantity(item, ld)
                 StockAdjustmentLineItem(
                     stock_adjustment=adjustment, line_no=idx,
-                    item=Item.objects.get(pk=ld['item_id']),
+                    item=item,
                     direction=ld['direction'],
-                    quantity=Decimal(str(ld.get('quantity', 0))),
+                    quantity=base_qty,
+                    entered_quantity=entered_qty,
+                    entered_uom=entered_uom,
                     unit_cost=Decimal(str(ld.get('unit_cost', 0))),
                     remarks=ld.get('remarks'),
                     created_by=employee, last_updated_by=employee,
@@ -190,11 +195,15 @@ class StockAdjustmentUtils:
         employee = self._get_employee()
         try:
             next_no = (adjustment.line_items.count() or 0) + 1
+            item = Item.objects.get(pk=payload['item_id'])
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             StockAdjustmentLineItem(
                 stock_adjustment=adjustment, line_no=next_no,
-                item=Item.objects.get(pk=payload['item_id']),
+                item=item,
                 direction=payload['direction'],
-                quantity=Decimal(str(payload.get('quantity', 0))),
+                quantity=base_qty,
+                entered_quantity=entered_qty,
+                entered_uom=entered_uom,
                 unit_cost=Decimal(str(payload.get('unit_cost', 0))),
                 remarks=payload.get('remarks'),
                 created_by=employee, last_updated_by=employee,
@@ -212,8 +221,11 @@ class StockAdjustmentUtils:
         for f in ('direction', 'remarks'):
             if f in payload:
                 setattr(line, f, payload[f])
-        if 'quantity' in payload:
-            line.quantity = Decimal(str(payload['quantity']))
+        if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+            line.quantity = base_qty
+            line.entered_quantity = entered_qty
+            line.entered_uom = entered_uom
         if 'unit_cost' in payload:
             line.unit_cost = Decimal(str(payload['unit_cost']))
         line.last_updated_by = employee

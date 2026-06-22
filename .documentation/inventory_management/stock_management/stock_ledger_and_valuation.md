@@ -143,6 +143,35 @@ Deducts using the **original ledger row's** `unit_cost` (not the current average
 equals value added. `new_value` is floored at 0; `new_avg` recomputed (0 if qty hits 0). Reversal is
 **blocked once QC has dispositioned** any of the GRN's goods.
 
+### 5.5 Unit-of-measure conversion (entry → base UoM) — *2026-06-22*
+The ledger and balance **always store the item's base UoM**. Entry documents may capture a line in a
+different unit: each line carries optional `entered_quantity` + `entered_uom`, and the stored
+`quantity` is the **base-UoM result** of the conversion. Resolution lives in one place —
+`stock_management/utils/uom_resolver.py`:
+
+```
+to_base_quantity(item, entered_quantity, entered_uom)   # forward UoMConversion.apply,
+                                                        # or reverse via apply_inverse
+resolve_line_quantity(item, payload) -> (base_qty, entered_qty, entered_uom)
+```
+
+It reuses the existing `UoMConversion` master (FACTOR or safe FORMULA) in either direction; same-UoM
+and no-UoM are pass-through (backward-compatible); a missing conversion raises `ValidationError`.
+Wired into the line create/update of **Material Issue, Stock Transfer, Stock Adjustment, Opening
+Stock**. GRN purchase-UoM conversion is a follow-up.
+
+### 5.6 Shared movement helper (`StockMovementService`) — *2026-06-22*
+`stock_management/utils/stock_movement_service.py` is the **single place stock is mutated**. Two
+primitives compose every movement:
+- `apply_in(...)` — a quantity enters a bucket; weighted-average upsert + IN ledger row.
+- `apply_out(...)` — a quantity leaves a bucket at its current cost (never negative); OUT ledger row.
+  `recompute_avg=True` re-derives the average when withdrawing at an externally-supplied cost.
+
+Higher-level moves compose them (transfer = out+in across warehouses; QC release = out+in across
+buckets). The balance key lives in one `_balance_lookup` method — the extension point the upcoming
+**bin / batch / reservation / FIFO** phases widen so the movement services inherit it unchanged.
+Material Issue already delegates here; the remaining services migrate in the bin phase.
+
 ---
 
 ## 6. Movement matrix — who writes what

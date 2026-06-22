@@ -247,7 +247,19 @@ class MaterialIssueLineItem(models.Model):
 
     quantity = models.DecimalField(
         max_digits=18, decimal_places=3, null=False, blank=False, default=0,
-        help_text='Quantity issued out of AVAILABLE stock.',
+        help_text='Quantity issued out of AVAILABLE stock, in the item base UoM (ledger unit).',
+    )
+
+    # UoM-of-entry: when the line is captured in a non-base unit (e.g. cartons), the
+    # entered value + unit are kept for the audit trail; `quantity` above is the
+    # base-UoM result of the conversion.
+    entered_quantity = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+        help_text='Quantity as entered in entered_uom (null when entered directly in base UoM).',
+    )
+    entered_uom = models.ForeignKey(
+        'inventory_management.UnitOfMeasure', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='material_issue_lines',
     )
 
     # Valuation snapshot — set at approval from the warehouse weighted-average cost

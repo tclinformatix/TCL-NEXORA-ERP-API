@@ -189,8 +189,10 @@ prioritised plan and dependency ordering. In short:
   production order + FG receipt not built.
 - **Batch / serial tracking**: `Batch` / `SerialNumber` master registers now exist (item-master
   enrichment, 2026-06-16), but movements are not yet batch/serial-resolved.
-- **UoM conversion**: `UoMConversion` master + `convert_qty` helper now exist; not yet consumed by
-  GRN/issue.
+- **UoM conversion**: ✅ **wired into transactions (2026-06-22)** — entry-document lines accept
+  `entered_quantity` + `entered_uom` and convert to the item base UoM (the ledger/balance unit) via
+  `stock_management/utils/uom_resolver.py`. Live for Material Issue, Stock Transfer, Stock Adjustment
+  and Opening Stock; GRN purchase-UoM conversion is the remaining follow-up.
 - **FIFO valuation**: `ItemCategory.valuation_method` (+ per-item `valuation_method_override`)
   support `FIFO` but only weighted-average is implemented in the posting service.
 

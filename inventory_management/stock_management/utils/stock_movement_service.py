@@ -1,0 +1,190 @@
+"""
+Shared stock-movement primitives
+=================================
+The single place that mutates stock: every movement service (GRN receipt, QC
+disposition, Material Issue, Stock Transfer, Stock Adjustment, Opening Stock)
+delegates its per-line ledger-write + balance-upsert here instead of repeating
+it. Two primitives compose every movement:
+
+    apply_in(...)   → a quantity ENTERS a (item, warehouse, status) bucket.
+                      Weighted-average upsert of WarehouseStockBalance + an IN
+                      InventoryStockLedger row.
+    apply_out(...)  → a quantity LEAVES a bucket at its current cost.
+                      Locked withdrawal (never negative) + an OUT ledger row.
+
+Higher-level moves compose them: a transfer is apply_out(source)+apply_in(dest);
+a QC release is apply_out(QUARANTINE)+apply_in(AVAILABLE) at the same unit cost.
+
+This is the extension point for the advanced-stock phases:
+  - bin / batch dimensions widen the balance key (see `_balance_lookup`);
+  - reservation reads/writes `reserved_quantity` on the same locked row;
+  - FIFO overrides the OUT unit cost via a costing strategy.
+Each lands in THIS module so the six services inherit it unchanged.
+
+All methods run inside the caller's `@transaction.atomic` block.
+"""
+
+from decimal import Decimal, ROUND_HALF_UP
+
+from django.core.exceptions import ValidationError
+
+from inventory_management.stock_management.models import (
+    InventoryStockLedger,
+    WarehouseStockBalance,
+    StockStatus,
+)
+
+_SIX = Decimal('0.000001')
+_THREE = Decimal('0.001')
+_ZERO = Decimal('0')
+
+
+class StockMovementService:
+    """Stateless — instantiate per operation (or reuse; it holds no state)."""
+
+    # ── balance resolution ─────────────────────────────────────────────────
+    # Later phases widen the key here (bin, batch); today it is
+    # (item, warehouse, stock_status). Keeping it in one method means the six
+    # services never learn the new dimensions directly.
+
+    def _balance_lookup(self, *, item, warehouse, stock_status):
+        return {'item': item, 'warehouse': warehouse, 'stock_status': stock_status}
+
+    def _get_or_create_balance(self, *, company, item, warehouse, stock_status):
+        balance, _ = WarehouseStockBalance.objects.select_for_update().get_or_create(
+            **self._balance_lookup(item=item, warehouse=warehouse, stock_status=stock_status),
+            defaults={
+                'company': company,
+                'quantity': _ZERO,
+                'total_value': _ZERO,
+                'average_unit_cost': _ZERO,
+            },
+        )
+        return balance
+
+    def _locked_balance(self, *, item, warehouse, stock_status):
+        try:
+            return WarehouseStockBalance.objects.select_for_update().get(
+                **self._balance_lookup(item=item, warehouse=warehouse, stock_status=stock_status)
+            )
+        except WarehouseStockBalance.DoesNotExist:
+            return None
+
+    # ── primitives ─────────────────────────────────────────────────────────
+
+    def apply_in(self, *, company, item, warehouse, movement_type, date, quantity,
+                 unit_cost, stock_status=StockStatus.AVAILABLE, source_links=None,
+                 is_reversal=False, reversal_of=None, employee=None):
+        """
+        Book `quantity` INTO a bucket at `unit_cost`, weighted-average upsert.
+        Returns (ledger_row, total_cost).
+        """
+        qty = Decimal(str(quantity or _ZERO))
+        unit_cost = Decimal(str(unit_cost or _ZERO))
+        total_cost = (qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+        balance = self._get_or_create_balance(
+            company=company, item=item, warehouse=warehouse, stock_status=stock_status,
+        )
+        new_qty = balance.quantity + qty
+        new_value = balance.total_value + total_cost
+        new_avg = (
+            (new_value / new_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
+            if new_qty > _ZERO else unit_cost
+        )
+
+        ledger = self._write_ledger(
+            company=company, movement_type=movement_type, stock_status=stock_status,
+            item=item, warehouse=warehouse, date=date,
+            quantity_in=qty, quantity_out=_ZERO,
+            unit_cost=unit_cost, total_cost=total_cost,
+            running_quantity=new_qty, running_value=new_value,
+            source_links=source_links, is_reversal=is_reversal,
+            reversal_of=reversal_of, employee=employee,
+        )
+        WarehouseStockBalance.objects.filter(pk=balance.pk).update(
+            quantity=new_qty, total_value=new_value, average_unit_cost=new_avg,
+        )
+        return ledger, total_cost
+
+    def apply_out(self, *, company, item, warehouse, movement_type, date, quantity,
+                  stock_status=StockStatus.AVAILABLE, unit_cost=None, source_links=None,
+                  is_reversal=False, reversal_of=None, recompute_avg=False, employee=None):
+        """
+        Withdraw `quantity` FROM a bucket. When `unit_cost` is None the bucket's
+        current weighted-average cost is used (FIFO will override this later).
+        Guards against withdrawing more than on hand. Returns (ledger_row, unit_cost, total_cost).
+
+        `recompute_avg`: by default a proportional withdrawal leaves the bucket's
+        weighted-average cost untouched (the consumption case). When the withdrawal
+        is at an externally-supplied cost that need not equal the bucket average
+        (e.g. unwinding a specific receipt at its own landed cost), pass True to
+        re-derive the average from the remaining value/quantity.
+        """
+        qty = Decimal(str(quantity or _ZERO))
+
+        balance = self._locked_balance(item=item, warehouse=warehouse, stock_status=stock_status)
+        if balance is None:
+            raise ValidationError(
+                f'No {stock_status} stock for item "{getattr(item, "name", item.pk)}" '
+                f'in warehouse "{getattr(warehouse, "name", warehouse.pk)}".'
+            )
+        if balance.quantity < qty:
+            raise ValidationError(
+                f'Insufficient {stock_status} stock for item "{getattr(item, "name", item.pk)}" '
+                f'in warehouse "{getattr(warehouse, "name", warehouse.pk)}". '
+                f'Available: {balance.quantity}, Required: {qty}.'
+            )
+
+        resolved_unit_cost = (
+            Decimal(str(unit_cost)) if unit_cost is not None
+            else (balance.average_unit_cost or _ZERO)
+        )
+        total_cost = (qty * resolved_unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+        new_qty = balance.quantity - qty
+        new_value = max(_ZERO, balance.total_value - total_cost)
+
+        ledger = self._write_ledger(
+            company=company, movement_type=movement_type, stock_status=stock_status,
+            item=item, warehouse=warehouse, date=date,
+            quantity_in=_ZERO, quantity_out=qty,
+            unit_cost=resolved_unit_cost, total_cost=total_cost,
+            running_quantity=new_qty, running_value=new_value,
+            source_links=source_links, is_reversal=is_reversal,
+            reversal_of=reversal_of, employee=employee,
+        )
+        balance_update = {'quantity': new_qty, 'total_value': new_value}
+        if recompute_avg:
+            balance_update['average_unit_cost'] = (
+                (new_value / new_qty).quantize(_SIX, rounding=ROUND_HALF_UP)
+                if new_qty > _ZERO else _ZERO
+            )
+        WarehouseStockBalance.objects.filter(pk=balance.pk).update(**balance_update)
+        return ledger, resolved_unit_cost, total_cost
+
+    # ── ledger write ───────────────────────────────────────────────────────
+
+    def _write_ledger(self, *, company, movement_type, stock_status, item, warehouse,
+                      date, quantity_in, quantity_out, unit_cost, total_cost,
+                      running_quantity, running_value, source_links, is_reversal,
+                      reversal_of, employee):
+        ledger = InventoryStockLedger(
+            company=company,
+            movement_type=movement_type,
+            stock_status=stock_status,
+            item=item,
+            warehouse=warehouse,
+            date=date,
+            quantity_in=quantity_in,
+            quantity_out=quantity_out,
+            unit_cost=unit_cost,
+            total_cost=total_cost,
+            running_quantity=running_quantity,
+            running_value=running_value,
+            is_reversal=is_reversal,
+            reversal_of=reversal_of,
+            created_by=employee,
+            **(source_links or {}),
+        )
+        ledger.save()
+        return ledger

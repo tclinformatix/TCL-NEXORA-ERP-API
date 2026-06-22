@@ -45,7 +45,8 @@ is posted** in the base case; it remains signatory-approved because it is value-
 | `stock_transfer` | FK | parent, `related_name='line_items'` |
 | `line_no` | int | auto, unique per transfer |
 | `item` | FK Item | |
-| `quantity` | decimal | > 0 |
+| `quantity` | decimal | > 0, in the item **base UoM** (ledger unit) |
+| `entered_quantity` / `entered_uom` | decimal / FK UnitOfMeasure (nullable) | optional non-base entry unit; converted to base via `uom_resolver` (see [stock ledger §5.5](../stock_management/stock_ledger_and_valuation.md)) |
 | `unit_cost` / `total_cost` | decimal | snapshot at approval = source WAVG |
 
 ## 3. State machine

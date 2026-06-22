@@ -55,7 +55,8 @@ consumption-based analytics.
 | `line_no` | int | auto within issue, unique per issue |
 | `item` | FK Item | item consumed |
 | `requisition_line` | FK RequisitionLineItem (nullable) | fulfilment link |
-| `quantity` | decimal | issued out of AVAILABLE (must be > 0) |
+| `quantity` | decimal | issued out of AVAILABLE (must be > 0), in the item **base UoM** (ledger unit) |
+| `entered_quantity` / `entered_uom` | decimal / FK UnitOfMeasure (nullable) | optional non-base entry unit; converted to base via `uom_resolver` (see [stock ledger §5.5](../stock_management/stock_ledger_and_valuation.md)) |
 | `unit_cost` / `total_cost` | decimal | **valuation snapshot set at approval** from WAVG |
 | audit | created/updated by+at | |
 

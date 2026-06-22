@@ -150,8 +150,13 @@ flags all point here.
 - `is_tool` items: issue-out then expect return; track custody, not consumption.
 
 ### Cross-cutting enablers (do alongside)
-- **UoM conversion** — ✅ `UoMConversion` master + `convert_qty` helper built (2026-06-16); still
-  needs wiring into GRN/issue qty conversion.
+- **UoM conversion** — ✅ **SHIPPED 2026-06-22**: movement lines can be captured in a non-base unit
+  (`entered_quantity` + `entered_uom` on each entry document's line); the value is converted to the
+  item base UoM via `stock_management/utils/uom_resolver.py` (reusing `UoMConversion.apply` /
+  `apply_inverse`) and the ledger/balance always store base units. Wired into Material Issue,
+  Stock Transfer, Stock Adjustment and Opening Stock. GRN (PO-driven purchase-UoM conversion) is a
+  follow-up. Also introduced the shared `stock_management/utils/stock_movement_service.py`
+  (`apply_in`/`apply_out`) — the single point future bin/batch/reservation/FIFO phases extend.
 - **Batch / serial** — ✅ `Batch` / `SerialNumber` master registers built (2026-06-16); still need to
   be resolved on ledger + balance movements.
 - **Warehouse/Bin REST CRUD** + bin-level stock.
