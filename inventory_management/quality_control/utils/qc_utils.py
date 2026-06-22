@@ -215,7 +215,17 @@ class QCUtils:
                 if inspected_by_id else employee
             )
             QCInspection.objects.filter(pk=qc.pk).update(**updates)
-
+            AuditLogMixin().log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=qc,
+                changes={
+                    'qc_no': qc.qc_no,
+                    'grn_no': qc.grn.grn_no if qc.grn else None,
+                    'inspection_type': payload.get('inspection_type'),
+                    'updated_lines': len(lines_data),
+                },
+            )
             return Response({'message': f'QC Inspection {qc.qc_no} updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
