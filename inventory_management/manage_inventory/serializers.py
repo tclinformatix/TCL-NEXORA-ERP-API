@@ -342,7 +342,7 @@ class ItemSubCategoryDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = ItemSubCategory
         fields = [
-            'id', 'name',
+            'id', 'name','code',
             'category', 'category_name', 'category_code',
             'company', 'company_name',
             'items_count',
