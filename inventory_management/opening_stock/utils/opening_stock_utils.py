@@ -1,0 +1,263 @@
+"""
+Opening Stock Utils
+===================
+Request-scoped CRUD + lifecycle utility class for OpeningStock.
+Follows the GRNUtils / MaterialIssueUtils pattern.
+"""
+
+import logging
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Q
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+from rest_framework.response import Response
+from rest_framework import status as STATUS
+
+from authentication.user_handler import UserHandler
+from audit.mixins import AuditLogMixin
+from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from system_manager.error_flattener import flatten_error
+
+from inventory_management.opening_stock.models import (
+    OpeningStock, OpeningStockLineItem, OpeningStockStatus,
+)
+from inventory_management.opening_stock.utils.opening_stock_service import OpeningStockService
+
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+_EDITABLE_STATUSES = {OpeningStockStatus.DRAFT}
+
+
+class OpeningStockUtils:
+
+    def __init__(self, request):
+        self.request = request
+        self._service = OpeningStockService()
+
+    def _get_employee(self):
+        try:
+            user_data = UserHandler(self.request).prepare_user_data(self.request.user)
+            employee_id = user_data.get('user_id')
+            if employee_id:
+                return EmployeeModelSnapshot.objects.filter(
+                    employee_id=employee_id).order_by('-created_at').first()
+        except Exception:
+            pass
+        return None
+
+    def _get_company(self, employee):
+        if employee and employee.company_reference_id:
+            return CompanyModelSnapShot.objects.filter(
+                reference_id=employee.company_reference_id).first()
+        return None
+
+    def _utility_information(self):
+        from inventory_management.warehouse_management.models import Warehouse
+        from cost_center.models import CostCenter
+        info = {'opening_stock_status': dict(OpeningStockStatus.choices)}
+        company_id = self.request.query_params.get('company_id')
+        if company_id:
+            info['warehouses'] = list(Warehouse.objects.filter(
+                project__project_type__company__id=company_id).values('id', 'code', 'name'))
+            info['cost_centers'] = list(CostCenter.objects.filter(
+                cost_center_project__project_type__company__id=company_id
+            ).values('id', 'cost_center_name'))
+        return info
+
+    def fetch_openings(self, params):
+        company_id = params.get('company_id')
+        if not company_id:
+            raise ValidationError('Company ID is required')
+        qs = OpeningStock.objects.select_related(
+            'company', 'warehouse', 'cost_center', 'equity_account', 'created_by',
+        ).filter(company__id=company_id).order_by('-created_at')
+        if params.get('status'):
+            qs = qs.filter(status=params['status'])
+        if params.get('warehouse'):
+            qs = qs.filter(warehouse_id=params['warehouse'])
+        if params.get('is_reversed') is not None:
+            qs = qs.filter(is_reversed=params['is_reversed'])
+        if params.get('search'):
+            qs = qs.filter(Q(opening_no__icontains=params['search']))
+        return qs
+
+    def get_opening(self, pk):
+        try:
+            return OpeningStock.objects.select_related(
+                'company', 'warehouse', 'cost_center', 'equity_account',
+                'approved_by', 'rejected_by', 'created_by', 'last_updated_by', 'journal_entry',
+            ).prefetch_related('line_items__item').get(pk=pk), None
+        except OpeningStock.DoesNotExist:
+            return None, 'Opening Stock not found.'
+
+    def get_line(self, opening, line_id):
+        try:
+            return opening.line_items.select_related('item').get(pk=line_id), None
+        except OpeningStockLineItem.DoesNotExist:
+            return None, 'Opening Stock line item not found.'
+
+    @transaction.atomic
+    def create_opening(self, payload):
+        from inventory_management.warehouse_management.models import Warehouse
+        from inventory_management.models import Item
+
+        employee = self._get_employee()
+        company = self._get_company(employee)
+        if not company:
+            return Response({'error': 'Could not resolve company for the current user.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            opening = OpeningStock(
+                company=company,
+                warehouse=Warehouse.objects.get(pk=payload['warehouse_id']),
+                cost_center_id=payload.get('cost_center_id'),
+                equity_account_id=payload.get('equity_account_id'),
+                status=OpeningStockStatus.DRAFT,
+                opening_date=payload.get('opening_date') or timezone.now().date(),
+                remarks=payload.get('remarks'),
+                created_by=employee, last_updated_by=employee,
+            )
+            opening.save()
+            for idx, ld in enumerate(payload.get('lines', []), start=1):
+                OpeningStockLineItem(
+                    opening_stock=opening, line_no=idx,
+                    item=Item.objects.get(pk=ld['item_id']),
+                    quantity=Decimal(str(ld.get('quantity', 0))),
+                    unit_cost=Decimal(str(ld.get('unit_cost', 0))),
+                    remarks=ld.get('remarks'),
+                    created_by=employee, last_updated_by=employee,
+                ).save()
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=opening,
+                                       operation='Opening Stock created (DRAFT)')
+            from inventory_management.opening_stock.serializers.opening_stock_serializers import (
+                OpeningStockDetailSerializer,
+            )
+            return Response({'message': f'Opening Stock {opening.opening_no} created.',
+                             'data': OpeningStockDetailSerializer(opening).data},
+                            status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def update_opening(self, opening, payload):
+        if opening.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Only DRAFT opening stock can be updated.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        for field in ('opening_date', 'remarks'):
+            if field in payload:
+                setattr(opening, field, payload[field])
+        for fk in ('cost_center_id', 'equity_account_id', 'warehouse_id'):
+            if fk in payload:
+                setattr(opening, fk, payload[fk])
+        opening.last_updated_by = employee
+        try:
+            opening.save()
+            return Response({'message': 'Opening Stock updated.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def delete_opening(self, opening):
+        if opening.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Only DRAFT opening stock can be deleted.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        opening.delete()
+        return Response({'message': 'Opening Stock deleted.'}, status=STATUS.HTTP_200_OK)
+
+    @transaction.atomic
+    def add_line_item(self, opening, payload):
+        from inventory_management.models import Item
+        if opening.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be added to DRAFT opening stock.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        try:
+            next_no = (opening.line_items.count() or 0) + 1
+            OpeningStockLineItem(
+                opening_stock=opening, line_no=next_no,
+                item=Item.objects.get(pk=payload['item_id']),
+                quantity=Decimal(str(payload.get('quantity', 0))),
+                unit_cost=Decimal(str(payload.get('unit_cost', 0))),
+                remarks=payload.get('remarks'),
+                created_by=employee, last_updated_by=employee,
+            ).save()
+            return Response({'message': 'Line item added.'}, status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def update_line_item(self, opening, line, payload):
+        if opening.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be updated on DRAFT opening stock.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        if 'quantity' in payload:
+            line.quantity = Decimal(str(payload['quantity']))
+        if 'unit_cost' in payload:
+            line.unit_cost = Decimal(str(payload['unit_cost']))
+        if 'remarks' in payload:
+            line.remarks = payload['remarks']
+        line.last_updated_by = employee
+        try:
+            line.save()
+            return Response({'message': 'Line item updated.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def delete_line_item(self, opening, line):
+        if opening.status not in _EDITABLE_STATUSES:
+            return Response({'error': 'Lines can only be deleted from DRAFT opening stock.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        line.delete()
+        return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
+
+    @transaction.atomic
+    def submit_for_approval(self, opening):
+        employee = self._get_employee()
+        try:
+            self._service.submit_for_approval(opening, employee)
+            return Response({'message': f'Opening Stock {opening.opening_no} submitted for approval.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('submit_for_approval failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def reject(self, opening, payload):
+        rejectable = {OpeningStockStatus.DRAFT, OpeningStockStatus.PENDING_APPROVAL}
+        if opening.status not in rejectable:
+            return Response({'error': f'Opening Stock cannot be rejected from status: '
+                                      f'{opening.get_status_display()}.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        reason = (payload.get('rejection_reason') or '').strip()
+        if not reason:
+            return Response({'error': 'rejection_reason is required.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        OpeningStock.objects.filter(pk=opening.pk).update(
+            status=OpeningStockStatus.REJECTED, rejected_by=employee,
+            rejected_at=timezone.now(), rejection_reason=reason, last_updated_by=employee)
+        return Response({'message': f'Opening Stock {opening.opening_no} rejected.'})
+
+    @transaction.atomic
+    def reverse(self, opening, payload):
+        reason = (payload.get('reversal_reason') or '').strip()
+        if not reason:
+            return Response({'error': 'reversal_reason is required.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        try:
+            self._service.reverse(opening, reversed_by=employee, reason=reason)
+            return Response({'message': f'Opening Stock {opening.opening_no} reversed.'})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('reverse failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

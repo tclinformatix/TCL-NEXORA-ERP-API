@@ -1,0 +1,192 @@
+"""
+Physical Count Utils
+====================
+Request-scoped CRUD for PhysicalCount plus two actions:
+  snapshot      → fill system_quantity from current AVAILABLE balances; compute variance
+  generate-adjustment → spawn a DRAFT StockAdjustment for non-zero variances
+
+The count moves no stock; the spawned StockAdjustment does (after its own approval).
+"""
+
+import logging
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Q
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+from rest_framework.response import Response
+from rest_framework import status as STATUS
+
+from authentication.user_handler import UserHandler
+from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from system_manager.error_flattener import flatten_error
+
+from inventory_management.stock_management.models import WarehouseStockBalance, StockStatus
+from inventory_management.stock_adjustment.models import (
+    PhysicalCount, PhysicalCountLineItem,
+    StockAdjustment, StockAdjustmentLineItem, StockAdjustmentStatus, AdjustmentDirection,
+)
+
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+
+
+class PhysicalCountUtils:
+
+    def __init__(self, request):
+        self.request = request
+
+    def _get_employee(self):
+        try:
+            user_data = UserHandler(self.request).prepare_user_data(self.request.user)
+            employee_id = user_data.get('user_id')
+            if employee_id:
+                return EmployeeModelSnapshot.objects.filter(
+                    employee_id=employee_id).order_by('-created_at').first()
+        except Exception:
+            pass
+        return None
+
+    def _get_company(self, employee):
+        if employee and employee.company_reference_id:
+            return CompanyModelSnapShot.objects.filter(
+                reference_id=employee.company_reference_id).first()
+        return None
+
+    def fetch_counts(self, params):
+        company_id = params.get('company_id')
+        if not company_id:
+            raise ValidationError('Company ID is required')
+        qs = PhysicalCount.objects.select_related(
+            'company', 'warehouse', 'counted_by',
+        ).filter(company__id=company_id).order_by('-created_at')
+        if params.get('status'):
+            qs = qs.filter(status=params['status'])
+        if params.get('warehouse'):
+            qs = qs.filter(warehouse_id=params['warehouse'])
+        if params.get('search'):
+            qs = qs.filter(Q(count_no__icontains=params['search']))
+        return qs
+
+    def get_count(self, pk):
+        try:
+            return PhysicalCount.objects.select_related(
+                'company', 'warehouse', 'counted_by',
+            ).prefetch_related('line_items__item').get(pk=pk), None
+        except PhysicalCount.DoesNotExist:
+            return None, 'Physical Count not found.'
+
+    @transaction.atomic
+    def create_count(self, payload):
+        from inventory_management.warehouse_management.models import Warehouse
+        from inventory_management.models import Item
+
+        employee = self._get_employee()
+        company = self._get_company(employee)
+        if not company:
+            return Response({'error': 'Could not resolve company for the current user.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            count = PhysicalCount(
+                company=company,
+                warehouse=Warehouse.objects.get(pk=payload['warehouse_id']),
+                count_date=payload.get('count_date') or timezone.now().date(),
+                counted_by=employee, remarks=payload.get('remarks'),
+                created_by=employee, last_updated_by=employee,
+            )
+            count.save()
+            for idx, ld in enumerate(payload.get('lines', []), start=1):
+                PhysicalCountLineItem(
+                    physical_count=count, line_no=idx,
+                    item=Item.objects.get(pk=ld['item_id']),
+                    counted_quantity=Decimal(str(ld.get('counted_quantity', 0))),
+                    remarks=ld.get('remarks'),
+                ).save()
+            self._snapshot(count)
+            from inventory_management.stock_adjustment.serializers.physical_count_serializers import (
+                PhysicalCountDetailSerializer,
+            )
+            return Response({'message': f'Physical Count {count.count_no} created.',
+                             'data': PhysicalCountDetailSerializer(count).data},
+                            status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def snapshot(self, count):
+        """Re-snapshot system quantities and recompute variances."""
+        self._snapshot(count)
+        return Response({'message': f'System quantities snapshotted for {count.count_no}.'})
+
+    def _snapshot(self, count):
+        balances = {
+            b.item_id: b.quantity for b in WarehouseStockBalance.objects.filter(
+                warehouse=count.warehouse, stock_status=StockStatus.AVAILABLE,
+            )
+        }
+        for line in count.line_items.all():
+            system_qty = balances.get(line.item_id, _ZERO)
+            line.system_quantity = system_qty
+            line.variance = (line.counted_quantity or _ZERO) - system_qty
+            line.save(update_fields=['system_quantity', 'variance'])
+        PhysicalCount.objects.filter(pk=count.pk).update(status='COUNTED')
+
+    @transaction.atomic
+    def generate_adjustment(self, count, payload):
+        """Spawn a DRAFT StockAdjustment for the non-zero variances of this count."""
+        if count.status == 'ADJUSTED':
+            return Response({'error': 'An adjustment has already been generated for this count.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        employee = self._get_employee()
+        variance_lines = [l for l in count.line_items.select_related('item').all()
+                          if (l.variance or _ZERO) != _ZERO]
+        if not variance_lines:
+            return Response({'error': 'No variances to adjust.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        # Current AVAILABLE avg cost per item (to value write-ons)
+        avg_costs = {
+            b.item_id: (b.average_unit_cost or _ZERO)
+            for b in WarehouseStockBalance.objects.filter(
+                warehouse=count.warehouse, stock_status=StockStatus.AVAILABLE,
+            )
+        }
+        missing_cost = [l.item.name for l in variance_lines
+                        if l.variance > _ZERO and (avg_costs.get(l.item_id, _ZERO) <= _ZERO)]
+        if missing_cost:
+            return Response(
+                {'error': 'These items have a positive variance but no known cost — create the '
+                          'adjustment manually and enter unit costs: ' + ', '.join(missing_cost)},
+                status=STATUS.HTTP_400_BAD_REQUEST)
+
+        try:
+            adjustment = StockAdjustment(
+                company=count.company, warehouse=count.warehouse,
+                cost_center_id=payload.get('cost_center_id'),
+                physical_count=count, status=StockAdjustmentStatus.DRAFT,
+                adjustment_date=payload.get('adjustment_date') or timezone.now().date(),
+                reason=f'Physical count variance — {count.count_no}',
+                created_by=employee, last_updated_by=employee,
+            )
+            adjustment.save()
+            for idx, l in enumerate(variance_lines, start=1):
+                is_in = l.variance > _ZERO
+                StockAdjustmentLineItem(
+                    stock_adjustment=adjustment, line_no=idx, item=l.item,
+                    direction=AdjustmentDirection.IN if is_in else AdjustmentDirection.OUT,
+                    quantity=abs(l.variance),
+                    unit_cost=avg_costs.get(l.item_id, _ZERO) if is_in else _ZERO,
+                    remarks=f'Count {count.count_no} line {l.line_no}',
+                    created_by=employee, last_updated_by=employee,
+                ).save()
+            PhysicalCount.objects.filter(pk=count.pk).update(status='ADJUSTED')
+            from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import (
+                StockAdjustmentDetailSerializer,
+            )
+            return Response({'message': f'Draft adjustment {adjustment.adjustment_no} generated.',
+                             'data': StockAdjustmentDetailSerializer(adjustment).data},
+                            status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

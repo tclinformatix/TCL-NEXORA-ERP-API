@@ -27,6 +27,10 @@ REQUISITION                    = 'requisition'
 PURCHASE_ORDER                 = 'purchaseorder'
 GOODS_RECEIPT_NOTE             = 'goodsreceiptnote'
 QC_INSPECTION                  = 'qcinspection'
+MATERIAL_ISSUE                 = 'materialissue'
+STOCK_TRANSFER                 = 'stocktransfer'
+STOCK_ADJUSTMENT               = 'stockadjustment'
+OPENING_STOCK                  = 'openingstock'
 PROCUREMENT_DEBIT_NOTE         = 'procurementdebitnote'
 VENDOR_BILL                    = 'vendorbill'
 SUPPLIER_QUOTATION_COMPARISON  = 'supplierquotationcomparison'
@@ -1011,6 +1015,18 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == QC_INSPECTION:
             from inventory_management.quality_control.utils.qc_inspection_service import QCInspectionService
             QCInspectionService.post_approval_logic(task_object_id)
+        elif task_content_type.model == MATERIAL_ISSUE:
+            from inventory_management.material_issue.utils.material_issue_service import MaterialIssueService
+            MaterialIssueService.post_approval_logic(task_object_id)
+        elif task_content_type.model == STOCK_TRANSFER:
+            from inventory_management.stock_transfer.utils.stock_transfer_service import StockTransferService
+            StockTransferService.post_approval_logic(task_object_id)
+        elif task_content_type.model == STOCK_ADJUSTMENT:
+            from inventory_management.stock_adjustment.utils.stock_adjustment_service import StockAdjustmentService
+            StockAdjustmentService.post_approval_logic(task_object_id)
+        elif task_content_type.model == OPENING_STOCK:
+            from inventory_management.opening_stock.utils.opening_stock_service import OpeningStockService
+            OpeningStockService.post_approval_logic(task_object_id)
         elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
             from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
             DebitNoteService.post_approval_logic(task_object_id)
@@ -1072,6 +1088,18 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == QC_INSPECTION:
             from inventory_management.quality_control.utils.qc_inspection_service import QCInspectionService
             QCInspectionService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == MATERIAL_ISSUE:
+            from inventory_management.material_issue.utils.material_issue_service import MaterialIssueService
+            MaterialIssueService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == STOCK_TRANSFER:
+            from inventory_management.stock_transfer.utils.stock_transfer_service import StockTransferService
+            StockTransferService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == STOCK_ADJUSTMENT:
+            from inventory_management.stock_adjustment.utils.stock_adjustment_service import StockAdjustmentService
+            StockAdjustmentService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == OPENING_STOCK:
+            from inventory_management.opening_stock.utils.opening_stock_service import OpeningStockService
+            OpeningStockService.post_rejection_logic(task_object_id)
         elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
             from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
             DebitNoteService.post_rejection_logic(task_object_id)
@@ -1127,6 +1155,18 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == QC_INSPECTION:
             from inventory_management.quality_control.utils.qc_inspection_service import QCInspectionService
             return QCInspectionService.get_main_status(task_object_id)
+        elif task_content_type.model == MATERIAL_ISSUE:
+            from inventory_management.material_issue.utils.material_issue_service import MaterialIssueService
+            return MaterialIssueService.get_main_status(task_object_id)
+        elif task_content_type.model == STOCK_TRANSFER:
+            from inventory_management.stock_transfer.utils.stock_transfer_service import StockTransferService
+            return StockTransferService.get_main_status(task_object_id)
+        elif task_content_type.model == STOCK_ADJUSTMENT:
+            from inventory_management.stock_adjustment.utils.stock_adjustment_service import StockAdjustmentService
+            return StockAdjustmentService.get_main_status(task_object_id)
+        elif task_content_type.model == OPENING_STOCK:
+            from inventory_management.opening_stock.utils.opening_stock_service import OpeningStockService
+            return OpeningStockService.get_main_status(task_object_id)
         elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
             from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
             return DebitNoteService.get_main_status(task_object_id)

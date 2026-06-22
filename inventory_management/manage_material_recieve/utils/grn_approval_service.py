@@ -11,7 +11,7 @@ Orchestrates the full GRN approval cascade atomically:
 Also handles GRN reversal (undoes all of the above with traceability preserved).
 
 Signatory integration:
-  - submit_for_approval()   → INSPECTED → PENDING_APPROVAL (creates ERPSignatoryApproval)
+  - submit_for_approval()   → DRAFT → PENDING_APPROVAL (creates ERPSignatoryApproval)
   - post_approval_logic()   → static, called by signatory engine on full approval
   - post_rejection_logic()  → static, called by signatory engine on rejection
 """
