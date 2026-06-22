@@ -284,7 +284,7 @@ class ItemSubCategoryListSerializer(serializers.ModelSerializer):
         model = ItemSubCategory
         fields = [
             'id', 'category', 'category_name', 'category_code',
-            'company_name', 'name'
+            'company_name', 'name','code'
         ]
         read_only_fields = ['id']
 
