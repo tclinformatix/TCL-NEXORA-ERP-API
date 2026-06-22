@@ -1,0 +1,241 @@
+"""
+Material Issue Service
+======================
+Orchestrates the material-issue lifecycle and the consumption cascade that runs on
+approval. Mirrors GRNApprovalService / QCInspectionService (signatory-driven).
+
+  create_from_requisition()  → seed a DRAFT issue + lines from an APPROVED requisition
+  submit_for_approval()      → DRAFT → PENDING_APPROVAL (creates ERPSignatoryApproval)
+  post_approval_logic()      → static signatory callback → _execute_issue_cascade()
+  post_rejection_logic()     → static signatory callback → REJECTED
+  get_main_status()          → static, current status for the signatory layer
+  reverse()                  → undo stock + GL atomically (traceability preserved)
+
+Consumption cascade on approval (atomic):
+  withdraw each line from AVAILABLE at weighted-average cost  → MATERIAL_ISSUE_OUT
+  post  Dr COGS / Cr Inventory (per category, cost-center tagged)
+"""
+
+import logging
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+from django.core.exceptions import ValidationError
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+
+from accounting.journal.posting_engine import PostingEngine
+
+from inventory_management.material_issue.models import (
+    MaterialIssue, MaterialIssueLineItem, MaterialIssueStatus,
+)
+from inventory_management.material_issue.utils.material_issue_stock_service import (
+    MaterialIssueStockService,
+)
+from inventory_management.material_issue.utils.material_issue_journal_service import (
+    MaterialIssueJournalPostingService,
+)
+
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+
+# Requisition statuses an issue may be raised against
+_ISSUABLE_REQUISITION_STATUSES = {'APPROVED', 'RECIEVED'}
+
+
+class MaterialIssueService:
+
+    def __init__(self):
+        self._stock_service = MaterialIssueStockService()
+        self._journal_service = MaterialIssueJournalPostingService()
+
+    # ── Creation from requisition ──────────────────────────────────────────────
+
+    @transaction.atomic
+    def create_from_requisition(self, requisition, company, employee, *, issue_date=None,
+                                warehouse=None, project=None, cost_center=None, purpose=None):
+        """
+        Seed a DRAFT material issue (one line per requisition line) from an
+        APPROVED requisition. Quantities default to the requisition quantity; the
+        user can trim lines before submitting.
+        """
+        if requisition.requisition_status not in _ISSUABLE_REQUISITION_STATUSES:
+            raise ValidationError(
+                f'Material can only be issued against an APPROVED requisition. '
+                f'Current requisition status: {requisition.requisition_status}.'
+            )
+
+        issue = MaterialIssue(
+            company=company,
+            warehouse=warehouse or requisition.from_store,
+            project=project or requisition.project,
+            cost_center=cost_center or requisition.cost_center,
+            requisition=requisition,
+            status=MaterialIssueStatus.DRAFT,
+            issue_date=issue_date or timezone.now().date(),
+            issued_by=employee,
+            purpose=purpose,
+            created_by=employee,
+            last_updated_by=employee,
+        )
+        issue.save()
+
+        for idx, req_line in enumerate(
+            requisition.line_items.select_related('requisition_item').order_by('line_no'),
+            start=1,
+        ):
+            MaterialIssueLineItem(
+                material_issue=issue,
+                line_no=idx,
+                item=req_line.requisition_item,
+                requisition_line=req_line,
+                quantity=req_line.requisition_quantity or _ZERO,
+                created_by=employee,
+                last_updated_by=employee,
+            ).save()
+
+        return issue
+
+    # ── Submit for signatory approval ─────────────────────────────────────────
+
+    @transaction.atomic
+    def submit_for_approval(self, issue, employee):
+        """DRAFT → PENDING_APPROVAL. Creates ERPSignatoryApproval (same pattern as GRN)."""
+        if issue.status != MaterialIssueStatus.DRAFT:
+            raise ValidationError(
+                f'Material issue must be in DRAFT before submitting for approval. '
+                f'Current status: {issue.get_status_display()}.'
+            )
+        if not issue.line_items.filter(quantity__gt=0).exists():
+            raise ValidationError(
+                'Material issue must have at least one line with quantity > 0.'
+            )
+        if not issue.cost_center_id:
+            raise ValidationError(
+                'A cost center is required before submitting a material issue for approval.'
+            )
+
+        from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+
+        MaterialIssue.objects.filter(pk=issue.pk).update(
+            status=MaterialIssueStatus.PENDING_APPROVAL,
+            last_updated_by=employee,
+        )
+
+        content_type = ContentType.objects.get_for_model(issue)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'Material Issue Approval Required: {issue.issue_no}'
+        description = f'Material Issue {issue.issue_no} requires approval.'
+
+        has_previous = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(issue.pk),
+        ).exists()
+
+        if has_previous:
+            ERPSignatoryApproval.reset_all_approvals(issue)
+            ERPSignatoryApproval.notify_current_layer(issue, title, description, model_name)
+        else:
+            company_ref_id = issue.company.reference_id if issue.company_id else None
+            engine = ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,
+                company__reference_id=company_ref_id,
+            )
+            ERPSignatoryApproval.create_approvals_for_task(issue, engine, {})
+
+    # ── Signatory callbacks ───────────────────────────────────────────────────
+
+    @staticmethod
+    @transaction.atomic
+    def post_approval_logic(task_object_id):
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
+
+        issue = MaterialIssue.objects.select_related(
+            'company', 'warehouse', 'cost_center', 'project',
+        ).prefetch_related(
+            'line_items__item__sub_category__category',
+        ).get(pk=task_object_id)
+
+        final_approver = ERPSignatoryApproval.get_final_approver(issue)
+        approver_employee = final_approver.action_by if final_approver else None
+
+        service = MaterialIssueService()
+        service._execute_issue_cascade(issue, approver_employee)
+
+    @staticmethod
+    @transaction.atomic
+    def post_rejection_logic(task_object_id):
+        issue = MaterialIssue.objects.get(pk=task_object_id)
+        MaterialIssue.objects.filter(pk=issue.pk).update(
+            status=MaterialIssueStatus.REJECTED,
+            rejected_at=timezone.now(),
+        )
+        logger.info('Material Issue %s rejected via signatory workflow.', issue.issue_no)
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        issue = MaterialIssue.objects.get(pk=task_object_id)
+        return issue.status.lower()
+
+    # ── Consumption cascade ────────────────────────────────────────────────────
+
+    def _execute_issue_cascade(self, issue, approver_employee):
+        """Atomic execution of all material-issue side-effects after signatory approval."""
+        if issue.status != MaterialIssueStatus.PENDING_APPROVAL:
+            raise ValidationError(
+                f'Material issue {issue.issue_no} is not pending approval '
+                f'(status: {issue.get_status_display()}).'
+            )
+        if issue.is_reversed:
+            raise ValidationError(f'Material issue {issue.issue_no} has been reversed.')
+
+        # A. Withdraw stock from AVAILABLE (sets per-line unit_cost / total_cost)
+        self._stock_service.post_issue(issue, employee=approver_employee)
+
+        # B. Post the consumption journal (Dr COGS / Cr Inventory)
+        journal_entry, total_value = self._journal_service.post_issue_journal(issue)
+        self._stock_service.link_journal_to_ledger_entries(issue, journal_entry)
+
+        # C. Finalize
+        MaterialIssue.objects.filter(pk=issue.pk).update(
+            status=MaterialIssueStatus.APPROVED,
+            approved_by=approver_employee,
+            approved_at=timezone.now(),
+            journal_entry=journal_entry,
+            issue_value_base=total_value,
+            last_updated_by=approver_employee,
+        )
+        logger.info('Material Issue %s approved and consumed (value %s).', issue.issue_no, total_value)
+
+    # ── Reversal ────────────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def reverse(self, issue, reversed_by, reason):
+        """Reverse an APPROVED material issue: restore stock + reverse the GL entry."""
+        if issue.status != MaterialIssueStatus.APPROVED:
+            raise ValidationError(
+                f'Only an APPROVED material issue can be reversed '
+                f'(status: {issue.get_status_display()}).'
+            )
+        if issue.is_reversed:
+            raise ValidationError(f'Material issue {issue.issue_no} is already reversed.')
+
+        # A. Restore stock into AVAILABLE
+        self._stock_service.post_reversal(issue, employee=reversed_by)
+
+        # B. Reverse the GL journal
+        if issue.journal_entry_id:
+            PostingEngine().reverse_entry(
+                original=issue.journal_entry,
+                reversal_date=timezone.now().date(),
+                reason=f'Reversal of Material Issue {issue.issue_no}: {reason}',
+            )
+
+        # C. Mark reversed (status stays APPROVED for audit trail)
+        MaterialIssue.objects.filter(pk=issue.pk).update(
+            is_reversed=True,
+            last_updated_by=reversed_by,
+        )
+        logger.info('Material Issue %s reversed: %s', issue.issue_no, reason)

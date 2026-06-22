@@ -26,6 +26,9 @@ class StockMovementType(models.TextChoices):
     SALES_RETURN = 'SALES_RETURN', 'Sales Return'
     INTERNAL_TRANSFER_IN = 'INTERNAL_TRANSFER_IN', 'Internal Transfer In'
     INTERNAL_TRANSFER_OUT = 'INTERNAL_TRANSFER_OUT', 'Internal Transfer Out'
+    # Material issue / consumption (warehouse → project / cost center)
+    MATERIAL_ISSUE_OUT = 'MATERIAL_ISSUE_OUT', 'Material Issue — Out of Available'
+    MATERIAL_ISSUE_REVERSAL = 'MATERIAL_ISSUE_REVERSAL', 'Material Issue Reversal — Back to Available'
     ADJUSTMENT_IN = 'ADJUSTMENT_IN', 'Adjustment In'
     ADJUSTMENT_OUT = 'ADJUSTMENT_OUT', 'Adjustment Out'
     OPENING_STOCK = 'OPENING_STOCK', 'Opening Stock'
@@ -124,6 +127,18 @@ class InventoryStockLedger(models.Model):
         'accounting.JournalEntry', null=True, blank=True,
         on_delete=models.PROTECT,
         related_name='inventory_stock_ledger_entries',
+    )
+
+    # Material Issue source links (outbound consumption to project / cost center)
+    material_issue = models.ForeignKey(
+        'material_issue.MaterialIssue', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    material_issue_line = models.ForeignKey(
+        'material_issue.MaterialIssueLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
     )
 
     # Reversal tracking — original entry is kept intact
