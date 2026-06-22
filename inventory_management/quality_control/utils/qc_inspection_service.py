@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 _ZERO = Decimal('0')
 
 NOTIFICATION_LINK_DICT = {
-    'QC Inspection': 'inventory/quality-control/qc/{id}/detail/',
+    'QC Inspection': 'inventory-management/qc-inspection/{id}/',
 }
 
 class QCInspectionService:
