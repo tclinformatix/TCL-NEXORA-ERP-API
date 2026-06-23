@@ -229,7 +229,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
         """Create a new draft version from a fully approved budget for revision"""
         try:
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related(
-                'boq_header_line', 'boq_header_line_boq_header_project'
+                'boq_header_line', 'boq_header_line__boq_header__project'
             ).get(pk=pk)
 
             approved_version = BOQBudgetVersion.objects.filter(
