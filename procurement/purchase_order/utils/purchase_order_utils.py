@@ -1036,7 +1036,11 @@ class PurchaseOrderUtils:
                 "po_no":po.po_no,
                 "requisition_no":po.requisition.requisition_no.requisition_no if po.requisition and po.requisition.requisition_no else None,
                 "supplier":po.supplier.supplier_name,
-                "terms_and_conditions":po.terms_and_conditions,
+                "terms_and_conditions": {
+                    "id": str(po.terms_and_conditions.id),
+                    "title": po.terms_and_conditions.title,
+                    "terms_and_conditions": po.terms_and_conditions.terms_and_conditions,
+                } if po.terms_and_conditions else None,
                 "purchaser":f"{po.purchaser.employee_full_name} ({po.purchaser.employee_id})",
                 "purchase_currency":po.purchase_currency.name,
                 "exchange_rate":po.exchange_rate,
