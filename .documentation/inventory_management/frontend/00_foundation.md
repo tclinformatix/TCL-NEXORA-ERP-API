@@ -311,3 +311,68 @@ Hooks to reuse: `useModal`, `useUrlFilter`, `useTimedState`, `usePagePermissions
 `useXTableConfig` returning `{ columns, actions }` keyed off the `can` permission memo and the
 button-visibility matrix (§6.2). Debounce search (≈450 ms) and sync filters to the URL exactly as the
 requisition list does.
+
+---
+
+## 12. Navigation & information architecture — not every feature is a menu item
+
+**The feature docs (01–09) describe capabilities, not menu entries.** A feature having its own document
+file does **not** mean it gets its own left-nav link or its own page. Inventory is a layered module: a
+handful of features are top-level destinations, and many more are reached as **tabs inside a parent
+record** or by **drilling into** something. Flattening everything into the sidebar would bury the few
+screens users actually start from. Decide placement with this tier model.
+
+### 12.1 The four placement tiers
+
+| Tier | What it is | How the user reaches it |
+|------|-----------|--------------------------|
+| **A · Top-level menu item** | A primary destination users start a task from — a register or an operational workflow with its own list page | Left-nav link → its own route/page |
+| **B · Tab within a parent detail** | A facet of a parent record that only makes sense in that record's context | Open the parent → switch tabs on its detail page |
+| **C · Drill-in / contextual** | Reached only by navigating into a parent row or via an action; never linked directly | Click into a parent record, or an action button raises it |
+| **D · Setup / configuration master** | Reference data edited rarely, not part of daily flow | Grouped under an Inventory **Setup/Configuration** area, not the main operational nav |
+
+### 12.2 Where each inventory feature actually lives
+
+Each feature name links to its detailed frontend doc — use this table as the module's help index.
+
+| Feature | Tier | Placement & how it's reached |
+|---------|:----:|------------------------------|
+| [**Item** (list + detail)](01_item_master.md) | A | Top-level "Items" — the central register |
+| [**Item → Suppliers**](01_item_master.md#62-item-detail) | B | **Tab** on the Item detail (§01 6.2) — never a standalone screen |
+| [**Item → Batches / Serials**](01_item_master.md) | B / C | Tabs on the Item detail, shown **only** when the item is batch-/serial-tracked; otherwise hidden |
+| [**Item Analytics** (low-stock, reorder, etc.)](01_item_master.md) | C | Widgets/cards embedded in the Items area or a dashboard — not a separate nav link |
+| [**Warehouse** (list + detail)](02_warehouse_and_bin.md) | A | Top-level "Warehouses" |
+| [**Bin**](02_warehouse_and_bin.md) | C | **Drill-in** inside a Warehouse detail (a bins tab/section) — bins have no meaning without their warehouse |
+| [**UoM**](01_item_master.md) | D | Setup — supporting master |
+| [**UoM Conversion**](01_item_master.md) | C / D | Reached **inside the UoM** area (a conversions tab/section), in Setup |
+| [**Item Category / Sub-Category**](01_item_master.md) | D | Setup — the category tree; sub-category is managed under its category |
+| [**GRN**](03_goods_receipt_note.md) | A | Top-level operational workflow (the §6 document pattern) |
+| [**Quality Control (QC)**](04_quality_control_and_debit_note.md) | A | Top-level — but each QC record is **seeded from a GRN**; link to it from the GRN detail too |
+| [**Debit Note**](04_quality_control_and_debit_note.md) | C | **Raised from a QC disposition** (return/scrap); reached from the QC record, not a fresh "create debit note" menu item. (Also lives under `…/api/procurement/…`, §1.) |
+| [**Material Issue**](05_material_issue.md) | A | Top-level operational workflow |
+| [**Stock Transfer**](06_stock_transfer.md) | A | Top-level operational workflow |
+| [**Stock Adjustment**](07_stock_adjustment_and_physical_count.md) | A | Top-level operational workflow |
+| [**Physical Count**](07_stock_adjustment_and_physical_count.md) | B / A | Closely paired with Stock Adjustment (it generates one); present as a **tab/sub-view** alongside Adjustment, or its own link if your nav has room |
+| [**Opening Stock**](08_opening_stock.md) | A / D | Top-level, but a **go-live / one-time** activity — fine to tuck under Setup once live |
+| [**Stock Views & Analytics**](09_stock_views_and_analytics.md) | A | Top-level read-only register (current balances, ledger, valuation) |
+
+### 12.3 Rules of thumb for deciding
+
+- **Does the record stand alone, or is it a child of another?** A child (a supplier link, a bin, a batch,
+  a document line, a debit note) belongs as a **tab or drill-in on its parent**, not a top-level page.
+  If you can't reach it without first picking a parent, it is not a menu item.
+- **Is it where a user *starts* a task?** Daily operational workflows (GRN, Issue, Transfer, Adjustment)
+  and the main registers (Items, Warehouses, Stock Views) are start points → Tier A.
+- **Is it rarely-touched reference data?** UoM, conversions, the category tree → group under **Setup**,
+  out of the operational nav.
+- **One creation path only.** If a record is *always* created from another (Debit Note from QC, an
+  adjustment from a Physical Count, lines from a document header), do **not** add a parallel "create"
+  menu item — the only entry point is the parent action. A second path invites orphaned/invalid records.
+- **Gate tabs on data, not just permissions.** Hide the Batches/Serials tabs unless the item's tracking
+  flag is on (§01); hide a parent's child-tab when the parent doesn't support it — don't render an empty,
+  always-disabled tab.
+
+> **Net:** target roughly **Items · Warehouses · GRN · QC · Material Issue · Stock Transfer · Stock
+> Adjustment · Opening Stock · Stock Views** as the operational menu, a **Setup** group for UoM /
+> conversions / categories, and everything else (suppliers, bins, batches, serials, debit notes,
+> analytics widgets, document lines) as **tabs or drill-ins** on those screens.

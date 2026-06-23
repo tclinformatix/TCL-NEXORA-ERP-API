@@ -54,7 +54,9 @@ flowchart LR
 
 **Adjustment header:** `adjustment_no`, `warehouse`(+`_name`), `cost_center`(+`_name`),
 `physical_count` (link if spawned), `adjustment_date`, `reason`, `adjustment_value_base` (net IN−OUT),
-`journal_entry`, `is_reversed`/`reversal_of`, lifecycle. **Adjustment line:** `direction`
+`journal_entry`, `is_reversed`/`reversal_of`, lifecycle.
+
+**Adjustment line:** `direction`
 `IN|OUT`(+display), `quantity` + `base_uom_symbol`, `entered_quantity`/`entered_uom`, `bin`(+`_code`),
 `batch`(+`_number`), `unit_cost` (required > 0 for IN), `total_cost`, `remarks`.
 
