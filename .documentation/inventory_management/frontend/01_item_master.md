@@ -106,7 +106,7 @@ stateDiagram-v2
     [*] --> Active: create
     Active --> Inactive: delete / toggle-status / bulk-deactivate
     Inactive --> Active: toggle-status / bulk-activate
-    Active --> [*]: hard delete (only if unreferenced; items never hard-delete)
+    Active --> [*]: hard delete (only if unreferenced — items never hard-delete)
 ```
 
 No status badges beyond Active/Inactive; no submit/reject/reverse here.
