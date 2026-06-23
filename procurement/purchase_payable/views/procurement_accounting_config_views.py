@@ -40,9 +40,9 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
 
 
     # @require_hrm_permission('procurement-accounting-config', 'view')
-    @action(detail=False, methods=['GET'], url_path='fetch-config', permission_classes=[IsAuthenticated])
-    def fetch_config(self, request):
-        """Get config for the user's company (pass ?company_id=<id>)"""
+    @action(detail=False, methods=['GET'], url_path='get-config', permission_classes=[IsAuthenticated])
+    def get_config(self, request):
+        """Get procurement accounting config for a company. Pass ?company_id=<id>."""
         try:
             data = self.config_utils.get_config()
             return Response(data, status=STATUS.HTTP_200_OK)
@@ -69,100 +69,39 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # @require_hrm_permission('procurement-accounting-config', 'view')
-    @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
-    def get_config_detail(self, request, pk=None):
-        """Get a specific config by its primary key"""
-        try:
-            data = self.config_utils.get_config_by_pk(pk)
-            return Response(data, status=STATUS.HTTP_200_OK)
-        except DjangoValidationError as e:
-            message = flatten_error(e)
-            return Response({'error': message}, status=STATUS.HTTP_404_NOT_FOUND)
-        except DatabaseError as e:
-            message = flatten_error(e)
-            logger.error(f"Database error fetching procurement accounting config {pk}: {message}", exc_info=True)
-            return Response(
-                {'error': f"Database error occurred. {message}"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-        except Exception as e:
-            message = flatten_error(e)
-            logger.error(f"Unexpected error fetching procurement accounting config {pk}: {message}", exc_info=True)
-            return Response(
-                {'error': f"An unexpected error occurred. {message}"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
     # @require_hrm_permission('procurement-accounting-config', 'create')
-    @action(detail=False, methods=['POST'], url_path='create-config', permission_classes=[IsAuthenticated])
-    def create_config(self, request):
-        """Create a new procurement accounting config (one per company)"""
+    @action(detail=False, methods=['POST'], url_path='set-config', permission_classes=[IsAuthenticated])
+    def set_config(self, request):
+        """Create or update the procurement accounting config for a company (one per company). Company cannot be changed on update."""
         try:
-            data = self.config_utils.create_config()
-            return Response(data, status=STATUS.HTTP_201_CREATED)
+            data, created = self.config_utils.set_config()
+            response_status = STATUS.HTTP_201_CREATED if created else STATUS.HTTP_200_OK
+            return Response(data, status=response_status)
         except DjangoValidationError as e:
             message = flatten_error(e)
-            logger.warning(f"Validation error creating procurement accounting config: {message}")
+            logger.warning(f"Validation error in set procurement accounting config: {message}")
             return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
         except DRFValidationError as e:
             message = flatten_error(e)
-            logger.warning(f"DRF validation error creating procurement accounting config: {message}")
+            logger.warning(f"DRF validation error in set procurement accounting config: {message}")
             return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
         except IntegrityError as e:
             message = flatten_error(e)
-            logger.error(f"Integrity error creating procurement accounting config: {message}", exc_info=True)
-            return Response(
-                {'error': f"Configuration already exists or constraint violated. {message}"},
-                status=STATUS.HTTP_409_CONFLICT,
-            )
-        except DatabaseError as e:
-            message = flatten_error(e)
-            logger.error(f"Database error creating procurement accounting config: {message}", exc_info=True)
-            return Response(
-                {'error': f"Database error occurred. {message}"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-        except Exception as e:
-            message = flatten_error(e)
-            logger.error(f"Unexpected error creating procurement accounting config: {message}", exc_info=True)
-            return Response(
-                {'error': f"An unexpected error occurred. {message}"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-    # @require_hrm_permission('procurement-accounting-config', 'update')
-    @action(detail=False, methods=['PUT'], url_path='update-config/(?P<pk>[^/.]+)', permission_classes=[IsAuthenticated])
-    def update_config(self, request, pk):
-        """Update an existing procurement accounting config"""
-        try:
-            data = self.config_utils.update_config(pk=pk)
-            return Response(data, status=STATUS.HTTP_200_OK)
-        except DjangoValidationError as e:
-            message = flatten_error(e)
-            logger.warning(f"Validation error updating procurement accounting config {pk}: {message}")
-            return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
-        except DRFValidationError as e:
-            message = flatten_error(e)
-            logger.warning(f"DRF validation error updating procurement accounting config {pk}: {message}")
-            return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
-        except IntegrityError as e:
-            message = flatten_error(e)
-            logger.error(f"Integrity error updating procurement accounting config {pk}: {message}", exc_info=True)
+            logger.error(f"Integrity error in set procurement accounting config: {message}", exc_info=True)
             return Response(
                 {'error': f"Database constraint violated. {message}"},
                 status=STATUS.HTTP_409_CONFLICT,
             )
         except DatabaseError as e:
             message = flatten_error(e)
-            logger.error(f"Database error updating procurement accounting config {pk}: {message}", exc_info=True)
+            logger.error(f"Database error in set procurement accounting config: {message}", exc_info=True)
             return Response(
                 {'error': f"Database error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Unexpected error updating procurement accounting config {pk}: {message}", exc_info=True)
+            logger.error(f"Unexpected error in set procurement accounting config: {message}", exc_info=True)
             return Response(
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,

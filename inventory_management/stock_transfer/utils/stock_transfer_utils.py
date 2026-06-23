@@ -27,6 +27,9 @@ from inventory_management.stock_transfer.models import (
 from inventory_management.stock_transfer.utils.stock_transfer_service import (
     StockTransferService,
 )
+from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
+from inventory_management.stock_management.utils.bin_resolver import resolve_bin
+from inventory_management.stock_management.utils.batch_service import resolve_line_batch
 
 logger = logging.getLogger(__name__)
 
@@ -140,11 +143,18 @@ class StockTransferUtils:
             transfer.save()
 
             for idx, ld in enumerate(payload.get('lines', []), start=1):
+                item = Item.objects.get(pk=ld['item_id'])
+                base_qty, entered_qty, entered_uom = resolve_line_quantity(item, ld)
                 StockTransferLineItem(
                     stock_transfer=transfer,
                     line_no=idx,
-                    item=Item.objects.get(pk=ld['item_id']),
-                    quantity=Decimal(str(ld.get('quantity', 0))),
+                    item=item,
+                    quantity=base_qty,
+                    entered_quantity=entered_qty,
+                    entered_uom=entered_uom,
+                    source_bin=resolve_bin(transfer.source_warehouse, ld.get('source_bin_id')),
+                    destination_bin=resolve_bin(transfer.destination_warehouse, ld.get('destination_bin_id')),
+                    batch=resolve_line_batch(item, ld),
                     remarks=ld.get('remarks'),
                     created_by=employee,
                     last_updated_by=employee,
@@ -200,11 +210,18 @@ class StockTransferUtils:
         employee = self._get_employee()
         try:
             next_no = (transfer.line_items.count() or 0) + 1
+            item = Item.objects.get(pk=payload['item_id'])
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             StockTransferLineItem(
                 stock_transfer=transfer,
                 line_no=next_no,
-                item=Item.objects.get(pk=payload['item_id']),
-                quantity=Decimal(str(payload.get('quantity', 0))),
+                item=item,
+                quantity=base_qty,
+                entered_quantity=entered_qty,
+                entered_uom=entered_uom,
+                source_bin=resolve_bin(transfer.source_warehouse, payload.get('source_bin_id')),
+                destination_bin=resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id')),
+                batch=resolve_line_batch(item, payload),
                 remarks=payload.get('remarks'),
                 created_by=employee,
                 last_updated_by=employee,
@@ -219,8 +236,15 @@ class StockTransferUtils:
             return Response({'error': 'Lines can only be updated on DRAFT stock transfers.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
-        if 'quantity' in payload:
-            line.quantity = Decimal(str(payload['quantity']))
+        if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+            line.quantity = base_qty
+            line.entered_quantity = entered_qty
+            line.entered_uom = entered_uom
+        if 'source_bin_id' in payload:
+            line.source_bin = resolve_bin(transfer.source_warehouse, payload.get('source_bin_id'))
+        if 'destination_bin_id' in payload:
+            line.destination_bin = resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id'))
         if 'remarks' in payload:
             line.remarks = payload['remarks']
         line.last_updated_by = employee

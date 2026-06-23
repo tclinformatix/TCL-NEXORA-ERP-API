@@ -28,6 +28,10 @@ from inventory_management.material_issue.models import (
 from inventory_management.material_issue.utils.material_issue_service import (
     MaterialIssueService,
 )
+from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
+from inventory_management.stock_management.utils.bin_resolver import resolve_bin
+from inventory_management.stock_management.utils.batch_service import resolve_line_batch
+from inventory_management.stock_management.utils.serial_service import validate_line_serials
 
 logger = logging.getLogger(__name__)
 
@@ -167,12 +171,19 @@ class MaterialIssueUtils:
             issue.save()
 
             for idx, ld in enumerate(payload.get('lines', []), start=1):
+                item = Item.objects.get(pk=ld['item_id'])
+                base_qty, entered_qty, entered_uom = resolve_line_quantity(item, ld)
                 MaterialIssueLineItem(
                     material_issue=issue,
                     line_no=idx,
-                    item=Item.objects.get(pk=ld['item_id']),
+                    item=item,
                     requisition_line_id=ld.get('requisition_line_id'),
-                    quantity=Decimal(str(ld.get('quantity', 0))),
+                    quantity=base_qty,
+                    entered_quantity=entered_qty,
+                    entered_uom=entered_uom,
+                    bin=resolve_bin(warehouse, ld.get('bin_id')),
+                    batch=resolve_line_batch(item, ld),
+                    serial_numbers=validate_line_serials(item, base_qty, ld.get('serial_numbers')),
                     remarks=ld.get('remarks'),
                     created_by=employee,
                     last_updated_by=employee,
@@ -257,12 +268,19 @@ class MaterialIssueUtils:
         employee = self._get_employee()
         try:
             next_no = (issue.line_items.count() or 0) + 1
+            item = Item.objects.get(pk=payload['item_id'])
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             line = MaterialIssueLineItem(
                 material_issue=issue,
                 line_no=next_no,
-                item=Item.objects.get(pk=payload['item_id']),
+                item=item,
                 requisition_line_id=payload.get('requisition_line_id'),
-                quantity=Decimal(str(payload.get('quantity', 0))),
+                quantity=base_qty,
+                entered_quantity=entered_qty,
+                entered_uom=entered_uom,
+                bin=resolve_bin(issue.warehouse, payload.get('bin_id')),
+                batch=resolve_line_batch(item, payload),
+                serial_numbers=validate_line_serials(item, base_qty, payload.get('serial_numbers')),
                 remarks=payload.get('remarks'),
                 created_by=employee,
                 last_updated_by=employee,
@@ -278,8 +296,13 @@ class MaterialIssueUtils:
             return Response({'error': 'Lines can only be updated on DRAFT material issues.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
-        if 'quantity' in payload:
-            line.quantity = Decimal(str(payload['quantity']))
+        if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+            line.quantity = base_qty
+            line.entered_quantity = entered_qty
+            line.entered_uom = entered_uom
+        if 'bin_id' in payload:
+            line.bin = resolve_bin(issue.warehouse, payload.get('bin_id'))
         if 'remarks' in payload:
             line.remarks = payload['remarks']
         line.last_updated_by = employee
@@ -323,6 +346,8 @@ class MaterialIssueUtils:
             return Response({'error': 'rejection_reason is required.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
+        from inventory_management.stock_management.utils import reservation_service
+        reservation_service.release_for_source(issue)  # free any soft-committed stock
         MaterialIssue.objects.filter(pk=issue.pk).update(
             status=MaterialIssueStatus.REJECTED,
             rejected_by=employee,

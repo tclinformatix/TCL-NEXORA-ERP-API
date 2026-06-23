@@ -8,6 +8,10 @@ class WarehouseStockBalanceSerializer(serializers.ModelSerializer):
     item_category = serializers.CharField(source='item.sub_category.category.name', read_only=True)
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     warehouse_code = serializers.CharField(source='warehouse.code', read_only=True)
+    bin_code = serializers.CharField(source='bin.code', read_only=True, default=None)
+    batch_number = serializers.CharField(source='batch.batch_number', read_only=True, default=None)
+    available_to_promise = serializers.DecimalField(
+        max_digits=18, decimal_places=3, read_only=True)
 
     class Meta:
         model = WarehouseStockBalance
@@ -15,8 +19,10 @@ class WarehouseStockBalanceSerializer(serializers.ModelSerializer):
             'id',
             'item', 'item_name', 'item_sku', 'item_category',
             'warehouse', 'warehouse_name', 'warehouse_code',
+            'bin', 'bin_code', 'batch', 'batch_number',
             'stock_status',
-            'quantity', 'total_value', 'average_unit_cost',
+            'quantity', 'reserved_quantity', 'available_to_promise',
+            'total_value', 'average_unit_cost',
             'last_updated_at',
         ]
 

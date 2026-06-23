@@ -85,7 +85,7 @@ into them** (masters-only phase).
 | Field | Type | Notes |
 |-------|------|-------|
 | `id` | UUID PK | |
-| `code` | char(50) **unique per company** | normalised to uppercase; now backed by a DB `UniqueConstraint(company, code)` (was global-unique) |
+| `code` | char(50) **unique per company** | **auto-generated on `save()` via `generate_code()`** — root categories get `IC-001`, `IC-002`…; a child category gets `{parent.code}-NNN` (e.g. `IC-001-001`). No longer a client input (removed from the create serializer). Backed by a DB `UniqueConstraint(company, code)` |
 | `company` | FK → company (PROTECT) | |
 | `name` | char(100) | |
 | `parent` | self-FK (PROTECT, nullable) | category tree (`children_item_category`) |
@@ -106,12 +106,13 @@ into them** (masters-only phase).
 | `id` | UUID PK | |
 | `category` | FK → `ItemCategory` (PROTECT) | `subcategories` reverse |
 | `name` | char(100) | unique **per category** — now backed by a DB `UniqueConstraint(category, name)` |
+| `code` | char(50) | **auto-generated on `save()` via `generate_code()`** — `{category.code}-IS-NNN` (e.g. `IC-001-IS-001`). Not a client input (create serializer takes only `category` + `name`); exposed read-only on list/detail |
 
 ### 2.4 `Item`
 | Field | Type | Notes |
 |-------|------|-------|
 | `id` | UUID PK | |
-| `sku` | char(30) | unique **per company** — uppercased; now backed by a DB `UniqueConstraint(company, sku)` |
+| `sku` | char(30) | **auto-generated on `save()` via `generate_sku()`** — `{sub_category.code}-NNN` (e.g. `IC-001-IS-001-001`). No longer a client input on create (removed from the create serializer) **nor on `clone-item`** (clone also auto-generates the next sequence). Backed by a DB `UniqueConstraint(company, sku)` |
 | `company` | FK → company (PROTECT) | |
 | `sub_category` | FK → `ItemSubCategory` (PROTECT) | `items` reverse — the link to category/accounts |
 | `name` | char(200) | |
@@ -185,9 +186,9 @@ the request via `UserAccessServiceUtils.get_user_company()`.
 | Master | Create | Update | Delete behaviour | Extra ops |
 |--------|--------|--------|------------------|-----------|
 | **UOM** | unique name + symbol per company | same | **hard delete blocked** if used by any item (base/purchase/sale) | search filter |
-| **ItemCategory** | unique code; parent same-company; no circular parent; accounts same-company | same + cannot self-parent | **hard delete blocked** if it has sub-categories or child categories | `toggle-status`; filters: search, parent_id (`null` ⇒ roots), valuation_method, is_active |
-| **ItemSubCategory** | unique name per category | same | **hard delete blocked** if it has items | filters: search, category_id |
-| **Item** | unique SKU/company; sub-cat, UoMs & tax-code same-company; ≥1 type; not stock+service | same rules | **soft delete** (`is_active=False`) — never hard-deleted | `toggle-status`, `bulk-activate`, `bulk-deactivate`, `clone-item`, supplier sub-ops |
+| **ItemCategory** | **`code` auto-generated** (`IC-NNN` / `{parent.code}-NNN`); parent same-company; no circular parent; accounts same-company | same + cannot self-parent | **hard delete blocked** if it has sub-categories or child categories | `toggle-status`; filters: search, parent_id (`null` ⇒ roots), valuation_method, is_active |
+| **ItemSubCategory** | unique name per category; **`code` auto-generated** (`{category.code}-IS-NNN`) | same | **hard delete blocked** if it has items | filters: search, category_id |
+| **Item** | **`sku` auto-generated** (`{sub_category.code}-NNN`); sub-cat, UoMs & tax-code same-company; ≥1 type; not stock+service | same rules | **soft delete** (`is_active=False`) — never hard-deleted | `toggle-status`, `bulk-activate`, `bulk-deactivate`, `clone-item`, supplier sub-ops |
 | **UoMConversion** | factor>0; from≠to; both same-company; unique per company | factor>0 | hard delete | filters: from_uom, to_uom |
 | **ItemSupplier** | supplier same-company; no duplicate link; single preferred | same + re-assert single preferred | hard delete (unlink) | `set-preferred-supplier` |
 | **Batch** | item must be `is_batch_tracked`; unique number per item | dates / active | hard delete | filter: item_id |
@@ -200,8 +201,9 @@ UPDATE / DELETE, with an `operation=` label for supplier sub-actions), identical
 endpoints pre-check usage — so you can never orphan an item's UoM/category, and an item that has ever
 moved stock stays in the catalogue as inactive (audit-safe).
 
-**Clone item:** copies all attributes under a new SKU (default name `"<name> (Copy)"`), always created
-active. Useful for spinning up near-identical SKUs.
+**Clone item:** copies all attributes under an **auto-generated SKU** (next sequence under the same
+sub-category; default name `"<name> (Copy)"`), always created active. The endpoint accepts an optional
+`new_name` only — no `new_sku`. Useful for spinning up near-identical SKUs.
 
 ---
 
@@ -223,9 +225,9 @@ Read-only dashboards over the item catalogue (company-scoped):
 | Rule | Where |
 |------|-------|
 | UOM symbol uppercased; name+symbol unique per company (serializer only) | `UnitOfMeasure*Serializer` |
-| Category code uppercased & **unique per company**; parent same-company; no circular ref; accounts same-company | `ItemCategory*Serializer` |
-| Sub-category name unique within its category | `ItemSubCategory*Serializer` |
-| SKU uppercased & unique per company; min_stock/reorder ≥ 0; sub-cat, UoMs & tax-code same-company; ≥1 item type; not stock+service | `Item*Serializer` |
+| **Category `code` auto-generated** on save (`IC-NNN` / `{parent.code}-NNN`), **unique per company**; parent same-company; no circular ref; accounts same-company | `ItemCategory*Serializer` + `ItemCategory.generate_code()` |
+| Sub-category name unique within its category; **`code` auto-generated** (`{category.code}-IS-NNN`) | `ItemSubCategory*Serializer` + `ItemSubCategory.generate_code()` |
+| **SKU auto-generated** on save (`{sub_category.code}-NNN`), unique per company; min_stock/reorder ≥ 0; sub-cat, UoMs & tax-code same-company; ≥1 item type; not stock+service | `Item*Serializer` + `Item.generate_sku()` |
 | Conversion factor > 0, from≠to, units same-company; supplier same-company & no duplicate link; batch/serial require the item's tracking flag | new serializers |
 
 > **Data-integrity status:** SKU/company, sub-category name/category and category code/company are now

@@ -62,6 +62,7 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
     def test_create_uom_conversion_success(self):
         url = reverse('inventory_management:uom-conversion-create-conversion')
         data = {
+            'company': str(self.company_01.id),
             'from_uom': str(self.uom_kg.id),
             'to_uom': str(self.uom_piece.id),
             'factor': '40',
@@ -72,13 +73,15 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
 
     def test_create_uom_conversion_same_unit_rejected(self):
         url = reverse('inventory_management:uom-conversion-create-conversion')
-        data = {'from_uom': str(self.uom_kg.id), 'to_uom': str(self.uom_kg.id), 'factor': '1'}
+        data = {'company': str(self.company_01.id), 'from_uom': str(self.uom_kg.id),
+                'to_uom': str(self.uom_kg.id), 'factor': '1'}
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_create_uom_conversion_zero_factor_rejected(self):
         url = reverse('inventory_management:uom-conversion-create-conversion')
-        data = {'from_uom': str(self.uom_kg.id), 'to_uom': str(self.uom_piece.id), 'factor': '0'}
+        data = {'company': str(self.company_01.id), 'from_uom': str(self.uom_kg.id),
+                'to_uom': str(self.uom_piece.id), 'factor': '0'}
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -87,7 +90,8 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
             company=self.company_01, from_uom=self.uom_kg, to_uom=self.uom_piece, factor=Decimal('40'),
         )
         url = reverse('inventory_management:uom-conversion-create-conversion')
-        data = {'from_uom': str(self.uom_kg.id), 'to_uom': str(self.uom_piece.id), 'factor': '50'}
+        data = {'company': str(self.company_01.id), 'from_uom': str(self.uom_kg.id),
+                'to_uom': str(self.uom_piece.id), 'factor': '50'}
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -163,7 +167,7 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
     def test_create_item_with_rich_attributes(self):
         url = reverse('inventory_management:item-create-item')
         data = {
-            'sku': 'RICH-001',
+            'company': str(self.company_01.id),
             'sub_category': str(self.subcat_cement.id),
             'name': 'Rich Item',
             'base_uom': str(self.uom_kg.id),
@@ -179,7 +183,7 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
         }
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        item = Item.objects.get(sku='RICH-001')
+        item = Item.objects.get(id=response.data['id'])  # SKU is auto-generated
         self.assertEqual(item.barcode, '8901234567890')
         self.assertEqual(item.brand, 'TCL')
         self.assertEqual(item.hs_code, '7214.20')
@@ -190,9 +194,9 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
         self.item_steel_rod.save()
 
         url = reverse('inventory_management:item-clone-item', kwargs={'pk': self.item_steel_rod.id})
-        response = self.client.post(url, {'new_sku': 'STEEL-CLONE'}, format='json')
+        response = self.client.post(url, {}, format='json')  # SKU auto-generated on clone
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        clone = Item.objects.get(sku='STEEL-CLONE')
+        clone = Item.objects.get(id=response.data['data']['id'])
         self.assertEqual(clone.brand, 'TCL')
         self.assertEqual(clone.hs_code, '7214.20')
 
@@ -292,6 +296,7 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
     def test_create_formula_conversion(self):
         url = reverse('inventory_management:uom-conversion-create-conversion')
         data = {
+            'company': str(self.company_01.id),
             'from_uom': str(self.uom_kg.id),
             'to_uom': str(self.uom_piece.id),
             'conversion_type': 'FORMULA',
@@ -357,6 +362,7 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
         url = reverse('inventory_management:uom-conversion-create-conversion')
         for bad in ['__import__("os").system("x")', 'x.__class__', 'x + "abc"', 'open("f")']:
             data = {
+                'company': str(self.company_01.id),
                 'from_uom': str(self.uom_kg.id),
                 'to_uom': str(self.uom_piece.id),
                 'conversion_type': 'FORMULA',
@@ -371,6 +377,7 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
     def test_formula_required_when_type_formula(self):
         url = reverse('inventory_management:uom-conversion-create-conversion')
         data = {
+            'company': str(self.company_01.id),
             'from_uom': str(self.uom_kg.id),
             'to_uom': str(self.uom_piece.id),
             'conversion_type': 'FORMULA',

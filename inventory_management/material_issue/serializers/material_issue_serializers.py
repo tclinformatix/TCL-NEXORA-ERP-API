@@ -8,12 +8,18 @@ from inventory_management.material_issue.models import (
 class MaterialIssueLineSerializer(serializers.ModelSerializer):
     item_name = serializers.CharField(source='item.name', read_only=True)
     item_sku = serializers.CharField(source='item.sku', read_only=True)
+    base_uom_symbol = serializers.CharField(source='item.base_uom.symbol', read_only=True)
+    entered_uom_symbol = serializers.CharField(source='entered_uom.symbol', read_only=True)
+    bin_code = serializers.CharField(source='bin.code', read_only=True)
+    batch_number = serializers.CharField(source='batch.batch_number', read_only=True)
 
     class Meta:
         model = MaterialIssueLineItem
         fields = [
             'id', 'line_no', 'item', 'item_name', 'item_sku', 'requisition_line',
-            'quantity', 'unit_cost', 'total_cost', 'remarks',
+            'quantity', 'base_uom_symbol', 'entered_quantity', 'entered_uom', 'entered_uom_symbol',
+            'bin', 'bin_code', 'batch', 'batch_number', 'serial_numbers',
+            'unit_cost', 'total_cost', 'remarks',
         ]
 
 

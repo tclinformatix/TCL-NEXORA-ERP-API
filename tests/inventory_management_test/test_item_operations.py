@@ -372,13 +372,14 @@ class ItemOperationsTestCase(TestBaseDatabase):
     def test_fetch_subcategories_success(self):
         """Test fetching all subcategories for authenticated user's company"""
         url = reverse('inventory_management:item-subcategory-fetch-subcategories')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data['results']
         # Should return 3 subcategories for company_01
-        self.assertEqual(len(response.data), 3)
-        
-        names = [subcat['name'] for subcat in response.data]
+        self.assertEqual(len(results), 3)
+
+        names = [subcat['name'] for subcat in results]
         self.assertIn('Steel Products', names)
         self.assertIn('Cement', names)
         self.assertIn('Tools', names)
@@ -387,19 +388,21 @@ class ItemOperationsTestCase(TestBaseDatabase):
     def test_fetch_subcategories_with_search(self):
         """Test searching subcategories by name"""
         url = reverse('inventory_management:item-subcategory-fetch-subcategories')
-        response = self.client.get(url, {'search': 'Steel'})
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id), 'search': 'Steel'})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['name'], 'Steel Products')
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['name'], 'Steel Products')
 
     def test_fetch_subcategories_filter_by_category(self):
         """Test filtering subcategories by category"""
         url = reverse('inventory_management:item-subcategory-fetch-subcategories')
-        response = self.client.get(url, {'category_id': str(self.category_raw.id)})
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id),
+                                         'category_id': str(self.category_raw.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)  # Steel and Cement
+        self.assertEqual(len(response.data['results']), 2)  # Steel and Cement
 
     def test_create_subcategory_success(self):
         """Test creating a new subcategory successfully"""
@@ -444,12 +447,11 @@ class ItemOperationsTestCase(TestBaseDatabase):
         url = reverse('inventory_management:item-subcategory-update-subcategory',
                      kwargs={'pk': self.subcat_steel.id})
         data = {
-            'category': str(self.category_raw.id),
             'name': 'Steel Products Updated'
         }
-        
-        response = self.client.put(url, data, format='json')
-        
+
+        response = self.client.patch(url, data, format='json')
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['data']['name'], 'Steel Products Updated')
 
@@ -484,13 +486,14 @@ class ItemOperationsTestCase(TestBaseDatabase):
     def test_fetch_items_success(self):
         """Test fetching all items for authenticated user's company"""
         url = reverse('inventory_management:item-fetch-items')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data['results']
         # Should return 4 items for company_01 (3 active + 1 inactive)
-        self.assertEqual(len(response.data), 4)
-        
-        skus = [item['sku'] for item in response.data]
+        self.assertEqual(len(results), 4)
+
+        skus = [item['sku'] for item in results]
         self.assertIn('STEEL-001', skus)
         self.assertIn('CEMENT-001', skus)
         self.assertNotIn('ITEM-C2-001', skus)
@@ -498,71 +501,78 @@ class ItemOperationsTestCase(TestBaseDatabase):
     def test_fetch_items_with_search(self):
         """Test searching items by name or SKU"""
         url = reverse('inventory_management:item-fetch-items')
-        
+        company = {'company_id': str(self.company_01.id)}
+
         # Search by name
-        response = self.client.get(url, {'search': 'Steel'})
+        response = self.client.get(url, {**company, 'search': 'Steel'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['name'], 'Steel Rod 12mm')
-        
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['name'], 'Steel Rod 12mm')
+
         # Search by SKU
-        response = self.client.get(url, {'search': 'CEMENT-001'})
+        response = self.client.get(url, {**company, 'search': 'CEMENT-001'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['sku'], 'CEMENT-001')
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['sku'], 'CEMENT-001')
 
     def test_fetch_items_filter_by_category(self):
         """Test filtering items by category"""
         url = reverse('inventory_management:item-fetch-items')
-        response = self.client.get(url, {'category_id': str(self.category_raw.id)})
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id),
+                                         'category_id': str(self.category_raw.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)  # Steel, Cement, and Inactive item
+        self.assertEqual(len(response.data['results']), 3)  # Steel, Cement, and Inactive item
 
     def test_fetch_items_filter_by_subcategory(self):
         """Test filtering items by subcategory"""
         url = reverse('inventory_management:item-fetch-items')
-        response = self.client.get(url, {'sub_category_id': str(self.subcat_steel.id)})
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id),
+                                         'sub_category_id': str(self.subcat_steel.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)  # Steel rod and inactive item
+        self.assertEqual(len(response.data['results']), 2)  # Steel rod and inactive item
 
     def test_fetch_items_filter_by_status(self):
         """Test filtering items by active status"""
         url = reverse('inventory_management:item-fetch-items')
-        
+        company = {'company_id': str(self.company_01.id)}
+
         # Active only
-        response = self.client.get(url, {'is_active': 'true'})
+        response = self.client.get(url, {**company, 'is_active': 'true'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)
-        
+        self.assertEqual(len(response.data['results']), 3)
+
         # Inactive only
-        response = self.client.get(url, {'is_active': 'false'})
+        response = self.client.get(url, {**company, 'is_active': 'false'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data['results']), 1)
 
     def test_fetch_items_filter_by_type(self):
         """Test filtering items by type (stock/service)"""
         url = reverse('inventory_management:item-fetch-items')
-        
+        company = {'company_id': str(self.company_01.id)}
+
         # Stock items only
-        response = self.client.get(url, {'is_stock_item': 'True'})
+        response = self.client.get(url, {**company, 'is_stock_item': 'True'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)
-        
+        self.assertEqual(len(response.data['results']), 3)
+
         # Service items only
-        response = self.client.get(url, {'is_service': 'True'})
+        response = self.client.get(url, {**company, 'is_service': 'True'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data['results']), 1)
 
     def test_fetch_items_sorting(self):
         """Test sorting items"""
         url = reverse('inventory_management:item-fetch-items')
-        response = self.client.get(url, {'sort_by': 'name'})
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id), 'sort_by': 'name'})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         # Verify sorted by name
-        names = [item['name'] for item in response.data]
+        names = [item['name'] for item in response.data['results']]
         self.assertEqual(names, sorted(names))
 
     def test_fetch_item_detail(self):
@@ -580,10 +590,10 @@ class ItemOperationsTestCase(TestBaseDatabase):
     # ========================================================================
 
     def test_create_item_success(self):
-        """Test creating a new item successfully"""
+        """Test creating a new item successfully (SKU is auto-generated)"""
         url = reverse('inventory_management:item-create-item')
         data = {
-            'sku': 'SAND-001',
+            'company': str(self.company_01.id),
             'sub_category': str(self.subcat_cement.id),
             'name': 'Fine Sand',
             'base_uom': str(self.uom_kg.id),
@@ -594,18 +604,19 @@ class ItemOperationsTestCase(TestBaseDatabase):
             'reorder_qty': 5000,
             'is_active': True
         }
-        
-        response = self.client.post(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['sku'], 'SAND-001')
-        self.assertEqual(response.data['name'], 'Fine Sand')
 
-    def test_create_item_auto_uppercase_sku(self):
-        """Test that SKUs are automatically uppercased"""
+        response = self.client.post(url, data, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['name'], 'Fine Sand')
+        # SKU is auto-generated from the sub-category code
+        self.assertTrue(response.data['sku'])
+
+    def test_create_item_auto_generates_sku(self):
+        """Test that the SKU is auto-generated from the sub-category code (no client SKU)"""
         url = reverse('inventory_management:item-create-item')
         data = {
-            'sku': 'lowercase-sku',
+            'company': str(self.company_01.id),
             'sub_category': str(self.subcat_cement.id),
             'name': 'Test Item',
             'base_uom': str(self.uom_kg.id),
@@ -613,34 +624,21 @@ class ItemOperationsTestCase(TestBaseDatabase):
             'sale_uom': str(self.uom_kg.id),
             'is_stock_item': True
         }
-        
-        response = self.client.post(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['sku'], 'LOWERCASE-SKU')
 
-    def test_create_item_duplicate_sku(self):
-        """Test that duplicate SKUs are rejected"""
-        url = reverse('inventory_management:item-create-item')
-        data = {
-            'sku': 'STEEL-001',  # Already exists
-            'sub_category': str(self.subcat_cement.id),
-            'name': 'Another Item',
-            'base_uom': str(self.uom_kg.id),
-            'purchase_uom': str(self.uom_kg.id),
-            'sale_uom': str(self.uom_kg.id),
-            'is_stock_item': True
-        }
-        
         response = self.client.post(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        sku = response.data['sku']
+        self.assertTrue(sku)
+        # Generated from the sub-category's code and is uppercase
+        self.assertTrue(sku.startswith(self.subcat_cement.code))
+        self.assertEqual(sku, sku.upper())
 
     def test_create_item_at_least_one_type_required(self):
         """Test that at least one item type is required"""
         url = reverse('inventory_management:item-create-item')
         data = {
-            'sku': 'NO-TYPE',
+            'company': str(self.company_01.id),
             'sub_category': str(self.subcat_cement.id),
             'name': 'No Type Item',
             'base_uom': str(self.uom_kg.id),
@@ -649,18 +647,18 @@ class ItemOperationsTestCase(TestBaseDatabase):
             'is_stock_item': False,
             'is_service': False,
             'is_producible': False,
-            'is_tool_item': False
+            'is_tool': False
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_create_item_stock_and_service_mutually_exclusive(self):
         """Test that stock and service items are mutually exclusive"""
         url = reverse('inventory_management:item-create-item')
         data = {
-            'sku': 'BOTH-TYPE',
+            'company': str(self.company_01.id),
             'sub_category': str(self.subcat_cement.id),
             'name': 'Both Type Item',
             'base_uom': str(self.uom_kg.id),
@@ -669,16 +667,16 @@ class ItemOperationsTestCase(TestBaseDatabase):
             'is_stock_item': True,
             'is_service': True
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_create_item_negative_min_stock_level(self):
         """Test that negative min_stock_level is rejected"""
         url = reverse('inventory_management:item-create-item')
         data = {
-            'sku': 'NEG-STOCK',
+            'company': str(self.company_01.id),
             'sub_category': str(self.subcat_cement.id),
             'name': 'Negative Stock',
             'base_uom': str(self.uom_kg.id),
@@ -687,17 +685,19 @@ class ItemOperationsTestCase(TestBaseDatabase):
             'is_stock_item': True,
             'min_stock_level': -10
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_create_item_missing_required_fields(self):
-        """Test creating item with missing required fields"""
+        """Test creating item with missing required fields (e.g. sub_category / UoMs)"""
         url = reverse('inventory_management:item-create-item')
-        
-        # Missing SKU
-        response = self.client.post(url, {'name': 'Test'}, format='json')
+
+        # Company present but required masters (sub_category, UoMs) missing
+        response = self.client.post(
+            url, {'company': str(self.company_01.id), 'name': 'Test'}, format='json'
+        )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     # ========================================================================
@@ -806,59 +806,51 @@ class ItemOperationsTestCase(TestBaseDatabase):
     # ========================================================================
 
     def test_clone_item_success(self):
-        """Test cloning an item with new SKU and name"""
+        """Test cloning an item: SKU is auto-generated, name can be overridden"""
         url = reverse('inventory_management:item-clone-item',
                      kwargs={'pk': self.item_steel_rod.id})
         data = {
-            'new_sku': 'STEEL-002',
             'new_name': 'Steel Rod 16mm'
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['data']['sku'], 'STEEL-002')
         self.assertEqual(response.data['data']['name'], 'Steel Rod 16mm')
-        
-        # Verify cloned item exists
-        cloned_item = Item.objects.get(sku='STEEL-002')
+
+        # SKU is auto-generated (non-empty) and distinct from the source item
+        cloned_sku = response.data['data']['sku']
+        self.assertTrue(cloned_sku)
+        self.assertNotEqual(cloned_sku, self.item_steel_rod.sku)
+
+        # Verify cloned item exists and inherited the source's masters
+        cloned_item = Item.objects.get(sku=cloned_sku)
         self.assertEqual(cloned_item.base_uom, self.item_steel_rod.base_uom)
         self.assertEqual(cloned_item.sub_category, self.item_steel_rod.sub_category)
 
     def test_clone_item_with_default_name(self):
-        """Test cloning item with default name"""
-        url = reverse('inventory_management:item-clone-item',
-                     kwargs={'pk': self.item_steel_rod.id})
-        data = {
-            'new_sku': 'STEEL-003'
-        }
-        
-        response = self.client.post(url, data, format='json')
-        print(f"Response:{response.data['data']['name']}")
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertIn('(Copy)', response.data['data']['name'])
-
-    def test_clone_item_duplicate_sku(self):
-        """Test that cloning with duplicate SKU is rejected"""
-        url = reverse('inventory_management:item-clone-item',
-                     kwargs={'pk': self.item_steel_rod.id})
-        data = {
-            'new_sku': 'CEMENT-001'  # Already exists
-        }
-        
-        response = self.client.post(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-
-    def test_clone_item_missing_new_sku(self):
-        """Test that new_sku is required for cloning"""
+        """Test cloning item with no payload: default '(Copy)' name + auto SKU"""
         url = reverse('inventory_management:item-clone-item',
                      kwargs={'pk': self.item_steel_rod.id})
         data = {}
-        
+
         response = self.client.post(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIn('(Copy)', response.data['data']['name'])
+        self.assertTrue(response.data['data']['sku'])
+
+    def test_clone_item_twice_generates_distinct_skus(self):
+        """Cloning the same item twice auto-generates two distinct SKUs (no collision)"""
+        url = reverse('inventory_management:item-clone-item',
+                     kwargs={'pk': self.item_steel_rod.id})
+
+        first = self.client.post(url, {}, format='json')
+        second = self.client.post(url, {}, format='json')
+
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertNotEqual(first.data['data']['sku'], second.data['data']['sku'])
 
     # ========================================================================
     # BULK OPERATIONS TESTS
@@ -936,20 +928,26 @@ class ItemOperationsTestCase(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_bulk_operations_company_isolation(self):
-        """Test that bulk operations respect company isolation"""
+        """Bulk operations must not touch items in a company the user cannot access"""
+        # Restrict the user's accessible companies to company_01 only,
+        # so company_02's item is genuinely out of scope.
+        self.mock_company.return_value = (self.company_01, [self.company_01])
+        self.item_c2.is_active = False
+        self.item_c2.save()
+
         url = reverse('inventory_management:item-bulk-activate')
         data = {
-            'item_ids': [str(self.item_c2.id)]  # Different company
+            'item_ids': [str(self.item_c2.id)]  # company the user cannot access
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
-        # Should succeed but not affect company_02's item
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        
-        # Verify company_02's item was not modified
+
+        # Access denied — the operation must not succeed
+        self.assertNotEqual(response.status_code, status.HTTP_200_OK)
+
+        # Verify company_02's item was not activated
         self.item_c2.refresh_from_db()
-        # Item should remain in its original state
+        self.assertFalse(self.item_c2.is_active)
 
     # ========================================================================
     # COMPANY ISOLATION TESTS
@@ -958,19 +956,19 @@ class ItemOperationsTestCase(TestBaseDatabase):
     def test_company_isolation_item_list(self):
         """Test that items are properly isolated by company"""
         url = reverse('inventory_management:item-fetch-items')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        
+
         # Verify all returned items belong to company_01
-        for item in response.data:
+        for item in response.data['results']:
             self.assertEqual(item['company'], self.company_01.id)
 
     def test_company_isolation_item_create(self):
-        """Test that items are automatically created for user's company"""
+        """Test that items are created for the supplied company"""
         url = reverse('inventory_management:item-create-item')
         data = {
-            'sku': 'ISO-TEST',
+            'company': str(self.company_01.id),
             'sub_category': str(self.subcat_cement.id),
             'name': 'Isolation Test',
             'base_uom': str(self.uom_kg.id),
@@ -978,11 +976,11 @@ class ItemOperationsTestCase(TestBaseDatabase):
             'sale_uom': str(self.uom_kg.id),
             'is_stock_item': True
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        
+
         # Verify created for company_01
         item = Item.objects.get(id=response.data['id'])
         self.assertEqual(item.company, self.company_01)
@@ -990,11 +988,11 @@ class ItemOperationsTestCase(TestBaseDatabase):
     def test_company_isolation_subcategory_list(self):
         """Test that subcategories are properly isolated by company"""
         url = reverse('inventory_management:item-subcategory-fetch-subcategories')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        
+
         # Verify all belong to company_01's categories
-        for subcat in response.data:
+        for subcat in response.data['results']:
             category = ItemCategory.objects.get(id=subcat['category'])
             self.assertEqual(category.company, self.company_01)

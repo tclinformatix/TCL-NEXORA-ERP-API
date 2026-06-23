@@ -294,14 +294,15 @@ class ItemCategoryTestCase(TestBaseDatabase):
     def test_fetch_categories_success(self):
         """Test fetching all categories for authenticated user's company"""
         url = reverse('inventory_management:item-category-fetch-categories')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data['results']
         # Should return 4 categories for company_01 (3 active + 1 inactive)
-        self.assertEqual(len(response.data), 4)
-        
+        self.assertEqual(len(results), 4)
+
         # Verify company isolation - should not include company_02's category
-        codes = [cat['code'] for cat in response.data]
+        codes = [cat['code'] for cat in results]
         self.assertIn('RAW-MAT', codes)
         self.assertIn('FIN-GOODS', codes)
         self.assertNotIn('COMPANY2-CAT', codes)
@@ -309,50 +310,57 @@ class ItemCategoryTestCase(TestBaseDatabase):
     def test_fetch_categories_with_search(self):
         """Test searching categories by name or code"""
         url = reverse('inventory_management:item-category-fetch-categories')
-        
+        company = {'company_id': str(self.company_01.id)}
+
         # Search by name
-        response = self.client.get(url, {'search': 'Raw'})
+        response = self.client.get(url, {**company, 'search': 'Raw'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['name'], 'Raw Materials')
-        
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['name'], 'Raw Materials')
+
         # Search by code
-        response = self.client.get(url, {'search': 'FIN-GOODS'})
+        response = self.client.get(url, {**company, 'search': 'FIN-GOODS'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['code'], 'FIN-GOODS')
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['code'], 'FIN-GOODS')
 
     def test_fetch_categories_filter_by_parent(self):
         """Test filtering categories by parent"""
         url = reverse('inventory_management:item-category-fetch-categories')
-        response = self.client.get(url, {'parent_id': str(self.category_raw_materials.id)})
-        print(f"Response: {response.data}")
+        response = self.client.get(url, {'company_id': str(self.company_01.id),
+                                         'parent_id': str(self.category_raw_materials.id)})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['code'], 'CHILD-CAT')
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['code'], 'CHILD-CAT')
 
     def test_fetch_categories_filter_by_valuation_method(self):
         """Test filtering categories by valuation method"""
         url = reverse('inventory_management:item-category-fetch-categories')
-        response = self.client.get(url, {'valuation_method': 'FIFO'})
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id),
+                                         'valuation_method': 'FIFO'})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['code'], 'FIN-GOODS')
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['code'], 'FIN-GOODS')
 
     def test_fetch_categories_filter_by_is_active(self):
         """Test filtering categories by active status"""
         url = reverse('inventory_management:item-category-fetch-categories')
-        
+        company = {'company_id': str(self.company_01.id)}
+
         # Filter active only
-        response = self.client.get(url, {'is_active': 'true'})
+        response = self.client.get(url, {**company, 'is_active': 'true'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)  # 3 active categories
-        
+        self.assertEqual(len(response.data['results']), 3)  # 3 active categories
+
         # Filter inactive only
-        response = self.client.get(url, {'is_active': 'false'})
+        response = self.client.get(url, {**company, 'is_active': 'false'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)  # 1 inactive category
+        self.assertEqual(len(response.data['results']), 1)  # 1 inactive category
 
     def test_fetch_categories_unauthenticated(self):
         """Test that unauthenticated requests are rejected"""
@@ -367,10 +375,10 @@ class ItemCategoryTestCase(TestBaseDatabase):
     # ========================================================================
 
     def test_create_category_success(self):
-        """Test creating a new category successfully"""
+        """Test creating a new category successfully (code auto-generated)"""
         url = reverse('inventory_management:item-category-create-category')
         data = {
-            'code': 'TOOLS',
+            'company': str(self.company_01.id),
             'name': 'Tools & Equipment',
             'valuation_method': 'WEIGHTED_AVG',
             'inventory_account': str(self.inventory_account.id),
@@ -379,14 +387,14 @@ class ItemCategoryTestCase(TestBaseDatabase):
             'is_active': True,
             'category_priority': 80
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['code'], 'TOOLS')
+        self.assertTrue(response.data['code'])  # auto-generated
         self.assertEqual(response.data['name'], 'Tools & Equipment')
         self.assertEqual(response.data['valuation_method'], 'WEIGHTED_AVG')
-        
+
         # Verify in database
         category = ItemCategory.objects.get(id=response.data['id'])
         self.assertEqual(category.company, self.company_01)
@@ -395,7 +403,7 @@ class ItemCategoryTestCase(TestBaseDatabase):
         """Test creating a category with a parent"""
         url = reverse('inventory_management:item-category-create-category')
         data = {
-            'code': 'SUB-RAW',
+            'company': str(self.company_01.id),
             'name': 'Sub Raw Materials',
             'parent': str(self.category_raw_materials.id),
             'valuation_method': 'WEIGHTED_AVG',
@@ -404,51 +412,38 @@ class ItemCategoryTestCase(TestBaseDatabase):
             'adjustment_account': str(self.adjustment_account.id),
             'is_active': True
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['parent'], self.category_raw_materials.id)
+        # Child code is derived from the parent's code
+        self.assertTrue(response.data['code'].startswith(self.category_raw_materials.code))
 
-    def test_create_category_auto_uppercase_code(self):
-        """Test that category codes are automatically uppercased"""
+    def test_create_category_auto_generates_code(self):
+        """Test that the category code is auto-generated (no client-supplied code)"""
         url = reverse('inventory_management:item-category-create-category')
         data = {
-            'code': 'lowercase-code',
+            'company': str(self.company_01.id),
             'name': 'Test Category',
             'valuation_method': 'WEIGHTED_AVG',
             'inventory_account': str(self.inventory_account.id),
             'cogs_account': str(self.cogs_account.id),
             'adjustment_account': str(self.adjustment_account.id)
         }
-        
-        response = self.client.post(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['code'], 'LOWERCASE-CODE')
 
-    def test_create_category_duplicate_code(self):
-        """Test that duplicate category codes are rejected (globally unique)"""
-        url = reverse('inventory_management:item-category-create-category')
-        data = {
-            'code': 'RAW-MAT',  # Already exists
-            'name': 'Another Raw Materials',
-            'valuation_method': 'WEIGHTED_AVG',
-            'inventory_account': str(self.inventory_account.id),
-            'cogs_account': str(self.cogs_account.id),
-            'adjustment_account': str(self.adjustment_account.id)
-        }
-        
         response = self.client.post(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn('error', response.data)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        code = response.data['code']
+        self.assertTrue(code)
+        self.assertEqual(code, code.upper())  # codes are uppercase
 
     def test_create_category_parent_different_company(self):
         """Test that parent must be from same company"""
         url = reverse('inventory_management:item-category-create-category')
         data = {
-            'code': 'TEST-CAT',
+            'company': str(self.company_01.id),
             'name': 'Test Category',
             'parent': str(self.category_company2.id),  # Different company
             'valuation_method': 'WEIGHTED_AVG',
@@ -456,37 +451,35 @@ class ItemCategoryTestCase(TestBaseDatabase):
             'cogs_account': str(self.cogs_account.id),
             'adjustment_account': str(self.adjustment_account.id)
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_create_category_accounts_different_company(self):
         """Test that accounts must be from same company"""
         url = reverse('inventory_management:item-category-create-category')
         data = {
-            'code': 'TEST-CAT',
+            'company': str(self.company_01.id),
             'name': 'Test Category',
             'valuation_method': 'WEIGHTED_AVG',
             'inventory_account': str(self.inventory_account_c2.id),  # Different company
             'cogs_account': str(self.cogs_account.id),
             'adjustment_account': str(self.adjustment_account.id)
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_create_category_missing_required_fields(self):
         """Test creating category with missing required fields"""
         url = reverse('inventory_management:item-category-create-category')
-        
-        # Missing code
-        response = self.client.post(url, {'name': 'Test'}, format='json')
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        
-        # Missing name
-        response = self.client.post(url, {'code': 'TEST'}, format='json')
+
+        # Company present but name missing
+        response = self.client.post(
+            url, {'company': str(self.company_01.id)}, format='json'
+        )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     # ========================================================================
@@ -507,7 +500,7 @@ class ItemCategoryTestCase(TestBaseDatabase):
             'category_priority': 110
         }
         
-        response = self.client.put(url, data, format='json')
+        response = self.client.patch(url, data, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['data']['name'], 'Updated Raw Materials')
@@ -544,7 +537,7 @@ class ItemCategoryTestCase(TestBaseDatabase):
             'adjustment_account': str(self.adjustment_account.id)
         }
         
-        response = self.client.put(url, data, format='json')
+        response = self.client.patch(url, data, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -566,7 +559,7 @@ class ItemCategoryTestCase(TestBaseDatabase):
             'adjustment_account': str(self.adjustment_account.id)
         }
         
-        response = self.client.put(url, data, format='json')
+        response = self.client.patch(url, data, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -620,26 +613,24 @@ class ItemCategoryTestCase(TestBaseDatabase):
             'adjustment_account': str(self.adjustment_account.id)
         }
         
-        response = self.client.put(url, data, format='json')
+        response = self.client.patch(url, data, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_update_category_different_company(self):
-        """Test that users cannot update categories from other companies"""
-        url = reverse('inventory_management:item-category-update-category', 
+        """Test that users cannot update categories from a company they cannot access"""
+        # Restrict the user's accessible companies to company_01 only
+        self.mock_company.return_value = (self.company_01, [self.company_01])
+        url = reverse('inventory_management:item-category-update-category',
                      kwargs={'pk': self.category_company2.id})
-        data = {
-            'code': 'COMPANY2-CAT',
-            'name': 'Updated Name',
-            'valuation_method': 'WEIGHTED_AVG',
-            'inventory_account': str(self.inventory_account_c2.id),
-            'cogs_account': str(self.cogs_account_c2.id),
-            'adjustment_account': str(self.adjustment_account_c2.id)
-        }
-        
-        response = self.client.put(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        data = {'name': 'Updated Name'}
+
+        response = self.client.patch(url, data, format='json')
+
+        # Access denied — must not succeed
+        self.assertNotEqual(response.status_code, status.HTTP_200_OK)
+        self.category_company2.refresh_from_db()
+        self.assertNotEqual(self.category_company2.name, 'Updated Name')
 
     # ========================================================================
     # DELETE TESTS
@@ -712,12 +703,16 @@ class ItemCategoryTestCase(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_delete_category_different_company(self):
-        """Test that users cannot delete categories from other companies"""
-        url = reverse('inventory_management:item-category-delete-category', 
+        """Test that users cannot delete categories from a company they cannot access"""
+        # Restrict the user's accessible companies to company_01 only
+        self.mock_company.return_value = (self.company_01, [self.company_01])
+        url = reverse('inventory_management:item-category-delete-category',
                      kwargs={'pk': self.category_company2.id})
         response = self.client.delete(url)
-        
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Access denied — must not succeed and the category must still exist
+        self.assertNotEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(ItemCategory.objects.filter(id=self.category_company2.id).exists())
 
     # ========================================================================
     # TOGGLE STATUS TESTS
@@ -754,18 +749,18 @@ class ItemCategoryTestCase(TestBaseDatabase):
     def test_category_ordering_by_priority(self):
         """Test that categories are ordered by priority (desc)"""
         url = reverse('inventory_management:item-category-fetch-categories')
-        response = self.client.get(url)
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        
+
         # First category should have highest priority
-        priorities = [cat['category_priority'] for cat in response.data]
+        priorities = [cat['category_priority'] for cat in response.data['results']]
         self.assertEqual(priorities, sorted(priorities, reverse=True))
 
     def test_category_default_values(self):
         """Test that default values are set correctly"""
         url = reverse('inventory_management:item-category-create-category')
         data = {
-            'code': 'DEFAULT-TEST',
+            'company': str(self.company_01.id),
             'name': 'Default Test',
             'valuation_method': 'WEIGHTED_AVG',
             'inventory_account': str(self.inventory_account.id),
@@ -773,44 +768,12 @@ class ItemCategoryTestCase(TestBaseDatabase):
             'adjustment_account': str(self.adjustment_account.id)
             # Not providing is_active or category_priority
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertTrue(response.data['is_active'])  # Default True
         self.assertIsNotNone(response.data.get('category_priority'))
-
-    def test_category_code_max_length(self):
-        """Test category code maximum length validation"""
-        url = reverse('inventory_management:item-category-create-category')
-        data = {
-            'code': 'A' * 100,  # Max length
-            'name': 'Test Category',
-            'valuation_method': 'WEIGHTED_AVG',
-            'inventory_account': str(self.inventory_account.id),
-            'cogs_account': str(self.cogs_account.id),
-            'adjustment_account': str(self.adjustment_account.id)
-        }
-        
-        response = self.client.post(url, data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-
-    def test_category_code_exceeds_max_length(self):
-        """Test category code exceeding maximum length"""
-        url = reverse('inventory_management:item-category-create-category')
-        data = {
-            'code': 'A' * 101,  # Exceeds max length
-            'name': 'Test Category',
-            'valuation_method': 'WEIGHTED_AVG',
-            'inventory_account': str(self.inventory_account.id),
-            'cogs_account': str(self.cogs_account.id),
-            'adjustment_account': str(self.adjustment_account.id)
-        }
-        
-        response = self.client.post(url, data, format='json')
-        
-        
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     # ========================================================================
     # COMPANY ISOLATION TESTS
@@ -819,26 +782,26 @@ class ItemCategoryTestCase(TestBaseDatabase):
     def test_company_isolation_list(self):
         """Test that categories are properly isolated by company"""
         url = reverse('inventory_management:item-category-fetch-categories')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        
+
         # Verify all returned categories belong to company_01
-        for category in response.data:
+        for category in response.data['results']:
             self.assertEqual(category['company'], self.company_01.id)
 
     def test_company_isolation_create(self):
-        """Test that categories are automatically created for user's company"""
+        """Test that categories are created for the supplied company"""
         url = reverse('inventory_management:item-category-create-category')
         data = {
-            'code': 'ISO-TEST',
+            'company': str(self.company_01.id),
             'name': 'Isolation Test',
             'valuation_method': 'WEIGHTED_AVG',
             'inventory_account': str(self.inventory_account.id),
             'cogs_account': str(self.cogs_account.id),
             'adjustment_account': str(self.adjustment_account.id)
         }
-        
+
         response = self.client.post(url, data, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)

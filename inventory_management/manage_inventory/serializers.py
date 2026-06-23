@@ -27,11 +27,14 @@ class UnitOfMeasureCreateSerializer(serializers.ModelSerializer):
         fields = ['company', 'name', 'symbol']
     
     def validate(self, attrs):
-        """Ensure unique name and symbol per company"""
+        """Normalise (trim name, uppercase symbol) and ensure uniqueness per company"""
         company = attrs.get('company')
-        name = attrs.get('name')
-        symbol = attrs.get('symbol')
-        
+        # Normalise: trim the name, trim + uppercase the symbol
+        name = (attrs.get('name') or '').strip()
+        symbol = (attrs.get('symbol') or '').strip().upper()
+        attrs['name'] = name
+        attrs['symbol'] = symbol
+
         # Check for duplicate name in same company
         if UnitOfMeasure.objects.filter(company=company, name__iexact=name).exists():
             raise serializers.ValidationError({
@@ -54,12 +57,16 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
         fields = ['name', 'symbol']
     
     def validate(self, attrs):
-        """Ensure unique name and symbol per company on update"""
+        """Normalise (trim name, uppercase symbol) and ensure uniqueness per company on update"""
         instance = self.instance
         company = instance.company
-        name = attrs.get('name', instance.name)
-        symbol = attrs.get('symbol', instance.symbol)
-        
+        name = (attrs.get('name', instance.name) or '').strip()
+        symbol = (attrs.get('symbol', instance.symbol) or '').strip().upper()
+        if 'name' in attrs:
+            attrs['name'] = name
+        if 'symbol' in attrs:
+            attrs['symbol'] = symbol
+
         # Check for duplicate name (excluding current instance)
         if UnitOfMeasure.objects.filter(
             company=company, name__iexact=name

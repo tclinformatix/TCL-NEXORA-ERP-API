@@ -109,8 +109,9 @@ three balance rows (one per quality bucket). **Only `AVAILABLE` is consumable.**
 
 ## 5. Weighted-average valuation (IAS 2)
 
-Implemented in `GRNStockPostingService` (`manage_material_recieve/utils/grn_stock_posting_service.py`).
-**Only `WEIGHTED_AVG` is implemented**, even though `ItemCategory.valuation_method` also offers `FIFO`.
+Weighted-average is the **default** (`ItemCategory.valuation_method` / `Item.valuation_method_override`);
+**FIFO** is also implemented via cost layers — see §5.11. The roll-forward below is the weighted-average
+path; FIFO prices withdrawals from layers instead.
 
 ### 5.1 Landed unit cost (`_compute_landed_unit_cost`)
 ```
@@ -142,6 +143,115 @@ new_avg   = new_value / new_qty        (→ 6 dp, ROUND_HALF_UP)   [falls back t
 Deducts using the **original ledger row's** `unit_cost` (not the current average), so value removed
 equals value added. `new_value` is floored at 0; `new_avg` recomputed (0 if qty hits 0). Reversal is
 **blocked once QC has dispositioned** any of the GRN's goods.
+
+### 5.5 Unit-of-measure conversion (entry → base UoM) — *2026-06-22*
+The ledger and balance **always store the item's base UoM**. Entry documents may capture a line in a
+different unit: each line carries optional `entered_quantity` + `entered_uom`, and the stored
+`quantity` is the **base-UoM result** of the conversion. Resolution lives in one place —
+`stock_management/utils/uom_resolver.py`:
+
+```
+to_base_quantity(item, entered_quantity, entered_uom)   # forward UoMConversion.apply,
+                                                        # or reverse via apply_inverse
+resolve_line_quantity(item, payload) -> (base_qty, entered_qty, entered_uom)
+```
+
+It reuses the existing `UoMConversion` master (FACTOR or safe FORMULA) in either direction; same-UoM
+and no-UoM are pass-through (backward-compatible); a missing conversion raises `ValidationError`.
+Wired into the line create/update of **Material Issue, Stock Transfer, Stock Adjustment, Opening
+Stock**. GRN purchase-UoM conversion is a follow-up.
+
+### 5.6 Shared movement helper (`StockMovementService`) — *2026-06-22*
+`stock_management/utils/stock_movement_service.py` is the **single place stock is mutated**. Two
+primitives compose every movement:
+- `apply_in(...)` — a quantity enters a bucket; weighted-average upsert + IN ledger row.
+- `apply_out(...)` — a quantity leaves a bucket at its current cost (never negative); OUT ledger row.
+  `recompute_avg=True` re-derives the average when withdrawing at an externally-supplied cost.
+
+Higher-level moves compose them (transfer = out+in across warehouses; QC release = out+in across
+buckets). The balance key lives in one `_balance_lookup` method — the extension point the
+**reservation / FIFO** phases widen so the movement services inherit it unchanged.
+**All six** stock services (GRN, QC, Material Issue, Transfer, Adjustment, Opening) now delegate
+here; GRN's receipt-unwind uses `apply_out(recompute_avg=True)` to re-derive the average when
+withdrawing at the original landed cost.
+
+### 5.7 Bin / location-level stock — *2026-06-22*
+`InventoryStockLedger` and `WarehouseStockBalance` carry an optional `bin`
+(`warehouse_management.BinLocation`). The balance key is now
+**(item, warehouse, bin, stock_status)**; `bin = NULL` is the warehouse-level *default bucket*, and
+a `UniqueConstraint(..., nulls_distinct=False)` keeps exactly one default row per
+(item, warehouse, status) even though the column is NULL. Every pre-bin movement keeps `bin = NULL`
+and is unchanged.
+
+Entry documents thread an optional bin per line — Material Issue / Adjustment / Opening (`bin`),
+Stock Transfer (`source_bin` + `destination_bin`), GRN (`bin`, put-away — QC disposition follows it).
+`stock_management/utils/bin_resolver.py` resolves a payload `*_bin_id` and validates it belongs to
+the movement's warehouse. Bin master CRUD is the existing `bin-location/` API.
+
+### 5.8 Batch / lot tracking — *2026-06-22*
+`InventoryStockLedger` + `WarehouseStockBalance` carry an optional `batch`
+(`inventory_management.Batch`); the balance key is now
+**(item, warehouse, bin, batch, stock_status)** (`nulls_distinct=False`), so every lot is counted
+and valued independently while non-batch stock keeps a single NULL-batch default row. One batch per
+movement line (mirrors `bin`); a line spanning multiple lots is split rather than auto-allocated.
+
+`stock_management/utils/batch_service.py`:
+- `register_batch(item, batch_number, …)` — get-or-create on **inbound** lines (GRN receipt,
+  Opening, write-on); enforces a batch number for `is_batch_tracked` items.
+- `resolve_out_batch(item, warehouse, qty, bin, batch_id)` — **outbound** pick: explicit `batch_id`,
+  else **FEFO** (earliest `expiry_date`, NULLs last, then oldest registration) with enough on-hand.
+- `resolve_line_batch(item, payload)` — line create/update: `batch_id` (existing) or `batch_number`
+  (register).
+
+Threaded through all six services: receipts/opening/write-on register and key by batch; Material
+Issue, Transfer-out and write-off FEFO-pick (snapshotting the chosen batch onto the line); Transfer
+carries the same batch to the destination; QC disposition follows the GRN line's batch.
+
+### 5.9 Serial numbers — *2026-06-22*
+Serial-tracked items move one unit per serial. A serial-tracked line carries a `serial_numbers`
+list whose count must equal the line quantity (`serial_service.validate_line_serials`). On a movement
+the serials are recorded against the ledger row via the **`StockLedgerSerial`** link table:
+- **Inbound** (`register_serials_in`) — get-or-create each `SerialNumber`, set status `IN_STOCK`.
+- **Outbound** (`consume_serials_out`) — validate each is `IN_STOCK`, flip to `ISSUED` (or `SCRAPPED`).
+
+Wired into **Opening Stock** (register; reversal scraps) and **Material Issue** (consume; reversal
+returns serials to `IN_STOCK`). The other documents adopt the same `serial_service` calls when serial
+capture is needed there.
+
+### 5.10 Reservation / available-to-promise — *2026-06-22*
+`WarehouseStockBalance.reserved_quantity` holds soft commitments against the AVAILABLE bucket;
+**available-to-promise = quantity − reserved_quantity** (a model property, exposed on the
+`stock/balance/` serializer alongside `reserved_quantity`). The generic **`StockReservation`** model
+(demand referenced by content-type + object id, like the signatory engine; per item/warehouse/bin/
+batch; `ACTIVE → CONSUMED | RELEASED`) lets any demand reserve through `reservation_service`:
+- `reserve(...)` — guards ATP, bumps `reserved_quantity`, opens an ACTIVE reservation.
+- `consume(...)` / `consume_for_source(...)` — the demand withdrew its stock; drops
+  `reserved_quantity`, marks CONSUMED.
+- `release(...)` / `release_for_source(...)` — cancel, returning the units to ATP.
+
+**Material Issue** reserves every line on **submit** (blocks if ATP is short), **consumes** on
+approval after the withdrawal, and **releases** on rejection — so the same units are never promised
+twice. The design is demand-agnostic: a future Sales Order / production order reserves via the same
+calls.
+
+### 5.11 FIFO costing — *2026-06-22*
+The effective method of an item is `valuation_method_override`, else its category's
+`valuation_method`. **Weighted-average** (default) is unchanged. **FIFO** keeps **cost layers**
+(`StockCostLayer`, one per inbound, keyed like the balance) consumed oldest-first:
+- `apply_in` opens a layer for FIFO items (`costing_service.create_layer`).
+- `apply_out`, when the cost isn't supplied by the caller and it isn't a reversal, prices a FIFO
+  withdrawal from the oldest layers (`consume_fifo_layers`) — the issue unit cost is the
+  quantity-weighted blend of the layers consumed, and the bucket average is re-derived. Weighted-
+  average items keep the running-average path. Legacy stock with no layers falls back to the average.
+
+Because the cost lives in `StockMovementService.apply_out`, **all six** services get FIFO with no
+per-service change — the OUT journal simply debits/credits at the FIFO cost (no new accounts). It is
+go-forward: layers accrue from receipts after deployment.
+
+> **Decimal precision:** stored monetary/quantity values across the module are capped at **3 decimal
+> places** (quantities, unit costs, average cost, totals, layer costs). FX **exchange rates** and UoM
+> **conversion factors** keep 6 dp — they are ratios, not values, and rounding them would distort
+> conversions.
 
 ---
 

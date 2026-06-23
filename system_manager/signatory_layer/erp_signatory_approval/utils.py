@@ -40,6 +40,7 @@ SCOPE_CHANGE_REQUEST           = 'scopechangerequest'
 BUDGET_VERSION                 = 'budgetversion'
 RISK                           = 'risk'
 RISK_RESPONSE                  = 'riskresponse'
+DECISION_LOG                   = 'decisionlog'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1054,6 +1055,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == RISK_RESPONSE:
             from project_management.planning_and_forecasting.risk_feature.utils import RiskResponseUtils
             RiskResponseUtils.post_response_approval(task_object_id)
+        elif task_content_type.model == DECISION_LOG:
+            from project_management.planning_and_forecasting.stakeholder_feature.utils import DecisionLogUtils
+            DecisionLogUtils.post_decision_approval(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1127,6 +1131,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == RISK_RESPONSE:
             from project_management.planning_and_forecasting.risk_feature.utils import RiskResponseUtils
             RiskResponseUtils.post_response_rejection(task_object_id)
+        elif task_content_type.model == DECISION_LOG:
+            from project_management.planning_and_forecasting.stakeholder_feature.utils import DecisionLogUtils
+            DecisionLogUtils.post_decision_rejection(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):

@@ -223,3 +223,92 @@ def risk_exposure_recompute_task(self):
         logger.info(f"Risk exposure (company {company_id}): {exposure['risk_count']} open, "
                     f"score_exposure={exposure['score_exposure']}")
     return {'companies': len(summary), 'summary': summary}
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 — Stakeholder Management periodic tasks (wire to django_celery_beat)
+# ---------------------------------------------------------------------------
+
+@shared_task(bind=True)
+def communication_activity_dispatch_task(self, as_of=None):
+    """
+    Dispatch due recurring communication activities to their audience stakeholders,
+    then advance each activity's ``next_due_date`` (non-recurring activities are
+    marked ``done``). Best-effort HRM notifications — never raises. Returns counts.
+    """
+    from .models import CommunicationActivity
+    from .engine_core.stakeholder.communication import next_due
+    from .stakeholder_feature.notify import dispatch_notification
+
+    today = date.fromisoformat(as_of) if as_of else now().date()
+    due = (CommunicationActivity.objects
+           .filter(status='active', next_due_date__isnull=False, next_due_date__lte=today)
+           .select_related('plan', 'plan__project').prefetch_related('audience__employee'))
+
+    dispatched = 0
+    activities_processed = 0
+    for activity in due.iterator(chunk_size=200):
+        activities_processed += 1
+        company_id = activity.plan.company_id
+        link = (f"project-management/stakeholder-management/communication-plans/"
+                f"{activity.plan_id}?company_id={company_id}")
+        for stakeholder in activity.audience.all():
+            # External stakeholders have no ERP employee; they are reached by email
+            # only (out of scope for the HRM in-app channel) — skip the dispatch.
+            if not stakeholder.employee_id:
+                continue
+            dispatch_notification(
+                recipient_employee=stakeholder.employee,
+                title=f"{activity.title}",
+                body=f"Scheduled communication ({activity.get_channel_display()}) from plan "
+                     f"'{activity.plan.name}'.",
+                category='comm_activity', link=link, content_object=activity,
+            )
+            dispatched += 1
+
+        # Roll the schedule forward (or close a one-off).
+        upcoming = next_due(activity.next_due_date, activity.frequency)
+        if upcoming is None:
+            activity.status = 'done'
+            activity.save(update_fields=['status', 'updated_at'])
+        else:
+            activity.next_due_date = upcoming
+            activity.save(update_fields=['next_due_date', 'updated_at'])
+
+    return {'activities_processed': activities_processed, 'notifications_dispatched': dispatched}
+
+
+@shared_task(bind=True)
+def meeting_action_item_reminder_task(self, as_of=None):
+    """
+    Flag open meeting action items whose ``due_date`` has passed as ``overdue`` and
+    notify their owner (best-effort via HRM). Returns counts.
+    """
+    from .models import MeetingActionItem
+    from .stakeholder_feature.notify import dispatch_notification
+
+    today = date.fromisoformat(as_of) if as_of else now().date()
+    overdue = (MeetingActionItem.objects
+               .filter(due_date__isnull=False, due_date__lt=today,
+                       status__in=('open', 'in_progress'))
+               .select_related('meeting', 'meeting__company', 'owner'))
+
+    flagged = 0
+    notified = 0
+    for item in overdue.iterator(chunk_size=200):
+        item.status = 'overdue'
+        item.save(update_fields=['status', 'updated_at'])
+        flagged += 1
+        if item.owner_id:
+            company_id = item.meeting.company_id
+            link = (f"project-management/stakeholder-management/meetings/"
+                    f"{item.meeting_id}?company_id={company_id}")
+            dispatch_notification(
+                recipient_employee=item.owner,
+                title="Action item overdue",
+                body=f"Action item from meeting '{item.meeting.title}' is overdue "
+                     f"(due {item.due_date}): {item.description[:200]}",
+                category='meeting', link=link, content_object=item,
+            )
+            notified += 1
+    return {'action_items_flagged': flagged, 'owners_notified': notified}
