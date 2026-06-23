@@ -24,8 +24,16 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Tax codes (Input VAT / Withholding AIT) | [accounting/tax_management/tax_code_workflow.md](accounting/tax_management/tax_code_workflow.md) | ✅ current |
 | ↳ GL / Trial-Balance reporting | [accounting/reporting/gl_tb_reporting.md](accounting/reporting/gl_tb_reporting.md) | ✅ current |
 | **Procurement** (Requisition → RFQ → PO → Payable → Debit Note → Vendor Bill) | [procurement/README.md](procurement/README.md) | ✅ current |
+| ↳ Requisition → Raised-for-PO | [procurement/requisition_to_po/requisition_raised_for_po_workflow.md](procurement/requisition_to_po/requisition_raised_for_po_workflow.md) | ✅ current |
+| ↳ RFQ → Supplier Quotation → Comparative Statement | [procurement/quotation/rfq_quotation_comparison_workflow.md](procurement/quotation/rfq_quotation_comparison_workflow.md) | ✅ current |
+| ↳ Purchase Order | [procurement/purchase_order/purchase_order_workflow.md](procurement/purchase_order/purchase_order_workflow.md) | ✅ current |
+| ↳ Purchase Payable (AP subledger) | [procurement/purchase_payable/purchase_payable_workflow.md](procurement/purchase_payable/purchase_payable_workflow.md) | ✅ current |
+| ↳ Purchase Debit Note | [procurement/purchase_debit_note/purchase_debit_note_workflow.md](procurement/purchase_debit_note/purchase_debit_note_workflow.md) | ✅ current |
 | ↳ Vendor Bill / GRNI (3-way match) | [procurement/vendor_bill/vendor_bill_grni_workflow.md](procurement/vendor_bill/vendor_bill_grni_workflow.md) | ✅ current |
 | ↳ Costing & Tax (tax codes, AIT, dynamic landed cost) | [procurement/costing_and_tax/costing_tax_framework.md](procurement/costing_and_tax/costing_tax_framework.md) | ✅ current |
+| ↳ Terms & Conditions · Transaction Log | [procurement/terms_and_conditions/terms_and_conditions_workflow.md](procurement/terms_and_conditions/terms_and_conditions_workflow.md) · [procurement/transaction_log/transaction_log_workflow.md](procurement/transaction_log/transaction_log_workflow.md) | ✅ current |
+| ↳ Cross-module integration map | [procurement/module_integration/procurement_integration_map.md](procurement/module_integration/procurement_integration_map.md) | ✅ current |
+| ↳ **Frontend build guide** | [procurement/frontend/README.md](procurement/frontend/README.md) | ✅ current |
 | **Inventory** (Masters → GRN → QC → Stock) | [inventory_management/README.md](inventory_management/README.md) | ✅ current |
 | ↳ Item master (UoM / category / sub-category / item) | [inventory_management/item_master/item_master_workflow.md](inventory_management/item_master/item_master_workflow.md) | ✅ current |
 | ↳ Warehouse management (warehouse / bin) | [inventory_management/warehouse_management/warehouse_workflow.md](inventory_management/warehouse_management/warehouse_workflow.md) | ✅ current |

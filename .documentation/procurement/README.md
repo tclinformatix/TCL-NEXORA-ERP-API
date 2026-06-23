@@ -1,7 +1,23 @@
 # Procurement Module — Complete Workflow Documentation
 
-**Last reviewed:** 2026-06-03 · branch `farhan_procurement_management`
+**Last reviewed:** 2026-06-23 · branch `farhan_project_management`
 **Apps covered:** `procurement.*`, with hand-offs to `requisition_management`, `supplier_management`, `inventory_management`, `accounting`.
+
+> **This README is the overview.** Each feature now has a deep per-feature workflow doc, and the
+> frontend team has a dedicated build guide — see the indexes below.
+
+### 📚 Per-feature backend docs
+- [Requisition → Raised-for-PO](requisition_to_po/requisition_raised_for_po_workflow.md)
+- [RFQ → Supplier Quotation → Comparative Statement](quotation/rfq_quotation_comparison_workflow.md)
+- [Purchase Order](purchase_order/purchase_order_workflow.md)
+- [Purchase Payable (AP subledger)](purchase_payable/purchase_payable_workflow.md)
+- [Purchase Debit Note](purchase_debit_note/purchase_debit_note_workflow.md)
+- [Vendor Bill / GRNI](vendor_bill/vendor_bill_grni_workflow.md) · [Costing & Tax](costing_and_tax/costing_tax_framework.md)
+- [Terms & Conditions](terms_and_conditions/terms_and_conditions_workflow.md) · [Transaction Log](transaction_log/transaction_log_workflow.md)
+- **[Cross-module integration map](module_integration/procurement_integration_map.md)** — the one-page wiring diagram
+
+### 🖥️ Frontend build guide
+- [Procurement Frontend Guide](frontend/README.md) — start with [`frontend/00_foundation.md`](frontend/00_foundation.md)
 
 > _As a procurement officer, I want to turn an approved site requisement into a purchase
 > order (optionally after comparing supplier quotations), receive the goods, and track

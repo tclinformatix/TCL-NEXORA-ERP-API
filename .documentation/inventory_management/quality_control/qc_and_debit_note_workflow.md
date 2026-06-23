@@ -9,6 +9,12 @@
 > supplier debit note (or a scrap write-off) — so that inventory status and accounts payable
 > always reflect physical reality._
 
+> **Procurement-side detail:** the debit-note posting cascade (GL routing per reason, payable
+> reduction) is documented from procurement's perspective in
+> [`procurement/purchase_debit_note/purchase_debit_note_workflow.md`](../../procurement/purchase_debit_note/purchase_debit_note_workflow.md).
+> Frontend (debit note is raised from QC, no standalone page): see
+> [inventory FE doc 04](../frontend/04_quality_control_and_debit_note.md).
+
 ---
 
 ## 1. Where QC sits

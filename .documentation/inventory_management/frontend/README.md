@@ -115,3 +115,8 @@ explanation lives in the backend docs:
 - Module overview & invariants: [`../README.md`](../README.md), [`../roadmap/inventory_roadmap_and_integration.md`](../roadmap/inventory_roadmap_and_integration.md)
 - Stock model, valuation, bin/batch/serial/FIFO/reservation: [`../stock_management/stock_ledger_and_valuation.md`](../stock_management/stock_ledger_and_valuation.md)
 - Per-feature backend workflow docs: linked from each frontend feature doc.
+
+> **Sibling guide — Procurement frontend.** The GRN's upstream (Purchase Order) and the Debit Note that
+> QC raises both live in the procurement module. See the
+> [Procurement Frontend Guide](../../procurement/frontend/README.md). The Debit Note has no procurement
+> screen — it is built from the QC disposition documented in [`04_quality_control_and_debit_note.md`](04_quality_control_and_debit_note.md).
