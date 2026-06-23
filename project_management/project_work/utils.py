@@ -41,11 +41,14 @@ class ProjectWorkUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project_code')
             information['project_work_status'] = dict(ProjectWorks.PROJECT_WORK_STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['projects'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-                information['project_works'] = list(ProjectWorks.objects.filter(project__project_type__company__id=company_id).values('project_work_id','project_work_name'))
+                if project_code:
+                    information['project_works'] = list(ProjectWorks.objects.filter(project__project_type__company__id=company_id,
+                                                                                    project__project_code=project_code).values('project_work_id','project_work_name'))
 
             return information
         except Exception:

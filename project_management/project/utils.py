@@ -66,10 +66,15 @@ class ProjectUtils:
 
             company_id = self.request.query_params.get('company_id')
             location_id = self.request.query_params.get('location_id')
+            project_code = self.request.query_params.get('project_code')
 
             if company_id:
                 informations['project_types'] = self._get_project_types(company_id)
                 informations['location'] = self._get_locations(company_id)
+                informations['projects'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
+                if project_code:
+                    informations['project_works'] = list(ProjectWorks.objects.filter(project__project_type__company__id=company_id,
+                                                                                    project__project_code=project_code).values('project_work_id','project_work_name'))
             
             if location_id:
                 informations['employees'] = self._get_employees(company_id,location_id)
