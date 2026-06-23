@@ -22,10 +22,13 @@ from ..serializers import (
     ItemSupplierListSerializer, ItemSupplierCreateSerializer, ItemSupplierUpdateSerializer,
     BatchListSerializer, BatchCreateSerializer, BatchUpdateSerializer,
     SerialNumberListSerializer, SerialNumberCreateSerializer, SerialNumberUpdateSerializer,
+    UnitOfMeasureDetailSerializer, UoMConversionDetailSerializer,
+    ItemCategoryDetailSerializer,ItemSubCategoryDetailSerializer
 )
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
+from django.db.models import Q
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
 
@@ -52,13 +55,16 @@ class InventoryUtils:
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
-                if config and config.coa_type == 'SINGLE':
-                    information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                if config:
+                    if config.coa_type == 'SINGLE':
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                    else:
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
                 else:
-                    information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+                    information['accounts'] = ['No Accounting Configuration Set']
 
                 information['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
-                information['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
+                information['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name','code'))
             return information
         except Exception:
             raise
@@ -136,6 +142,7 @@ class InventoryUtils:
     def update_uom(self, uom: UnitOfMeasure, payload: dict, partial: bool = False):
         """Update a unit of measure"""
         SystemManager._check_user_company_permission(self.user_companies,uom.company.id)
+        previous_data = UnitOfMeasureDetailSerializer(uom).data
         serializer = UnitOfMeasureUpdateSerializer(
             uom, data=payload, partial=partial
         )
@@ -146,12 +153,14 @@ class InventoryUtils:
             return False, str(first_error), None
         
         instance = serializer.save()
-        
+        changed_data = UnitOfMeasureDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
         # Audit log
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
-            instance=instance
+            instance=instance,
+            changes=changes
         )
         
         return True, f"Unit of measure '{instance.name}' updated successfully.", UnitOfMeasureListSerializer(instance).data
@@ -240,6 +249,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_category(self, category: ItemCategory, payload: dict, partial: bool = False):
         """Update an item category"""
+        previous_data = ItemCategoryDetailSerializer(category).data
         SystemManager._check_user_company_permission(self.user_companies,category.company.id)
         serializer = ItemCategoryUpdateSerializer(
             category, data=payload, partial=partial
@@ -251,12 +261,15 @@ class InventoryUtils:
             return False, str(first_error), None
         
         instance = serializer.save()
+        changed_data = ItemCategoryDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
         
         # Audit log
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
-            instance=instance
+            instance=instance,
+            changes=changes
         )
         
         return True, f"Category '{instance.name}' updated successfully.", ItemCategoryListSerializer(instance).data
@@ -329,7 +342,8 @@ class InventoryUtils:
         search = self.request.query_params.get('search')
         category_id = self.request.query_params.get('category_id')
         if search:
-            qs = qs.filter(name__icontains=search)
+            qs = qs.filter(Q(name__icontains=search)|
+                           Q(code__icontains=search))
         if category_id:
             qs = qs.filter(category__id=category_id)
 
@@ -360,6 +374,7 @@ class InventoryUtils:
     def update_subcategory(self, subcategory: ItemSubCategory, payload: dict, partial: bool = False):
         """Update an item sub-category"""
         SystemManager._check_user_company_permission(self.user_companies,subcategory.category.company.id)
+        previous_data = ItemSubCategoryDetailSerializer(subcategory).data
         serializer = ItemSubCategoryUpdateSerializer(
             subcategory, data=payload, partial=partial
         )
@@ -370,12 +385,14 @@ class InventoryUtils:
             return False, str(first_error), None
         
         instance = serializer.save()
-        
+        changed_data = ItemSubCategoryDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
         # Audit log
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
-            instance=instance
+            instance=instance,
+            changes=changes
         )
         
         return True, f"Sub-category '{instance.name}' updated successfully.", ItemSubCategoryListSerializer(instance).data
@@ -507,6 +524,7 @@ class InventoryUtils:
     @transaction.atomic
     def update_item(self, item: Item, payload: dict, partial: bool = False):
         SystemManager._check_user_company_permission(self.user_companies,item.company.id)
+        previous_data = ItemDetailSerializer(item).data
         serializer = ItemUpdateSerializer(
             item, data=payload, partial=partial
         )
@@ -517,12 +535,15 @@ class InventoryUtils:
             return False, str(first_error), None
         
         instance = serializer.save()
+        changed_data = ItemDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
         
         # Audit log
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
-            instance=instance
+            instance=instance,
+            changes=changes
         )
         
         return True, f"Item '{instance.name}' updated successfully.", ItemDetailSerializer(instance).data
@@ -830,6 +851,7 @@ class InventoryUtils:
     def update_uom_conversion(self, conversion: UoMConversion, payload: dict, partial: bool = False):
         """Update a UoM conversion."""
         SystemManager._check_user_company_permission(self.user_companies, conversion.company.id)
+        previous_data = UoMConversionDetailSerializer(conversion).data
         serializer = UoMConversionUpdateSerializer(conversion, data=payload, partial=partial)
         if not serializer.is_valid():
             errors = serializer.errors
@@ -837,8 +859,11 @@ class InventoryUtils:
             return False, str(first_error), None
 
         instance = serializer.save()
+        changed_data = UoMConversionDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
         self.audit_logger.log_action(
-            request=self.request, action='UPDATE', instance=instance
+            request=self.request, action='UPDATE', instance=instance,
+            changes=changes
         )
         return True, "UoM conversion updated successfully.", UoMConversionListSerializer(instance).data
 

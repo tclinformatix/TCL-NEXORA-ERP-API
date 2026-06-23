@@ -410,6 +410,7 @@ class GRNUtils:
                 last_updated_by=employee,
             )
             line.save()
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=grn)
 
             from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
             return Response({
@@ -492,6 +493,7 @@ class GRNUtils:
                 )
                 line.full_clean()
                 line.save()
+                AuditLogMixin().log_action(request=self.request, action='CREATE', instance=line)
                 created_lines.append(line)
             except ValidationError as e:
                 errors.append({'index': index, 'error': flatten_error(e)})
@@ -509,17 +511,21 @@ class GRNUtils:
         SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be modified on DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
+        from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
         employee = self._get_employee()
         updatable = ['received_quantity', 'transport_cost', 'load_unload_cost', 'remarks']
         try:
+            previous_data = GRNLineDetailSerializer(line).data
             for field in updatable:
                 if field in payload:
                     setattr(line, field, Decimal(str(payload[field])) if field != 'remarks' else payload[field])
             line.last_updated_by = employee
             line.save()
-
-            from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
+            new_data = GRNLineDetailSerializer(line).data
+            audit = AuditLogMixin()
+            changes = audit._get_changes(new_data=new_data, old_data=previous_data)
+            AuditLogMixin().log_action(request=self.request, action='UPDATE', instance=line,changes=changes)
+            
             return Response({'message': 'Line item updated.', 'data': GRNLineDetailSerializer(line).data})
 
         except ValidationError as e:

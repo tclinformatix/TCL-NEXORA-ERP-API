@@ -276,6 +276,76 @@ class BOQBudgetingHeaderUtils:
             raise
 
     @transaction.atomic
+    def resubmit_after_approved(self, approved_version: BOQBudgetVersion):
+        try:
+            boq_budgeting_header = approved_version.budget_header
+            company = boq_budgeting_header.boq_header_line.boq_header.project.project_type.company
+            SystemManager._check_user_company_permission(self.user_companies, company.pk)
+
+            if approved_version.version_status != 'approved':
+                return False, "Only an approved version can be revised this way.", {}
+
+            if boq_budgeting_header.status != 'approved':
+                return False, "Budget header must be in approved state to create a revision.", {}
+
+            existing_draft = BOQBudgetVersion.objects.filter(
+                budget_header=boq_budgeting_header,
+                version_status='draft'
+            ).order_by('-version_no').first()
+            if existing_draft:
+                return False, "A draft version already exists. Submit or discard it before creating a new revision.", {}
+
+            approved_version.version_status = 'superseded'
+            approved_version.save()
+
+            boq_budgeting_header.status = 'draft'
+            boq_budgeting_header.save()
+
+            max_version_no = BOQBudgetVersion.objects.filter(
+                budget_header=boq_budgeting_header
+            ).order_by('-version_no').values_list('version_no', flat=True).first() or 0
+
+            from snapshot.models import EmployeeModelSnapshot
+            requester = EmployeeModelSnapshot.objects.get(employee_id=self.request.user.username)
+
+            new_version = BOQBudgetVersion.objects.create(
+                budget_header=boq_budgeting_header,
+                version_no=max_version_no + 1,
+                version_status='draft',
+                created_by=requester,
+            )
+
+            for line in BOQBudgetingLine.objects.filter(
+                boq_budgeting_header=boq_budgeting_header,
+                version_id=approved_version
+            ):
+                BOQBudgetingLine.objects.create(
+                    boq_budgeting_header=boq_budgeting_header,
+                    version_id=new_version,
+                    boq_item=line.boq_item,
+                    planned_quantity=line.planned_quantity,
+                    unit=line.unit,
+                    planned_rate=line.planned_rate,
+                    planned_cost=line.planned_cost,
+                    consumption=line.consumption,
+                    boq_item_type=line.boq_item_type,
+                )
+
+            returned_data = {
+                "boq_budgeting_header_id": boq_budgeting_header.pk,
+                "new_version_id": new_version.pk,
+                "new_version_number": new_version.version_no,
+                "new_version_status": new_version.version_status,
+                "header_status": boq_budgeting_header.status,
+            }
+            return True, "New draft version created from approved budget. Edit and submit for approval.", returned_data
+
+        except ValidationError:
+            raise
+        except Exception:
+            raise
+
+    @transaction.atomic
     def resubmit_for_approval(self,previous_version: BOQBudgetVersion,boq_budgeting_header: BOQBudgetingHeader):
         """Request for new approval after entire workfloq has been approved/rejected"""
         try:

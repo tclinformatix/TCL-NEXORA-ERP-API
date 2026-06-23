@@ -73,6 +73,7 @@ class BinLocationUtils:
     @transaction.atomic
     def update_bin_location(self, bin_location: BinLocation, payload: dict, partial: bool = False):
         SystemManager._check_user_company_permission(self.user_companies,bin_location.warehouse.project.project_type.company.id)
+        previous_data = BinLocationDetailSerializer(bin_location).data
         serializer = BinLocationUpdateSerializer(bin_location, data=payload, partial=partial)
         if not serializer.is_valid():
             errors = serializer.errors
@@ -80,7 +81,9 @@ class BinLocationUtils:
             return False, str(first_error), None
 
         instance = serializer.save()
-        self.audit_logger.log_action(request=self.request, action='UPDATE', instance=instance)
+        changed_data = BinLocationDetailSerializer(instance).data
+        changes = self.audit_logger._get_changes(new_data=changed_data, old_data=previous_data)
+        self.audit_logger.log_action(request=self.request, action='UPDATE', instance=instance,changes=changes)
         return True, f"Bin location '{instance.name}' updated successfully.", BinLocationListSerializer(instance).data
 
     @transaction.atomic

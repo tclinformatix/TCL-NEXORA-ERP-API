@@ -26,10 +26,6 @@ class UnitOfMeasureCreateSerializer(serializers.ModelSerializer):
         model = UnitOfMeasure
         fields = ['company', 'name', 'symbol']
     
-    def validate_symbol(self, value):
-        """Ensure symbol is uppercase and clean"""
-        return value.strip().upper()
-    
     def validate(self, attrs):
         """Ensure unique name and symbol per company"""
         company = attrs.get('company')
@@ -56,10 +52,6 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = UnitOfMeasure
         fields = ['name', 'symbol']
-    
-    def validate_symbol(self, value):
-        """Ensure symbol is uppercase and clean"""
-        return value.strip().upper()
     
     def validate(self, attrs):
         """Ensure unique name and symbol per company on update"""
@@ -701,6 +693,14 @@ class UoMConversionUpdateSerializer(serializers.ModelSerializer):
 
         _validate_conversion_payload(conversion_type, factor, formula, inverse_formula)
         return attrs
+    
+class UoMConversionDetailSerializer(serializers.ModelSerializer):
+    """Serializer for updating a UoM conversion"""
+
+    class Meta:
+        model = UoMConversion
+        fields = ['id','from_uom','to_uom','conversion_type','factor',
+                  'formula','inverse_formula','is_active','created_at','updated_at']
 
 
 # ============================================================================
