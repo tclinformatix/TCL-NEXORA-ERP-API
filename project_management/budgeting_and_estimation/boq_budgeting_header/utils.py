@@ -24,7 +24,7 @@ from ...serializers.project_serializers import ProjectListSerializer
 from ...boq_management.models import BOQHeader,BOQHeaderLineItem
 from ...boq_management.serializers.boq_header_serializer import BOQHeaderListSerializer
 from ...boq_management.serializers.boq_header_lineitem_serializer import BOQHeaderLineItemsListSerializer
-
+from django.db.models import Sum
 from decimal import Decimal
 import logging
 logger = logging.getLogger(__name__)
@@ -835,10 +835,10 @@ class BOQBudgetingHeaderUtils:
             logger.error(f"Unexpected error fetching BOQ Budgeting Header history: {str(e)}", exc_info=True)
             raise
 
-    def get_version_breakdown(self, boq_budgeting_header: BOQBudgetingHeader):
+    def get_version_breakdown(self, boq_budgeting_header_pk):
         try:
-            from django.db.models import Sum
-
+            
+            boq_budgeting_header = BOQBudgetingHeader.objects.get(id=boq_budgeting_header_pk)
             item_type_filter = self.request.query_params.get('item_type')
             item_name_filter = self.request.query_params.get('item_name')
 
@@ -912,22 +912,20 @@ class BOQBudgetingHeaderUtils:
                     for v in all_versions:
                         vid = str(v.pk)
                         vdata = item_data['version_data'].get(vid)
-                        qty = vdata['total_planned_quantity'] if vdata else None
-                        cost = vdata['total_planned_cost'] if vdata else None
+                        qty = vdata['total_planned_quantity'] if vdata else Decimal('0')
+                        cost = vdata['total_planned_cost'] if vdata else Decimal('0')
 
                         version_entries.append({
                             'version_id': vid,
                             'version_no': v.version_no,
-                            'total_planned_quantity': str(qty) if qty is not None else None,
-                            'total_planned_cost': str(cost) if cost is not None else None,
+                            'total_planned_quantity': str(qty),
+                            'total_planned_cost': str(cost),
                             'quantity_trend': get_trend(qty, prev_qty),
                             'cost_trend': get_trend(cost, prev_cost),
                         })
 
-                        if qty is not None:
-                            grand_totals_acc[vid]['qty'] += qty
-                        if cost is not None:
-                            grand_totals_acc[vid]['cost'] += cost
+                        grand_totals_acc[vid]['qty'] += qty
+                        grand_totals_acc[vid]['cost'] += cost
 
                         prev_qty = qty
                         prev_cost = cost
