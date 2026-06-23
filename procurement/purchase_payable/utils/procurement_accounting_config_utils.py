@@ -50,7 +50,7 @@ class ProcurementAccountingConfigUtils:
                     else:
                         information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
                 else:
-                    information['accounts'] = [{'id':'-1','code':'No Accounting Configuration Set','name':'N/A'}]
+                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
                 information['journal'] = list(Journal.objects.filter(company__id=company_id).values('id','code','name'))
             return information
         except Exception:

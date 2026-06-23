@@ -125,6 +125,7 @@ class ItemCategoryListSerializer(serializers.ModelSerializer):
         source='get_valuation_method_display', read_only=True
     )
     children_count = serializers.IntegerField(read_only=True)
+    subcategory_count = serializers.IntegerField(read_only=True)
     
     class Meta:
         model = ItemCategory
@@ -133,7 +134,7 @@ class ItemCategoryListSerializer(serializers.ModelSerializer):
             'valuation_method', 'valuation_method_display', 'inventory_account',
             'inventory_account_name', 'cogs_account', 'cogs_account_name',
             'adjustment_account', 'adjustment_account_name', 'is_active',
-            'category_priority', 'children_count'
+            'category_priority', 'children_count','subcategory_count'
         ]
         read_only_fields = ['id', 'children_count']
 
@@ -278,12 +279,13 @@ class ItemSubCategoryListSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
     category_code = serializers.CharField(source='category.code', read_only=True)
     company_name = serializers.CharField(source='category.company.company_name', read_only=True)
+    item_count = serializers.IntegerField(read_only=True)
     
     class Meta:
         model = ItemSubCategory
         fields = [
             'id', 'category', 'category_name', 'category_code',
-            'company_name', 'name','code'
+            'company_name', 'name','code','item_count',
         ]
         read_only_fields = ['id']
 

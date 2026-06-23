@@ -61,7 +61,7 @@ class InventoryUtils:
                     else:
                         information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
                 else:
-                    information['accounts'] = [{'id':'-1','code':'No Accounting Configuration Set','name':'N/A'}]
+                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
 
                 information['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
                 information['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name','code'))
@@ -195,7 +195,8 @@ class InventoryUtils:
         qs = ItemCategory.objects.select_related(
                 'company', 'parent', 'inventory_account', 'cogs_account', 'adjustment_account'
             ).filter(company__id=company_id).annotate(
-                children_count=Count('children_item_category')
+                children_count=Count('children_item_category',distinct=True),
+                subcategory_count=Count('subcategories', distinct=True),
             ).order_by('-category_priority')
         
         # Optional filters
@@ -335,8 +336,8 @@ class InventoryUtils:
         if not company_id:
             raise ValidationError("Company ID is required")
         qs =ItemSubCategory.objects.select_related(
-            'category', 'category__company'
-        ).filter(category__company__id=company_id)
+            'category', 'category__company').filter(category__company__id=company_id).annotate(
+            item_count=Count('items', distinct=True))
         
         # Optional filters
         search = self.request.query_params.get('search')
