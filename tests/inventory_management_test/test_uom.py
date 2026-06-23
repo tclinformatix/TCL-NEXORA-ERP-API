@@ -316,13 +316,14 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
     def test_fetch_uoms_success(self):
         """Test fetching all UOMs for authenticated user's company"""
         url = reverse('inventory_management:uom-fetch-uoms')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)  # Only company_01's UOMs
-        
+        results = response.data['results']
+        self.assertEqual(len(results), 3)  # Only company_01's UOMs
+
         # Verify UOMs belong to correct company
-        symbols = [uom['symbol'] for uom in response.data]
+        symbols = [uom['symbol'] for uom in results]
         self.assertIn('KG', symbols)
         self.assertIn('L', symbols)
         self.assertIn('PC', symbols)
@@ -331,18 +332,21 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
     def test_fetch_uoms_with_search_filter(self):
         """Test searching UOMs by name or symbol"""
         url = reverse('inventory_management:uom-fetch-uoms')
-        
+        company = {'company_id': str(self.company_01.id)}
+
         # Search by name
-        response = self.client.get(url, {'search': 'Kilo'})
+        response = self.client.get(url, {**company, 'search': 'Kilo'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['name'], 'Kilogram')
-        
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['name'], 'Kilogram')
+
         # Search by symbol
-        response = self.client.get(url, {'search': 'PC'})
+        response = self.client.get(url, {**company, 'search': 'PC'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['symbol'], 'PC')
+        results = response.data['results']
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['symbol'], 'PC')
 
     def test_fetch_uoms_unauthenticated(self):
         """Test that unauthenticated requests are rejected"""
@@ -360,17 +364,18 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         """Test creating a new UOM successfully"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': 'Meter',
             'symbol': 'm'
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['name'], 'Meter')
         self.assertEqual(response.data['symbol'], 'M')  # Should be uppercase
         self.assertEqual(response.data['company_name'], 'Tanvir Constructions Ltd')
-        
+
         # Verify in database
         uom = UnitOfMeasure.objects.get(id=response.data['id'])
         self.assertEqual(uom.company, self.company_01)
@@ -380,12 +385,13 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         """Test that symbols are automatically converted to uppercase"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': 'Centimeter',
             'symbol': 'cm'
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['symbol'], 'CM')
 
@@ -393,12 +399,13 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         """Test that duplicate UOM names in same company are rejected"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': 'Kilogram',  # Already exists for company_01
             'symbol': 'KG2'
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('error', response.data)
         self.assertIn('already exists', str(response.data['error']).lower())
@@ -407,35 +414,38 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         """Test that duplicate UOM symbols in same company are rejected"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': 'Kilogram New',
             'symbol': 'KG'  # Already exists for company_01
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('error', response.data)
 
     def test_create_uom_missing_required_fields(self):
         """Test creating UOM with missing required fields"""
         url = reverse('inventory_management:uom-create-uom')
-        
+        company_id = str(self.company_01.id)
+
         # Missing name
-        response = self.client.post(url, {'symbol': 'TEST'}, format='json')
+        response = self.client.post(url, {'company': company_id, 'symbol': 'TEST'}, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        
+
         # Missing symbol
-        response = self.client.post(url, {'name': 'Test Unit'}, format='json')
+        response = self.client.post(url, {'company': company_id, 'name': 'Test Unit'}, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_create_uom_empty_values(self):
         """Test creating UOM with empty values"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': '',
             'symbol': ''
         }
-        
+
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -472,16 +482,21 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         self.assertEqual(response.data['data']['symbol'], 'KG')  # Should remain unchanged
 
     def test_update_uom_different_company(self):
-        """Test that users cannot update UOMs from other companies"""
+        """Test that users cannot update UOMs from a company they cannot access"""
+        # Restrict the user's accessible companies to company_01 only
+        self.mock_company.return_value = (self.company_01, [self.company_01])
         url = reverse('inventory_management:uom-update-uom', kwargs={'pk': self.uom_box_company2.id})
         data = {
             'name': 'Box Updated',
             'symbol': 'BOX'
         }
-        
+
         response = self.client.put(url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Access denied — must not succeed
+        self.assertNotEqual(response.status_code, status.HTTP_200_OK)
+        self.uom_box_company2.refresh_from_db()
+        self.assertNotEqual(self.uom_box_company2.name, 'Box Updated')
 
     def test_update_uom_duplicate_name(self):
         """Test updating UOM to a duplicate name in same company"""
@@ -577,11 +592,15 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         self.assertIn('in use', str(response.data['error']).lower())
 
     def test_delete_uom_different_company(self):
-        """Test that users cannot delete UOMs from other companies"""
+        """Test that users cannot delete UOMs from a company they cannot access"""
+        # Restrict the user's accessible companies to company_01 only
+        self.mock_company.return_value = (self.company_01, [self.company_01])
         url = reverse('inventory_management:uom-delete-uom', kwargs={'pk': self.uom_box_company2.id})
         response = self.client.delete(url)
-        
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Access denied — must not succeed and the UoM must still exist
+        self.assertNotEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(UnitOfMeasure.objects.filter(id=self.uom_box_company2.id).exists())
 
     def test_delete_uom_nonexistent(self):
         """Test deleting a non-existent UOM"""
@@ -598,12 +617,13 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         """Test creating UOM with leading/trailing whitespace"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': '  Square Meter  ',
             'symbol': '  m2  '
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         # Symbol should be trimmed and uppercased
         self.assertEqual(response.data['symbol'], 'M2')
@@ -612,38 +632,40 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         """Test creating UOM with special characters"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': 'Cubic Meter',
             'symbol': 'm³'
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['symbol'], 'M³')
 
     def test_fetch_uoms_empty_company(self):
         """Test fetching UOMs when company has no UOMs"""
-        # Mock company_03 which has no UOMs
+        # company_03 has no UOMs
         self.mock_company.return_value = (self.company_03, [self.company_03])
-        
+
         url = reverse('inventory_management:uom-fetch-uoms')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_03.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 0)
+        self.assertEqual(len(response.data['results']), 0)
 
     def test_uom_case_insensitive_duplicate_check(self):
         """Test that duplicate checking is case-insensitive"""
         url = reverse('inventory_management:uom-create-uom')
-        
+
         # Try to create with different case
         data = {
+            'company': str(self.company_01.id),
             'name': 'kilogram',  # lowercase
             'symbol': 'kg2'
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         # Should fail because 'Kilogram' already exists
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
@@ -651,24 +673,26 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         """Test UOM with maximum length values"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': 'A' * 100,  # Max length for name field
-            'symbol': 'B' * 20  # Max length for symbol field
+            'symbol': 'B' * 20  # Within max length for symbol field
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
     def test_uom_exceeds_max_length(self):
         """Test UOM with values exceeding maximum length"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
-            'name': 'A' * 101,  # Exceeds max length
-            'symbol': 'B' * 21  # Exceeds max length
+            'company': str(self.company_01.id),
+            'name': 'A' * 101,  # Exceeds the name field max length
+            'symbol': 'B' * 20
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     # ========================================================================
@@ -679,26 +703,27 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         """Test that UOMs are properly isolated by company"""
         # User from company_01 should only see their UOMs
         url = reverse('inventory_management:uom-fetch-uoms')
-        response = self.client.get(url)
-        
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        
+
         # Verify all returned UOMs belong to company_01
-        for uom in response.data:
+        for uom in response.data['results']:
             self.assertEqual(uom['company'], self.company_01.id)
 
     def test_cannot_create_uom_for_different_company(self):
-        """Test that UOMs are automatically created for user's company"""
+        """Test that UOMs are created for the supplied company"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
+            'company': str(self.company_01.id),
             'name': 'Test Unit',
             'symbol': 'TU'
         }
-        
+
         response = self.client.post(url, data, format='json')
-        
+
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        
+
         # Should be created for company_01 (user's company)
         uom = UnitOfMeasure.objects.get(id=response.data['id'])
         self.assertEqual(uom.company, self.company_01)

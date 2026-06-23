@@ -150,15 +150,34 @@ flags all point here.
 - `is_tool` items: issue-out then expect return; track custody, not consumption.
 
 ### Cross-cutting enablers (do alongside)
-- **UoM conversion** — ✅ `UoMConversion` master + `convert_qty` helper built (2026-06-16); still
-  needs wiring into GRN/issue qty conversion.
-- **Batch / serial** — ✅ `Batch` / `SerialNumber` master registers built (2026-06-16); still need to
-  be resolved on ledger + balance movements.
-- **Warehouse/Bin REST CRUD** + bin-level stock.
+- **UoM conversion** — ✅ **SHIPPED 2026-06-22**: movement lines can be captured in a non-base unit
+  (`entered_quantity` + `entered_uom` on each entry document's line); the value is converted to the
+  item base UoM via `stock_management/utils/uom_resolver.py` (reusing `UoMConversion.apply` /
+  `apply_inverse`) and the ledger/balance always store base units. Wired into Material Issue,
+  Stock Transfer, Stock Adjustment and Opening Stock. GRN (PO-driven purchase-UoM conversion) is a
+  follow-up. Also introduced the shared `stock_management/utils/stock_movement_service.py`
+  (`apply_in`/`apply_out`) — the single point future bin/batch/reservation/FIFO phases extend.
+- **Batch / lot on movements** — ✅ **SHIPPED 2026-06-22**: `batch` on the ledger + balance (key
+  = item·warehouse·bin·batch·status), registered on inbound and **FEFO**-picked on outbound via
+  `stock_management/utils/batch_service.py`; threaded through all six stock services.
+- **Serial numbers on movements** — ✅ **SHIPPED 2026-06-22**: `StockLedgerSerial` link +
+  `serial_service` (register IN_STOCK on inbound, consume → ISSUED/SCRAPPED on outbound, count ==
+  qty). Wired into Opening Stock + Material Issue; same calls extend to the other documents.
+- **Reservation / available-to-promise** — ✅ **SHIPPED 2026-06-22**: `reserved_quantity` + ATP on the
+  balance; generic `StockReservation` + `reservation_service` (reserve/consume/release, ATP-guarded).
+  Material Issue reserves on submit → consumes on approval → releases on rejection. Demand-agnostic,
+  so a future Sales/production order reserves through the same calls.
+- **Warehouse/Bin REST CRUD** + bin-level stock — ✅ **SHIPPED 2026-06-22**: nullable `bin` on the
+  ledger + balance (key = item·warehouse·bin·status, `nulls_distinct=False` default bucket); threaded
+  through Material Issue / Transfer (source+dest) / Adjustment / Opening / GRN put-away; all six stock
+  services delegate to the shared `StockMovementService`. Bin master CRUD via `bin-location/`.
 - ✅ **Inventory valuation report + GL reconciliation** — **SHIPPED 2026-06-22**: valuation, aging,
   ABC, and `Σ subledger = inventory GL accounts` reconciliation under `stock/analytics/`. See
   [stock_analytics](../stock_management/stock_analytics.md).
-- **FIFO** costing engine (category already offers the choice; `Item.valuation_method_override` now exists).
+- **FIFO** costing engine — ✅ **SHIPPED 2026-06-22**: `StockCostLayer` + `costing_service` strategy
+  (FIFO consumes oldest layers, weighted-average unchanged) inside the shared `apply_in`/`apply_out`,
+  so all six services inherit it; effective method = `valuation_method_override` else category. Stored
+  monetary/quantity decimals capped at 3 dp (FX rates / UoM factors keep 6 dp as ratios).
 
 ---
 

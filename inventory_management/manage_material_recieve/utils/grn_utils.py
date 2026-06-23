@@ -288,20 +288,24 @@ class GRNUtils:
             'transport_cost_currency_id', 'transport_cost_exchange_rate', 'remarks',
         ]
 
-        try:
-            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
-        except ValueError:
-            return Response(
-                {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
+        # receive_date is optional on a partial update — only validate when supplied
+        receive_date = payload.get('receive_date')
+        if receive_date:
+            try:
+                receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
+            except (ValueError, TypeError):
+                return Response(
+                    {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST
+                )
 
-        if receive_date > date.today():
-            return Response(
-                {'error': 'Receive Date cannot be a future date.'},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
-        
+            if receive_date > date.today():
+                return Response(
+                    {'error': 'Receive Date cannot be a future date.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST
+                )
+            payload['receive_date'] = receive_date
+
         try:
             for field in updatable:
                 if field in payload:
@@ -324,7 +328,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_grn(self, grn):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
         if grn.status != GoodsReceiptNoteStatus.DRAFT:
             return Response({
                 'error': f'Only DRAFT GRNs can be deleted. Current status: {grn.get_status_display()}.'
@@ -349,7 +353,7 @@ class GRNUtils:
             load_unload_cost (decimal, optional)
             remarks          (str, optional)
         """
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({
                 'error': f'Line items can only be added to DRAFT GRNs.'
@@ -508,7 +512,7 @@ class GRNUtils:
 
     @transaction.atomic
     def update_line_item(self, grn, line, payload):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be modified on DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
         from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
@@ -533,7 +537,7 @@ class GRNUtils:
 
     @transaction.atomic
     def delete_line_item(self, grn, line):
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
         if grn.status not in _LINE_EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
         line.delete()
@@ -585,7 +589,7 @@ class GRNUtils:
     @transaction.atomic
     def reverse(self, grn, payload):
         """Reverse an APPROVED GRN. All downstream effects are undone atomically."""
-        SystemManager._check_user_company_permission(self.user_companies,grn.purchase_order.requisition.requisition_no.project.project_type.company.id)
+        SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
         reason = payload.get('reversal_reason', '').strip()
         if not reason:
             return Response({'error': 'reversal_reason is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)

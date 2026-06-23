@@ -36,6 +36,7 @@ from inventory_management.material_issue.utils.material_issue_stock_service impo
 from inventory_management.material_issue.utils.material_issue_journal_service import (
     MaterialIssueJournalPostingService,
 )
+from inventory_management.stock_management.utils import reservation_service
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,16 @@ class MaterialIssueService:
                 'A cost center is required before submitting a material issue for approval.'
             )
 
+        # Soft-commit the requested stock so two demands can't promise the same units
+        # (available-to-promise = on-hand − reserved). Blocks if ATP is insufficient.
+        for line in issue.line_items.select_related('item').order_by('line_no'):
+            if (line.quantity or _ZERO) <= _ZERO:
+                continue
+            reservation_service.reserve(
+                issue.company, issue, line.item, issue.warehouse, line.quantity,
+                bin=getattr(line, 'bin', None), batch=line.batch, employee=employee,
+            )
+
         from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 
         MaterialIssue.objects.filter(pk=issue.pk).update(
@@ -168,6 +179,7 @@ class MaterialIssueService:
     @transaction.atomic
     def post_rejection_logic(task_object_id):
         issue = MaterialIssue.objects.get(pk=task_object_id)
+        reservation_service.release_for_source(issue)  # free the soft-committed stock
         MaterialIssue.objects.filter(pk=issue.pk).update(
             status=MaterialIssueStatus.REJECTED,
             rejected_at=timezone.now(),
@@ -193,6 +205,9 @@ class MaterialIssueService:
 
         # A. Withdraw stock from AVAILABLE (sets per-line unit_cost / total_cost)
         self._stock_service.post_issue(issue, employee=approver_employee)
+
+        # A2. The demand is fulfilled — settle its reservations (drops reserved_quantity).
+        reservation_service.consume_for_source(issue)
 
         # B. Post the consumption journal (Dr COGS / Cr Inventory)
         journal_entry, total_value = self._journal_service.post_issue_journal(issue)
