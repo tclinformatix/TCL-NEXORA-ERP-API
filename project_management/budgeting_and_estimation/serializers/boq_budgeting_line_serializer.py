@@ -209,16 +209,16 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
 
         instance = getattr(self, 'instance', None)
 
-        boq_item = attrs.get('boq_item')
-        if boq_item and instance:
-            duplicate_exists = BOQBudgetingLine.objects.filter(
-                boq_budgeting_header=instance.boq_budgeting_header,
-                boq_item=boq_item,
-            ).exclude(pk=instance.pk).exists()
-            if duplicate_exists:
-                raise serializers.ValidationError({
-                    'boq_item': 'This item already exists in the BOQ budgeting header.'
-                })
+        # boq_item = attrs.get('boq_item')
+        # if boq_item and instance:
+        #     duplicate_exists = BOQBudgetingLine.objects.filter(
+        #         boq_budgeting_header=instance.boq_budgeting_header,
+        #         boq_item=boq_item,
+        #     ).exclude(pk=instance.pk).exists()
+        #     if duplicate_exists:
+        #         raise serializers.ValidationError({
+        #             'boq_item': 'This item already exists in the BOQ budgeting header.'
+        #         })
 
         version = attrs.get('version_id') or (instance.version_id if instance else None)
         header = instance.boq_budgeting_header if instance else attrs.get('boq_budgeting_header')
