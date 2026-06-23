@@ -132,6 +132,9 @@ flowchart TD
 | **Quality Planning — Standards, Plans & Acceptance Gate** | Per-company quality standards master, project/program quality plans (standards M2M + policy), generic acceptance criteria (GenericFK → Deliverable/ScopeItem/Task/Milestone) with `verify`/`waive`, and the pure `acceptance_gate` that blocks Phase-1 deliverable acceptance / milestone sign-off while mandatory criteria are unmet | [quality_planning/quality_plan_acceptance_workflow.md](quality_planning/quality_plan_acceptance_workflow.md) |
 | **Quality Planning — Defect Register & State Machine** | Defect register (`DEF-####`, GenericFK scope, severity/type/found-in) with a pure table-driven state machine (`open→assigned→…→verified→closed`, `reopened`), critical/blocker auto-escalation via the Phase-6 notification helper, and shared Phase-5 RCA attachment (`target_type='defect'`) | [quality_planning/defect_register_workflow.md](quality_planning/defect_register_workflow.md) |
 | **Quality Planning — Inspection & Test Plans + Execution** | Inspection plans (+items) and test plans (+cases), executed `Inspection` records with a **read-only link to inventory material QC** (`linked_qc_ref` → `QCInspection` UUID, defensive resolver), and configurable auto-defect on a failed inspection (`rejected`/`rework`) | [quality_planning/inspection_test_workflow.md](quality_planning/inspection_test_workflow.md) |
+| **Quality Planning — QA/QC Checklists** | Reusable QA/QC checklist templates (+items, weight/mandatory), executed `ChecklistRun` with pure weighted scoring (`pass`/`fail`/`conditional`), per-item `ChecklistResult`, and configurable auto-defect (`found_in='review'`) on a failed run | [quality_planning/checklist_workflow.md](quality_planning/checklist_workflow.md) |
+| **Quality Planning — NCR · CAPA · Audit Findings** | Non-conformance reports (signatory-gated disposition + RCA-required closure), corrective/preventive actions (source GenericFK, effectiveness verification), and quality audit findings (signatory-routed) — `NonConformanceReport`/`AuditFinding` wired into the generic signatory engine; RCA shared from Phase 5 | [quality_planning/ncr_capa_audit_workflow.md](quality_planning/ncr_capa_audit_workflow.md) |
+| **Quality Planning — KPIs, Celery & Cross-Phase** | Materialised `QualityKPISnapshot` (defect density, NCR/CAPA closure, first-pass yield, rework %, inspection pass-rate **blending material QC by project** from inventory), read-only cost-of-nonconformance surface for Phase 3, and Celery KPI-snapshot + overdue CAPA/defect reminders | [quality_planning/quality_kpis_workflow.md](quality_planning/quality_kpis_workflow.md) |
 
 ---
 
@@ -151,7 +154,7 @@ flowchart TD
 | `schedule-forecast` | CPM/PERT, critical path, float, EVM, prediction/burn, auto-reschedule, delays, Monte-Carlo (Phase 4) | view, recalculate, reschedule, simulate, create/update/delete (delays) |
 | `risk-management` | Risk matrix config, categories, register + scoring, responses, escalation, acceptance/sign-off, analytics, issues, assumptions/constraints/dependencies, RCA, lessons (Phase 5) | view, create, update, delete, approve (acceptance + response sign-off via signatory), escalate |
 | `stakeholder-management` | Stakeholder register + influence/interest matrix; generic comments/mentions/notifications; communication plans & activities; meetings + attendees + action items; decision log (signatory approval); document review + e-signatures; escalations (Phase 6) | view, create, update, delete, sign (document signatures; decision approval via signatory) |
-| `quality-planning` | Quality standards, quality plans (+standards), acceptance criteria + gate; defect register + state machine + RCA reuse; inspection/test plans (+items/cases) + executed inspections with inventory QC link + auto-defect (Phase 7, Parts 1–3) | view, create, update, delete, transition (defect status) |
+| `quality-planning` | Quality standards/plans + acceptance gate; defects + state machine + RCA reuse; inspection/test plans + executions with inventory QC link + auto-defect; QA/QC checklists + scored runs; NCR/CAPA/audit findings + signatory (Phase 7, Parts 1–5) | view, create, update, delete, transition (defect), run (checklist), approve (NCR disposition/CAPA/finding), close (NCR) |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -362,3 +365,29 @@ contract execution (11). **Phases 1–6 are feature-complete.**
 > (`found_in='inspection'`, severity major/minor) — configurable via `auto_defect` (module default ON). Endpoints
 > `quality/{inspection-plans,test-plans,inspections}` (plans expose add/update/delete-item|case). 3 feature docs under
 > quality_planning/.
+>
+> **Phase 7 · Part 4 built:** Quality Planning — QA/QC checklists — `Checklist`/`ChecklistItem` templates +
+> `ChecklistRun`/`ChecklistResult` executions (migration `0028`). Pure `engine_core/quality/checklist_score.py::
+> score_run` (weighted %; `fail` if any mandatory item failed, `conditional` if only optional failed, else `pass`).
+> `ChecklistUtils` (template CRUD + items + `run` action: validates answers, scores, persists run+results, audits
+> `GENERATE`, and auto-raises a `Defect` `found_in='review'` on a `fail` — configurable via `auto_defect`). Endpoints
+> `quality/checklists` (+`run`[perm `run`], `runs`, `get-run`, item sub-actions). New perm verb `run`. 4 feature docs
+> under quality_planning/.
+>
+> **Phase 7 · Part 5 built:** Quality Planning — NCR · CAPA · Audit Findings — `NonConformanceReport`,
+> `CorrectivePreventiveAction`, `AuditFinding` (migration `0029`). NCR & AuditFinding wired into the generic signatory
+> engine (constants `NONCONFORMANCE_REPORT`/`AUDIT_FINDING` + branches in both post-approval/reject dispatchers +
+> `NOTIFICATION_APPROVAL_LINK_DICT`). NCR `submit-disposition`(perm `approve`)→signatory→hook flips to capa_pending
+> (rework/repair) or disposition_approved; `close`(perm `close`) requires an RCA for major+ (closure is a domain action,
+> not a 2nd engine round — the dispatcher routes one hook per content type). CAPA (source GenericFK ncr/defect/risk/
+> auditfinding) + `verify-effectiveness`. AuditFinding `submit`→signatory. `RootCauseAnalysisUtils.TARGET_MODELS` +=
+> `ncr`/`auditfinding`. Endpoints `quality/{ncrs,capa,audit-findings}`. New perm verbs `approve`/`close`. 5 feature docs
+> under quality_planning/.
+>
+> **Phase 7 · Part 6 built (Quality Planning FEATURE-COMPLETE):** KPIs + Celery + cross-phase — `QualityKPISnapshot`
+> (migration `0030`). Pure `engine_core/quality/kpis.py::compute_quality_kpis` (div-guarded ratios). `QualityKPIUtils`
+> gathers company/as-of counts + **material QC by project** (inventory `QCInspection` via grn→PO→requisition→project,
+> best-effort) → blended `inspection_pass_rate`; `compute` persists a snapshot; `cost-of-nonconformance` is a read-only
+> surface for Phase 3 (no budget writes). Celery `quality_kpi_snapshot_task` + `quality_overdue_reminder_task` (overdue
+> CAPAs→'overdue'+notify; overdue defects→notify). Endpoints `quality/kpis` (fetch/compute/cost-of-nonconformance).
+> **Phase 7 is feature-complete — 6 feature docs under quality_planning/; migrations 0025–0030.**

@@ -41,6 +41,7 @@ from .models import (
     QualityStandard, QualityPlan, AcceptanceCriterion, Defect,
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
     Checklist, ChecklistItem, ChecklistRun, ChecklistResult,
+    NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
 )
 
 
@@ -964,3 +965,42 @@ class ChecklistRunAdmin(admin.ModelAdmin):
     raw_id_fields = ['company', 'checklist', 'content_type', 'run_by']
     inlines = [ChecklistResultInline]
     date_hierarchy = 'run_at'
+
+
+@admin.register(NonConformanceReport)
+class NonConformanceReportAdmin(admin.ModelAdmin):
+    list_display = ['ncr_ref', 'severity', 'disposition', 'status', 'raised_by',
+                    'cost_of_nonconformance', 'company', 'created_at']
+    list_filter = ['severity', 'disposition', 'status']
+    search_fields = ['ncr_ref', 'description', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'standard', 'raised_by', 'rca', 'linked_defect',
+                     'created_by', 'closed_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(CorrectivePreventiveAction)
+class CorrectivePreventiveActionAdmin(admin.ModelAdmin):
+    list_display = ['capa_ref', 'action_kind', 'status', 'effectiveness_result', 'owner',
+                    'due_date', 'company']
+    list_filter = ['action_kind', 'status', 'effectiveness_result']
+    search_fields = ['capa_ref', 'description', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'root_cause_ref', 'owner', 'verified_by', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(AuditFinding)
+class AuditFindingAdmin(admin.ModelAdmin):
+    list_display = ['finding_ref', 'audit_title', 'finding_type', 'status', 'owner', 'linked_capa', 'company']
+    list_filter = ['finding_type', 'status']
+    search_fields = ['finding_ref', 'audit_title', 'finding', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'standard', 'owner', 'linked_capa', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(QualityKPISnapshot)
+class QualityKPISnapshotAdmin(admin.ModelAdmin):
+    list_display = ['company', 'project', 'as_of_date', 'open_defects', 'critical_defects', 'ncr_count',
+                    'ncr_closure_rate', 'first_pass_yield', 'inspection_pass_rate', 'computed_at']
+    list_filter = ['as_of_date']
+    raw_id_fields = ['company', 'project']
+    date_hierarchy = 'as_of_date'

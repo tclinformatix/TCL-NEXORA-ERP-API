@@ -119,6 +119,10 @@ from .quality import (
     ChecklistItem,
     ChecklistRun,
     ChecklistResult,
+    NonConformanceReport,
+    CorrectivePreventiveAction,
+    AuditFinding,
+    QualityKPISnapshot,
 )
 
 __all__ = [
@@ -158,4 +162,6 @@ __all__ = [
     'QualityStandard', 'QualityPlan', 'AcceptanceCriterion', 'Defect',
     'InspectionPlan', 'InspectionItem', 'TestPlan', 'TestCase', 'Inspection',
     'Checklist', 'ChecklistItem', 'ChecklistRun', 'ChecklistResult',
+    'NonConformanceReport', 'CorrectivePreventiveAction', 'AuditFinding',
+    'QualityKPISnapshot',
 ]

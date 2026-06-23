@@ -28,7 +28,7 @@ from ..models import (
     RiskMatrixConfig, RiskCategory, Risk, RiskResponse, RiskEscalation,
     ProjectSchedule, ScheduleTask, DelayEvent,
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
-    Defect,
+    Defect, NonConformanceReport, AuditFinding,
 )
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.risk_scoring.scoring import score_risk, residual_score, bucket_priority
@@ -895,7 +895,8 @@ class PlanningDependencyUtils(_ScopedLogUtils):
 # ===================== Root Cause Analysis (generic) =====================
 class RootCauseAnalysisUtils(_BaseRiskUtils):
 
-    TARGET_MODELS = {'risk': Risk, 'issue': Issue, 'defect': Defect}
+    TARGET_MODELS = {'risk': Risk, 'issue': Issue, 'defect': Defect,
+                     'ncr': NonConformanceReport, 'auditfinding': AuditFinding}
 
     def _resolve_target(self, target_type, target_id):
         model = self.TARGET_MODELS.get(target_type)

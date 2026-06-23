@@ -50,6 +50,7 @@ from .planning_and_forecasting.stakeholder_feature.views import (
 from .planning_and_forecasting.quality_feature.views import (
     QualityStandardViewSet, QualityPlanViewSet, AcceptanceCriterionViewSet, DefectViewSet,
     InspectionPlanViewSet, TestPlanViewSet, InspectionViewSet, ChecklistViewSet,
+    NCRViewSet, CAPAViewSet, AuditFindingViewSet, QualityKPIViewSet,
 )
 
 # Create a router
@@ -146,6 +147,10 @@ router.register(r'quality/inspection-plans', InspectionPlanViewSet, basename='qu
 router.register(r'quality/test-plans', TestPlanViewSet, basename='quality-test-plan')
 router.register(r'quality/inspections', InspectionViewSet, basename='quality-inspection')
 router.register(r'quality/checklists', ChecklistViewSet, basename='quality-checklist')
+router.register(r'quality/ncrs', NCRViewSet, basename='quality-ncr')
+router.register(r'quality/capa', CAPAViewSet, basename='quality-capa')
+router.register(r'quality/audit-findings', AuditFindingViewSet, basename='quality-audit-finding')
+router.register(r'quality/kpis', QualityKPIViewSet, basename='quality-kpi')
 
 app_name = 'project_management'
 

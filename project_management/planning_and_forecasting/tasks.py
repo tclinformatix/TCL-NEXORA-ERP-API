@@ -312,3 +312,80 @@ def meeting_action_item_reminder_task(self, as_of=None):
             )
             notified += 1
     return {'action_items_flagged': flagged, 'owners_notified': notified}
+
+
+# ───────────────────────── Phase 7 — Quality ─────────────────────────
+@shared_task(bind=True)
+def quality_kpi_snapshot_task(self, company_id=None, as_of=None):
+    """
+    Materialise ``QualityKPISnapshot`` rows. For each company (or just ``company_id``)
+    builds a company-wide snapshot plus one per active project (project-scoped material
+    QC rollup). Returns counts. Pure computation lives in ``engine_core.quality.kpis``.
+    """
+    from snapshot.models import CompanyModelSnapShot
+    from project_management.models import Project
+    from .models import QualityKPISnapshot
+    from .engine_core.quality.kpis import compute_quality_kpis
+    from .quality_feature.utils import QualityKPIUtils
+
+    today = date.fromisoformat(as_of) if as_of else now().date()
+    companies = (CompanyModelSnapShot.objects.filter(pk=company_id) if company_id
+                 else CompanyModelSnapShot.objects.all())
+
+    snapshots = 0
+    for company in companies.iterator(chunk_size=100):
+        targets = [None] + list(
+            Project.objects.filter(project_type__company=company).iterator(chunk_size=200))
+        for project in targets:
+            counts = QualityKPIUtils._gather_counts(company, project, today)
+            kpis = compute_quality_kpis(counts)
+            QualityKPISnapshot.objects.update_or_create(
+                company=company, project=project, as_of_date=today, defaults=kpis)
+            snapshots += 1
+    logger.info("quality_kpi_snapshot_task: wrote %s snapshots as of %s", snapshots, today)
+    return {'snapshots': snapshots, 'as_of': str(today)}
+
+
+@shared_task(bind=True)
+def quality_overdue_reminder_task(self, as_of=None):
+    """
+    Flag overdue CAPAs (past ``due_date``, not verified/closed) as ``overdue`` and notify
+    their owner; notify assignees of overdue open defects. Best-effort. Returns counts.
+    """
+    from .models import CorrectivePreventiveAction, Defect
+    from .engine_core.quality import defect_state
+    from .stakeholder_feature.notify import dispatch_notification
+
+    today = date.fromisoformat(as_of) if as_of else now().date()
+    capa_flagged = capa_notified = defect_notified = 0
+
+    overdue_capa = (CorrectivePreventiveAction.objects
+                    .filter(due_date__isnull=False, due_date__lt=today,
+                            status__in=('planned', 'in_progress', 'implemented'))
+                    .select_related('owner', 'company'))
+    for capa in overdue_capa.iterator(chunk_size=200):
+        capa.status = 'overdue'
+        capa.save(update_fields=['status', 'updated_at'])
+        capa_flagged += 1
+        if capa.owner_id:
+            link = f"project-management/quality-planning/capa/{capa.pk}?company_id={capa.company_id}"
+            dispatch_notification(
+                recipient_employee=capa.owner, title=f"CAPA overdue: {capa.capa_ref}",
+                body=f"CAPA {capa.capa_ref} is overdue (due {capa.due_date}).",
+                category='escalation', link=link, content_object=capa)
+            capa_notified += 1
+
+    overdue_defects = (Defect.objects
+                       .filter(due_date__isnull=False, due_date__lt=today,
+                               status__in=defect_state.OPEN_STATUSES, assigned_to__isnull=False)
+                       .select_related('assigned_to', 'company'))
+    for defect in overdue_defects.iterator(chunk_size=200):
+        link = f"project-management/quality-planning/defects/{defect.pk}?company_id={defect.company_id}"
+        dispatch_notification(
+            recipient_employee=defect.assigned_to, title=f"Defect overdue: {defect.defect_ref}",
+            body=f"Defect {defect.defect_ref} is overdue (due {defect.due_date}).",
+            category='escalation', link=link, content_object=defect)
+        defect_notified += 1
+
+    return {'capa_flagged': capa_flagged, 'capa_notified': capa_notified,
+            'defects_notified': defect_notified}

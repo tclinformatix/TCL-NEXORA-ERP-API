@@ -4,6 +4,7 @@ from ..models import (
     QualityStandard, QualityPlan, AcceptanceCriterion, Defect,
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
     Checklist, ChecklistItem, ChecklistRun, ChecklistResult,
+    NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
 )
 
 
@@ -281,3 +282,99 @@ class ChecklistRunDetailSerializer(serializers.ModelSerializer):
         model = ChecklistRun
         fields = ['id', 'company', 'checklist', 'entity_type', 'content_type', 'object_id',
                   'run_by', 'run_at', 'result', 'score', 'notes', 'results']
+
+
+# ----------------- NonConformanceReport -----------------
+class NCRListSerializer(serializers.ModelSerializer):
+    raised_by_name = serializers.CharField(source='raised_by.employee_full_name', read_only=True)
+
+    class Meta:
+        model = NonConformanceReport
+        fields = ['id', 'ncr_ref', 'severity', 'disposition', 'status', 'raised_by', 'raised_by_name',
+                  'cost_of_nonconformance', 'company', 'created_at']
+
+
+class NCRDetailSerializer(serializers.ModelSerializer):
+    entity_type = serializers.CharField(source='content_type.model', read_only=True)
+    raised_by_name = serializers.CharField(source='raised_by.employee_full_name', read_only=True)
+
+    class Meta:
+        model = NonConformanceReport
+        fields = ['id', 'company', 'ncr_ref', 'entity_type', 'content_type', 'object_id', 'standard',
+                  'severity', 'description', 'nonconformity_detail', 'disposition', 'status',
+                  'raised_by', 'raised_by_name', 'rca', 'linked_defect', 'cost_of_nonconformance',
+                  'created_by', 'created_at', 'updated_at', 'closed_by', 'closed_at']
+
+
+class NCRWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NonConformanceReport
+        fields = ['standard', 'severity', 'description', 'nonconformity_detail',
+                  'raised_by', 'rca', 'linked_defect', 'cost_of_nonconformance']
+
+
+# ----------------- CAPA -----------------
+class CAPAListSerializer(serializers.ModelSerializer):
+    owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
+
+    class Meta:
+        model = CorrectivePreventiveAction
+        fields = ['id', 'capa_ref', 'action_kind', 'status', 'effectiveness_result', 'owner', 'owner_name',
+                  'due_date', 'company', 'created_at']
+
+
+class CAPADetailSerializer(serializers.ModelSerializer):
+    source_type = serializers.CharField(source='content_type.model', read_only=True)
+    owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
+
+    class Meta:
+        model = CorrectivePreventiveAction
+        fields = ['id', 'company', 'capa_ref', 'action_kind', 'source_type', 'content_type', 'object_id',
+                  'description', 'root_cause_ref', 'owner', 'owner_name', 'due_date', 'status',
+                  'effectiveness_check', 'effectiveness_result', 'verified_by', 'verified_at',
+                  'created_by', 'created_at', 'updated_at']
+
+
+class CAPAWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CorrectivePreventiveAction
+        fields = ['action_kind', 'description', 'root_cause_ref', 'owner', 'due_date', 'status']
+
+
+# ----------------- AuditFinding -----------------
+class AuditFindingListSerializer(serializers.ModelSerializer):
+    owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
+
+    class Meta:
+        model = AuditFinding
+        fields = ['id', 'finding_ref', 'audit_title', 'finding_type', 'status', 'owner', 'owner_name',
+                  'linked_capa', 'company', 'created_at']
+
+
+class AuditFindingDetailSerializer(serializers.ModelSerializer):
+    entity_type = serializers.CharField(source='content_type.model', read_only=True)
+    owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
+
+    class Meta:
+        model = AuditFinding
+        fields = ['id', 'company', 'finding_ref', 'entity_type', 'content_type', 'object_id',
+                  'audit_title', 'finding', 'finding_type', 'standard', 'status', 'owner', 'owner_name',
+                  'linked_capa', 'created_by', 'created_at', 'updated_at']
+
+
+class AuditFindingWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AuditFinding
+        fields = ['audit_title', 'finding', 'finding_type', 'standard', 'status', 'owner', 'linked_capa']
+
+
+# ----------------- QualityKPISnapshot -----------------
+class QualityKPISnapshotSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source='project.project_name', read_only=True)
+
+    class Meta:
+        model = QualityKPISnapshot
+        fields = ['id', 'company', 'project', 'project_name', 'as_of_date',
+                  'open_defects', 'critical_defects', 'ncr_count', 'defect_density',
+                  'ncr_closure_rate', 'capa_closure_rate', 'first_pass_yield', 'rework_pct',
+                  'inspection_pass_rate', 'cost_of_nonconformance', 'computed_at']
