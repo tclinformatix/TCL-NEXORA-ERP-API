@@ -177,6 +177,7 @@ class GRNJournalPostingService:
                 description=ld.get('description', ''),
                 debit=ld.get('debit', _ZERO),
                 credit=ld.get('credit', _ZERO),
+                cost_center=grn.purchase_order.requisition.requisition_no.cost_center
             )
             # Tag subsidiary entity on AP line if provided
             subsidiary = ld.get('subsidiary_entity')
@@ -229,7 +230,7 @@ class GRNJournalPostingService:
         company = self._get_company_snapshot(grn)
         try:
             config = CompanyAccountingConfig.objects.select_related('currency').get(
-                company_reference_id=company.reference_id
+                company__reference_id=company.reference_id
             )
             return config.currency
         except Exception:
