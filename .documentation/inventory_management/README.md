@@ -46,9 +46,9 @@ flowchart LR
 | Master | Key fields | Notes |
 |--------|-----------|-------|
 | **UnitOfMeasure** | name, symbol | base/purchase/sale UoM on each item |
-| **ItemCategory** | code (unique), `valuation_method` (WEIGHTED_AVG/FIFO), **`inventory_account`**, `cogs_account`, `adjustment_account` | `inventory_account` is **required to approve a GRN** (the Dr side) |
-| **ItemSubCategory** | category, name | Item → SubCategory → Category hierarchy |
-| **Item** | sku, sub_category, base/purchase/sale UoM, `is_stock_item`, `is_batch_tracked`, `is_serial_tracked`, `min_stock_level` | the thing being received/stocked |
+| **ItemCategory** | code (**auto-gen** `IC-NNN`/`{parent.code}-NNN`), `valuation_method` (WEIGHTED_AVG/FIFO), **`inventory_account`**, `cogs_account`, `adjustment_account` | `inventory_account` is **required to approve a GRN** (the Dr side) |
+| **ItemSubCategory** | category, name, code (**auto-gen** `{category.code}-IS-NNN`) | Item → SubCategory → Category hierarchy |
+| **Item** | sku (**auto-gen** `{sub_category.code}-NNN`), sub_category, base/purchase/sale UoM, `is_stock_item`, `is_batch_tracked`, `is_serial_tracked`, `min_stock_level` | the thing being received/stocked |
 | **Warehouse** | code (unique), `warehouse_type` (CENTRAL/SITE/PLANT/YARD), project, cost_center | GRN destination |
 | **BinLocation** | warehouse, code (unique per warehouse) | optional sub-location |
 
@@ -119,6 +119,7 @@ Detailed docs:
 - **GRN**: [good_reciept_note/GRN_workflow.md](good_reciept_note/GRN_workflow.md)
 - **QC + Debit Note**: [quality_control/qc_and_debit_note_workflow.md](quality_control/qc_and_debit_note_workflow.md)
 - **Roadmap & cross-module integration** (what's next): [roadmap/inventory_roadmap_and_integration.md](roadmap/inventory_roadmap_and_integration.md)
+- **🖥️ Frontend implementation guide** (for the FE team — screens, exact API contracts, TS types, prerequisites, button matrices): [frontend/README.md](frontend/README.md)
 
 ---
 
@@ -183,16 +184,31 @@ prioritised plan and dependency ordering. In short:
 - ✅ **Stock analytics / valuation / GL reconciliation** — **SHIPPED 2026-06-22**: valuation, aging,
   ABC, and subledger-vs-GL reconciliation under `stock/analytics/`. See
   [stock_management/stock_analytics.md](stock_management/stock_analytics.md).
-- **Still open**: production/manufacturing (BOM → production order → FG receipt), FIFO costing,
-  batch/serial-resolved movements, reorder auto-generation, bin-level stock. See the roadmap.
+- ✅ **Bin / location-level stock** — **SHIPPED 2026-06-22**: nullable `bin` dimension on the ledger +
+  balance (default bucket when NULL), threaded through every entry document; all six stock services
+  share one `StockMovementService`. See [stock ledger §5.7](stock_management/stock_ledger_and_valuation.md).
+- **Still open**: production/manufacturing (BOM → production order → FG receipt),
+  reorder auto-generation, sell-side delivery & returns. See the roadmap.
 - **Production (RMC/Asphalt)**: `is_producible` / `PLANT` / `is_consumable` flags point here; BOM +
   production order + FG receipt not built.
-- **Batch / serial tracking**: `Batch` / `SerialNumber` master registers now exist (item-master
-  enrichment, 2026-06-16), but movements are not yet batch/serial-resolved.
-- **UoM conversion**: `UoMConversion` master + `convert_qty` helper now exist; not yet consumed by
-  GRN/issue.
-- **FIFO valuation**: `ItemCategory.valuation_method` (+ per-item `valuation_method_override`)
-  support `FIFO` but only weighted-average is implemented in the posting service.
+- **Batch / lot tracking**: ✅ **shipped 2026-06-22** — `batch` dimension on the ledger + balance,
+  registered on inbound and FEFO-picked on outbound across all six stock services (see
+  [stock ledger §5.8](stock_management/stock_ledger_and_valuation.md)).
+- **Serial tracking**: ✅ **shipped 2026-06-22** — `StockLedgerSerial` link + serial register/consume
+  with status flips, wired into Opening Stock + Material Issue (see
+  [stock ledger §5.9](stock_management/stock_ledger_and_valuation.md)).
+- **Reservation / available-to-promise**: ✅ **shipped 2026-06-22** — `reserved_quantity` + ATP on the
+  balance; generic `StockReservation` (`reservation_service`); Material Issue reserves on submit,
+  consumes on approval, releases on rejection (see
+  [stock ledger §5.10](stock_management/stock_ledger_and_valuation.md)).
+- **UoM conversion**: ✅ **wired into transactions (2026-06-22)** — entry-document lines accept
+  `entered_quantity` + `entered_uom` and convert to the item base UoM (the ledger/balance unit) via
+  `stock_management/utils/uom_resolver.py`. Live for Material Issue, Stock Transfer, Stock Adjustment
+  and Opening Stock; GRN purchase-UoM conversion is the remaining follow-up.
+- **FIFO valuation**: ✅ **shipped 2026-06-22** — `StockCostLayer` + costing strategy (FIFO consumes
+  oldest layers; weighted-average unchanged), inside the shared movement helper so all six services
+  inherit it (see [stock ledger §5.11](stock_management/stock_ledger_and_valuation.md)). Stored
+  monetary/quantity decimals are capped at 3 dp.
 
 > **Item-master enrichment (2026-06-16):** live low-stock/reorder analytics, UoM conversion, rich item
 > attributes, `ItemSupplier` preferred-vendor, batch/serial masters and DB uniqueness constraints

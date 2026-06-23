@@ -626,15 +626,12 @@ class InventoryUtils:
         return True, f"{count} item(s) deactivated successfully."
     
     @transaction.atomic
-    def clone_item(self, item: Item, new_sku: str, new_name: str = None):
-        """Clone an existing item with new SKU"""
+    def clone_item(self, item: Item, new_name: str = None):
+        """Clone an existing item. The SKU is auto-generated (next sequence under the same sub-category)."""
         SystemManager._check_user_company_permission(self.user_companies,item.company.id)
-        if Item.objects.filter(company=item.company, sku__iexact=new_sku).exists():
-            return False, f"Item with SKU '{new_sku}' already exists.", None
-        
-        # Create cloned item
+
+        # Create cloned item — leave `sku` blank so Item.save()/generate_sku() assigns the next code
         cloned_item = Item.objects.create(
-            sku=new_sku.upper(),
             company=item.company,
             sub_category=item.sub_category,
             name=new_name or f"{item.name} (Copy)",

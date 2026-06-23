@@ -80,6 +80,19 @@ class InventoryStockLedger(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_ledger_entries',
     )
+    # Optional bin/location within the warehouse. NULL = warehouse-level (un-binned)
+    # default bucket — keeps every pre-bin movement valid and unchanged.
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    # Optional batch/lot for batch-tracked items. NULL = non-batch-tracked default.
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
 
     date = models.DateField(null=False, blank=False)
 
@@ -95,7 +108,7 @@ class InventoryStockLedger(models.Model):
 
     # Valuation
     unit_cost = models.DecimalField(
-        max_digits=18, decimal_places=6, default=0,
+        max_digits=18, decimal_places=3, default=0,
         help_text='Landed cost per unit (IAS 2: includes proportional transport/handling)',
     )
     total_cost = models.DecimalField(
@@ -227,6 +240,96 @@ class InventoryStockLedger(models.Model):
         )
 
 
+class StockCostLayer(models.Model):
+    """
+    A FIFO cost layer: one row per inbound movement of a FIFO-valued item, holding
+    the quantity received at a given unit cost and how much of it remains. Outbound
+    movements consume layers oldest-first (`received_date`, then `created_at`), so the
+    cost of goods issued reflects the actual purchase order. Weighted-average items do
+    not create layers. The key mirrors the balance: (item, warehouse, bin, batch, status).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    item = models.ForeignKey(
+        'inventory_management.Item', null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    warehouse = models.ForeignKey(
+        Warehouse, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_cost_layers',
+    )
+    stock_status = models.CharField(
+        max_length=20, choices=StockStatus.choices, default=StockStatus.AVAILABLE,
+    )
+
+    received_date = models.DateField(null=False, blank=False)
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    original_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    remaining_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    source_ledger_entry = models.ForeignKey(
+        InventoryStockLedger, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='cost_layers',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        app_label = 'stock_management'
+        verbose_name = 'Stock Cost Layer'
+        verbose_name_plural = 'Stock Cost Layers'
+        ordering = ['received_date', 'created_at']
+        indexes = [
+            models.Index(fields=['item', 'warehouse', 'bin', 'batch', 'stock_status']),
+            models.Index(fields=['remaining_quantity']),
+        ]
+
+    def __str__(self):
+        return f"Layer {self.item_id} @ {self.unit_cost} ({self.remaining_quantity} left)"
+
+
+class StockLedgerSerial(models.Model):
+    """
+    Which specific serial numbers moved on a serial-tracked stock movement.
+    One row per (ledger entry, serial) — serials are quantity-1, so the count of
+    links on an entry equals its quantity. Inbound links register a serial into
+    stock (status IN_STOCK); outbound links consume it (ISSUED / SCRAPPED).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ledger_entry = models.ForeignKey(
+        InventoryStockLedger, null=False, blank=False,
+        on_delete=models.CASCADE, related_name='serial_links',
+    )
+    serial_number = models.ForeignKey(
+        'inventory_management.SerialNumber', null=False, blank=False,
+        on_delete=models.PROTECT, related_name='ledger_links',
+    )
+
+    class Meta:
+        app_label = 'stock_management'
+        verbose_name = 'Stock Ledger Serial'
+        verbose_name_plural = 'Stock Ledger Serials'
+        indexes = [
+            models.Index(fields=['ledger_entry']),
+            models.Index(fields=['serial_number']),
+        ]
+
+    def __str__(self):
+        return f"{self.serial_number_id} @ {self.ledger_entry_id}"
+
+
 class WarehouseStockBalance(models.Model):
     """
     Running on-hand balance per (item, warehouse).
@@ -250,6 +353,21 @@ class WarehouseStockBalance(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_balances',
     )
+    # Optional bin/location within the warehouse. NULL = warehouse-level (un-binned)
+    # default bucket; the unique constraint treats NULLs as equal (nulls_distinct=False)
+    # so there is still exactly one default row per (item, warehouse, status).
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_balances',
+    )
+    # Optional batch/lot for batch-tracked items. Part of the key (nulls_distinct=False),
+    # so non-batch stock keeps a single default row per (item, warehouse, bin, status).
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_balances',
+    )
 
     # Quality bucket — balances are tracked per status. Only AVAILABLE is consumable.
     stock_status = models.CharField(
@@ -262,12 +380,18 @@ class WarehouseStockBalance(models.Model):
     quantity = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
     )
+    # Soft-committed quantity (open reservations against this bucket). Available-to-promise
+    # = quantity − reserved_quantity. Only the AVAILABLE bucket is ever reserved.
+    reserved_quantity = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text='Quantity reserved by open demand; ATP = quantity − reserved_quantity.',
+    )
     total_value = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
         help_text='Total inventory value in base currency (quantity × avg cost)',
     )
     average_unit_cost = models.DecimalField(
-        max_digits=18, decimal_places=6, default=0,
+        max_digits=18, decimal_places=3, default=0,
         help_text='Weighted-average cost per unit (recalculated on every receipt)',
     )
 
@@ -277,12 +401,26 @@ class WarehouseStockBalance(models.Model):
         app_label = 'stock_management'
         verbose_name = 'Warehouse Stock Balance'
         verbose_name_plural = 'Warehouse Stock Balances'
-        unique_together = [['item', 'warehouse', 'stock_status']]
+        constraints = [
+            # bin + batch are part of the key; nulls_distinct=False keeps the default
+            # bucket unique per (item, warehouse, status) even when bin/batch are NULL.
+            models.UniqueConstraint(
+                fields=['item', 'warehouse', 'bin', 'batch', 'stock_status'],
+                name='uniq_stock_balance_item_wh_bin_batch_status',
+                nulls_distinct=False,
+            ),
+        ]
         indexes = [
             models.Index(fields=['company', 'item']),
             models.Index(fields=['company', 'warehouse']),
             models.Index(fields=['item', 'warehouse', 'stock_status']),
+            models.Index(fields=['item', 'warehouse', 'bin', 'batch', 'stock_status']),
         ]
+
+    @property
+    def available_to_promise(self):
+        """On-hand minus open reservations — the quantity a new demand may claim."""
+        return (self.quantity or _ZERO) - (self.reserved_quantity or _ZERO)
 
     def __str__(self):
         return (
@@ -290,3 +428,74 @@ class WarehouseStockBalance(models.Model):
             f"{getattr(self.warehouse, 'name', 'N/A')} | "
             f"Qty: {self.quantity} | Avg Cost: {self.average_unit_cost}"
         )
+
+
+class StockReservation(models.Model):
+    """
+    A soft commitment of AVAILABLE stock to a demand document (any model — Material
+    Issue now, Sales Order / production later — referenced generically by content type
+    + object id, the same dispatch style as the signatory engine). While ACTIVE it adds
+    to the bucket's `reserved_quantity` and reduces available-to-promise; it is CONSUMED
+    when the demand withdraws the stock, or RELEASED if cancelled.
+    """
+
+    class ReservationStatus(models.TextChoices):
+        ACTIVE = 'ACTIVE', 'Active'
+        CONSUMED = 'CONSUMED', 'Consumed'
+        RELEASED = 'RELEASED', 'Released'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+
+    # Generic demand source (e.g. a MaterialIssue). Content-type dispatch, like signatory.
+    source_content_type = models.ForeignKey(
+        'contenttypes.ContentType', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='stock_reservations',
+    )
+    source_object_id = models.CharField(max_length=64, null=True, blank=True)
+
+    item = models.ForeignKey(
+        'inventory_management.Item', null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+    warehouse = models.ForeignKey(
+        Warehouse, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+    bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_reservations',
+    )
+
+    quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    status = models.CharField(
+        max_length=20, choices=ReservationStatus.choices,
+        default=ReservationStatus.ACTIVE,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='created_stock_reservations',
+    )
+    released_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        app_label = 'stock_management'
+        verbose_name = 'Stock Reservation'
+        verbose_name_plural = 'Stock Reservations'
+        indexes = [
+            models.Index(fields=['item', 'warehouse', 'status']),
+            models.Index(fields=['source_content_type', 'source_object_id']),
+            models.Index(fields=['status']),
+        ]
+
+    def __str__(self):
+        return f"Reservation {self.item_id} x{self.quantity} ({self.status})"

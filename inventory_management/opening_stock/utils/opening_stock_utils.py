@@ -25,6 +25,10 @@ from inventory_management.opening_stock.models import (
     OpeningStock, OpeningStockLineItem, OpeningStockStatus,
 )
 from inventory_management.opening_stock.utils.opening_stock_service import OpeningStockService
+from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
+from inventory_management.stock_management.utils.bin_resolver import resolve_bin
+from inventory_management.stock_management.utils.batch_service import resolve_line_batch
+from inventory_management.stock_management.utils.serial_service import validate_line_serials
 
 logger = logging.getLogger(__name__)
 
@@ -123,10 +127,17 @@ class OpeningStockUtils:
             )
             opening.save()
             for idx, ld in enumerate(payload.get('lines', []), start=1):
+                item = Item.objects.get(pk=ld['item_id'])
+                base_qty, entered_qty, entered_uom = resolve_line_quantity(item, ld)
                 OpeningStockLineItem(
                     opening_stock=opening, line_no=idx,
-                    item=Item.objects.get(pk=ld['item_id']),
-                    quantity=Decimal(str(ld.get('quantity', 0))),
+                    item=item,
+                    quantity=base_qty,
+                    entered_quantity=entered_qty,
+                    entered_uom=entered_uom,
+                    bin=resolve_bin(opening.warehouse, ld.get('bin_id')),
+                    batch=resolve_line_batch(item, ld),
+                    serial_numbers=validate_line_serials(item, base_qty, ld.get('serial_numbers')),
                     unit_cost=Decimal(str(ld.get('unit_cost', 0))),
                     remarks=ld.get('remarks'),
                     created_by=employee, last_updated_by=employee,
@@ -178,10 +189,17 @@ class OpeningStockUtils:
         employee = self._get_employee()
         try:
             next_no = (opening.line_items.count() or 0) + 1
+            item = Item.objects.get(pk=payload['item_id'])
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             OpeningStockLineItem(
                 opening_stock=opening, line_no=next_no,
-                item=Item.objects.get(pk=payload['item_id']),
-                quantity=Decimal(str(payload.get('quantity', 0))),
+                item=item,
+                quantity=base_qty,
+                entered_quantity=entered_qty,
+                entered_uom=entered_uom,
+                bin=resolve_bin(opening.warehouse, payload.get('bin_id')),
+                batch=resolve_line_batch(item, payload),
+                serial_numbers=validate_line_serials(item, base_qty, payload.get('serial_numbers')),
                 unit_cost=Decimal(str(payload.get('unit_cost', 0))),
                 remarks=payload.get('remarks'),
                 created_by=employee, last_updated_by=employee,
@@ -196,8 +214,13 @@ class OpeningStockUtils:
             return Response({'error': 'Lines can only be updated on DRAFT opening stock.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
-        if 'quantity' in payload:
-            line.quantity = Decimal(str(payload['quantity']))
+        if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+            line.quantity = base_qty
+            line.entered_quantity = entered_qty
+            line.entered_uom = entered_uom
+        if 'bin_id' in payload:
+            line.bin = resolve_bin(opening.warehouse, payload.get('bin_id'))
         if 'unit_cost' in payload:
             line.unit_cost = Decimal(str(payload['unit_cost']))
         if 'remarks' in payload:

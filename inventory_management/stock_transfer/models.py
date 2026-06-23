@@ -186,9 +186,34 @@ class StockTransferLineItem(models.Model):
     )
     quantity = models.DecimalField(
         max_digits=18, decimal_places=3, null=False, blank=False, default=0,
+        help_text='Quantity moved, in the item base UoM (ledger unit).',
+    )
+    # UoM-of-entry — kept for audit when captured in a non-base unit; `quantity` is the
+    # base-UoM result of the conversion.
+    entered_quantity = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+    )
+    entered_uom = models.ForeignKey(
+        'inventory_management.UnitOfMeasure', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_transfer_lines',
+    )
+    # Optional bins: pick from source_bin, put away into destination_bin. NULL = default bucket.
+    source_bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_transfer_source_lines',
+    )
+    destination_bin = models.ForeignKey(
+        'warehouse_management.BinLocation', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_transfer_destination_lines',
+    )
+    # Batch/lot moved (batch-tracked items): explicit or FEFO-picked at the source; the
+    # same batch is received at the destination. NULL for non-batch-tracked items.
+    batch = models.ForeignKey(
+        'inventory_management.Batch', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='stock_transfer_lines',
     )
     # Valuation snapshot — set at approval from the source warehouse weighted-average cost
-    unit_cost = models.DecimalField(max_digits=18, decimal_places=6, default=0)
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
 
     remarks = models.TextField(null=True, blank=True)
