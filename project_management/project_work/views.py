@@ -44,6 +44,20 @@ class ProjectWorksViewSet(viewsets.ViewSet):
         return UserHandler(self.request)
     
     @require_hrm_permission('project-works', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            data = self.project_work_utils.utility_information()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error while fetching project works utility information. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching project works utility information. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @require_hrm_permission('project-works', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-project-works', permission_classes=[IsAuthenticated])
     def fetch_project_works(self, request):
         """Fetch all project works with optional filters"""
