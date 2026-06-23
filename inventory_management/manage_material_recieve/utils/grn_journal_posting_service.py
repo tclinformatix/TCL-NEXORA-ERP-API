@@ -229,7 +229,7 @@ class GRNJournalPostingService:
         company = self._get_company_snapshot(grn)
         try:
             config = CompanyAccountingConfig.objects.select_related('currency').get(
-                company_reference_id=company.reference_id
+                company__reference_id=company.reference_id
             )
             return config.currency
         except Exception:
