@@ -8,7 +8,7 @@ app_name = 'purchase_payable'
 
 router = DefaultRouter()
 router.register(r'payable', viewset=PurchasePayableViewSet, basename='purchase-payable')
-router.register(r'accounting-config', viewset=ProcurementAccountingConfigViewSet, basename='procurement-accounting-config')
+router.register(r'procurement-accounting-config', viewset=ProcurementAccountingConfigViewSet, basename='procurement-accounting-config')
 
 urlpatterns = [
     path('', include(router.urls)),

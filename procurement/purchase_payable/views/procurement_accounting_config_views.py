@@ -24,10 +24,24 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
     @property
     def config_utils(self):
         return ProcurementAccountingConfigUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            data = self.config_utils.utility_information()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching procurement accounting config utils: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
 
     # @require_hrm_permission('procurement-accounting-config', 'view')
-    @action(detail=False, methods=['GET'], url_path='get-config', permission_classes=[IsAuthenticated])
-    def get_config(self, request):
+    @action(detail=False, methods=['GET'], url_path='fetch-config', permission_classes=[IsAuthenticated])
+    def fetch_config(self, request):
         """Get config for the user's company (pass ?company_id=<id>)"""
         try:
             data = self.config_utils.get_config()
@@ -56,7 +70,7 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
             )
 
     # @require_hrm_permission('procurement-accounting-config', 'view')
-    @action(detail=True, methods=['GET'], url_path='get-config-detail', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
     def get_config_detail(self, request, pk=None):
         """Get a specific config by its primary key"""
         try:
