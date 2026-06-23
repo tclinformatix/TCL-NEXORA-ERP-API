@@ -191,11 +191,11 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
             boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=pk)
             previous_version = BOQBudgetVersion.objects.select_related('budget_header').filter(
                 budget_header=boq_budgeting_header,
-                version_status__in=['approved','rejected']
+                version_status__in=['approved','rejected','superseded']
             ).order_by('-version_no').first()
 
             if not previous_version:
-                return Response({'error':"Cannot Resubmit: no approved or rejected version found"},status=STATUS.HTTP_400_BAD_REQUEST)
+                return Response({'error':"Cannot Resubmit: no approved, rejected, or superseded version found"},status=STATUS.HTTP_400_BAD_REQUEST)
             
             is_resubmitted, message, data = self.boq_budgeting_header_utils.resubmit_for_approval(previous_version,boq_budgeting_header)
             if is_resubmitted:
@@ -370,6 +370,27 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
         try:
             boq_budgeting_header_model_history = get_model_class_history(BOQBudgetingHeader)
             return Response(boq_budgeting_header_model_history,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get BOQ Budgeting Header model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching BOQ Budgeting Header model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting BOQ Budgeting Header model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        
+   # @require_hrm_permission('budget-management', 'analysis')
+    @action(detail=True,methods=['GET'],url_path='analysis', permission_classes=[IsAuthenticated])
+    def get_analysis(self,request,pk=None):
+        try:
+            data = self.boq_budgeting_header_utils.get_version_breakdown(pk)
+            return Response(data,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)
             logger.error(f"Database error in get BOQ Budgeting Header model history: {message}", exc_info=True)

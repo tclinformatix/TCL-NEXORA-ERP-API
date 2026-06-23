@@ -52,7 +52,15 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
         ]
 
     def get_can_resubmit_after_approved(self,obj):
-        if obj.status == 'approved':
+        from ..boq_budgeting_header.utils import BOQBudgetingHeaderUtils
+        request = self.context.get('request')
+        boq_budgeting_header_utils = BOQBudgetingHeaderUtils(request)
+        boq_budgeting_header = BOQBudgetingHeader.objects.select_related('boq_header_line', 'boq_header_line__boq_header__project').get(pk=obj.pk)
+        latest_version = BOQBudgetVersion.objects.select_related('budget_header').filter(budget_header=boq_budgeting_header).order_by('-version_no').first()
+        if not latest_version:
+            return False
+        can_resubmit = boq_budgeting_header_utils.can_resubmit_for_approval(latest_version)
+        if obj.status == 'approved' and not can_resubmit:
             return True
         return False
 

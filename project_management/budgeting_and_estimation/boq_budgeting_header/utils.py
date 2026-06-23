@@ -24,7 +24,8 @@ from ...serializers.project_serializers import ProjectListSerializer
 from ...boq_management.models import BOQHeader,BOQHeaderLineItem
 from ...boq_management.serializers.boq_header_serializer import BOQHeaderListSerializer
 from ...boq_management.serializers.boq_header_lineitem_serializer import BOQHeaderLineItemsListSerializer
-
+from django.db.models import Sum
+from decimal import Decimal
 import logging
 logger = logging.getLogger(__name__)
 
@@ -832,4 +833,157 @@ class BOQBudgetingHeaderUtils:
             raise
         except Exception as e:
             logger.error(f"Unexpected error fetching BOQ Budgeting Header history: {str(e)}", exc_info=True)
+            raise
+
+    def get_version_breakdown(self, boq_budgeting_header_pk):
+        try:
+            
+            boq_budgeting_header = BOQBudgetingHeader.objects.get(id=boq_budgeting_header_pk)
+            item_type_filter = self.request.query_params.get('item_type')
+            item_name_filter = self.request.query_params.get('item_name')
+
+            all_versions = list(
+                BOQBudgetVersion.objects.filter(budget_header=boq_budgeting_header).order_by('version_no')
+            )
+
+            if not all_versions:
+                return {'versions': [], 'item_types': [], 'grand_totals': [], 'filters': {}}
+
+            version_ids = [v.pk for v in all_versions]
+
+            line_items_qs = BOQBudgetingLine.objects.select_related('boq_item').filter(
+                boq_budgeting_header=boq_budgeting_header,
+                version_id__in=version_ids
+            )
+            if item_type_filter:
+                line_items_qs = line_items_qs.filter(boq_item_type=item_type_filter)
+            if item_name_filter:
+                line_items_qs = line_items_qs.filter(boq_item__name__icontains=item_name_filter)
+
+            aggregated = line_items_qs.values(
+                'boq_item__id', 'boq_item__name', 'boq_item_type', 'version_id'
+            ).annotate(
+                total_planned_quantity=Sum('planned_quantity'),
+                total_planned_cost=Sum('planned_cost')
+            )
+
+            BOQ_ITEM_TYPE_LABELS = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
+
+            # {item_type: {item_id: {item_name, version_data: {version_id: {qty, cost}}}}}
+            item_type_map = {}
+            for row in aggregated:
+                itype = row['boq_item_type'] or 'uncategorized'
+                item_id = str(row['boq_item__id'])
+                version_id = str(row['version_id'])
+
+                if itype not in item_type_map:
+                    item_type_map[itype] = {}
+                if item_id not in item_type_map[itype]:
+                    item_type_map[itype][item_id] = {
+                        'item_id': item_id,
+                        'item_name': row['boq_item__name'],
+                        'version_data': {}
+                    }
+                item_type_map[itype][item_id]['version_data'][version_id] = {
+                    'total_planned_quantity': row['total_planned_quantity'],
+                    'total_planned_cost': row['total_planned_cost'],
+                }
+
+            def get_trend(current, previous):
+                if previous is None or current is None:
+                    return None
+                if current > previous:
+                    return 'up'
+                elif current < previous:
+                    return 'down'
+                return 'same'
+
+            # Grand totals per version (accumulated across all items)
+            grand_totals_acc = {str(v.pk): {'qty': Decimal('0'), 'cost': Decimal('0')} for v in all_versions}
+
+            item_types_result = []
+            for itype, items_dict in item_type_map.items():
+                items_result = []
+                for item_id, item_data in items_dict.items():
+                    version_entries = []
+                    prev_qty = None
+                    prev_cost = None
+
+                    for v in all_versions:
+                        vid = str(v.pk)
+                        vdata = item_data['version_data'].get(vid)
+                        qty = vdata['total_planned_quantity'] if vdata else Decimal('0')
+                        cost = vdata['total_planned_cost'] if vdata else Decimal('0')
+
+                        version_entries.append({
+                            'version_id': vid,
+                            'version_no': v.version_no,
+                            'total_planned_quantity': str(qty),
+                            'total_planned_cost': str(cost),
+                            'quantity_trend': get_trend(qty, prev_qty),
+                            'cost_trend': get_trend(cost, prev_cost),
+                        })
+
+                        grand_totals_acc[vid]['qty'] += qty
+                        grand_totals_acc[vid]['cost'] += cost
+
+                        prev_qty = qty
+                        prev_cost = cost
+
+                    items_result.append({
+                        'item_id': item_id,
+                        'item_name': item_data['item_name'],
+                        'versions': version_entries,
+                    })
+
+                item_types_result.append({
+                    'item_type': itype,
+                    'item_type_label': BOQ_ITEM_TYPE_LABELS.get(itype, itype.replace('_', ' ').title()),
+                    'items': items_result,
+                })
+
+            # Build grand totals list with trends
+            grand_totals_list = []
+            prev_gt_qty = None
+            prev_gt_cost = None
+            for v in all_versions:
+                vid = str(v.pk)
+                qty_val = grand_totals_acc[vid]['qty']
+                cost_val = grand_totals_acc[vid]['cost']
+                grand_totals_list.append({
+                    'version_id': vid,
+                    'version_no': v.version_no,
+                    'total_planned_quantity': str(qty_val),
+                    'total_planned_cost': str(cost_val),
+                    'quantity_trend': get_trend(qty_val, prev_gt_qty),
+                    'cost_trend': get_trend(cost_val, prev_gt_cost),
+                })
+                prev_gt_qty = qty_val
+                prev_gt_cost = cost_val
+
+            versions_info = [
+                {
+                    'id': str(v.pk),
+                    'version_no': v.version_no,
+                    'version_status': v.version_status,
+                    'label': f'V{v.version_no}',
+                }
+                for v in all_versions
+            ]
+
+            return {
+                'versions': versions_info,
+                'item_types': item_types_result,
+                'grand_totals': grand_totals_list,
+                'filters': {
+                    'available_item_types': [
+                        {'value': k, 'label': lbl} for k, lbl in BOQ_ITEM_TYPE_LABELS.items()
+                    ],
+                    'applied_item_type': item_type_filter,
+                    'applied_item_name': item_name_filter,
+                },
+            }
+
+        except Exception as e:
+            logger.error(f"Unexpected error while getting version breakdown: {str(e)}", exc_info=True)
             raise
