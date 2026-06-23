@@ -105,6 +105,21 @@ from .stakeholder import (
     DocumentSignature,
     StakeholderEscalation,
 )
+from .quality import (
+    QualityStandard,
+    QualityPlan,
+    AcceptanceCriterion,
+    Defect,
+    InspectionPlan,
+    InspectionItem,
+    TestPlan,
+    TestCase,
+    Inspection,
+    Checklist,
+    ChecklistItem,
+    ChecklistRun,
+    ChecklistResult,
+)
 
 __all__ = [
     # calendar
@@ -139,4 +154,8 @@ __all__ = [
     'CommunicationPlan', 'CommunicationActivity',
     'Meeting', 'MeetingAttendee', 'MeetingActionItem', 'DecisionLog',
     'DocumentReview', 'DocumentSignature', 'StakeholderEscalation',
+    # quality planning (Phase 7)
+    'QualityStandard', 'QualityPlan', 'AcceptanceCriterion', 'Defect',
+    'InspectionPlan', 'InspectionItem', 'TestPlan', 'TestCase', 'Inspection',
+    'Checklist', 'ChecklistItem', 'ChecklistRun', 'ChecklistResult',
 ]

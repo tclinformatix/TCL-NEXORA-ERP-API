@@ -286,9 +286,13 @@ Accounts Payable liability. Full detail: [`vendor_bill/vendor_bill_grni_workflow
 
 - **Payments / settlement**: `PurchasePayableRecord.settled_amount` / `VendorBill.settled_amount`
   + `PARTIALLY_PAID/FULLY_PAID` exist but the payment-processing flow that updates them is out of scope.
-- **Landed-cost & freight clearing**: the Vendor Bill clears the goods-value portion of the
-  GR-IR accrual; the landed-cost (transport) portion booked at GRN is not yet cleared by a
-  separate transporter bill. Invoice discounts / other charges currently flow through the PPV plug.
+- **Invoice discounts / other charges** beyond the line trade discount currently flow through
+  the PPV plug rather than dedicated accounts; settlement (cash) discounts and PO advances are
+  deferred to the payment flow.
+- _(Done)_ **Landed-cost & freight clearing is built**: GRN approval splits the credit into a
+  GR-IR (goods) accrual and a **landed-cost clearing** accrual, and that landed portion is now
+  cleared by a `FREIGHT` Vendor Bill (same supplier or a separate transporter). See
+  [`costing_and_tax/costing_tax_framework.md`](costing_and_tax/costing_tax_framework.md).
 - **Debit Note creation is QC-driven only** (system-created); there is no manual debit-note entry UI.
 
 ---
