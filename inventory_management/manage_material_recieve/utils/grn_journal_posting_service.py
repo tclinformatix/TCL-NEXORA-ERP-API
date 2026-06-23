@@ -177,6 +177,7 @@ class GRNJournalPostingService:
                 description=ld.get('description', ''),
                 debit=ld.get('debit', _ZERO),
                 credit=ld.get('credit', _ZERO),
+                cost_center=grn.purchase_order.requisition.requisition_no.cost_center
             )
             # Tag subsidiary entity on AP line if provided
             subsidiary = ld.get('subsidiary_entity')
