@@ -384,5 +384,26 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+   # @require_hrm_permission('budget-management', 'analysis')
+    @action(detail=True,methods=['GET'],url_path='analysis', permission_classes=[IsAuthenticated])
+    def get_analysis(self,request,pk=None):
+        try:
+            data = self.boq_budgeting_header_utils.get_version_breakdown(pk)
+            return Response(data,status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message=flatten_error(e)
+            logger.error(f"Database error in get BOQ Budgeting Header model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"Database error occurred while fetching BOQ Budgeting Header model history.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in getting BOQ Budgeting Header model history: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 
