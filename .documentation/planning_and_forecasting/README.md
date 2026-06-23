@@ -135,6 +135,12 @@ flowchart TD
 | **Quality Planning — QA/QC Checklists** | Reusable QA/QC checklist templates (+items, weight/mandatory), executed `ChecklistRun` with pure weighted scoring (`pass`/`fail`/`conditional`), per-item `ChecklistResult`, and configurable auto-defect (`found_in='review'`) on a failed run | [quality_planning/checklist_workflow.md](quality_planning/checklist_workflow.md) |
 | **Quality Planning — NCR · CAPA · Audit Findings** | Non-conformance reports (signatory-gated disposition + RCA-required closure), corrective/preventive actions (source GenericFK, effectiveness verification), and quality audit findings (signatory-routed) — `NonConformanceReport`/`AuditFinding` wired into the generic signatory engine; RCA shared from Phase 5 | [quality_planning/ncr_capa_audit_workflow.md](quality_planning/ncr_capa_audit_workflow.md) |
 | **Quality Planning — KPIs, Celery & Cross-Phase** | Materialised `QualityKPISnapshot` (defect density, NCR/CAPA closure, first-pass yield, rework %, inspection pass-rate **blending material QC by project** from inventory), read-only cost-of-nonconformance surface for Phase 3, and Celery KPI-snapshot + overdue CAPA/defect reminders | [quality_planning/quality_kpis_workflow.md](quality_planning/quality_kpis_workflow.md) |
+| **Dashboard Engine — RAG Thresholds & Health (Foundation)** | Central `DashboardKPISnapshot` read-model + per-company `KPIThresholdConfig`; pure RAG-health engine (`rag_for_metric`, `compute_health` worst-of with zero-config defaults) | [pf_dashboard/thresholds_health_workflow.md](pf_dashboard/thresholds_health_workflow.md) |
+| **Dashboard Engine — KPI Assembly & Project Snapshot** | Materialised-facts-first assembly of the canonical KPI bundle (schedule/cost/cash/resource/risk/quality) from Phases 1-7 facts → rag'd `DashboardKPISnapshot` per project; cache-first `{data, computed_at, is_stale}` reads | [pf_dashboard/kpi_assembly_workflow.md](pf_dashboard/kpi_assembly_workflow.md) |
+| **Dashboard Engine — Program & Portfolio Roll-up** | Pure `rollup` (avg ratios / sum counts+money / merge risk lists) → program & portfolio snapshots; portfolio cockpit + programs/projects RAG grid + `project_count_by_health`/on-time/on-budget/strategic-alignment | [pf_dashboard/rollup_workflow.md](pf_dashboard/rollup_workflow.md) |
+| **Dashboard Engine — Domain Cockpits & Drill-down** | Per-domain cockpits (financial/risk-quality/resource-load/forecast) over the shared filter contract + a `WIDGET_REGISTRY` widget dispatcher (1:1 query-service slices) | [pf_dashboard/cockpits_drilldown_workflow.md](pf_dashboard/cockpits_drilldown_workflow.md) |
+| **Dashboard Engine — Configurable Dashboards & Export** | `DashboardDefinition`/`DashboardWidget` configurable layouts (audited; system-protected) + cockpit export (JSON/CSV audited `DOWNLOAD`; PDF/XLSX deferred to Phase 9) | [pf_dashboard/definitions_export_workflow.md](pf_dashboard/definitions_export_workflow.md) |
+| **Dashboard Engine — Refresh (Scheduled · Manual · Event)** | `enqueue_refresh` ancestor-aware helper + Celery `refresh_dashboard_snapshot_task`/`dashboard_full_refresh_task` + manual refresh endpoint + freshness tagging; event hooks from budget approval & baseline freeze | [pf_dashboard/refresh_workflow.md](pf_dashboard/refresh_workflow.md) |
 
 ---
 
@@ -155,6 +161,7 @@ flowchart TD
 | `risk-management` | Risk matrix config, categories, register + scoring, responses, escalation, acceptance/sign-off, analytics, issues, assumptions/constraints/dependencies, RCA, lessons (Phase 5) | view, create, update, delete, approve (acceptance + response sign-off via signatory), escalate |
 | `stakeholder-management` | Stakeholder register + influence/interest matrix; generic comments/mentions/notifications; communication plans & activities; meetings + attendees + action items; decision log (signatory approval); document review + e-signatures; escalations (Phase 6) | view, create, update, delete, sign (document signatures; decision approval via signatory) |
 | `quality-planning` | Quality standards/plans + acceptance gate; defects + state machine + RCA reuse; inspection/test plans + executions with inventory QC link + auto-defect; QA/QC checklists + scored runs; NCR/CAPA/audit findings + signatory (Phase 7, Parts 1–5) | view, create, update, delete, transition (defect), run (checklist), approve (NCR disposition/CAPA/finding), close (NCR) |
+| `pf-dashboard` | Dashboard cockpit — KPI snapshots + per-company RAG thresholds (Phase 8) | view, manage-definitions (thresholds/definitions), export, refresh |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -172,8 +179,8 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-Quality governance (Phase 7), dashboards/reports/AI (8–10), and construction
-contract execution (11). **Phases 1–6 are feature-complete.**
+Reporting (Phase 9), AI forecast (Phase 10), and construction contract execution
+(Phase 11). **Phases 1–8 are feature-complete.**
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -391,3 +398,31 @@ contract execution (11). **Phases 1–6 are feature-complete.**
 > surface for Phase 3 (no budget writes). Celery `quality_kpi_snapshot_task` + `quality_overdue_reminder_task` (overdue
 > CAPAs→'overdue'+notify; overdue defects→notify). Endpoints `quality/kpis` (fetch/compute/cost-of-nonconformance).
 > **Phase 7 is feature-complete — 6 feature docs under quality_planning/; migrations 0025–0030.**
+>
+> **Phase 8 (Dashboard Engine) is FEATURE-COMPLETE — 6 feature docs under pf_dashboard/; migrations 0031–0032;
+> 40 dashboard tests passing.** Built in 6 parts:
+>
+> - **Part 1 — Foundation:** `DashboardKPISnapshot` (central cockpit read-model; scope_level/scope_ref/kpis JSON/
+>   health/health_breakdown/source_versions; unique (scope_level,scope_ref,as_of_date)) + `KPIThresholdConfig`
+>   (per-company RAG thresholds; green_max/amber_max + direction; unique (company,metric_code,applies_to)) —
+>   migration `0031`. Pure `engine_core/dashboard/health.py` (`rag_for_metric`, `compute_health` worst-of with
+>   zero-config `DEFAULT_THRESHOLDS`). `KPIThresholdConfigUtils` CRUD + `build_thresholds_map`.
+> - **Part 2 — KPI assembly:** pure `engine_core/dashboard/assemble.py::build_kpi_bundle` (canonical bundle shape)
+>   + `DashboardUtils.assemble_project` (materialised-facts-first: ForecastSnapshot/ScheduleAnalysis, BudgetVersion/
+>   BudgetVariance/RollingForecast, CashflowPlan, ResourceUtilisationFact, risk `total_exposure`, QualityKPISnapshot)
+>   → rag'd snapshot. Cache-first `{data, computed_at, is_stale}` reads; `dashboard/cockpit/{code}/project-health`,
+>   `…/kpis`.
+> - **Part 3 — Roll-up:** pure `rollup` (avg ratios / sum counts+money / merge top_risks+risk_trend) +
+>   `assemble_program`/`assemble_portfolio` (projects via ProgramProject + planning profile) + `portfolio-health`
+>   grid (`project_count_by_health`, on-time/on-budget/strategic-alignment).
+> - **Part 4 — Cockpits + drill-down:** domain cockpits `dashboard/cockpit/{financial,risk-quality,resource-load,
+>   forecast}` over the shared filter contract + `WIDGET_REGISTRY` widget dispatcher `…/{widget_code}/widget`.
+> - **Part 5 — Configurable dashboards + export:** `DashboardDefinition`/`DashboardWidget` (migration `0032`) CRUD
+>   (audited; system-protected) under `dashboard/definitions`; `dashboard/cockpit/export?export_format=json|csv`
+>   (audited `DOWNLOAD`; pdf/xlsx → Phase 9). NB: param is `export_format`, not DRF-reserved `format`.
+> - **Part 6 — Refresh:** `dashboard_feature/refresh.py::enqueue_refresh` (ancestor-aware, on_commit, best-effort)
+>   + Celery `refresh_dashboard_snapshot_task` / `dashboard_full_refresh_task` (`DashboardUtils(None)` system
+>   context) + manual `POST dashboard/cockpit/refresh` (perm `refresh`) + freshness `is_stale`. Event hooks wired
+>   from `BudgetVersionUtils.post_budget_approval` and `ProjectScheduleUtils.baseline_schedule`.
+>
+> Slug `pf-dashboard` (view + domain `manage-definitions`, `export`, `refresh`).

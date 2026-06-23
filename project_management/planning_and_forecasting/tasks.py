@@ -389,3 +389,83 @@ def quality_overdue_reminder_task(self, as_of=None):
 
     return {'capa_flagged': capa_flagged, 'capa_notified': capa_notified,
             'defects_notified': defect_notified}
+
+
+# ───────────────────────── Phase 8 — Dashboard ─────────────────────────
+@shared_task(bind=True)
+def refresh_dashboard_snapshot_task(self, scope_level, scope_ref, as_of=None):
+    """
+    Recompute one scope's ``DashboardKPISnapshot`` (project/program/portfolio).
+    Request-free (system context) — assembly reuses ``DashboardUtils`` without audit.
+    Enqueued targeted by ``enqueue_refresh`` and by the scheduled full refresh.
+    """
+    from project_management.models import Project
+    from .models import Program, Portfolio
+    from .dashboard_feature.utils import DashboardUtils
+
+    today = date.fromisoformat(as_of) if as_of else now().date()
+    utils = DashboardUtils(None)
+    try:
+        if scope_level == 'project':
+            project = Project.objects.filter(project_code=scope_ref).first()
+            if not project:
+                return {'skipped': f"project {scope_ref} not found"}
+            snap = utils.assemble_project(project, as_of=today, source='celery')
+        elif scope_level == 'program':
+            program = Program.objects.filter(pk=scope_ref).first()
+            if not program:
+                return {'skipped': f"program {scope_ref} not found"}
+            snap = utils.assemble_program(program, as_of=today, source='celery')
+        elif scope_level == 'portfolio':
+            portfolio = Portfolio.objects.filter(pk=scope_ref).first()
+            if not portfolio:
+                return {'skipped': f"portfolio {scope_ref} not found"}
+            snap = utils.assemble_portfolio(portfolio, as_of=today, source='celery')
+        else:
+            return {'skipped': f"unsupported scope_level {scope_level}"}
+        return {'scope_level': scope_level, 'scope_ref': scope_ref,
+                'health': snap.health, 'as_of': str(today)}
+    except Exception as e:  # pragma: no cover - defensive
+        logger.error(f"Dashboard refresh failed for {scope_level}:{scope_ref}: {e}", exc_info=True)
+        return {'failed': f"{scope_level}:{scope_ref}", 'error': str(e)[:500]}
+
+
+@shared_task(bind=True)
+def dashboard_full_refresh_task(self, company_id=None, as_of=None):
+    """
+    Scheduled full refresh: assemble every active project, then its programs and
+    portfolios, per company. Wire to ``django_celery_beat`` at the desired cadence.
+    """
+    from snapshot.models import CompanyModelSnapShot
+    from project_management.models import Project
+    from .models import Program, Portfolio
+    from .dashboard_feature.utils import DashboardUtils
+
+    today = date.fromisoformat(as_of) if as_of else now().date()
+    utils = DashboardUtils(None)
+    companies = (CompanyModelSnapShot.objects.filter(pk=company_id) if company_id
+                 else CompanyModelSnapShot.objects.all())
+
+    projects = programs = portfolios = 0
+    for company in companies.iterator(chunk_size=50):
+        for project in Project.objects.filter(project_type__company=company).iterator(chunk_size=200):
+            try:
+                utils.assemble_project(project, as_of=today, source='celery')
+                projects += 1
+            except Exception as e:  # pragma: no cover
+                logger.warning(f"Full refresh skipped project {project.pk}: {e}")
+        for program in Program.objects.filter(company=company).iterator(chunk_size=200):
+            try:
+                utils.assemble_program(program, as_of=today, source='celery')
+                programs += 1
+            except Exception as e:  # pragma: no cover
+                logger.warning(f"Full refresh skipped program {program.pk}: {e}")
+        for portfolio in Portfolio.objects.filter(company=company).iterator(chunk_size=200):
+            try:
+                utils.assemble_portfolio(portfolio, as_of=today, source='celery')
+                portfolios += 1
+            except Exception as e:  # pragma: no cover
+                logger.warning(f"Full refresh skipped portfolio {portfolio.pk}: {e}")
+    logger.info("dashboard_full_refresh_task: %s projects, %s programs, %s portfolios @ %s",
+                projects, programs, portfolios, today)
+    return {'projects': projects, 'programs': programs, 'portfolios': portfolios, 'as_of': str(today)}

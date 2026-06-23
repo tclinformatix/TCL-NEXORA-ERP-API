@@ -52,6 +52,10 @@ from .planning_and_forecasting.quality_feature.views import (
     InspectionPlanViewSet, TestPlanViewSet, InspectionViewSet, ChecklistViewSet,
     NCRViewSet, CAPAViewSet, AuditFindingViewSet, QualityKPIViewSet,
 )
+from .planning_and_forecasting.dashboard_feature.views import (
+    KPIThresholdConfigViewSet, DashboardViewSet as PFDashboardViewSet,
+    DashboardDefinitionViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -151,6 +155,11 @@ router.register(r'quality/ncrs', NCRViewSet, basename='quality-ncr')
 router.register(r'quality/capa', CAPAViewSet, basename='quality-capa')
 router.register(r'quality/audit-findings', AuditFindingViewSet, basename='quality-audit-finding')
 router.register(r'quality/kpis', QualityKPIViewSet, basename='quality-kpi')
+
+# Phase 8 — Dashboard Engine
+router.register(r'dashboard/thresholds', KPIThresholdConfigViewSet, basename='pf-dashboard-threshold')
+router.register(r'dashboard/cockpit', PFDashboardViewSet, basename='pf-dashboard')
+router.register(r'dashboard/definitions', DashboardDefinitionViewSet, basename='pf-dashboard-definition')
 
 app_name = 'project_management'
 

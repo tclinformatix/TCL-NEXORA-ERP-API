@@ -42,6 +42,8 @@ from .models import (
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
     Checklist, ChecklistItem, ChecklistRun, ChecklistResult,
     NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
+    # dashboard engine (Phase 8)
+    DashboardKPISnapshot, KPIThresholdConfig, DashboardDefinition, DashboardWidget,
 )
 
 
@@ -1004,3 +1006,44 @@ class QualityKPISnapshotAdmin(admin.ModelAdmin):
     list_filter = ['as_of_date']
     raw_id_fields = ['company', 'project']
     date_hierarchy = 'as_of_date'
+
+
+# ============================================================ Dashboard Engine (Phase 8)
+@admin.register(DashboardKPISnapshot)
+class DashboardKPISnapshotAdmin(admin.ModelAdmin):
+    list_display = ['scope_level', 'scope_ref', 'company', 'as_of_date', 'health', 'computed_at']
+    list_filter = ['scope_level', 'health', 'as_of_date']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['company']
+    date_hierarchy = 'as_of_date'
+
+
+@admin.register(KPIThresholdConfig)
+class KPIThresholdConfigAdmin(admin.ModelAdmin):
+    list_display = ['metric_code', 'company', 'green_max', 'amber_max', 'direction',
+                    'applies_to', 'is_default']
+    list_filter = ['direction', 'applies_to', 'is_default']
+    search_fields = ['metric_code', 'description']
+    raw_id_fields = ['company', 'created_by']
+
+
+class DashboardWidgetInline(admin.TabularInline):
+    model = DashboardWidget
+    extra = 0
+
+
+@admin.register(DashboardDefinition)
+class DashboardDefinitionAdmin(admin.ModelAdmin):
+    list_display = ['name', 'audience', 'is_system', 'company', 'owner', 'created_at']
+    list_filter = ['audience', 'is_system']
+    search_fields = ['name']
+    raw_id_fields = ['company', 'owner', 'created_by']
+    inlines = [DashboardWidgetInline]
+
+
+@admin.register(DashboardWidget)
+class DashboardWidgetAdmin(admin.ModelAdmin):
+    list_display = ['title', 'widget_code', 'viz_type', 'dashboard']
+    list_filter = ['viz_type']
+    search_fields = ['title', 'widget_code']
+    raw_id_fields = ['dashboard']

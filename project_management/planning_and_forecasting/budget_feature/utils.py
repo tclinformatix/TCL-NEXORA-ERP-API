@@ -367,12 +367,18 @@ class BudgetVersionUtils(_BaseBudgetUtils):
     @staticmethod
     @transaction.atomic
     def post_budget_approval(version_id):
-        version = BudgetVersion.objects.filter(pk=version_id).first()
+        version = BudgetVersion.objects.select_related('budget__project').filter(pk=version_id).first()
         if not version:
             return
         version.status = 'approved'
         version.approved_at = now()
         version.save(update_fields=['status', 'approved_at', 'updated_at'])
+        # Phase 8: a budget approval moves project cost health — invalidate the cockpit.
+        try:
+            from ..dashboard_feature.refresh import enqueue_refresh
+            enqueue_refresh('project', version.budget.project.project_code)
+        except Exception:  # pragma: no cover - best-effort, never blocks approval
+            pass
 
     @staticmethod
     @transaction.atomic

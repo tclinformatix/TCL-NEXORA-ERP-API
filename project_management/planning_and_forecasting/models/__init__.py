@@ -124,6 +124,12 @@ from .quality import (
     AuditFinding,
     QualityKPISnapshot,
 )
+from .dashboard import (
+    DashboardKPISnapshot,
+    KPIThresholdConfig,
+    DashboardDefinition,
+    DashboardWidget,
+)
 
 __all__ = [
     # calendar
@@ -164,4 +170,7 @@ __all__ = [
     'Checklist', 'ChecklistItem', 'ChecklistRun', 'ChecklistResult',
     'NonConformanceReport', 'CorrectivePreventiveAction', 'AuditFinding',
     'QualityKPISnapshot',
+    # dashboard engine (Phase 8)
+    'DashboardKPISnapshot', 'KPIThresholdConfig',
+    'DashboardDefinition', 'DashboardWidget',
 ]
