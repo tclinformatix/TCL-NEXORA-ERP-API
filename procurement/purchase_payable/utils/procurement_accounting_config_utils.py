@@ -12,6 +12,8 @@ from ..serializers.procurement_accounting_config_serializer import (
     ProcurementAccountingConfigCreateSerializer,
     ProcurementAccountingConfigUpdateSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from accounting.models import Account, Journal, CompanyAccountingConfig
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +35,26 @@ class ProcurementAccountingConfigUtils:
             'vendor_bill_journal', 'grni_ap_account', 'input_vat_account',
             'ait_payable_account', 'purchase_price_variance_account', 'landed_cost_clearing_account',
         )
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+                if company_accounting_config:
+                    if company_accounting_config.coa_entity_type == 'SINGLE':
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                    else:
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+                else:
+                    information['accounts'] = ['No Accounting Configuration Set']
+                information['journal'] = list(Journal.objects.filter(company__id=company_id).values('id','code','name'))
+            return information
+        except Exception:
+            raise
 
     def get_config(self, company_id=None):
         """Get config for a company (falls back to query param company_id)"""
