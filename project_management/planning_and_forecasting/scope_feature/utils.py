@@ -215,6 +215,11 @@ class ScopeUtils:
             raise Deliverable.DoesNotExist(f"Deliverable {deliverable_id} not found.")
         self._check_project_access(deliverable.project)
         self._editable_baseline_or_raise(deliverable.scope_baseline)
+        # Phase-7 quality gate: a deliverable cannot be accepted while it has unmet
+        # mandatory acceptance criteria (no criteria ⇒ allowed).
+        if payload.get('status') == 'accepted' and deliverable.status != 'accepted':
+            from ..quality_feature.acceptance_guard import assert_acceptance_allowed
+            assert_acceptance_allowed(deliverable, label="deliverable")
         previous = DeliverableSerializer(deliverable).data
         serializer = DeliverableSerializer(deliverable, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)

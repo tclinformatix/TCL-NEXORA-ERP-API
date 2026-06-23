@@ -28,6 +28,7 @@ from ..models import (
     RiskMatrixConfig, RiskCategory, Risk, RiskResponse, RiskEscalation,
     ProjectSchedule, ScheduleTask, DelayEvent,
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
+    Defect,
 )
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.risk_scoring.scoring import score_risk, residual_score, bucket_priority
@@ -894,12 +895,12 @@ class PlanningDependencyUtils(_ScopedLogUtils):
 # ===================== Root Cause Analysis (generic) =====================
 class RootCauseAnalysisUtils(_BaseRiskUtils):
 
-    TARGET_MODELS = {'risk': Risk, 'issue': Issue}
+    TARGET_MODELS = {'risk': Risk, 'issue': Issue, 'defect': Defect}
 
     def _resolve_target(self, target_type, target_id):
         model = self.TARGET_MODELS.get(target_type)
         if not model:
-            raise ValidationError("target_type must be 'risk' or 'issue'.")
+            raise ValidationError(f"target_type must be one of {', '.join(self.TARGET_MODELS)}.")
         target = model.objects.filter(pk=target_id, company__in=self.user_companies).first()
         if not target:
             raise ValidationError(f"{target_type} {target_id} not found or not accessible.")

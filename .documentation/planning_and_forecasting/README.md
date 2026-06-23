@@ -129,6 +129,9 @@ flowchart TD
 | **Stakeholder Management — Communication Plan & Dispatch** | Scoped communication plans + activities (audience M2M, channel, frequency), pure `next_due` scheduler, and the `communication_activity_dispatch_task` Celery dispatch (internal audience → notification ledger, advances `next_due_date`) | [stakeholder_management/communication_plan_workflow.md](stakeholder_management/communication_plan_workflow.md) |
 | **Stakeholder Management — Meetings & Decision Log** | Meetings (agenda/minutes/attendees/action-items, risk/issue links), action-item overdue Celery reminders, and a decision register with `DEC-####` refs + signatory-backed approval and supersession | [stakeholder_management/meetings_decisions_workflow.md](stakeholder_management/meetings_decisions_workflow.md) |
 | **Stakeholder Management — Document Review, E-Signatures & Escalation** | Document reviews with per-document multi-signer digital sign-off (sha256 integrity hash, `sign`/`decline`), and a stakeholder escalation register (notify → acknowledge → resolve) | [stakeholder_management/document_review_escalation_workflow.md](stakeholder_management/document_review_escalation_workflow.md) |
+| **Quality Planning — Standards, Plans & Acceptance Gate** | Per-company quality standards master, project/program quality plans (standards M2M + policy), generic acceptance criteria (GenericFK → Deliverable/ScopeItem/Task/Milestone) with `verify`/`waive`, and the pure `acceptance_gate` that blocks Phase-1 deliverable acceptance / milestone sign-off while mandatory criteria are unmet | [quality_planning/quality_plan_acceptance_workflow.md](quality_planning/quality_plan_acceptance_workflow.md) |
+| **Quality Planning — Defect Register & State Machine** | Defect register (`DEF-####`, GenericFK scope, severity/type/found-in) with a pure table-driven state machine (`open→assigned→…→verified→closed`, `reopened`), critical/blocker auto-escalation via the Phase-6 notification helper, and shared Phase-5 RCA attachment (`target_type='defect'`) | [quality_planning/defect_register_workflow.md](quality_planning/defect_register_workflow.md) |
+| **Quality Planning — Inspection & Test Plans + Execution** | Inspection plans (+items) and test plans (+cases), executed `Inspection` records with a **read-only link to inventory material QC** (`linked_qc_ref` → `QCInspection` UUID, defensive resolver), and configurable auto-defect on a failed inspection (`rejected`/`rework`) | [quality_planning/inspection_test_workflow.md](quality_planning/inspection_test_workflow.md) |
 
 ---
 
@@ -148,6 +151,7 @@ flowchart TD
 | `schedule-forecast` | CPM/PERT, critical path, float, EVM, prediction/burn, auto-reschedule, delays, Monte-Carlo (Phase 4) | view, recalculate, reschedule, simulate, create/update/delete (delays) |
 | `risk-management` | Risk matrix config, categories, register + scoring, responses, escalation, acceptance/sign-off, analytics, issues, assumptions/constraints/dependencies, RCA, lessons (Phase 5) | view, create, update, delete, approve (acceptance + response sign-off via signatory), escalate |
 | `stakeholder-management` | Stakeholder register + influence/interest matrix; generic comments/mentions/notifications; communication plans & activities; meetings + attendees + action items; decision log (signatory approval); document review + e-signatures; escalations (Phase 6) | view, create, update, delete, sign (document signatures; decision approval via signatory) |
+| `quality-planning` | Quality standards, quality plans (+standards), acceptance criteria + gate; defect register + state machine + RCA reuse; inspection/test plans (+items/cases) + executed inspections with inventory QC link + auto-defect (Phase 7, Parts 1–3) | view, create, update, delete, transition (defect status) |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -332,3 +336,29 @@ contract execution (11). **Phases 1–6 are feature-complete.**
 > integrity hash + ip and finalises to `signed` when all sign; `decline` → `rejected`; domain verb `sign`),
 > and the `stakeholders/escalations` register (create notifies target, `acknowledge`/`resolve` lifecycle).
 > **Phase 6 is feature-complete — 5 feature docs under stakeholder_management/; migrations 0020–0024.**
+>
+> **Phase 7 · Part 1 built:** Quality Planning foundation — standards, plans & acceptance gate —
+> `QualityStandard` (per-company master, auto `QSTD-####`), `QualityPlan` (reuses `_ScopedPlanningItem`;
+> standards M2M + policy + status), and `AcceptanceCriterion` (GenericFK → Deliverable/ScopeItem/
+> ScheduleTask/Milestone; `verify`/`waive`; migration `0025`). Pure `engine_core/quality/acceptance.py::
+> acceptance_gate` (all mandatory criteria must be `met`/`waived`); the request-free
+> `quality_feature/acceptance_guard.py::assert_acceptance_allowed` gates **Phase-1** deliverable acceptance
+> (`scope_feature`) and milestone sign-off (`wbs_feature`) — no criteria ⇒ allowed. Endpoints under
+> `quality/{standards,plans,acceptance-criteria}` (slug `quality-planning`). 1 feature doc under
+> quality_planning/.
+>
+> **Phase 7 · Part 2 built:** Quality Planning — defect register & state machine — `Defect` (company-scoped,
+> auto `DEF-####`, optional GenericFK scope, severity/type/found-in/status; migration `0026`). Pure
+> `engine_core/quality/defect_state.py` (`ALLOWED_TRANSITIONS` map + `validate_transition`; `RESOLVED_STATUSES`/
+> `OPEN_STATUSES`). `DefectUtils` (CRUD + `transition` action stamping/clearing `resolved_date`) with
+> critical/blocker **auto-escalation** via `dispatch_notification` (category `escalation`); RCA attaches via the
+> shared `risk/rca` endpoints (`RootCauseAnalysisUtils.TARGET_MODELS` += `defect`). Endpoints `quality/defects`
+> (+`transition`, new perm verb `transition`). 2 feature docs under quality_planning/.
+>
+> **Phase 7 · Part 3 built:** Quality Planning — inspection/test plans + execution — `InspectionPlan`(+`InspectionItem`),
+> `TestPlan`(+`TestCase` auto `TC-###`), and the executed `Inspection` model (migration `0027`). `Inspection.linked_qc_ref`
+> is a loose CharField → inventory `QCInspection` UUID (no FK; `InspectionUtils._resolve_qc` defensive lookup → `linked_qc`
+> in the response). A failed inspection (`rejected`/`rework`) auto-creates a `Defect` (Part 2) scoped to the inspection
+> (`found_in='inspection'`, severity major/minor) — configurable via `auto_defect` (module default ON). Endpoints
+> `quality/{inspection-plans,test-plans,inspections}` (plans expose add/update/delete-item|case). 3 feature docs under
+> quality_planning/.

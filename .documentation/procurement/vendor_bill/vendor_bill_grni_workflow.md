@@ -245,10 +245,15 @@ Run: `python manage.py test tests.procurement_management.test_vendor_bill`.
 ## 12. What's NOT built yet / TODO
 
 - Payment/settlement of `VendorBill` (settled_amount fields exist; flow out of scope).
-- Landed-cost (transport) portion of the GR-IR accrual is not cleared by this bill — needs a
-  separate transporter bill. Invoice discounts / other charges currently ride the PPV plug
-  rather than dedicated accounts.
-- No manual non-GRN (expense-only / freight) vendor bills yet — all lines trace to a GRN line.
+- Invoice discounts / other charges currently ride the PPV plug rather than dedicated accounts.
+- No manual non-GRN, expense-only vendor bills yet — every line still traces to a GRN line
+  (freight lines trace to the GRN that accrued the landed cost).
+
+> **Landed-cost clearing is built** (was previously listed here as a gap): the landed-cost
+> (transport/handling) portion of the GRN accrual is cleared by a `bill_type=FREIGHT` Vendor
+> Bill — either `charge_type=FREIGHT/HANDLING` lines on a goods bill (same supplier) or a
+> separate transporter bill. Discover billable accruals via `/billable-landed-grns/`. See
+> [`../costing_and_tax/costing_tax_framework.md`](../costing_and_tax/costing_tax_framework.md) §3.
 
 ---
 
