@@ -61,7 +61,7 @@ class InventoryUtils:
                     else:
                         information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
                 else:
-                    information['accounts'] = ['No Accounting Configuration Set']
+                    information['accounts'] = [{'id':'-1','code':'No Accounting Configuration Set','name':'N/A'}]
 
                 information['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
                 information['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name','code'))
