@@ -222,6 +222,50 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 {'error': f"Unexpected error occurred while resubmitting boq budgeting header. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @require_hrm_permission('budget-items', 'submit')
+    @action(detail=True, methods=['POST'], url_path='resubmit-after-approved', permission_classes=[IsAuthenticated])
+    def resubmit_after_approved(self, request, pk=None):
+        """Create a new draft version from a fully approved budget for revision"""
+        try:
+            boq_budgeting_header = BOQBudgetingHeader.objects.select_related(
+                'boq_header_line', 'boq_header_line_boq_header_project'
+            ).get(pk=pk)
+
+            approved_version = BOQBudgetVersion.objects.filter(
+                budget_header=boq_budgeting_header,
+                version_status='approved'
+            ).order_by('-version_no').first()
+
+            if not approved_version:
+                return Response(
+                    {'error': "Cannot revise: no approved version found for this budget."},
+                    status=STATUS.HTTP_400_BAD_REQUEST
+                )
+
+            is_created, message, data = self.boq_budgeting_header_utils.resubmit_after_approved(approved_version)
+            if is_created:
+                return Response(data, status=STATUS.HTTP_200_OK)
+            return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        except BOQBudgetingHeader.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Header not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error validating resubmit-after-approved request. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error in resubmit-after-approved for budget header ID: {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while creating revision. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     @require_hrm_permission('budget-management', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-boq-budgeting-header', permission_classes=[IsAuthenticated])
