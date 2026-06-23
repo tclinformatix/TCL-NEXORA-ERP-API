@@ -37,6 +37,10 @@ from .models import (
     CommunicationPlan, CommunicationActivity,
     Meeting, MeetingAttendee, MeetingActionItem, DecisionLog,
     DocumentReview, DocumentSignature, StakeholderEscalation,
+    # quality planning (Phase 7)
+    QualityStandard, QualityPlan, AcceptanceCriterion, Defect,
+    InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
+    Checklist, ChecklistItem, ChecklistRun, ChecklistResult,
 )
 
 
@@ -851,3 +855,112 @@ class StakeholderEscalationAdmin(admin.ModelAdmin):
     raw_id_fields = ['company', 'portfolio', 'program', 'project', 'raised_by', 'escalated_to',
                      'linked_decision', 'linked_meeting', 'created_by']
     date_hierarchy = 'created_at'
+
+
+# ============================================================ Quality Planning (Phase 7)
+@admin.register(QualityStandard)
+class QualityStandardAdmin(admin.ModelAdmin):
+    list_display = ['name', 'code', 'standard_body', 'reference_no', 'is_active', 'company']
+    list_filter = ['standard_body', 'is_active']
+    search_fields = ['name', 'code', 'reference_no']
+    raw_id_fields = ['company', 'created_by']
+
+
+@admin.register(QualityPlan)
+class QualityPlanAdmin(admin.ModelAdmin):
+    list_display = ['title', 'status', 'level', 'project', 'program', 'owner', 'created_at']
+    list_filter = ['status', 'level']
+    search_fields = ['title', 'objective']
+    raw_id_fields = ['company', 'portfolio', 'program', 'project', 'task', 'owner', 'created_by']
+    filter_horizontal = ['standards']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(AcceptanceCriterion)
+class AcceptanceCriterionAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'method', 'mandatory', 'status', 'quality_plan', 'verified_by', 'verified_at']
+    list_filter = ['method', 'mandatory', 'status']
+    search_fields = ['criterion', 'metric', 'object_id']
+    raw_id_fields = ['quality_plan', 'content_type', 'unit', 'verified_by', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(Defect)
+class DefectAdmin(admin.ModelAdmin):
+    list_display = ['defect_ref', 'title', 'severity', 'defect_type', 'status', 'found_in',
+                    'assigned_to', 'due_date', 'company']
+    list_filter = ['severity', 'defect_type', 'status', 'found_in']
+    search_fields = ['defect_ref', 'title', 'description', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'reported_by', 'assigned_to', 'rca', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+class InspectionItemInline(admin.TabularInline):
+    model = InspectionItem
+    extra = 0
+    raw_id_fields = ['acceptance_criterion']
+
+
+@admin.register(InspectionPlan)
+class InspectionPlanAdmin(admin.ModelAdmin):
+    list_display = ['title', 'inspection_type', 'frequency', 'standard', 'owner', 'company', 'created_at']
+    list_filter = ['inspection_type']
+    search_fields = ['title']
+    raw_id_fields = ['company', 'quality_plan', 'content_type', 'standard', 'owner', 'created_by']
+    inlines = [InspectionItemInline]
+    date_hierarchy = 'created_at'
+
+
+class TestCaseInline(admin.TabularInline):
+    model = TestCase
+    extra = 0
+    raw_id_fields = ['acceptance_criterion']
+
+
+@admin.register(TestPlan)
+class TestPlanAdmin(admin.ModelAdmin):
+    list_display = ['title', 'test_type', 'environment', 'owner', 'company', 'created_at']
+    list_filter = ['test_type']
+    search_fields = ['title']
+    raw_id_fields = ['company', 'quality_plan', 'content_type', 'owner', 'created_by']
+    inlines = [TestCaseInline]
+    date_hierarchy = 'created_at'
+
+
+@admin.register(Inspection)
+class InspectionAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'result', 'score', 'inspection_date', 'inspector', 'linked_qc_ref', 'company']
+    list_filter = ['result']
+    search_fields = ['remarks', 'linked_qc_ref', 'object_id']
+    raw_id_fields = ['company', 'inspection_plan', 'content_type', 'inspector', 'created_by']
+    date_hierarchy = 'inspection_date'
+
+
+class ChecklistItemInline(admin.TabularInline):
+    model = ChecklistItem
+    extra = 0
+
+
+@admin.register(Checklist)
+class ChecklistAdmin(admin.ModelAdmin):
+    list_display = ['name', 'checklist_kind', 'category', 'is_template', 'company', 'created_at']
+    list_filter = ['checklist_kind', 'is_template']
+    search_fields = ['name', 'category']
+    raw_id_fields = ['company', 'created_by']
+    inlines = [ChecklistItemInline]
+
+
+class ChecklistResultInline(admin.TabularInline):
+    model = ChecklistResult
+    extra = 0
+    raw_id_fields = ['item']
+
+
+@admin.register(ChecklistRun)
+class ChecklistRunAdmin(admin.ModelAdmin):
+    list_display = ['__str__', 'checklist', 'result', 'score', 'run_by', 'run_at', 'company']
+    list_filter = ['result']
+    search_fields = ['notes', 'object_id']
+    raw_id_fields = ['company', 'checklist', 'content_type', 'run_by']
+    inlines = [ChecklistResultInline]
+    date_hierarchy = 'run_at'

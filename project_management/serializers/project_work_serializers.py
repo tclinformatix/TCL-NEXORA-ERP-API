@@ -129,7 +129,7 @@ class ProjectWorksUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProjectWorks
         fields = [
-            'project_work_id', 'project', 'project_work_name', 'parent_work',
+            'project_work_name', 'parent_work',
             'project_work_status', 'expected_delivery_date'
         ]
     

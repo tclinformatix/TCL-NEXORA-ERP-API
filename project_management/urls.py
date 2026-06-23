@@ -47,6 +47,10 @@ from .planning_and_forecasting.stakeholder_feature.views import (
     MeetingViewSet, MeetingAttendeeViewSet, MeetingActionItemViewSet, DecisionLogViewSet,
     DocumentReviewViewSet, StakeholderEscalationViewSet,
 )
+from .planning_and_forecasting.quality_feature.views import (
+    QualityStandardViewSet, QualityPlanViewSet, AcceptanceCriterionViewSet, DefectViewSet,
+    InspectionPlanViewSet, TestPlanViewSet, InspectionViewSet, ChecklistViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -132,6 +136,16 @@ router.register(r'stakeholders/meeting-action-items', MeetingActionItemViewSet, 
 router.register(r'stakeholders/decisions', DecisionLogViewSet, basename='stakeholder-decision')
 router.register(r'stakeholders/document-reviews', DocumentReviewViewSet, basename='stakeholder-document-review')
 router.register(r'stakeholders/escalations', StakeholderEscalationViewSet, basename='stakeholder-escalation')
+
+# ---- Quality Planning (Phase 7) ----
+router.register(r'quality/standards', QualityStandardViewSet, basename='quality-standard')
+router.register(r'quality/plans', QualityPlanViewSet, basename='quality-plan')
+router.register(r'quality/acceptance-criteria', AcceptanceCriterionViewSet, basename='quality-acceptance-criterion')
+router.register(r'quality/defects', DefectViewSet, basename='quality-defect')
+router.register(r'quality/inspection-plans', InspectionPlanViewSet, basename='quality-inspection-plan')
+router.register(r'quality/test-plans', TestPlanViewSet, basename='quality-test-plan')
+router.register(r'quality/inspections', InspectionViewSet, basename='quality-inspection')
+router.register(r'quality/checklists', ChecklistViewSet, basename='quality-checklist')
 
 app_name = 'project_management'
 

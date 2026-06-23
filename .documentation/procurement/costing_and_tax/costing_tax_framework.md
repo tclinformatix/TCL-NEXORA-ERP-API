@@ -1,6 +1,6 @@
 # Procurement Costing & Tax Framework — Tax Codes, AIT & Dynamic Landed Cost
 
-**Last reviewed:** 2026-06-04 · branch `farhan_procurement_management`
+**Last reviewed:** 2026-06-23 · branch `farhan_inventory_management`
 **Apps touched:** `accounting.tax_management`, `procurement.purchase_order`, `procurement.purchase_payable`, `procurement.vendor_bill`, `inventory_management.manage_material_recieve`, `accounting`.
 
 > _As an accounts officer, I want VAT and withholding (AIT) to come from a tax master,
@@ -86,6 +86,17 @@ tax_summary example (bill):
 
 ## 3. Landed-cost framework — how it is controlled
 
+> **What "landed cost" is.** The cost of getting goods to your warehouse on top of the
+> supplier's unit price — here, the **transport** and **load/unload (handling)** charges
+> entered on the GRN. Under IAS 2 these are part of the cost of inventory, so they are
+> **capitalised** into the item's unit cost (not expensed). The PO/supplier price clears
+> through GR-IR; the freight/handling clears through a **separate landed-cost clearing
+> account** so a transporter's invoice can settle it independently of the goods invoice.
+>
+> ```
+> landed unit cost (what hits stock) = PO unit price (base) + allocated freight/handling per unit
+> ```
+
 ### 3.1 Dynamic allocation per item
 The GRN header carries `landed_cost_allocation_method`
 ([`GoodsReceiptNote`](../../../inventory_management/manage_material_recieve/models.py)):
@@ -131,6 +142,22 @@ Dr Input VAT (if any)
 It increments `PurchasePayableRecord.billed_landed_amount` and does **not** touch PO
 `billed_quantity` (freight is not goods billing). Freight lines skip the goods price/qty
 three-way match (no PO price), so they never raise a goods variance.
+
+### 3.4 How to *get* landed cost — where it is computed, stored and read
+
+| You want… | Where it lives | How to get it |
+|---|---|---|
+| The **rule** (single source of truth) | [`GRNStockPostingService.compute_line_landed_base(grn_line, grn)`](../../../inventory_management/manage_material_recieve/utils/grn_stock_posting_service.py) → freight/handling capitalised on a line (base currency). `_compute_landed_unit_cost` adds it per unit to the PO price. | Both the inventory unit cost and the journal split call this **same** method, so capitalised cost and the GL credit always agree. |
+| **Inputs** you enter | GRN header `landed_cost_allocation_method`, `transport_cost_exchange_rate`; GRN line `transport_cost`, `load_unload_cost` ([`models.py`](../../../inventory_management/manage_material_recieve/models.py)) | Set on the GRN before approval; header `total_transport_cost` / `total_load_unload_cost` are auto-summed from the lines. |
+| **Capitalised into stock** | `InventoryStockLedger.unit_cost` and `WarehouseStockBalance.average_unit_cost` (weighted-avg, IAS 2) | Read the stock ledger / balance for the item — the landed amount is already inside the unit cost. |
+| **Accrued (the liability split)** | `PurchasePayableRecord.landed_cost_amount` (freight booked) vs `gross_amount` (goods); `billed_landed_amount` (freight already invoiced) | `GET /api/procurement/payable/...` — the payable detail carries both buckets. |
+| **Still owed to the transporter** (uncleared accrual) | `landed_cost_amount − billed_landed_amount > 0` | `GET /api/procurement/vendor-bill/billable-landed-grns/?supplier=&purchase_order=` — lists GRNs with freight left to bill, and the remaining amount per GRN. |
+| **In the GL** | GRN journal: `Cr landed_cost_clearing_account` (the freight portion). FREIGHT bill: `Dr landed_cost_clearing_account`. | Read the GRN / Vendor Bill journal entries; the clearing account nets to zero once the transporter bill posts. |
+
+So "getting" the landed cost depends on which view you need: it is **inside the stock unit
+cost** (capitalised), **broken out on the payable record** (`landed_cost_amount`), **listed as
+an outstanding accrual** via `/billable-landed-grns/`, and **visible in the GL** on the
+landed-cost clearing account.
 
 ---
 
