@@ -102,7 +102,8 @@ class MaterialIssueUtils:
             information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id).values('id','sku','name'))
             if project_code:
                 information['requisitions'] = list(Requisition.objects.filter(project__project_type__company__id=company_id,
-                                                                              project__project_code=project_code).values('id','requisition_no'))
+                                                                              project__project_code=project_code,
+                                                                              requisition_status='APPROVED').values('id','requisition_no'))
                 information['warehouses'] = list(
                     Warehouse.objects.filter(
                         project__project_type__company__id=company_id,
