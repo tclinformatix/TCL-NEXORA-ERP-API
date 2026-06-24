@@ -123,8 +123,6 @@ class ProjectWorksCreateSerializer(serializers.ModelSerializer):
 
 class ProjectWorksUpdateSerializer(serializers.ModelSerializer):
     """Update serializer for ProjectWorks"""
-    project_work_id = serializers.CharField(read_only=True)
-    project = serializers.PrimaryKeyRelatedField(read_only=True)
     
     class Meta:
         model = ProjectWorks

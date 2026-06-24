@@ -194,7 +194,7 @@ class ERPSignatoryLayerUtils:
         try:   
             higher_exists = ERPSignatoryLayer.objects.filter(
                 engine = layer.engine,
-                level_number__gt = layer.layer_number
+                layer_number__gt = layer.layer_number
             ).exists()
             if higher_exists:
                 raise ValidationError(
