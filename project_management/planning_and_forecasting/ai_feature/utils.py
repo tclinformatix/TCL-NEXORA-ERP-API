@@ -127,6 +127,27 @@ class FeatureSetUtils(_BaseAIUtils):
         obj.delete()
         return {'message': f"Feature set '{code}' deleted."}
 
+    def rebuild(self, feature_set_id, payload):
+        """
+        Queue an async feature-vector rebuild for a scope (``scope_ref`` required).
+        Data is auto-collected from module facts — this only triggers collection.
+        """
+        obj = self._get(feature_set_id)
+        scope_ref = (payload.get('scope_ref') or payload.get('scope') or '').strip()
+        if not scope_ref:
+            raise ValidationError("scope_ref is required.")
+        as_of = payload.get('as_of')
+        from ..tasks import build_features_task
+
+        def _enqueue():
+            build_features_task.delay(obj.code, scope_ref, as_of)
+        transaction.on_commit(_enqueue)
+        self._log('GENERATE', obj, operation=f"Feature build queued for '{obj.code}'",
+                  additional_context={'event': 'feature_build', 'feature_set': obj.code,
+                                      'scope_ref': scope_ref, 'as_of': as_of})
+        return {'message': f"Feature build queued for '{obj.code}'.",
+                'feature_set': obj.code, 'scope_ref': scope_ref}
+
     def history(self, feature_set_id):
         obj = self._get(feature_set_id)
         return build_object_history(obj, {'id': str(obj.id), 'code': obj.code})

@@ -43,7 +43,8 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
 ## Feature docs
 - [feature_store_config_workflow.md](feature_store_config_workflow.md) — Chunk 1:
   models + config layer (feature sets, model registry swap, alert rules).
-- _feature_builder_workflow.md_ — Chunk 2 (planned).
+- [feature_builder_workflow.md](feature_builder_workflow.md) — Chunk 2:
+  FeatureBuilder auto-collection (no manual entry) + seeding + Celery + rebuild.
 - _strategies_explainability_workflow.md_ — Chunk 3 (planned).
 - _prediction_workflow.md_ — Chunk 4 (planned).
 - _insights_alerts_workflow.md_ — Chunk 5 (planned).
@@ -55,5 +56,12 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   swap + unique-active invariant, AIAlertRule company-scoped CRUD); admin; URLs
   (`ai/feature-sets`, `ai/model-registry`, `ai/alert-rules`); tests
   `test_ai_config.py` (10 passing).
-- Chunks 2–6 layer FeatureBuilder, strategies, predictions, insights, and the
-  accuracy loop onto this schema.
+- **Chunk 2 — DONE:** `FeatureBuilder` (`ai_feature/feature_builder.py`) auto-collects
+  features from the Phase-8 `DashboardKPISnapshot` bundle (+ schedule span + burn
+  velocity) into `FeatureVector` rows — declarative per `feature_schema`, graceful
+  `_coverage` flagging, **no manual entry**. `ai_feature/seeding.py` (`FEATURE_SCHEMAS`
+  + `sync_feature_sets`) + data migration **0037** (9 default feature sets). Celery
+  `build_features_task` / `build_features_for_active_sets_task`; `rebuild` endpoint
+  (async 202, perm `run`). Tests `test_ai_feature_builder.py` (8 passing).
+- Chunks 3–6 layer strategies, predictions, insights, and the accuracy loop onto
+  this schema.

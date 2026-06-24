@@ -578,3 +578,52 @@ def run_scheduled_report(self, schedule_id):
     schedule.save(update_fields=['last_run_at', 'next_run_at', 'updated_at'])
     return {'schedule_id': str(schedule.id), 'snapshot_id': str(snap.id),
             'status': snap.status, 'delivered': delivered}
+
+
+# ───────────────────────── Phase 10 — AI Forecast Engine ─────────────────────────
+@shared_task(bind=True, max_retries=1)
+def build_features_task(self, feature_set_code, scope_ref, as_of=None):
+    """
+    Auto-collect a ``FeatureVector`` for one feature set + scope from already-
+    materialised module facts (request-free; the user never enters feature data).
+    Idempotent on ``(feature_set, scope_ref, as_of_date)``.
+    """
+    from .models import FeatureSet
+    from .ai_feature.feature_builder import FeatureBuilder
+
+    feature_set = FeatureSet.objects.filter(code=feature_set_code).first()
+    if not feature_set:
+        logger.warning(f"FeatureSet '{feature_set_code}' not found.")
+        return {'skipped': f"feature_set {feature_set_code} not found"}
+    if not feature_set.is_active:
+        return {'skipped': f"feature_set {feature_set_code} inactive"}
+
+    on = date.fromisoformat(as_of) if as_of else now().date()
+    try:
+        vector = FeatureBuilder(feature_set).build(scope_ref, as_of=on)
+    except Exception as e:  # pragma: no cover - defensive: never crash the worker
+        logger.error(f"build_features_task failed for {feature_set_code}:{scope_ref}: {e}",
+                     exc_info=True)
+        return {'failed': f"{feature_set_code}:{scope_ref}", 'error': str(e)[:500]}
+    coverage = (vector.features or {}).get('_coverage', {})
+    return {'feature_vector_id': str(vector.id), 'feature_set': feature_set_code,
+            'scope_ref': scope_ref, 'as_of': str(on),
+            'coverage_pct': coverage.get('coverage_pct')}
+
+
+@shared_task(bind=True)
+def build_features_for_active_sets_task(self, scope_refs=None, as_of=None):
+    """
+    Scheduled batch feature build: for every active ``FeatureSet`` rebuild the given
+    scopes (``scope_refs`` list). Wire to ``django_celery_beat`` at the desired
+    cadence; scope discovery per company is layered on in a later chunk.
+    """
+    from .models import FeatureSet
+
+    on = date.fromisoformat(as_of) if as_of else now().date()
+    built = 0
+    for fs in FeatureSet.objects.filter(is_active=True).iterator(chunk_size=100):
+        for scope_ref in (scope_refs or []):
+            build_features_task.apply(args=[fs.code, scope_ref, on.isoformat()])
+            built += 1
+    return {'feature_builds': built, 'as_of': str(on)}

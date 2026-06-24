@@ -105,6 +105,20 @@ class FeatureSetViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting feature set {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission(FEATURE, 'run')
+    @action(detail=True, methods=['POST'], url_path='rebuild', permission_classes=[IsAuthenticated])
+    def rebuild(self, request, pk=None):
+        """Queue an async feature-vector rebuild for a scope: body ``{scope_ref, as_of?}``."""
+        try:
+            return Response(self.utils.rebuild(pk, request.data.copy()), status=STATUS.HTTP_202_ACCEPTED)
+        except FeatureSet.DoesNotExist:
+            return Response({'error': f"Feature set not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error queuing feature rebuild {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-feature-set-history', permission_classes=[IsAuthenticated])
     def get_feature_set_history(self, request, pk=None):

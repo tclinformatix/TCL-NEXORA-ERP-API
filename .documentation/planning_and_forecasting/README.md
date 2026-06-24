@@ -546,3 +546,17 @@ Migrations 0034–0035. 6 reporting feature docs. Slug `pf-reports` (view + gene
 > under ai_forecast/. Tests `test_ai_config.py` (10 passing). Migration 0036 generated, NOT applied to dev.
 > **ML = seam-only (not implemented yet);** data is auto-collected (no manual entry).
 > **Next: Chunk 2 (FeatureBuilder auto-collection + build_features Celery task + rebuild endpoint).**
+
+> **Phase 10 · Chunk 2 built:** FeatureBuilder — auto data collection (no manual entry). New
+> `ai_feature/feature_builder.py::FeatureBuilder` reads the Phase-8 `DashboardKPISnapshot` bundle
+> (schedule/cost/cash/resource/risk/quality; assembles one request-free via `DashboardUtils(None)` if
+> absent) + schedule span + latest `BurnSeries.velocity`, resolves each `FeatureSet.feature_schema`
+> source path (`dashboard.<section>.<key>` | `schedule_meta.*` | `burn.*`) into a `FeatureVector`
+> (idempotent upsert on feature_set+scope_ref+as_of_date). Missing inputs → `features['_coverage']`
+> {present,missing,coverage_pct} (graceful degradation, never raises). `ai_feature/seeding.py`
+> (`FEATURE_SCHEMAS` per 9 targets + `sync_feature_sets(model=)`) + **data migration 0037** (9 default
+> project-scope feature sets, idempotent). Celery `build_features_task`/`build_features_for_active_sets_task`
+> (tasks.py Phase-10 block). `rebuild` action on FeatureSetViewSet (POST, async 202, perm `run`; only
+> triggers collection — never accepts feature values). Feature doc ai_forecast/feature_builder_workflow.md
+> (+Mermaid). Tests test_ai_feature_builder.py (8). Migrations 0036–0037 generated, NOT applied to dev.
+> **Next: Chunk 3 (ForecastStrategy interface + 9 statistical strategies + explainer + ML seam + resolver).**
