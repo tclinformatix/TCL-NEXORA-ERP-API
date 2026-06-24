@@ -49,6 +49,8 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   Chunk 3: 9 statistical strategies + explainer + ML seam + resolver.
 - [prediction_workflow.md](prediction_workflow.md) — Chunk 4: prediction generation
   service (resolve → collect → predict → supersede) + async APIs.
+- [insights_alerts_workflow.md](insights_alerts_workflow.md) — Chunk 5: insights,
+  early-warning rules, HRM notifications, executive summary.
 - _prediction_workflow.md_ — Chunk 4 (planned).
 - _insights_alerts_workflow.md_ — Chunk 5 (planned).
 - _accuracy_integration_workflow.md_ — Chunk 6 (planned).
@@ -78,4 +80,9 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   Celery `predict_task` / `batch_predict_task`; `PredictionViewSet` (`ai/predictions`:
   predictions trend, get-prediction, predict async 202, history). ML strategy → 400
   (not-implemented seam). Tests `test_ai_predictions.py` (8 passing).
-- Chunks 5–6 layer insights/alerts and the accuracy loop onto this schema.
+- **Chunk 5 — DONE:** `ai_feature/rules.py` (pure condition eval) + `insight_utils.py`
+  (`InsightUtils`) — rule-driven `Insight(early_warning)` + HRM notification deduped per
+  scope/target/day, lifecycle (acknowledge/action/dismiss), executive summary; Celery
+  `evaluate_rules_task` chained after `predict_task`; `InsightViewSet` (`ai/insights`).
+  Tests `test_ai_insights.py` (10 passing).
+- Chunk 6 layers the accuracy/drift loop + dashboard/report integration onto this schema.

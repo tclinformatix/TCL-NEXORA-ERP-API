@@ -22,7 +22,8 @@ from audit.utils import get_model_class_history
 
 from .utils import FeatureSetUtils, ForecastModelRegistryUtils, AIAlertRuleUtils
 from .prediction_utils import PredictionUtils
-from ..models import FeatureSet, ForecastModelRegistry, AIAlertRule, Prediction
+from .insight_utils import InsightUtils
+from ..models import FeatureSet, ForecastModelRegistry, AIAlertRule, Prediction, Insight
 
 import logging
 logger = logging.getLogger(__name__)
@@ -389,4 +390,94 @@ class PredictionViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(Prediction), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching prediction model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class InsightViewSet(viewsets.ViewSet):
+    """Insights / early warnings: read, lifecycle, and executive summary."""
+    FEATURE = FEATURE
+
+    @property
+    def utils(self):
+        return InsightUtils(self.request)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='insights', permission_classes=[IsAuthenticated])
+    def insights(self, request):
+        """``?scope=&scope_level=&type=&category=&severity=&status=``."""
+        try:
+            return Response(self.utils.fetch(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching insights. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-insight', permission_classes=[IsAuthenticated])
+    def get_insight(self, request, pk=None):
+        try:
+            return Response(self.utils.get(pk), status=STATUS.HTTP_200_OK)
+        except Insight.DoesNotExist:
+            return Response({'error': f"Insight not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching insight {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['POST'], url_path='acknowledge', permission_classes=[IsAuthenticated])
+    def acknowledge(self, request, pk=None):
+        return self._lifecycle('acknowledge', pk)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['POST'], url_path='action', permission_classes=[IsAuthenticated])
+    def action_insight(self, request, pk=None):
+        return self._lifecycle('action', pk)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['POST'], url_path='dismiss', permission_classes=[IsAuthenticated])
+    def dismiss(self, request, pk=None):
+        return self._lifecycle('dismiss', pk)
+
+    def _lifecycle(self, verb, pk):
+        try:
+            return Response(getattr(self.utils, verb)(pk), status=STATUS.HTTP_200_OK)
+        except Insight.DoesNotExist:
+            return Response({'error': f"Insight not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error on insight {verb} {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='executive-summary', permission_classes=[IsAuthenticated])
+    def executive_summary(self, request):
+        """Composed explainable summary for a scope: ``?scope_level=&scope=``."""
+        try:
+            return Response(self.utils.executive_summary(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error composing executive summary. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-insight-history', permission_classes=[IsAuthenticated])
+    def get_insight_history(self, request, pk=None):
+        try:
+            return Response(self.utils.history(pk), status=STATUS.HTTP_200_OK)
+        except Insight.DoesNotExist:
+            return Response({'error': f"Insight not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching insight history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-insight-model-history', permission_classes=[IsAuthenticated])
+    def get_insight_model_history(self, request):
+        try:
+            return Response(get_model_class_history(Insight), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching insight model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

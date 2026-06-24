@@ -661,6 +661,24 @@ def predict_task(self, target, scope_ref, scope_level='project', company_id=None
 
 
 @shared_task(bind=True)
+def evaluate_rules_task(self, prediction_id):
+    """
+    Evaluate active AIAlertRules against a fresh prediction → early-warning Insights +
+    HRM notifications (deduped per scope/target/day). Request-free; never raises.
+    """
+    from .models import Prediction
+    from .ai_feature.insight_utils import InsightUtils
+
+    prediction = (Prediction.objects.select_related('company', 'model_registry')
+                  .filter(pk=prediction_id).first())
+    if not prediction:
+        logger.warning(f"Prediction {prediction_id} not found for rule eval.")
+        return {'skipped': f"prediction {prediction_id} not found"}
+    created = InsightUtils(None).evaluate_rules(prediction)
+    return {'prediction_id': str(prediction_id), 'insights_created': len(created)}
+
+
+@shared_task(bind=True)
 def batch_predict_task(self, scope_refs=None, scope_level='project', company_id=None, as_of=None):
     """
     Scheduled batch prediction: run every target for the given scopes. Wire to

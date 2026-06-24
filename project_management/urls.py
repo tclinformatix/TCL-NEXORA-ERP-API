@@ -62,7 +62,7 @@ from .planning_and_forecasting.report_feature.views import (
 )
 from .planning_and_forecasting.ai_feature.views import (
     FeatureSetViewSet, ForecastModelRegistryViewSet, AIAlertRuleViewSet,
-    PredictionViewSet,
+    PredictionViewSet, InsightViewSet,
 )
 
 # Create a router
@@ -180,6 +180,7 @@ router.register(r'ai/feature-sets', FeatureSetViewSet, basename='pf-ai-feature-s
 router.register(r'ai/model-registry', ForecastModelRegistryViewSet, basename='pf-ai-model-registry')
 router.register(r'ai/alert-rules', AIAlertRuleViewSet, basename='pf-ai-alert-rule')
 router.register(r'ai/predictions', PredictionViewSet, basename='pf-ai-prediction')
+router.register(r'ai/insights', InsightViewSet, basename='pf-ai-insight')
 
 app_name = 'project_management'
 

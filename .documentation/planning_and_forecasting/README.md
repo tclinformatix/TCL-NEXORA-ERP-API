@@ -590,3 +590,18 @@ Migrations 0034–0035. 6 reporting feature docs. Slug `pf-reports` (view + gene
 > (detail+explanation), predict (POST async **202**, perm `run`), 2 history endpoints. Feature doc
 > prediction_workflow.md (+Mermaid). Tests test_ai_predictions.py (8). Migrations unchanged (0036–0038). **Next:
 > Chunk 5 (Insights + AIAlertRule evaluation + early warnings + executive summary).**
+
+> **Phase 10 · Chunk 5 built:** Insights + early-warning rules + executive summary. New `ai_feature/rules.py`
+> (pure `evaluate_condition(condition, values)` — single `{metric,op,value}` or `{all|any:[...]}`; defensive,
+> never raises). New `ai_feature/insight_utils.py::InsightUtils` (request-free): `evaluate_rules(prediction)` →
+> for each active AIAlertRule (company+target) whose condition holds, create `Insight(early_warning)` (drivers +
+> narrative from prediction.explanation, severity from rule, per-target recommended_actions, linked_prediction)
+> **deduped per scope+target+day** (filter linked_prediction__target + created_at__date) + `_notify` via
+> `dispatch_notification` to recipients; lifecycle `acknowledge/action/dismiss` (stamp handled_by/at, audit UPDATE);
+> `executive_summary()` composes latest active prediction per target + open insights for a scope. Celery
+> `evaluate_rules_task(prediction_id)` (chained from predict_task on_commit). `InsightViewSet` (`ai/insights`
+> basename pf-ai-insight): insights, get-insight, acknowledge/action/dismiss, executive-summary, history. Feature
+> doc insights_alerts_workflow.md (+Mermaid). Tests test_ai_insights.py (10). **Gotchas:** patch
+> `sync_consumer.utils.HRMServiceClient` (dispatch imports lazily); TARGET_CATEGORY maps target→insight category;
+> dedup uses linked_prediction__target so re-running with a new prediction same day is suppressed. Migrations
+> unchanged (0036–0038). **Next: Chunk 6 (accuracy/drift loop + dashboard/report integration + beat + acceptance).**
