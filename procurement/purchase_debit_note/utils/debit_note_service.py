@@ -38,7 +38,7 @@ _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
 
 NOTIFICATION_LINK_DICT = {
-    'Procurement Debit Note': '/{id}?company_id={company_id}',
+    'Procurement Debit Note': 'inventory-management/debit-note/{id}?company_id={company_id}',
 }
 
 
