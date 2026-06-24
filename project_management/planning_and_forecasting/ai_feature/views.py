@@ -21,7 +21,8 @@ from permission_manager.decorators import require_hrm_permission
 from audit.utils import get_model_class_history
 
 from .utils import FeatureSetUtils, ForecastModelRegistryUtils, AIAlertRuleUtils
-from ..models import FeatureSet, ForecastModelRegistry, AIAlertRule
+from .prediction_utils import PredictionUtils
+from ..models import FeatureSet, ForecastModelRegistry, AIAlertRule, Prediction
 
 import logging
 logger = logging.getLogger(__name__)
@@ -323,4 +324,69 @@ class AIAlertRuleViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(AIAlertRule), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching alert rule model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class PredictionViewSet(viewsets.ViewSet):
+    """Prediction trend reads + async prediction runs (advisory, immutable)."""
+    FEATURE = FEATURE
+
+    @property
+    def utils(self):
+        return PredictionUtils(self.request)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='predictions', permission_classes=[IsAuthenticated])
+    def predictions(self, request):
+        """Trend list: ``?target=&scope=&scope_level=&status=&as_of=``."""
+        try:
+            return Response(self.utils.predictions(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching predictions. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-prediction', permission_classes=[IsAuthenticated])
+    def get_prediction(self, request, pk=None):
+        """Prediction detail + explanation (drivers/narrative/bounds/coverage)."""
+        try:
+            return Response(self.utils.get(pk), status=STATUS.HTTP_200_OK)
+        except Prediction.DoesNotExist:
+            return Response({'error': f"Prediction not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching prediction {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'run')
+    @action(detail=False, methods=['POST'], url_path='predict', permission_classes=[IsAuthenticated])
+    def predict(self, request):
+        """Queue a prediction run (async): body ``{target, scope_ref, scope_level?, company_id?, as_of?}``."""
+        try:
+            return Response(self.utils.queue(request.data.copy()), status=STATUS.HTTP_202_ACCEPTED)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error queuing prediction. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-prediction-history', permission_classes=[IsAuthenticated])
+    def get_prediction_history(self, request, pk=None):
+        try:
+            return Response(self.utils.history(pk), status=STATUS.HTTP_200_OK)
+        except Prediction.DoesNotExist:
+            return Response({'error': f"Prediction not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching prediction history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-prediction-model-history', permission_classes=[IsAuthenticated])
+    def get_prediction_model_history(self, request):
+        try:
+            return Response(get_model_class_history(Prediction), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching prediction model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

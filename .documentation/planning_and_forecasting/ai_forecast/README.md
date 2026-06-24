@@ -47,6 +47,8 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   FeatureBuilder auto-collection (no manual entry) + seeding + Celery + rebuild.
 - [strategies_explainability_workflow.md](strategies_explainability_workflow.md) —
   Chunk 3: 9 statistical strategies + explainer + ML seam + resolver.
+- [prediction_workflow.md](prediction_workflow.md) — Chunk 4: prediction generation
+  service (resolve → collect → predict → supersede) + async APIs.
 - _prediction_workflow.md_ — Chunk 4 (planned).
 - _insights_alerts_workflow.md_ — Chunk 5 (planned).
 - _accuracy_integration_workflow.md_ — Chunk 6 (planned).
@@ -70,4 +72,10 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   raises `MLNotImplemented`, **not built**), `StrategyResolver` (company→global→
   built-in default), `sync_model_registry` + data migration **0038** (one active
   global statistical row per target). Tests `test_ai_strategies.py` (12 passing).
-- Chunks 4–6 layer predictions, insights, and the accuracy loop onto this schema.
+- **Chunk 4 — DONE:** `PredictionUtils` (`ai_feature/prediction_utils.py`) — resolve
+  strategy → auto-collect FeatureVector → predict → persist an immutable, explainable
+  `Prediction` that supersedes the prior active row (advisory; never mutates plans).
+  Celery `predict_task` / `batch_predict_task`; `PredictionViewSet` (`ai/predictions`:
+  predictions trend, get-prediction, predict async 202, history). ML strategy → 400
+  (not-implemented seam). Tests `test_ai_predictions.py` (8 passing).
+- Chunks 5–6 layer insights/alerts and the accuracy loop onto this schema.

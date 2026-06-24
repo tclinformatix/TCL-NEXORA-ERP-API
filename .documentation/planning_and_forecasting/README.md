@@ -576,3 +576,17 @@ Migrations 0034–0035. 6 reporting feature docs. Slug `pf-reports` (view + gene
 > target). Feature doc strategies_explainability_workflow.md (+Mermaid). Tests test_ai_strategies.py (12,
 > mostly SimpleTestCase). Migrations 0036–0038 generated, NOT applied to dev. **Next: Chunk 4 (PredictionUtils
 > + predict Celery tasks + prediction APIs).**
+
+> **Phase 10 · Chunk 4 built:** Prediction generation service + APIs. New `ai_feature/prediction_utils.py::
+> PredictionUtils` (constructible request-free): `run_prediction(target,scope_ref,scope_level,company,as_of)` =
+> resolve strategy (StrategyResolver) → auto-collect FeatureVector (FeatureBuilder) → strategy.predict →
+> **supersede prior active Prediction** for (target,scope_level,scope_ref) → create new active row (inputs_ref=
+> vector, model_registry=resolved row, horizon_date from predicted date, explanation) → audit GENERATE
+> "Prediction run". Advisory only (never mutates plans); `ml:<name>` strategy → `MLNotImplemented` surfaced as
+> 400. `queue(payload)` validates target/scope, on_commit `predict_task.delay`. `_BaseAIUtils` now tolerates
+> `request=None` (Celery). Celery (tasks.py): `predict_task` (request-free; chains `evaluate_rules_task` on_commit
+> via guarded self-import — Chunk 5) + `batch_predict_task`. `PredictionViewSet` (`ai/predictions` basename
+> pf-ai-prediction): predictions (trend list ?target=&scope=&scope_level=&status=&as_of=), get-prediction
+> (detail+explanation), predict (POST async **202**, perm `run`), 2 history endpoints. Feature doc
+> prediction_workflow.md (+Mermaid). Tests test_ai_predictions.py (8). Migrations unchanged (0036–0038). **Next:
+> Chunk 5 (Insights + AIAlertRule evaluation + early warnings + executive summary).**

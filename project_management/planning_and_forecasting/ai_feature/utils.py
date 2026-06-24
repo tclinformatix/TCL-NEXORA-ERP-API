@@ -43,9 +43,15 @@ class _BaseAIUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
-        self.user_company, self.user_companies = UserAccessServiceUtils(request).get_user_company()
+        if request is not None:
+            self.user_company, self.user_companies = UserAccessServiceUtils(request).get_user_company()
+        else:
+            # System/Celery context — no acting user; reads are caller-scoped explicitly.
+            self.user_company, self.user_companies = None, []
 
     def _log(self, action, instance, **kwargs):
+        if self.request is None:
+            return  # audit needs a request to resolve the acting user; skip in system context
         self.audit_logger.log_action(request=self.request, action=action, instance=instance, **kwargs)
 
     def _changes(self, old, new):

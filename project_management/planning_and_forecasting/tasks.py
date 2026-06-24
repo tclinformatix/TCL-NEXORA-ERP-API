@@ -11,6 +11,7 @@ import logging
 from datetime import date
 
 from celery import shared_task
+from django.db import transaction
 from django.utils.timezone import now
 
 logger = logging.getLogger(__name__)
@@ -627,3 +628,52 @@ def build_features_for_active_sets_task(self, scope_refs=None, as_of=None):
             build_features_task.apply(args=[fs.code, scope_ref, on.isoformat()])
             built += 1
     return {'feature_builds': built, 'as_of': str(on)}
+
+
+@shared_task(bind=True, max_retries=1)
+def predict_task(self, target, scope_ref, scope_level='project', company_id=None, as_of=None):
+    """
+    Produce + persist one ``Prediction`` (request-free). Resolves the active strategy,
+    auto-collects the feature vector, runs the strategy, and supersedes the prior
+    active prediction. Evaluates alert rules afterwards (Chunk 5 wires the eval).
+    """
+    from snapshot.models import CompanyModelSnapShot
+    from .ai_feature.prediction_utils import PredictionUtils
+
+    on = date.fromisoformat(as_of) if as_of else now().date()
+    company = CompanyModelSnapShot.objects.filter(pk=company_id).first() if company_id else None
+    try:
+        prediction = PredictionUtils(None).run_prediction(
+            target, scope_ref, scope_level=scope_level, company=company, as_of=on)
+    except Exception as e:  # pragma: no cover - defensive: never crash the worker
+        logger.error(f"predict_task failed for {target}:{scope_ref}: {e}", exc_info=True)
+        return {'failed': f"{target}:{scope_ref}", 'error': str(e)[:500]}
+
+    # Chunk 5 hook: evaluate alert rules against the fresh prediction.
+    try:
+        from .tasks import evaluate_rules_task  # self-import; present from Chunk 5
+        transaction.on_commit(lambda: evaluate_rules_task.delay(str(prediction.id)))
+    except (ImportError, AttributeError):  # pragma: no cover - Chunk 5 not present yet
+        pass
+
+    return {'prediction_id': str(prediction.id), 'target': target, 'scope_ref': scope_ref,
+            'confidence': str(prediction.confidence), 'as_of': str(on)}
+
+
+@shared_task(bind=True)
+def batch_predict_task(self, scope_refs=None, scope_level='project', company_id=None, as_of=None):
+    """
+    Scheduled batch prediction: run every target for the given scopes. Wire to
+    ``django_celery_beat``. Targets come from the active global ForecastModelRegistry.
+    """
+    from .models import ForecastModelRegistry
+
+    on = date.fromisoformat(as_of) if as_of else now().date()
+    targets = list(ForecastModelRegistry.objects.filter(is_active=True)
+                   .values_list('target', flat=True).distinct())
+    runs = 0
+    for scope_ref in (scope_refs or []):
+        for target in targets:
+            predict_task.apply(args=[target, scope_ref, scope_level, company_id, on.isoformat()])
+            runs += 1
+    return {'prediction_runs': runs, 'targets': len(targets), 'as_of': str(on)}
