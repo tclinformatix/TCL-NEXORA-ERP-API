@@ -159,6 +159,9 @@ class MaterialIssue(models.Model):
     def clean(self):
         errors = {}
 
+        if self.issue_date and self.issue_date > timezone.now().date():
+            errors['issue_date'] = 'Issue date cannot be in the future.'
+
         # A cost center, when set together with a project, must belong to that project
         # (mirrors Requisition.clean()).
         if self.project_id and self.cost_center_id:
