@@ -28,10 +28,12 @@ from inventory_management.material_issue.models import (
 from inventory_management.material_issue.utils.material_issue_service import (
     MaterialIssueService,
 )
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
 from inventory_management.stock_management.utils.batch_service import resolve_line_batch
 from inventory_management.stock_management.utils.serial_service import validate_line_serials
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,12 @@ class MaterialIssueUtils:
     def __init__(self, request):
         self.request = request
         self._service = MaterialIssueService()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+    
 
     # ── Context helpers ─────────────────────────────────────────────────────────
 
@@ -73,6 +81,7 @@ class MaterialIssueUtils:
         from cost_center.models import CostCenter
 
         information = {'material_issue_status': dict(MaterialIssueStatus.choices)}
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
         company_id = self.request.query_params.get('company_id')
         if company_id:
             information['warehouses'] = list(
