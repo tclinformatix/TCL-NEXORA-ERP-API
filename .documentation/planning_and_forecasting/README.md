@@ -144,6 +144,7 @@ flowchart TD
 | **Reporting Engine — Declarative Framework & Registry** | Declarative report registry (`ReportDefinition`) + provider contract + `ReportRunner` (permission/scope-enforced sync run → audited pollable `ReportSnapshot`); generic `reports/{catalogue,schema,run,snapshots}` + registry CRUD; JSON/CSV exporters. Reports reuse Phase-8 facts (single source of truth) | [reporting/reporting_framework_workflow.md](reporting/reporting_framework_workflow.md) |
 | **Reporting Engine — Async Materialisation & Multi-Format Export** | Heavy/`async` reports queue to Celery `run_report_async` (request-free; 202 → poll), and any done snapshot exports to JSON/CSV/XLSX (openpyxl)/PDF (reportlab) via `reports/{id}/export?export_format=` with `ReportExportLog` + DOWNLOAD audit | [reporting/async_export_workflow.md](reporting/async_export_workflow.md) |
 | **Reporting Engine — Scheduled Delivery** | `ReportSchedule` cron CRUD that syncs a `django_celery_beat` `CrontabSchedule`+`PeriodicTask`; the `run_scheduled_report` beat task materialises a `schedule`-triggered snapshot, renders the delivery format (`ReportExportLog`), and notifies recipient employees; `run-now` trigger | [reporting/scheduling_delivery_workflow.md](reporting/scheduling_delivery_workflow.md) |
+| **Reporting Engine — Providers: Executive · Planning · Progress** | 14 data-service providers (portfolio/program/project health & snapshot, strategic alignment; WBS, dependency, milestone tracking, critical path, schedule analysis, baseline comparison; status RAG, task/milestone completion, S-curve, progress) — each a thin reshape over an existing fact (single source of truth) | [reporting/providers_executive_planning_progress_workflow.md](reporting/providers_executive_planning_progress_workflow.md) |
 
 ---
 
@@ -184,10 +185,11 @@ Company/location scoping is layered on top of every feature permission.
 ## 6. Not yet built
 
 AI forecast (Phase 10) and construction contract execution (Phase 11).
-**Phases 1–8 are feature-complete; Phase 9 (Reporting) is in progress — Parts 1–3 of 6 built (framework + async/export + scheduling).**
+**Phases 1–8 are feature-complete; Phase 9 (Reporting) is in progress — Parts 1–4 of 6 built (framework + async/export + scheduling + Executive/Planning/Progress providers).**
 
 **Reporting Engine — remaining parts (TODO):**
-- **Parts 4–6** — per-category providers (Executive/Planning/Progress · Financial/Resource · Risk/Quality/Forecast/KPI) + data migration seeding the full ~70-report catalogue (providerless rows `is_active=False`) + acceptance reconciliation vs Phase-8 dashboards.
+- **Part 5** — `financial.py` + `resource.py` providers (BvA, EVM, cashflow, cost breakdown · utilisation, capacity, workload, availability).
+- **Part 6** — `risk.py`/`quality.py`/`forecast.py`/`kpi.py` providers + data migration seeding the full ~70-report catalogue (providerless rows `is_active=False`) + acceptance reconciliation vs Phase-8 dashboards.
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -473,5 +475,18 @@ AI forecast (Phase 10) and construction contract execution (Phase 11).
 > `schedule`. 3rd feature doc reporting/scheduling_delivery_workflow.md. Tests `test_report_scheduling.py` (9).
 > **Gotchas:** `_BaseReportUtils` needed a `_resolve_company` (only had `_require_company`); test the beat
 > task via `.apply(args=[id]).get()` + patch `sync_consumer.utils.HRMServiceClient`; run-now via
-> `captureOnCommitCallbacks` + patched `.delay`. **TODO: Parts 4–6 (per-category providers + full
-> ~70-report seed) — see §6.**
+> `captureOnCommitCallbacks` + patched `.delay`.
+>
+> **Phase 9 · Part 4 built:** Reporting Engine — Executive/Planning/Progress providers (14). No new
+> models. `report_feature/providers/_common.py` (request-free scope helpers: resolve_project [company-
+> scoped], primary_schedule/require_schedule, latest_analysis, latest_dashboard_snapshot, dec/isodate/
+> empty). `providers/executive.py` (portfolio_health, program_summary, project_snapshot, strategic_alignment),
+> `providers/planning.py` (wbs_report, dependency_report, milestone_tracking, critical_path_report,
+> schedule_analysis_report, baseline_comparison), `providers/progress.py` (project_status_rag, task_completion,
+> milestone_completion, s_curve, progress_report) — all reshape existing facts (DashboardKPISnapshot,
+> ScheduleTask/TaskDependency/Milestone, ScheduleAnalysis/TaskScheduleResult, BurnSeries,
+> ProjectStrategicAlignment); registered via `_load_providers` (executive, planning, progress). 18 specs
+> registered total. **Gotcha: ScheduleTask name field is `task_name` (NOT `title` — `title` is on
+> ProjectSchedule).** 4th feature doc reporting/providers_executive_planning_progress_workflow.md. Tests
+> test_report_providers_planning.py (14). **TODO: Parts 5–6 (financial/resource · risk/quality/forecast/kpi
+> + full ~70-report seed) — see §6.**

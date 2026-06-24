@@ -91,8 +91,9 @@ def _load_providers():
     modules are added per category in Parts 4-6.
     """
     from .providers import demo  # noqa: F401  (Part 1 sample providers)
-    # TODO (Parts 4-6): from .providers import (
-    #     executive, planning, progress, financial, resource, risk, quality, forecast, kpi)
+    from .providers import executive, planning, progress  # noqa: F401  (Part 4)
+    # TODO (Parts 5-6): from .providers import (
+    #     financial, resource, risk, quality, forecast, kpi)
 
 
 # Ensure providers are registered on first import of the registry.
