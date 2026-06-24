@@ -11,6 +11,10 @@ from procurement.purchase_debit_note.utils.debit_note_request_utils import Debit
 from procurement.purchase_debit_note.serializers.debit_note_serializers import (
     DebitNoteListSerializer, DebitNoteDetailSerializer,
 )
+from procurement.purchase_debit_note.models import ProcurementDebitNote
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+from django.db import DatabaseError
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -37,15 +41,25 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
         return self._paginator
+    
+    @action(detail=False, methods=['GET'], url_path='utils',permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            data = self.utils.utility_information()
+            return Response(data,status=STATUS.HTTP_200_OK)
+        except Exception:
+            return Response({'error':"Error while fetching utility information for debit note"},status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch(self, request):
         try:
             params = {k: v for k, v in {
+                'company_id':request.query_params.get('company_id'),
                 'status': request.query_params.get('status'),
                 'grn': request.query_params.get('grn'),
                 'supplier': request.query_params.get('supplier'),
                 'reason_type': request.query_params.get('reason_type'),
+                'search':request.query_params.get('search')
             }.items() if v is not None}
 
             queryset = self.utils.fetch_debit_notes(params)
@@ -62,7 +76,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
         debit_note, error = self.utils.get_detail(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': DebitNoteDetailSerializer(debit_note).data})
+        return Response({'data': DebitNoteDetailSerializer(debit_note,context={'request':request}).data})
 
     @action(detail=True, methods=['POST'], url_path='submit-approval',permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
@@ -77,3 +91,56 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reject(debit_note, request.data)
+    
+    @action(detail=True, methods=["GET"], url_path="get-debit-note-history", permission_classes=[IsAuthenticated])
+    def get_debit_note_history(self, request, pk=None):
+        try:
+            grn = ProcurementDebitNote.objects.select_related(
+               'company','grn','qc_inspection','purchase_order',
+               'supplier','purchase_payable','journal_entry','ap_account'
+            ).get(pk=pk)
+            audit_history = get_object_audit_history(
+                obj=grn,
+                identifier_fields=build_identifier_fields(grn),
+                label='Procurement Debit Note',
+            )
+            return Response(audit_history, status=STATUS.HTTP_200_OK)
+        except ProcurementDebitNote.DoesNotExist:
+            return Response(
+                {'error': f"Procurement Debit Note not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching Procurement Debit Note history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred while fetching Procurement Debit Note history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching Procurement Debit Note history: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=["GET"], url_path="get-debit-note-model-history", permission_classes=[IsAuthenticated])
+    def get_debit_note_model_history(self, request):
+        try:
+            history = get_model_class_history(ProcurementDebitNote)
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error fetching Procurement Debit Note model history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred while fetching Procurement Debit Note model history. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error fetching Procurement Debit Note model history: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )

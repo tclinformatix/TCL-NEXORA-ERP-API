@@ -1,7 +1,8 @@
 from rest_framework import serializers
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from procurement.purchase_debit_note.models import (
     ProcurementDebitNote, ProcurementDebitNoteLineItem,
+    DebitNoteStatus
 )
 
 
@@ -43,6 +44,9 @@ class DebitNoteDetailSerializer(serializers.ModelSerializer):
     supplier_name = serializers.CharField(source='supplier.supplier_name', read_only=True, default=None)
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
     line_items = DebitNoteLineSerializer(many=True, read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = ProcurementDebitNote
@@ -56,5 +60,19 @@ class DebitNoteDetailSerializer(serializers.ModelSerializer):
             'journal_entry', 'journal_doc_no', 'ap_account',
             'remarks', 'rejected_at', 'rejection_reason',
             'created_at', 'last_updated_at',
-            'line_items',
+            'line_items','can_submit',
+            'signatory_details','signatory_history'
         ]
+
+    def get_can_submit(self,obj):
+        if obj.status == DebitNoteStatus.DRAFT:
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)

@@ -1,7 +1,8 @@
 from django.contrib import admin
 
-import procurement.purchase_order.admin    # RequisitionRaisedForPO, PurchaseOrder, PurchaseOrderLineItems
-import procurement.purchase_payable.admin  # ProcurementAccountingConfig, PurchasePayableRecord, ProcurementTransactionLog
+import procurement.purchase_order.admin      # RequisitionRaisedForPO, PurchaseOrder, PurchaseOrderLineItems
+import procurement.purchase_payable.admin    # ProcurementAccountingConfig, PurchasePayableRecord, ProcurementTransactionLog
+import procurement.purchase_debit_note.admin # ProcurementDebitNote, ProcurementDebitNoteLineItem
 from procurement.terms_and_conditions.models import TermsandConditions
 from .models import (
     RequestForQuotation,
