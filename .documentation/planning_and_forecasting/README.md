@@ -145,6 +145,7 @@ flowchart TD
 | **Reporting Engine — Async Materialisation & Multi-Format Export** | Heavy/`async` reports queue to Celery `run_report_async` (request-free; 202 → poll), and any done snapshot exports to JSON/CSV/XLSX (openpyxl)/PDF (reportlab) via `reports/{id}/export?export_format=` with `ReportExportLog` + DOWNLOAD audit | [reporting/async_export_workflow.md](reporting/async_export_workflow.md) |
 | **Reporting Engine — Scheduled Delivery** | `ReportSchedule` cron CRUD that syncs a `django_celery_beat` `CrontabSchedule`+`PeriodicTask`; the `run_scheduled_report` beat task materialises a `schedule`-triggered snapshot, renders the delivery format (`ReportExportLog`), and notifies recipient employees; `run-now` trigger | [reporting/scheduling_delivery_workflow.md](reporting/scheduling_delivery_workflow.md) |
 | **Reporting Engine — Providers: Executive · Planning · Progress** | 14 data-service providers (portfolio/program/project health & snapshot, strategic alignment; WBS, dependency, milestone tracking, critical path, schedule analysis, baseline comparison; status RAG, task/milestone completion, S-curve, progress) — each a thin reshape over an existing fact (single source of truth) | [reporting/providers_executive_planning_progress_workflow.md](reporting/providers_executive_planning_progress_workflow.md) |
+| **Reporting Engine — Providers: Financial · Resource** | 9 data-service providers (cost breakdown, cash-flow projection, EVM, forecast cost; resource utilisation, over/under-allocation, capacity forecast, availability) over the Phase-3 budget facts + Phase-2 resource facts | [reporting/providers_financial_resource_workflow.md](reporting/providers_financial_resource_workflow.md) |
 
 ---
 
@@ -185,10 +186,9 @@ Company/location scoping is layered on top of every feature permission.
 ## 6. Not yet built
 
 AI forecast (Phase 10) and construction contract execution (Phase 11).
-**Phases 1–8 are feature-complete; Phase 9 (Reporting) is in progress — Parts 1–4 of 6 built (framework + async/export + scheduling + Executive/Planning/Progress providers).**
+**Phases 1–8 are feature-complete; Phase 9 (Reporting) is in progress — Parts 1–5 of 6 built (framework + async/export + scheduling + Executive/Planning/Progress + Financial/Resource providers).**
 
 **Reporting Engine — remaining parts (TODO):**
-- **Part 5** — `financial.py` + `resource.py` providers (BvA, EVM, cashflow, cost breakdown · utilisation, capacity, workload, availability).
 - **Part 6** — `risk.py`/`quality.py`/`forecast.py`/`kpi.py` providers + data migration seeding the full ~70-report catalogue (providerless rows `is_active=False`) + acceptance reconciliation vs Phase-8 dashboards.
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
@@ -488,5 +488,18 @@ AI forecast (Phase 10) and construction contract execution (Phase 11).
 > ProjectStrategicAlignment); registered via `_load_providers` (executive, planning, progress). 18 specs
 > registered total. **Gotcha: ScheduleTask name field is `task_name` (NOT `title` — `title` is on
 > ProjectSchedule).** 4th feature doc reporting/providers_executive_planning_progress_workflow.md. Tests
-> test_report_providers_planning.py (14). **TODO: Parts 5–6 (financial/resource · risk/quality/forecast/kpi
-> + full ~70-report seed) — see §6.**
+> test_report_providers_planning.py (14).
+>
+> **Phase 9 · Part 5 built:** Reporting Engine — Financial/Resource providers (9). No new models.
+> `providers/financial.py` (cost_breakdown [BudgetLine grouped by cost_type], cash_flow_projection
+> [CashflowBucket], evm_report [latest ForecastSnapshot: PV/EV/AC, SPI/CPI, EAC/ETC/VAC, CV, TCPI],
+> forecast_cost [latest RollingForecast: bac/actual/cpi/etc/eac]; budget_vs_actual already in demo.py)
+> + `providers/resource.py` (resource_utilisation [latest ResourceUtilisationFact per Resource.company +
+> avg/over/bench], over_allocation/under_utilisation [pct thresholds 100/50], capacity_forecast
+> [CapacityBucket available vs demand], availability_report [ResourceAvailability window]). Registered in
+> _load_providers (financial, resource). **27 specs total.** 5th feature doc
+> reporting/providers_financial_resource_workflow.md. Tests test_report_providers_finance_resource.py (9).
+> **Gotchas:** Resource has unique(company, code) — pass `code` in test fixtures (no auto-gen on .create);
+> CapacityPlan has no `name` (fields scope/period/start_date/end_date); BudgetLine needs currency FK +
+> cost_nature (reuse test_budget_cashflow fixture pattern with an accounting.Currency). **TODO: Part 6
+> (risk/quality/forecast/kpi + full ~70-report seed migration + acceptance) — see §6.**

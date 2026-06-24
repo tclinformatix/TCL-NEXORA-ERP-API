@@ -123,7 +123,8 @@ filter the catalogue — a user only sees/runs reports for domains they can acce
       [scheduling_delivery_workflow.md](scheduling_delivery_workflow.md).
 - [x] **Part 4** — providers: Executive · Planning · Progress (14 providers). See
       [providers_executive_planning_progress_workflow.md](providers_executive_planning_progress_workflow.md).
-- [ ] **Part 5** — providers: Financial · Resource (+ seed their definitions).
+- [x] **Part 5** — providers: Financial · Resource (9 providers). See
+      [providers_financial_resource_workflow.md](providers_financial_resource_workflow.md).
 - [ ] **Part 6** — providers: Risk · Quality · Forecast · Executive-KPI; **data
       migration seeding the full ~70-report catalogue** (providerless rows
       `is_active=False`); acceptance pass reconciling every report vs Phase-8 dashboards.
