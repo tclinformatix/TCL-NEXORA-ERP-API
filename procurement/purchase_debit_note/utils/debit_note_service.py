@@ -29,11 +29,17 @@ from procurement.purchase_debit_note.models import (
 from procurement.purchase_debit_note.utils.debit_note_journal_service import (
     DebitNoteJournalPostingService,
 )
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 
 logger = logging.getLogger(__name__)
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
+
+NOTIFICATION_LINK_DICT = {
+    'Procurement Debit Note': '/{id}?company_id={company_id}',
+}
 
 
 class DebitNoteService:
@@ -180,6 +186,12 @@ class DebitNoteService:
         service = DebitNoteService()
         service._execute_posting_cascade(debit_note, approver)
 
+        DebitNoteService._notify_inspector(
+            debit_note,
+            title=f'Debit Note {debit_note.debit_note_no} Approved',
+            description=f'Debit Note {debit_note.debit_note_no} for GRN {debit_note.grn.grn_no} has been approved.',
+        )
+
     @staticmethod
     @transaction.atomic
     def post_rejection_logic(task_object_id):
@@ -188,11 +200,42 @@ class DebitNoteService:
             status=DebitNoteStatus.REJECTED, rejected_at=timezone.now(),
         )
         logger.info('Debit Note %s rejected via signatory workflow.', debit_note.debit_note_no)
+        DebitNoteService._notify_inspector(
+            debit_note,
+            title=f'Debit Note {debit_note.debit_note_no} Rejected',
+            description=f'Debit Note {debit_note.debit_note_no} for GRN {debit_note.grn.grn_no} has been rejected.',
+        )
 
     @staticmethod
     def get_main_status(task_object_id):
         debit_note = ProcurementDebitNote.objects.get(pk=task_object_id)
         return debit_note.status.lower()
+    
+    @staticmethod
+    def _notify_inspector(db: ProcurementDebitNote, title: str, description: str):
+        notified_by = db.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_LINK_DICT.get('Procurement Debit Note')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=db.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
 
     # ── Posting cascade ───────────────────────────────────────────────────────
 

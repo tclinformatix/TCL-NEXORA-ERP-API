@@ -214,7 +214,7 @@ class QCInspectionService:
         if not notified_by:
             return
 
-        path_template = NOTIFICATION_LINK_DICT.get('Qc inspection')
+        path_template = NOTIFICATION_LINK_DICT.get('QC Inspection')
         if not path_template:
             return
 
