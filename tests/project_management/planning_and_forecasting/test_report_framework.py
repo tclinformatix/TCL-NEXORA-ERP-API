@@ -65,7 +65,7 @@ class ExporterTests(SimpleTestCase):
 
     def test_unsupported_format_raises(self):
         with self.assertRaises(ValueError):
-            exporters.export(self.PAYLOAD, 'pdf')  # added in Part 2
+            exporters.export(self.PAYLOAD, 'html')  # not a supported export format
 
 
 # ----------------------------- API (DB) -----------------------------

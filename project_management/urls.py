@@ -57,7 +57,7 @@ from .planning_and_forecasting.dashboard_feature.views import (
     DashboardDefinitionViewSet,
 )
 from .planning_and_forecasting.report_feature.views import (
-    ReportViewSet, ReportDefinitionViewSet,
+    ReportViewSet, ReportDefinitionViewSet, ReportScheduleViewSet,
 )
 
 # Create a router
@@ -167,6 +167,7 @@ router.register(r'dashboard/definitions', DashboardDefinitionViewSet, basename='
 # Phase 9 — Reporting Engine
 router.register(r'reports', ReportViewSet, basename='pf-report')
 router.register(r'reports/definitions', ReportDefinitionViewSet, basename='pf-report-definition')
+router.register(r'reports/schedules', ReportScheduleViewSet, basename='pf-report-schedule')
 
 app_name = 'project_management'
 

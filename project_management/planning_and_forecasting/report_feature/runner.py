@@ -76,15 +76,36 @@ class ReportRunner:
         if missing:
             raise ValidationError(f"Missing required parameter(s): {', '.join(missing)}")
 
+    @staticmethod
+    def _as_of_date(params):
+        as_of = params.get('as_of')
+        if as_of:
+            try:
+                return timezone.datetime.fromisoformat(str(as_of)).date()
+            except ValueError:
+                pass
+        return timezone.localdate()
+
+    def _should_async(self, spec, params):
+        """
+        Heavy reports (provider-declared ``heavy``) or an explicit ``async`` param run
+        on Celery → a ``queued`` snapshot the client polls. Light reports run inline.
+        """
+        if str(params.get('async', '')).lower() in ('true', '1', 'yes'):
+            return True
+        return bool(spec.heavy)
+
     # ---------------- run ----------------
     @transaction.atomic
     def run(self, definition, params=None, triggered_by='manual'):
         """
-        Run a report synchronously and persist a ``ReportSnapshot``.
+        Run a report and persist a ``ReportSnapshot``.
 
-        Returns the snapshot instance (``result_json`` holds the payload). Raises
-        ``ValidationError`` (bad params / no provider / inactive) or
-        ``PermissionError`` (layered permission). Heavy reports are queued in Part 2.
+        Light reports run synchronously (status ``done``/``failed``). Heavy reports
+        (or ``params.async``) are queued: a ``queued`` snapshot is returned and
+        ``run_report_async`` materialises it on a worker (poll via get-snapshot).
+        Raises ``ValidationError`` (bad params / no provider / inactive) or
+        ``PermissionError`` (layered permission) before any snapshot is created.
         """
         params = dict(params or {})
         if not definition.is_active:
@@ -99,15 +120,13 @@ class ReportRunner:
         self._enforce_report_permission(definition, company_id)
         self._validate_params(definition, params)
         company = self._resolve_company(company_id)
+        as_of_date = self._as_of_date(params)
 
-        as_of = params.get('as_of')
-        as_of_date = timezone.localdate()
-        if as_of:
-            try:
-                as_of_date = timezone.datetime.fromisoformat(str(as_of)).date()
-            except ValueError:
-                pass
+        if self._should_async(spec, params):
+            return self._queue(definition, params, company, as_of_date, triggered_by)
+        return self._run_sync(definition, spec, params, company, as_of_date, triggered_by)
 
+    def _run_sync(self, definition, spec, params, company, as_of_date, triggered_by):
         started = time.monotonic()
         snapshot = ReportSnapshot(
             report_definition=definition, params=params,
@@ -115,8 +134,7 @@ class ReportRunner:
             company=company, generated_by=self._current_employee(),
             as_of_date=as_of_date, status='running', triggered_by=triggered_by)
         try:
-            payload = spec.provider(params, self.user_companies, self.request)
-            payload = payload or {}
+            payload = spec.provider(params, self.user_companies, self.request) or {}
             snapshot.result_json = payload
             snapshot.row_count = len(payload.get('rows') or [])
             snapshot.status = 'done'
@@ -127,7 +145,25 @@ class ReportRunner:
             snapshot.error = str(e)[:2000]
         snapshot.duration_ms = int((time.monotonic() - started) * 1000)
         snapshot.save()
+        self._audit_generate(definition, snapshot, params, triggered_by)
+        return snapshot
 
+    def _queue(self, definition, params, company, as_of_date, triggered_by):
+        """Create a ``queued`` snapshot and enqueue ``run_report_async`` on commit."""
+        snapshot = ReportSnapshot.objects.create(
+            report_definition=definition, params=params,
+            scope_ref=params.get('scope_ref') or params.get('scope'),
+            company=company, generated_by=self._current_employee(),
+            as_of_date=as_of_date, status='queued', triggered_by=triggered_by)
+        self._audit_generate(definition, snapshot, params, triggered_by)
+
+        def _enqueue():
+            from ..tasks import run_report_async
+            run_report_async.delay(str(snapshot.id))
+        transaction.on_commit(_enqueue)
+        return snapshot
+
+    def _audit_generate(self, definition, snapshot, params, triggered_by):
         self.audit_logger.log_action(
             request=self.request, action='GENERATE', instance=snapshot,
             operation=f"Report '{definition.code}' generated",
@@ -135,7 +171,6 @@ class ReportRunner:
                                  'params': _json_safe_params(params), 'scope': snapshot.scope_ref,
                                  'row_count': snapshot.row_count, 'status': snapshot.status,
                                  'triggered_by': triggered_by})
-        return snapshot
 
 
 def _json_safe_params(params):

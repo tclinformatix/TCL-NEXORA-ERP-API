@@ -114,11 +114,13 @@ filter the catalogue — a user only sees/runs reports for domains they can acce
 
 ## 6. Deferred work (TODO — later parts)
 
-- [ ] **Part 2** — async materialisation (`run_report_async` Celery + size/time
-      threshold → queued snapshot), `to_xlsx`/`to_pdf` exporters, `reports/{id}/export`
-      + `ReportExportLog` + DOWNLOAD audit.
-- [ ] **Part 3** — `ReportSchedule` CRUD syncing `CrontabSchedule`+`PeriodicTask`;
-      `run_scheduled_report` beat task → snapshot + HRM notification delivery.
+- [x] **Part 2** — async materialisation (`run_report_async` Celery + `heavy`/`async`
+      → queued snapshot), `to_xlsx`/`to_pdf` exporters, `reports/{id}/export`
+      + `ReportExportLog` + DOWNLOAD audit. See
+      [async_export_workflow.md](async_export_workflow.md).
+- [x] **Part 3** — `ReportSchedule` CRUD syncing `CrontabSchedule`+`PeriodicTask`;
+      `run_scheduled_report` beat task → snapshot + HRM notification delivery. See
+      [scheduling_delivery_workflow.md](scheduling_delivery_workflow.md).
 - [ ] **Part 4** — providers: Executive · Planning · Progress (+ seed their definitions).
 - [ ] **Part 5** — providers: Financial · Resource (+ seed their definitions).
 - [ ] **Part 6** — providers: Risk · Quality · Forecast · Executive-KPI; **data

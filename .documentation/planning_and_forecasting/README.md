@@ -142,6 +142,8 @@ flowchart TD
 | **Dashboard Engine — Configurable Dashboards & Export** | `DashboardDefinition`/`DashboardWidget` configurable layouts (audited; system-protected) + cockpit export (JSON/CSV audited `DOWNLOAD`; PDF/XLSX deferred to Phase 9) | [pf_dashboard/definitions_export_workflow.md](pf_dashboard/definitions_export_workflow.md) |
 | **Dashboard Engine — Refresh (Scheduled · Manual · Event)** | `enqueue_refresh` ancestor-aware helper + Celery `refresh_dashboard_snapshot_task`/`dashboard_full_refresh_task` + manual refresh endpoint + freshness tagging; event hooks from budget approval & baseline freeze | [pf_dashboard/refresh_workflow.md](pf_dashboard/refresh_workflow.md) |
 | **Reporting Engine — Declarative Framework & Registry** | Declarative report registry (`ReportDefinition`) + provider contract + `ReportRunner` (permission/scope-enforced sync run → audited pollable `ReportSnapshot`); generic `reports/{catalogue,schema,run,snapshots}` + registry CRUD; JSON/CSV exporters. Reports reuse Phase-8 facts (single source of truth) | [reporting/reporting_framework_workflow.md](reporting/reporting_framework_workflow.md) |
+| **Reporting Engine — Async Materialisation & Multi-Format Export** | Heavy/`async` reports queue to Celery `run_report_async` (request-free; 202 → poll), and any done snapshot exports to JSON/CSV/XLSX (openpyxl)/PDF (reportlab) via `reports/{id}/export?export_format=` with `ReportExportLog` + DOWNLOAD audit | [reporting/async_export_workflow.md](reporting/async_export_workflow.md) |
+| **Reporting Engine — Scheduled Delivery** | `ReportSchedule` cron CRUD that syncs a `django_celery_beat` `CrontabSchedule`+`PeriodicTask`; the `run_scheduled_report` beat task materialises a `schedule`-triggered snapshot, renders the delivery format (`ReportExportLog`), and notifies recipient employees; `run-now` trigger | [reporting/scheduling_delivery_workflow.md](reporting/scheduling_delivery_workflow.md) |
 
 ---
 
@@ -163,7 +165,7 @@ flowchart TD
 | `stakeholder-management` | Stakeholder register + influence/interest matrix; generic comments/mentions/notifications; communication plans & activities; meetings + attendees + action items; decision log (signatory approval); document review + e-signatures; escalations (Phase 6) | view, create, update, delete, sign (document signatures; decision approval via signatory) |
 | `quality-planning` | Quality standards/plans + acceptance gate; defects + state machine + RCA reuse; inspection/test plans + executions with inventory QC link + auto-defect; QA/QC checklists + scored runs; NCR/CAPA/audit findings + signatory (Phase 7, Parts 1–5) | view, create, update, delete, transition (defect), run (checklist), approve (NCR disposition/CAPA/finding), close (NCR) |
 | `pf-dashboard` | Dashboard cockpit — KPI snapshots + per-company RAG thresholds (Phase 8) | view, manage-definitions (thresholds/definitions), export, refresh |
-| `pf-reports` | Reporting engine — declarative registry, generic run, snapshots (Phase 9, Part 1) | view, generate (run), manage-definitions; export/schedule arrive in Parts 2–3. **Plus each report's own `required_permission` (`feature.action`) layered on top.** |
+| `pf-reports` | Reporting engine — declarative registry, generic run (sync + async), snapshots, multi-format export, cron-scheduled delivery (Phase 9, Parts 1–3) | view, generate (run), export, schedule, manage-definitions. **Plus each report's own `required_permission` (`feature.action`) layered on top.** |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -182,11 +184,9 @@ Company/location scoping is layered on top of every feature permission.
 ## 6. Not yet built
 
 AI forecast (Phase 10) and construction contract execution (Phase 11).
-**Phases 1–8 are feature-complete; Phase 9 (Reporting) is in progress — Part 1 of 6 built.**
+**Phases 1–8 are feature-complete; Phase 9 (Reporting) is in progress — Parts 1–3 of 6 built (framework + async/export + scheduling).**
 
 **Reporting Engine — remaining parts (TODO):**
-- **Part 2** — async materialisation (Celery `run_report_async` + size/time threshold) + XLSX/PDF exporters + `reports/{id}/export` + `ReportExportLog`/DOWNLOAD audit.
-- **Part 3** — `ReportSchedule` cron CRUD (syncs `django_celery_beat` `CrontabSchedule`+`PeriodicTask`) + `run_scheduled_report` beat task + HRM-notification delivery.
 - **Parts 4–6** — per-category providers (Executive/Planning/Progress · Financial/Resource · Risk/Quality/Forecast/KPI) + data migration seeding the full ~70-report catalogue (providerless rows `is_active=False`) + acceptance reconciliation vs Phase-8 dashboards.
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
@@ -445,6 +445,33 @@ AI forecast (Phase 10) and construction contract execution (Phase 11).
 > `DashboardKPISnapshot` as the cockpit — single source of truth; `risk_register`;
 > `budget_vs_actual`). Endpoints `reports/{catalogue,{code}/schema,run,snapshots,{id}/get-snapshot}`
 > + `reports/definitions/*` CRUD. Slug `pf-reports` (view + `generate`, `manage-definitions`).
-> 1 feature doc under reporting/. **TODO: Parts 2–6 (async+exports · scheduling · per-category
-> providers + full ~70-report seed) — see §6.** Tests `test_report_framework.py` (15 passing).
+> 1 feature doc under reporting/. Tests `test_report_framework.py` (15 passing).
 > Migration `0034` generated, NOT applied to dev.
+>
+> **Phase 9 · Part 2 built:** Reporting Engine — async materialisation & multi-format export. No
+> new models. `ReportRunner` gained an async path: a `heavy`-flagged provider or `params.async`
+> creates a `queued` `ReportSnapshot` and enqueues Celery `run_report_async` via
+> `transaction.on_commit` (`run` returns **202**); light reports stay inline (200). `tasks.py::
+> run_report_async` is request-free (user_companies=[snapshot.company], request=None — **providers
+> must not require request**), sets running→done/failed, idempotent. `exporters.py` gained
+> `to_xlsx` (openpyxl; Report+Summary sheets) + `to_pdf` (reportlab landscape table) returning
+> `bytes` + `BINARY_FORMATS`/`CONTENT_TYPES`. `ReportUtils.export_snapshot` renders a *done*
+> snapshot (format must be in `output_formats`), writes a `ReportExportLog` + `DOWNLOAD` audit,
+> returns a render descriptor; `reports/{id}/export?export_format=` (perm `export`; NOT `format`).
+> 2nd feature doc reporting/async_export_workflow.md. Tests `test_report_async_export.py` (11).
+>
+> **Phase 9 · Part 3 built:** Reporting Engine — scheduled delivery. No new models (uses
+> `ReportSchedule` + its `periodic_task` FK from `0034`). `report_feature/scheduling.py`
+> (`parse_cron` 5-field, `sync_periodic_task`/`delete_periodic_task` bridge to django_celery_beat
+> `CrontabSchedule`+`PeriodicTask` named `pf-report-schedule-{id}` → task `…tasks.run_scheduled_report`,
+> `enabled=is_active`; `next_run_estimate`). `ReportScheduleUtils` (CRUD syncing the beat task on
+> create/update/delete + `run_now`; requires `is_scheduleable`). `tasks.py::run_scheduled_report`
+> (skip inactive → create `triggered_by='schedule'` snapshot → shared `_materialise_report_snapshot`
+> [refactored out of `run_report_async`] → render delivery_format [ReportExportLog] → `dispatch_notification`
+> to recipient employees [email-only skipped] → stamp last_run_at/next_run_at). `ReportScheduleViewSet`
+> `reports/schedules/*` (basename pf-report-schedule; perm `schedule` for writes + run-now). New perm verb
+> `schedule`. 3rd feature doc reporting/scheduling_delivery_workflow.md. Tests `test_report_scheduling.py` (9).
+> **Gotchas:** `_BaseReportUtils` needed a `_resolve_company` (only had `_require_company`); test the beat
+> task via `.apply(args=[id]).get()` + patch `sync_consumer.utils.HRMServiceClient`; run-now via
+> `captureOnCommitCallbacks` + patched `.delay`. **TODO: Parts 4–6 (per-category providers + full
+> ~70-report seed) — see §6.**

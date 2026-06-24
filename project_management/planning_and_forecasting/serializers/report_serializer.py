@@ -3,6 +3,9 @@ from rest_framework import serializers
 from ..models import ReportDefinition, ReportSnapshot, ReportSchedule
 
 
+# (ReportSchedule serializers defined at the bottom of this module.)
+
+
 # ----------------- ReportDefinition -----------------
 class ReportDefinitionListSerializer(serializers.ModelSerializer):
     class Meta:
@@ -59,3 +62,42 @@ class ReportSnapshotDetailSerializer(serializers.ModelSerializer):
             'duration_ms', 'error', 'triggered_by', 'generated_by', 'generated_at',
         ]
         read_only_fields = fields
+
+
+# ----------------- ReportSchedule -----------------
+class ReportScheduleListSerializer(serializers.ModelSerializer):
+    report_code = serializers.CharField(source='report_definition.code', read_only=True)
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+
+    class Meta:
+        model = ReportSchedule
+        fields = [
+            'id', 'name', 'report_definition', 'report_code', 'company', 'company_name',
+            'cron_expression', 'delivery_format', 'scope', 'is_active',
+            'last_run_at', 'next_run_at',
+        ]
+
+
+class ReportScheduleDetailSerializer(serializers.ModelSerializer):
+    report_code = serializers.CharField(source='report_definition.code', read_only=True)
+    company_name = serializers.CharField(source='company.company_name', read_only=True)
+
+    class Meta:
+        model = ReportSchedule
+        fields = [
+            'id', 'name', 'report_definition', 'report_code', 'company', 'company_name',
+            'cron_expression', 'params', 'recipients', 'delivery_format', 'scope',
+            'is_active', 'last_run_at', 'next_run_at', 'periodic_task',
+            'created_by', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'company', 'last_run_at', 'next_run_at', 'periodic_task',
+                            'created_by', 'created_at', 'updated_at']
+
+
+class ReportScheduleWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ReportSchedule
+        fields = [
+            'report_definition', 'name', 'cron_expression', 'params', 'recipients',
+            'delivery_format', 'scope', 'is_active',
+        ]

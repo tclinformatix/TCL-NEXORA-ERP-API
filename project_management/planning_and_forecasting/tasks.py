@@ -469,3 +469,112 @@ def dashboard_full_refresh_task(self, company_id=None, as_of=None):
     logger.info("dashboard_full_refresh_task: %s projects, %s programs, %s portfolios @ %s",
                 projects, programs, portfolios, today)
     return {'projects': projects, 'programs': programs, 'portfolios': portfolios, 'as_of': str(today)}
+
+
+# ───────────────────────── Phase 9 — Reporting ─────────────────────────
+def _materialise_report_snapshot(snap):
+    """
+    Run a snapshot's provider request-free and write done/failed onto it. Shared by
+    the async run + the scheduled run. Company scope comes from the snapshot;
+    ``request`` is None — providers must not require it. Returns the snapshot.
+    """
+    import time
+    from .report_feature import report_registry
+
+    snap.status = 'running'
+    snap.save(update_fields=['status'])
+    started = time.monotonic()
+    spec = report_registry.get_spec(snap.report_definition.code)
+    try:
+        if spec is None or spec.provider is None:
+            raise ValueError(f"No provider registered for '{snap.report_definition.code}'.")
+        user_companies = [snap.company] if snap.company_id else []
+        payload = spec.provider(snap.params or {}, user_companies, None) or {}
+        snap.result_json = payload
+        snap.row_count = len(payload.get('rows') or [])
+        snap.status = 'done'
+        snap.error = None
+    except Exception as e:
+        logger.error(f"ReportSnapshot {snap.pk} failed: {e}", exc_info=True)
+        snap.status = 'failed'
+        snap.error = str(e)[:2000]
+    snap.duration_ms = int((time.monotonic() - started) * 1000)
+    snap.save()
+    return snap
+
+
+@shared_task(bind=True, max_retries=1)
+def run_report_async(self, snapshot_id):
+    """
+    Materialise a queued ``ReportSnapshot`` on a worker (heavy reports). Sets
+    running → done/failed; the client polls get-snapshot.
+    """
+    from .models import ReportSnapshot
+
+    snap = (ReportSnapshot.objects.select_related('report_definition', 'company')
+            .filter(pk=snapshot_id).first())
+    if not snap:
+        logger.warning(f"ReportSnapshot {snapshot_id} not found.")
+        return None
+    if snap.status not in ('queued', 'failed'):
+        return {'skipped': f"snapshot {snapshot_id} status={snap.status}"}
+
+    _materialise_report_snapshot(snap)
+    return {'snapshot_id': str(snap.id), 'status': snap.status, 'row_count': snap.row_count}
+
+
+@shared_task(bind=True)
+def run_scheduled_report(self, schedule_id):
+    """
+    Beat entry point for a ``ReportSchedule``: materialise a snapshot
+    (``triggered_by='schedule'``), render the schedule's ``delivery_format`` (logged
+    as an export), and notify the recipient employees (best-effort HRM). Stamps
+    ``last_run_at``/``next_run_at``. Skips inactive schedules.
+    """
+    from django.utils.timezone import now, localdate
+    from snapshot.models import EmployeeModelSnapshot
+    from .models import ReportSchedule, ReportSnapshot, ReportExportLog
+    from .report_feature import exporters, scheduling
+    from .stakeholder_feature.notify import dispatch_notification
+
+    schedule = (ReportSchedule.objects.select_related('report_definition', 'company', 'created_by')
+                .filter(pk=schedule_id).first())
+    if not schedule:
+        logger.warning(f"ReportSchedule {schedule_id} not found.")
+        return None
+    if not schedule.is_active:
+        return {'skipped': f"schedule {schedule_id} inactive"}
+
+    snap = ReportSnapshot.objects.create(
+        report_definition=schedule.report_definition, params=schedule.params or {},
+        scope_ref=(schedule.params or {}).get('scope_ref') or (schedule.params or {}).get('scope'),
+        company=schedule.company, generated_by=schedule.created_by,
+        as_of_date=localdate(), status='queued', triggered_by='schedule')
+    _materialise_report_snapshot(snap)
+
+    delivered = 0
+    if snap.status == 'done':
+        fmt = schedule.delivery_format
+        try:
+            exporters.export(snap.result_json or {}, fmt)  # render to validate the format is producible
+            ReportExportLog.objects.create(report_snapshot=snap, exported_by=schedule.created_by,
+                                            format=fmt)
+        except Exception as e:  # pragma: no cover - rendering is best-effort for delivery
+            logger.warning(f"Scheduled render failed for {schedule_id} ({fmt}): {e}")
+        link = f"project-management/reports/{snap.id}/get-snapshot?export_format={fmt}"
+        for ref in (schedule.recipients or []):
+            employee = EmployeeModelSnapshot.objects.filter(employee_id=ref).first()
+            if not employee:
+                continue  # email-only recipients are out of scope for the in-app/HRM channel
+            dispatch_notification(
+                recipient_employee=employee,
+                title=f"Report ready: {schedule.report_definition.title}",
+                body=f"Scheduled report '{schedule.name}' ({fmt.upper()}) generated on {snap.as_of_date}.",
+                category='system', link=link, content_object=snap)
+            delivered += 1
+
+    schedule.last_run_at = now()
+    schedule.next_run_at = scheduling.next_run_estimate(schedule)
+    schedule.save(update_fields=['last_run_at', 'next_run_at', 'updated_at'])
+    return {'schedule_id': str(schedule.id), 'snapshot_id': str(snap.id),
+            'status': snap.status, 'delivered': delivered}
