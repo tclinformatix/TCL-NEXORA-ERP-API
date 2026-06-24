@@ -51,6 +51,8 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   service (resolve → collect → predict → supersede) + async APIs.
 - [insights_alerts_workflow.md](insights_alerts_workflow.md) — Chunk 5: insights,
   early-warning rules, HRM notifications, executive summary.
+- [accuracy_integration_workflow.md](accuracy_integration_workflow.md) — Chunk 6:
+  accuracy/drift loop + dashboard/report integration + beat + acceptance.
 - _prediction_workflow.md_ — Chunk 4 (planned).
 - _insights_alerts_workflow.md_ — Chunk 5 (planned).
 - _accuracy_integration_workflow.md_ — Chunk 6 (planned).
@@ -85,4 +87,13 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   scope/target/day, lifecycle (acknowledge/action/dismiss), executive summary; Celery
   `evaluate_rules_task` chained after `predict_task`; `InsightViewSet` (`ai/insights`).
   Tests `test_ai_insights.py` (10 passing).
-- Chunk 6 layers the accuracy/drift loop + dashboard/report integration onto this schema.
+- **Chunk 6 — DONE (PHASE 10 COMPLETE):** accuracy/drift loop
+  (`engine_core/forecasting/accuracy.py` + `ai_feature/accuracy_utils.py` +
+  `evaluate_accuracy_task` + `ai/predictions/accuracy` endpoint + model-drift Insight),
+  reporting integration (`report_feature/providers/ai.py` → `ai_predictions`/`ai_insights`,
+  data migration **0039**), dashboards consume via the AI endpoints (non-invasive),
+  beat cadence (`ai_feature/scheduling.py`), and the acceptance sweep
+  `test_ai_acceptance.py` (12) proving SDD §14 (1–6).
+
+**All six chunks complete.** Migrations 0036–0039. Slug `pf-ai` (view + configure + run).
+ML remains a seam only (not implemented) — adopting it later needs no schema/API change.

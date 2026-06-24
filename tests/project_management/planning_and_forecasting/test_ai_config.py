@@ -25,19 +25,20 @@ class FeatureSetCrudTests(PlanningAPITestBase):
         self.mock_validate.return_value = {**self.mock_validate.return_value, 'employee_id': 'EMP-001'}
 
     def test_create_and_fetch_feature_set(self):
+        # NB: default feature sets are seeded by migration 0037; use a distinct code.
         url = reverse('project_management:pf-ai-feature-set-create-feature-set')
-        body = {'code': 'completion_date_project', 'name': 'Completion (project)',
+        body = {'code': 'completion_date_custom', 'name': 'Completion (custom)',
                 'target': 'completion_date', 'scope_level': 'project',
-                'feature_schema': {'spi': {'source': 'forecast_snapshot', 'kind': 'float'}}}
+                'feature_schema': {'spi': {'source': 'dashboard.schedule.spi', 'kind': 'float'}}}
         r = self.client.post(url, body, format='json')
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
-        self.assertEqual(FeatureSet.objects.count(), 1)
+        self.assertTrue(FeatureSet.objects.filter(code='completion_date_custom').exists())
 
         list_url = reverse('project_management:pf-ai-feature-set-fetch-feature-sets')
-        r = self.client.get(list_url, {'target': 'completion_date'})
+        r = self.client.get(list_url, {'search': 'completion_date_custom'})
         self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
         self.assertEqual(r.data['count'], 1)
-        self.assertEqual(r.data['results'][0]['code'], 'completion_date_project')
+        self.assertEqual(r.data['results'][0]['code'], 'completion_date_custom')
 
     def test_update_feature_set(self):
         fs = FeatureSet.objects.create(code='cf_proj', name='Cashflow', target='cashflow')

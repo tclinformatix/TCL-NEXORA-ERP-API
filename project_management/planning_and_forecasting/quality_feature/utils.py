@@ -13,7 +13,7 @@ arrive in later parts (Parts 2-6).
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q, Sum, Count
-from django.utils.timezone import now
+from django.utils.timezone import now, localdate
 from django.contrib.contenttypes.models import ContentType
 
 from audit.mixins import AuditLogMixin
@@ -1589,7 +1589,7 @@ class QualityKPIUtils(_BaseQualityUtils):
         """Compute + persist a QualityKPISnapshot for a company (+ optional project) as-of a date."""
         company = self._resolve_company(payload)
         project = self._resolve_optional_project(payload.get('project'))
-        as_of = payload.get('as_of') or now().date()
+        as_of = payload.get('as_of') or localdate()  # local (Asia/Dhaka), matches created_at__date
         counts = self._gather_counts(company, project, as_of)
         kpis = compute_quality_kpis(counts)
         snapshot, _ = QualityKPISnapshot.objects.update_or_create(

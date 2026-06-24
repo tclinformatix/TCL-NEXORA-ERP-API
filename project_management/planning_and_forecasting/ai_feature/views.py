@@ -23,6 +23,7 @@ from audit.utils import get_model_class_history
 from .utils import FeatureSetUtils, ForecastModelRegistryUtils, AIAlertRuleUtils
 from .prediction_utils import PredictionUtils
 from .insight_utils import InsightUtils
+from .accuracy_utils import AccuracyUtils
 from ..models import FeatureSet, ForecastModelRegistry, AIAlertRule, Prediction, Insight
 
 import logging
@@ -370,6 +371,18 @@ class PredictionViewSet(viewsets.ViewSet):
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error queuing prediction. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='accuracy', permission_classes=[IsAuthenticated])
+    def accuracy(self, request):
+        """Model accuracy / drift records: ``?target=&model=``."""
+        try:
+            return Response(AccuracyUtils(self.request).accuracy(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching accuracy. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @require_hrm_permission(FEATURE, 'view')

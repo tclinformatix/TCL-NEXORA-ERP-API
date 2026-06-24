@@ -187,8 +187,7 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-Construction contract execution (Phase 11). **Phases 1–9 are feature-complete;
-Phase 10 (AI Forecast Engine) is in progress (Chunk 1 — config layer — done).**
+Construction contract execution (Phase 11). **Phases 1–10 are feature-complete.**
 
 > **AI ML status — NOT IMPLEMENTED YET (seam only):** actual ML dependencies,
 > trained/loaded model artifacts, and inference are **not** built. Only the
@@ -605,3 +604,28 @@ Migrations 0034–0035. 6 reporting feature docs. Slug `pf-reports` (view + gene
 > `sync_consumer.utils.HRMServiceClient` (dispatch imports lazily); TARGET_CATEGORY maps target→insight category;
 > dedup uses linked_prediction__target so re-running with a new prediction same day is suppressed. Migrations
 > unchanged (0036–0038). **Next: Chunk 6 (accuracy/drift loop + dashboard/report integration + beat + acceptance).**
+
+> **Phase 10 · Chunk 6 built (AI FORECAST ENGINE FEATURE-COMPLETE):** accuracy/drift loop + integration +
+> acceptance. New `engine_core/forecasting/accuracy.py` (PURE): `compute_error(target,predicted,actual)` (date
+> tolerance / Brier prob / % numeric / categorical equality), `aggregate_metrics` {n,hit_rate,mae}, `is_drift`
+> (≥5 samples & hit_rate<0.5). `ai_feature/accuracy_utils.py::AccuracyUtils.record_for_prediction(prediction,
+> actual?)` (idempotent; actual from arg or prediction.inputs_ref.label) → PredictionAccuracy + refresh
+> registry.metrics + drift → Insight(anomaly) "Model drift" deduped per registry/day. Celery
+> `evaluate_accuracy_task` (scans predictions with FeatureVector label + no accuracy row). `accuracy` action on
+> PredictionViewSet (`ai/predictions/accuracy?target=&model=`). **Reporting integration:**
+> `report_feature/providers/ai.py` (`ai_predictions` + `ai_insights`, registered in _load_providers) + data
+> migration **0039** (sync_report_definitions active). **Dashboard integration:** cockpits consume via existing
+> `ai/insights` + `ai/executive-summary` endpoints (no Phase-8 code change). `ai_feature/scheduling.py`
+> (DEFAULT_AI_BEAT_SCHEDULE, wire at deploy). Feature doc accuracy_integration_workflow.md + both READMEs. Tests
+> test_ai_acceptance.py (12) incl. whole-engine sweep over all 9 targets + strategy-swap-no-schema + accuracy/drift.
+> **Gotchas:** migration 0037 pre-seeds feature sets so config-create test must use a non-seeded code; the Phase-9
+> catalogue smoke test now also runs ai_predictions/ai_insights (must not 500 — they return empty payloads on no
+> data). Migrations 0036–0039 generated, NOT applied to dev. **PHASE 10 COMPLETE — ML remains seam-only (not built).**
+
+**PHASE 10 COMPLETE.** ai_feature/ (utils · prediction_utils · insight_utils · accuracy_utils · feature_builder ·
+strategy_resolver · rules · seeding · scheduling · views) + engine_core/forecasting/{forecast_strategy,explainer,
+accuracy} + engine_core/ml/{__init__,adapter} (seam, NOT implemented) + report_feature/providers/ai.py + tasks.py
+Phase-10 block (build_features/predict/evaluate_rules/evaluate_accuracy + batch variants). Migrations 0036 (7 models)
+· 0037 (feature sets) · 0038 (model registry) · 0039 (AI report defs). 6 ai_forecast feature docs. Slug `pf-ai`
+(view + configure + run). 60 AI tests passing. **Next per SDD build order: Phase 11 (Construction Contract & Site
+Execution) — see PHASE_11 SDD.**

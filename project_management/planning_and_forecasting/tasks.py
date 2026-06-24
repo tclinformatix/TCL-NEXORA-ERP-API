@@ -12,7 +12,7 @@ from datetime import date
 
 from celery import shared_task
 from django.db import transaction
-from django.utils.timezone import now
+from django.utils.timezone import now, localdate
 
 logger = logging.getLogger(__name__)
 
@@ -329,7 +329,7 @@ def quality_kpi_snapshot_task(self, company_id=None, as_of=None):
     from .engine_core.quality.kpis import compute_quality_kpis
     from .quality_feature.utils import QualityKPIUtils
 
-    today = date.fromisoformat(as_of) if as_of else now().date()
+    today = date.fromisoformat(as_of) if as_of else localdate()
     companies = (CompanyModelSnapShot.objects.filter(pk=company_id) if company_id
                  else CompanyModelSnapShot.objects.all())
 
@@ -357,7 +357,7 @@ def quality_overdue_reminder_task(self, as_of=None):
     from .engine_core.quality import defect_state
     from .stakeholder_feature.notify import dispatch_notification
 
-    today = date.fromisoformat(as_of) if as_of else now().date()
+    today = date.fromisoformat(as_of) if as_of else localdate()
     capa_flagged = capa_notified = defect_notified = 0
 
     overdue_capa = (CorrectivePreventiveAction.objects
@@ -676,6 +676,32 @@ def evaluate_rules_task(self, prediction_id):
         return {'skipped': f"prediction {prediction_id} not found"}
     created = InsightUtils(None).evaluate_rules(prediction)
     return {'prediction_id': str(prediction_id), 'insights_created': len(created)}
+
+
+@shared_task(bind=True)
+def evaluate_accuracy_task(self, as_of=None):
+    """
+    Backtest predictions whose feeding FeatureVector now carries a ``label`` (actual)
+    and have no accuracy row yet → persist PredictionAccuracy + refresh registry
+    metrics + drift check. Request-free; best-effort. Wire to django_celery_beat.
+    """
+    from .models import Prediction, PredictionAccuracy
+    from .ai_feature.accuracy_utils import AccuracyUtils
+
+    utils = AccuracyUtils(None)
+    evaluated = 0
+    pending = (Prediction.objects
+               .filter(inputs_ref__label__isnull=False)
+               .exclude(accuracy_records__isnull=False)
+               .select_related('inputs_ref', 'model_registry')
+               .iterator(chunk_size=200))
+    for prediction in pending:
+        try:
+            if utils.record_for_prediction(prediction):
+                evaluated += 1
+        except Exception as e:  # pragma: no cover - defensive
+            logger.warning(f"Accuracy eval failed for prediction {prediction.pk}: {e}")
+    return {'evaluated': evaluated}
 
 
 @shared_task(bind=True)
