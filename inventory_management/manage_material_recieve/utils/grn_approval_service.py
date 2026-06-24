@@ -39,7 +39,7 @@ from sync_consumer.utils import HRMServiceClient
 logger = logging.getLogger(__name__)
 
 NOTIFICATION_LINK_DICT = {
-    'Goods receipt note': 'inventory-management/manage-meterials-received/{id}/',
+    'Goods Receipt Note': 'inventory-management/manage-meterials-received/{id}?company_id={company_id}',
 }
 
 _ZERO = Decimal('0')
@@ -170,7 +170,7 @@ class GRNApprovalService:
         if not notified_by:
             return
 
-        path_template = NOTIFICATION_LINK_DICT.get('Goods receipt note')
+        path_template = NOTIFICATION_LINK_DICT.get('Goods Receipt Note')
         if not path_template:
             return
 

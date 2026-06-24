@@ -38,8 +38,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    @action(detail=False, methods=['GET'], url_path='fetch',
-            permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch(self, request):
         try:
             params = {k: v for k, v in {
@@ -58,24 +57,21 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
             logger.error('debit note fetch failed: %s', e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @action(detail=True, methods=['GET'], url_path='detail',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         debit_note, error = self.utils.get_detail(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return Response({'data': DebitNoteDetailSerializer(debit_note).data})
 
-    @action(detail=True, methods=['POST'], url_path='submit-approval',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='submit-approval',permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
         debit_note, error = self.utils.get_detail(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.submit_for_approval(debit_note)
 
-    @action(detail=True, methods=['POST'], url_path='reject',
-            permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['POST'], url_path='reject',permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
         debit_note, error = self.utils.get_detail(pk)
         if error:
