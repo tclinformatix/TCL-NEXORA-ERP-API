@@ -356,6 +356,7 @@ class BudgetActualLink(models.Model):
         ('vendor_bill', 'Vendor Bill'),
         ('payment', 'Payment'),
         ('grn', 'Goods Receipt Note'),
+        ('material_issue', 'Material Issue'),
         ('payroll', 'Payroll'),
     )
 

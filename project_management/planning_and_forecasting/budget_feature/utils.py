@@ -367,12 +367,18 @@ class BudgetVersionUtils(_BaseBudgetUtils):
     @staticmethod
     @transaction.atomic
     def post_budget_approval(version_id):
-        version = BudgetVersion.objects.filter(pk=version_id).first()
+        version = BudgetVersion.objects.select_related('budget__project').filter(pk=version_id).first()
         if not version:
             return
         version.status = 'approved'
         version.approved_at = now()
         version.save(update_fields=['status', 'approved_at', 'updated_at'])
+        # Phase 8: a budget approval moves project cost health — invalidate the cockpit.
+        try:
+            from ..dashboard_feature.refresh import enqueue_refresh
+            enqueue_refresh('project', version.budget.project.project_code)
+        except Exception:  # pragma: no cover - best-effort, never blocks approval
+            pass
 
     @staticmethod
     @transaction.atomic
@@ -830,13 +836,22 @@ class BudgetActualsUtils(_BaseBudgetUtils):
         budget = version.budget
         as_of = payload.get('as_of') or now().date()
 
+        # Document content types whose spend is already booked as a dedicated
+        # BudgetActualLink source (e.g. Material Issue → 'material_issue'). Their GL
+        # journal lines must be excluded from the gl_journal pull so the same spend
+        # is never counted twice in variance.
+        from django.contrib.contenttypes.models import ContentType
+        from inventory_management.material_issue.models import MaterialIssue
+        _dedicated_source_cts = [ContentType.objects.get_for_model(MaterialIssue).pk]
+
         # 1) actuals from posted GL journal lines, matched per budget line (gl_account [+ cost_center]).
         actual_by_type = {}
         for line in version.lines.select_related('gl_account', 'cost_center').all():
             if not line.gl_account_id:
                 continue
             jl_qs = JournalLine.objects.filter(
-                entry__company=budget.company, account=line.gl_account, entry__status__in=_POSTED_JOURNAL_STATES)
+                entry__company=budget.company, account=line.gl_account, entry__status__in=_POSTED_JOURNAL_STATES,
+            ).exclude(entry__external_model_content_type_id__in=_dedicated_source_cts)
             if line.cost_center_id:
                 jl_qs = jl_qs.filter(cost_center=line.cost_center)
             for jl in jl_qs.select_related('entry'):

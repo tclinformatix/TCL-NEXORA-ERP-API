@@ -24,8 +24,16 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Tax codes (Input VAT / Withholding AIT) | [accounting/tax_management/tax_code_workflow.md](accounting/tax_management/tax_code_workflow.md) | ✅ current |
 | ↳ GL / Trial-Balance reporting | [accounting/reporting/gl_tb_reporting.md](accounting/reporting/gl_tb_reporting.md) | ✅ current |
 | **Procurement** (Requisition → RFQ → PO → Payable → Debit Note → Vendor Bill) | [procurement/README.md](procurement/README.md) | ✅ current |
+| ↳ Requisition → Raised-for-PO | [procurement/requisition_to_po/requisition_raised_for_po_workflow.md](procurement/requisition_to_po/requisition_raised_for_po_workflow.md) | ✅ current |
+| ↳ RFQ → Supplier Quotation → Comparative Statement | [procurement/quotation/rfq_quotation_comparison_workflow.md](procurement/quotation/rfq_quotation_comparison_workflow.md) | ✅ current |
+| ↳ Purchase Order | [procurement/purchase_order/purchase_order_workflow.md](procurement/purchase_order/purchase_order_workflow.md) | ✅ current |
+| ↳ Purchase Payable (AP subledger) | [procurement/purchase_payable/purchase_payable_workflow.md](procurement/purchase_payable/purchase_payable_workflow.md) | ✅ current |
+| ↳ Purchase Debit Note | [procurement/purchase_debit_note/purchase_debit_note_workflow.md](procurement/purchase_debit_note/purchase_debit_note_workflow.md) | ✅ current |
 | ↳ Vendor Bill / GRNI (3-way match) | [procurement/vendor_bill/vendor_bill_grni_workflow.md](procurement/vendor_bill/vendor_bill_grni_workflow.md) | ✅ current |
 | ↳ Costing & Tax (tax codes, AIT, dynamic landed cost) | [procurement/costing_and_tax/costing_tax_framework.md](procurement/costing_and_tax/costing_tax_framework.md) | ✅ current |
+| ↳ Terms & Conditions · Transaction Log | [procurement/terms_and_conditions/terms_and_conditions_workflow.md](procurement/terms_and_conditions/terms_and_conditions_workflow.md) · [procurement/transaction_log/transaction_log_workflow.md](procurement/transaction_log/transaction_log_workflow.md) | ✅ current |
+| ↳ Cross-module integration map | [procurement/module_integration/procurement_integration_map.md](procurement/module_integration/procurement_integration_map.md) | ✅ current |
+| ↳ **Frontend build guide** | [procurement/frontend/README.md](procurement/frontend/README.md) | ✅ current |
 | **Inventory** (Masters → GRN → QC → Stock) | [inventory_management/README.md](inventory_management/README.md) | ✅ current |
 | ↳ Item master (UoM / category / sub-category / item) | [inventory_management/item_master/item_master_workflow.md](inventory_management/item_master/item_master_workflow.md) | ✅ current |
 | ↳ Warehouse management (warehouse / bin) | [inventory_management/warehouse_management/warehouse_workflow.md](inventory_management/warehouse_management/warehouse_workflow.md) | ✅ current |
@@ -33,7 +41,7 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Goods Receipt Note | [inventory_management/good_reciept_note/GRN_workflow.md](inventory_management/good_reciept_note/GRN_workflow.md) | ✅ current (receive-to-quarantine) |
 | ↳ QC Inspection + Debit Note | [inventory_management/quality_control/qc_and_debit_note_workflow.md](inventory_management/quality_control/qc_and_debit_note_workflow.md) | ✅ current |
 | ↳ Roadmap & cross-module integration (what's next) | [inventory_management/roadmap/inventory_roadmap_and_integration.md](inventory_management/roadmap/inventory_roadmap_and_integration.md) | 🗺️ planning |
-| **Planning & Forecasting** (Portfolio→Program→Project, scope, WBS, scheduling, calendars, resources, budgets, forecasting, risk, stakeholders, quality) | [planning_and_forecasting/README.md](planning_and_forecasting/README.md) | ✅ Phases 1–6 complete · 🛠️ Phase 7 in progress |
+| **Planning & Forecasting** (Portfolio→Program→Project, scope, WBS, scheduling, calendars, resources, budgets, forecasting, risk, stakeholders, quality, dashboards) | [planning_and_forecasting/README.md](planning_and_forecasting/README.md) | ✅ Phases 1–8 complete |
 | ↳ Calendars (working-time + calendar-aware date math) | [planning_and_forecasting/calendars/calendar_workflow.md](planning_and_forecasting/calendars/calendar_workflow.md) | ✅ current |
 | ↳ Project Definition (Portfolio→Program→Project, reference data, planning profile) | [planning_and_forecasting/project_definition/project_definition_workflow.md](planning_and_forecasting/project_definition/project_definition_workflow.md) | ✅ current |
 | ↳ Scope Management (baselines, deliverables, scope items, change requests) | [planning_and_forecasting/scope_management/scope_workflow.md](planning_and_forecasting/scope_management/scope_workflow.md) | ✅ current |
@@ -63,6 +71,15 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Quality Planning — Standards, Plans & Acceptance Gate (standards, quality plans, acceptance criteria gating Phase-1) | [planning_and_forecasting/quality_planning/quality_plan_acceptance_workflow.md](planning_and_forecasting/quality_planning/quality_plan_acceptance_workflow.md) | ✅ current |
 | ↳ Quality Planning — Defect Register & State Machine (defects, lifecycle, auto-escalation, RCA reuse) | [planning_and_forecasting/quality_planning/defect_register_workflow.md](planning_and_forecasting/quality_planning/defect_register_workflow.md) | ✅ current |
 | ↳ Quality Planning — Inspection & Test Plans + Execution (plans/items/cases, executions, inventory QC link, auto-defect) | [planning_and_forecasting/quality_planning/inspection_test_workflow.md](planning_and_forecasting/quality_planning/inspection_test_workflow.md) | ✅ current |
+| ↳ Quality Planning — QA/QC Checklists (templates, scored runs, auto-defect) | [planning_and_forecasting/quality_planning/checklist_workflow.md](planning_and_forecasting/quality_planning/checklist_workflow.md) | ✅ current |
+| ↳ Quality Planning — NCR · CAPA · Audit Findings (signatory disposition/closure, CAPA, audit findings) | [planning_and_forecasting/quality_planning/ncr_capa_audit_workflow.md](planning_and_forecasting/quality_planning/ncr_capa_audit_workflow.md) | ✅ current |
+| ↳ Quality Planning — KPIs, Celery & Cross-Phase (QualityKPISnapshot, material-QC blend, CoNC surface) | [planning_and_forecasting/quality_planning/quality_kpis_workflow.md](planning_and_forecasting/quality_planning/quality_kpis_workflow.md) | ✅ current |
+| ↳ Dashboard Engine — RAG Thresholds & Health (DashboardKPISnapshot read-model, KPIThresholdConfig, pure health engine) | [planning_and_forecasting/pf_dashboard/thresholds_health_workflow.md](planning_and_forecasting/pf_dashboard/thresholds_health_workflow.md) | ✅ current |
+| ↳ Dashboard Engine — KPI Assembly & Project Snapshot (facts-first bundle, cache-first reads) | [planning_and_forecasting/pf_dashboard/kpi_assembly_workflow.md](planning_and_forecasting/pf_dashboard/kpi_assembly_workflow.md) | ✅ current |
+| ↳ Dashboard Engine — Program & Portfolio Roll-up (pure rollup, portfolio RAG grid) | [planning_and_forecasting/pf_dashboard/rollup_workflow.md](planning_and_forecasting/pf_dashboard/rollup_workflow.md) | ✅ current |
+| ↳ Dashboard Engine — Domain Cockpits & Drill-down (financial/risk-quality/resource/forecast + widget registry) | [planning_and_forecasting/pf_dashboard/cockpits_drilldown_workflow.md](planning_and_forecasting/pf_dashboard/cockpits_drilldown_workflow.md) | ✅ current |
+| ↳ Dashboard Engine — Configurable Dashboards & Export (DashboardDefinition/Widget, json/csv export) | [planning_and_forecasting/pf_dashboard/definitions_export_workflow.md](planning_and_forecasting/pf_dashboard/definitions_export_workflow.md) | ✅ current |
+| ↳ Dashboard Engine — Refresh (scheduled/manual/event-driven Celery refresh) | [planning_and_forecasting/pf_dashboard/refresh_workflow.md](planning_and_forecasting/pf_dashboard/refresh_workflow.md) | ✅ current |
 | **Asset Management** (depreciation) | [asset-management/asset_depreciation_module.md](asset-management/asset_depreciation_module.md) | ✅ |
 | **Bank & Treasury** (accounts, payments, receipts, cheques, reconciliation) | [bank_treasury/README.md](bank_treasury/README.md) | ✅ current (Phase 1 + cheques) |
 | ↳ Bank Transaction engine | [bank_treasury/bank_transactions/bank_transaction_engine.md](bank_treasury/bank_transactions/bank_transaction_engine.md) | ✅ current |

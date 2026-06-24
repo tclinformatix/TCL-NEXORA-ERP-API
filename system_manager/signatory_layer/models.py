@@ -27,6 +27,8 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'QC Inspection':        'inventory-management/qc-inspection/{id}?company_id={company_id}',
     'Decision Log':         'project-management/stakeholder-management/decisions/{id}?company_id={company_id}',
     'Procurement Debit Note': '/{id}?company_id={company_id}',
+    'Non-Conformance Report': 'project-management/quality-planning/ncrs/{id}?company_id={company_id}',
+    'Audit Finding':        'project-management/quality-planning/audit-findings/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):

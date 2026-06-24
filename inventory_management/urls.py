@@ -32,4 +32,5 @@ urlpatterns = [
     path('transfer/', include('inventory_management.stock_transfer.urls')),
     path('adjustment/', include('inventory_management.stock_adjustment.urls')),
     path('opening/', include('inventory_management.opening_stock.urls')),
+    path('', include('inventory_management.work_in_progress.urls')),
 ]

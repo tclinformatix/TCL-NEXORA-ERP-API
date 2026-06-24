@@ -62,7 +62,10 @@ Vendor Bill:     Dr default_ap_account (clear)   Cr grni_ap_account (real AP)
 Debit Note:      Dr grni_ap_account / clearing   Cr purchase_returns_account / inventory
 ```
 See: [procurement vendor-bill](../../procurement/vendor_bill/vendor_bill_grni_workflow.md),
-[costing & tax](../../procurement/costing_and_tax/costing_tax_framework.md).
+[costing & tax](../../procurement/costing_and_tax/costing_tax_framework.md),
+[purchase payable](../../procurement/purchase_payable/purchase_payable_workflow.md),
+[purchase debit note](../../procurement/purchase_debit_note/purchase_debit_note_workflow.md),
+and the [procurement integration map](../../procurement/module_integration/procurement_integration_map.md).
 
 ---
 

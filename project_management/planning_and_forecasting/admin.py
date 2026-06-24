@@ -41,6 +41,9 @@ from .models import (
     QualityStandard, QualityPlan, AcceptanceCriterion, Defect,
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
     Checklist, ChecklistItem, ChecklistRun, ChecklistResult,
+    NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
+    # dashboard engine (Phase 8)
+    DashboardKPISnapshot, KPIThresholdConfig, DashboardDefinition, DashboardWidget,
 )
 
 
@@ -964,3 +967,83 @@ class ChecklistRunAdmin(admin.ModelAdmin):
     raw_id_fields = ['company', 'checklist', 'content_type', 'run_by']
     inlines = [ChecklistResultInline]
     date_hierarchy = 'run_at'
+
+
+@admin.register(NonConformanceReport)
+class NonConformanceReportAdmin(admin.ModelAdmin):
+    list_display = ['ncr_ref', 'severity', 'disposition', 'status', 'raised_by',
+                    'cost_of_nonconformance', 'company', 'created_at']
+    list_filter = ['severity', 'disposition', 'status']
+    search_fields = ['ncr_ref', 'description', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'standard', 'raised_by', 'rca', 'linked_defect',
+                     'created_by', 'closed_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(CorrectivePreventiveAction)
+class CorrectivePreventiveActionAdmin(admin.ModelAdmin):
+    list_display = ['capa_ref', 'action_kind', 'status', 'effectiveness_result', 'owner',
+                    'due_date', 'company']
+    list_filter = ['action_kind', 'status', 'effectiveness_result']
+    search_fields = ['capa_ref', 'description', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'root_cause_ref', 'owner', 'verified_by', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(AuditFinding)
+class AuditFindingAdmin(admin.ModelAdmin):
+    list_display = ['finding_ref', 'audit_title', 'finding_type', 'status', 'owner', 'linked_capa', 'company']
+    list_filter = ['finding_type', 'status']
+    search_fields = ['finding_ref', 'audit_title', 'finding', 'object_id']
+    raw_id_fields = ['company', 'content_type', 'standard', 'owner', 'linked_capa', 'created_by']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(QualityKPISnapshot)
+class QualityKPISnapshotAdmin(admin.ModelAdmin):
+    list_display = ['company', 'project', 'as_of_date', 'open_defects', 'critical_defects', 'ncr_count',
+                    'ncr_closure_rate', 'first_pass_yield', 'inspection_pass_rate', 'computed_at']
+    list_filter = ['as_of_date']
+    raw_id_fields = ['company', 'project']
+    date_hierarchy = 'as_of_date'
+
+
+# ============================================================ Dashboard Engine (Phase 8)
+@admin.register(DashboardKPISnapshot)
+class DashboardKPISnapshotAdmin(admin.ModelAdmin):
+    list_display = ['scope_level', 'scope_ref', 'company', 'as_of_date', 'health', 'computed_at']
+    list_filter = ['scope_level', 'health', 'as_of_date']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['company']
+    date_hierarchy = 'as_of_date'
+
+
+@admin.register(KPIThresholdConfig)
+class KPIThresholdConfigAdmin(admin.ModelAdmin):
+    list_display = ['metric_code', 'company', 'green_max', 'amber_max', 'direction',
+                    'applies_to', 'is_default']
+    list_filter = ['direction', 'applies_to', 'is_default']
+    search_fields = ['metric_code', 'description']
+    raw_id_fields = ['company', 'created_by']
+
+
+class DashboardWidgetInline(admin.TabularInline):
+    model = DashboardWidget
+    extra = 0
+
+
+@admin.register(DashboardDefinition)
+class DashboardDefinitionAdmin(admin.ModelAdmin):
+    list_display = ['name', 'audience', 'is_system', 'company', 'owner', 'created_at']
+    list_filter = ['audience', 'is_system']
+    search_fields = ['name']
+    raw_id_fields = ['company', 'owner', 'created_by']
+    inlines = [DashboardWidgetInline]
+
+
+@admin.register(DashboardWidget)
+class DashboardWidgetAdmin(admin.ModelAdmin):
+    list_display = ['title', 'widget_code', 'viz_type', 'dashboard']
+    list_filter = ['viz_type']
+    search_fields = ['title', 'widget_code']
+    raw_id_fields = ['dashboard']

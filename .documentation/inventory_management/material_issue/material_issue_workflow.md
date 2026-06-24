@@ -100,10 +100,24 @@ post_signatory_approval_business_logic`, model `materialissue`) calls
    (`select_for_update`), guard sufficient quantity, withdraw at `average_unit_cost`, write a
    `MATERIAL_ISSUE_OUT` ledger row, decrement the balance, and snapshot `unit_cost`/`total_cost`
    onto the line. WAVG is unchanged by an issue.
-2. **GL** (`MaterialIssueJournalPostingService.post_issue_journal`) — group consumed value by item
-   category and post, with every line tagged with the issue's `cost_center`:
-   `JournalEntry` linked back onto the ledger rows.
-3. **Finalize** — status `APPROVED`, `approved_by/at`, `journal_entry`, `issue_value_base`.
+2. **Reservations** (`reservation_service.consume_for_source`) — settle the demand's reservations.
+3. **Requisition fulfilment** (`MaterialIssueRequisitionService.apply_issue`) — for each line with a
+   `requisition_line`, accumulate `issued_quantity`, recompute `issue_status`, and roll the requisition
+   to `RECIEVED` once every line is fully issued. (See [§A1 below](#11-cross-module-side-effects).)
+4. **Budget consumption** (`MaterialIssueBudgetService.apply_consumption`) — increment
+   `BOQBudgetingLine.consumption` (quantity, warn-only over budget) **and** upsert a planning
+   `BudgetActualLink(source='material_issue')` (value) on the matching `BudgetLine`.
+5. **GL** (`MaterialIssueJournalPostingService.post_issue_journal`) — group consumed value by item
+   category and post, with every line tagged with the issue's `cost_center`. The debit leg is **WIP**
+   for project-tagged consumption (`wip_account`) and **COGS** otherwise; the credit always relieves
+   inventory. `JournalEntry` linked back onto the ledger rows.
+6. **WIP capitalization** (`WIPPostingService.capitalize`) — for project-tagged WIP lines, record a
+   `WIPEntry` and bump `WIPBalance` (see [WIP workflow](../work_in_progress/wip_workflow.md)).
+7. **Finalize** — status `APPROVED`, `approved_by/at`, `journal_entry`, `issue_value_base`.
+
+Reversal (`MaterialIssueService.reverse`) unwinds all of the above symmetrically: stock restore,
+requisition `issued_quantity` decrement, budget `consumption` + planning-link removal, WIP
+de-capitalization, and the GL reversing entry.
 
 ### 4.5 Reversal — `MaterialIssueService.reverse`
 `POST .../{id}/reverse/` `{ reversal_reason }`: restores each line back into AVAILABLE
@@ -114,8 +128,9 @@ post_signatory_approval_business_logic`, model `materialissue`) calls
 
 | Event | Debit | Credit | Effect |
 |-------|-------|--------|--------|
-| Issue approved | `ItemCategory.cogs_account` (per category, **cost-center tagged**) | `ItemCategory.inventory_account` (per category, cost-center tagged) | Inventory relieved, cost charged to the cost center / project |
-| Issue reversed | `ItemCategory.inventory_account` | `ItemCategory.cogs_account` | Consumption undone (reversing entry) |
+| Issue approved (non-project) | `ItemCategory.cogs_account` (per category, **cost-center tagged**) | `ItemCategory.inventory_account` (per category, cost-center tagged) | Inventory relieved, cost charged to the cost center |
+| Issue approved (**project-tagged**) | `ItemCategory.wip_account` (per category, cost-center tagged) | `ItemCategory.inventory_account` | Inventory relieved, cost **capitalized to project WIP** (relieved to COGS later — see [WIP workflow](../work_in_progress/wip_workflow.md)) |
+| Issue reversed | `ItemCategory.inventory_account` | `wip_account`/`cogs_account` (whichever was debited) | Consumption undone (reversing entry) |
 
 The posting journal reuses `ProcurementAccountingConfig.default_grn_journal` and requires an OPEN
 `FiscalPeriod` for the `issue_date`.
@@ -160,11 +175,25 @@ in an OPEN period, linked onto the ledger rows; reversal restores stock + posts 
 
 ## 10. What's NOT built yet / TODO
 
-- Requisition issued-quantity tracking (open-qty enforcement) — currently seeds full requisition qty.
+- ✅ ~~Requisition issued-quantity tracking~~ — **shipped (A1):** `RequisitionLineItem.issued_quantity`/
+  `issue_status`; `create-from-requisition` now seeds the **remaining** open qty.
+- ✅ ~~Auto-set requisition status to `RECIEVED` on full issue~~ — **shipped (A1).**
 - UoM conversion on issue quantity (issue UoM vs base UoM) — see item master §8.
 - Batch/serial resolution on the issue ledger rows.
-- Auto-set requisition status to `RECIEVED` on full issue.
 - Dedicated `material_issue_journal` in the accounting config (currently reuses `default_grn_journal`).
+
+## 11. Cross-module side-effects
+
+Beyond stock + GL, an approved issue now also drives (all reversible):
+
+| Effect | Service | Doc |
+|--------|---------|-----|
+| Requisition `issued_quantity` / `issue_status` + roll-up to `RECIEVED` (A1) | `MaterialIssueRequisitionService` | this doc §4.4 |
+| BOQ `consumption` (qty) + planning `BudgetActualLink` (value) (A2) | `MaterialIssueBudgetService` | [budget variance](../../planning_and_forecasting/budget_planning/budget_variance_workflow.md) |
+| WIP capitalization for project consumption (B1) | `WIPPostingService` | [WIP workflow](../work_in_progress/wip_workflow.md) |
+
+Planning variance counts a material-issue spend **once**: `sync_actuals` excludes MaterialIssue-origin
+GL lines, leaving the `material_issue` actual link as the single source of truth.
 
 ### 🔧 Updating this doc
 Keep the model tables and the accounting summary in step with
