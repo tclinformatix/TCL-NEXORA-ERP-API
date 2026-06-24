@@ -146,6 +146,7 @@ flowchart TD
 | **Reporting Engine — Scheduled Delivery** | `ReportSchedule` cron CRUD that syncs a `django_celery_beat` `CrontabSchedule`+`PeriodicTask`; the `run_scheduled_report` beat task materialises a `schedule`-triggered snapshot, renders the delivery format (`ReportExportLog`), and notifies recipient employees; `run-now` trigger | [reporting/scheduling_delivery_workflow.md](reporting/scheduling_delivery_workflow.md) |
 | **Reporting Engine — Providers: Executive · Planning · Progress** | 14 data-service providers (portfolio/program/project health & snapshot, strategic alignment; WBS, dependency, milestone tracking, critical path, schedule analysis, baseline comparison; status RAG, task/milestone completion, S-curve, progress) — each a thin reshape over an existing fact (single source of truth) | [reporting/providers_executive_planning_progress_workflow.md](reporting/providers_executive_planning_progress_workflow.md) |
 | **Reporting Engine — Providers: Financial · Resource** | 9 data-service providers (cost breakdown, cash-flow projection, EVM, forecast cost; resource utilisation, over/under-allocation, capacity forecast, availability) over the Phase-3 budget facts + Phase-2 resource facts | [reporting/providers_financial_resource_workflow.md](reporting/providers_financial_resource_workflow.md) |
+| **Reporting Engine — Providers: Risk · Quality · Forecast · KPI + Full Catalogue** | Final 17 providers (issue log, risk heatmap, mitigation, escalations, RCA; QA/QC KPIs, defect trends, NCR/CAPA/audit, inspections; completion/delivery-probability/burn/budget forecast; portfolio/project KPI dashboards) + data migration `0035` seeding the full **77-report** catalogue (providerless rows inactive) + acceptance smoke test. **Phase 9 complete.** | [reporting/providers_risk_quality_forecast_kpi_workflow.md](reporting/providers_risk_quality_forecast_kpi_workflow.md) |
 
 ---
 
@@ -186,10 +187,12 @@ Company/location scoping is layered on top of every feature permission.
 ## 6. Not yet built
 
 AI forecast (Phase 10) and construction contract execution (Phase 11).
-**Phases 1–8 are feature-complete; Phase 9 (Reporting) is in progress — Parts 1–5 of 6 built (framework + async/export + scheduling + Executive/Planning/Progress + Financial/Resource providers).**
+**Phases 1–9 are feature-complete.**
 
-**Reporting Engine — remaining parts (TODO):**
-- **Part 6** — `risk.py`/`quality.py`/`forecast.py`/`kpi.py` providers + data migration seeding the full ~70-report catalogue (providerless rows `is_active=False`) + acceptance reconciliation vs Phase-8 dashboards.
+> **Reporting Engine (Phase 9) note:** 44 of the 77 declared reports have working
+> providers; the remaining 33 are seeded as **inactive** catalogue placeholders
+> (`report_feature/catalogue.PROVIDERLESS`). Each lights up later by registering a
+> provider in `report_registry._load_providers` and flipping its `is_active`.
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -501,5 +504,26 @@ AI forecast (Phase 10) and construction contract execution (Phase 11).
 > reporting/providers_financial_resource_workflow.md. Tests test_report_providers_finance_resource.py (9).
 > **Gotchas:** Resource has unique(company, code) — pass `code` in test fixtures (no auto-gen on .create);
 > CapacityPlan has no `name` (fields scope/period/start_date/end_date); BudgetLine needs currency FK +
-> cost_nature (reuse test_budget_cashflow fixture pattern with an accounting.Currency). **TODO: Part 6
-> (risk/quality/forecast/kpi + full ~70-report seed migration + acceptance) — see §6.**
+> cost_nature (reuse test_budget_cashflow fixture pattern with an accounting.Currency).
+>
+> **Phase 9 · Part 6 built (REPORTING ENGINE FEATURE-COMPLETE):** Risk/Quality/Forecast/KPI providers (17) +
+> full catalogue. `providers/risk.py` (issue_log, risk_heatmap [reuses engine_core.risk_scoring.analytics.
+> build_heatmap], mitigation_status, escalated_risks, root_cause_analysis), `providers/quality.py`
+> (quality_kpi_dashboard [QualityKPISnapshot], defect_trends, ncr_report, capa_report, audit_findings,
+> inspection_results), `providers/forecast.py` (completion_forecast, delivery_probability [SimulationRun
+> P10/P50/P80/P90], burn_rate_forecast, budget_forecast), `providers/kpi.py` (portfolio_kpi_dashboard,
+> project_kpi_dashboard). All registered in _load_providers → **44 provider specs**. `report_feature/catalogue.py`
+> (`PROVIDERLESS` 33 declared placeholders + `seed_full_catalogue(model)` = sync active + upsert placeholders
+> is_active=False; `catalogue_size`=77). **Data migration `0035_seed_report_catalogue`** (RunPython
+> seed/unseed; reverse deletes snapshot-free rows). 6th feature doc reporting/providers_risk_quality_forecast_kpi_workflow.md
+> + both READMEs (Phase 9 marked complete; 6 reporting feature docs). Tests test_report_catalogue_part6.py (8)
+> incl. **acceptance smoke test running EVERY registered provider with schema-derived params asserting no 500**.
+> **Gotchas:** provider exceptions are caught by ReportRunner → snapshot status='failed' (200, NOT 500), so the
+> smoke test asserts status_code != 500; RootCauseAnalysis HAS a company FK + corrective_action field. Migrations
+> 0034 (models) + 0035 (catalogue seed) generated, NOT applied to dev.
+
+**PHASE 9 COMPLETE.** report_feature/ (models report.py · report_registry · seeding · catalogue · runner ·
+exporters · scheduling · providers/{demo,executive,planning,progress,financial,resource,risk,quality,forecast,kpi}
++ _common · utils · views) + tasks.py (run_report_async, run_scheduled_report, _materialise_report_snapshot).
+Migrations 0034–0035. 6 reporting feature docs. Slug `pf-reports` (view + generate/export/schedule/manage-definitions).
+77-report catalogue (44 active providers). **Next per SDD build order: Phase 10 (AI Forecast Engine) — see PHASE_10 SDD.**

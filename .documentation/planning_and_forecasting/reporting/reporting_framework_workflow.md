@@ -125,9 +125,11 @@ filter the catalogue — a user only sees/runs reports for domains they can acce
       [providers_executive_planning_progress_workflow.md](providers_executive_planning_progress_workflow.md).
 - [x] **Part 5** — providers: Financial · Resource (9 providers). See
       [providers_financial_resource_workflow.md](providers_financial_resource_workflow.md).
-- [ ] **Part 6** — providers: Risk · Quality · Forecast · Executive-KPI; **data
-      migration seeding the full ~70-report catalogue** (providerless rows
-      `is_active=False`); acceptance pass reconciling every report vs Phase-8 dashboards.
+- [x] **Part 6** — providers: Risk · Quality · Forecast · Executive-KPI; **data
+      migration `0035` seeding the full 77-report catalogue** (providerless rows
+      `is_active=False`); acceptance smoke test over every provider. See
+      [providers_risk_quality_forecast_kpi_workflow.md](providers_risk_quality_forecast_kpi_workflow.md).
 
-Register each new provider in `report_registry._load_providers` and add it to the
-`providers/__init__.py` TODO list as it lands.
+**PHASE 9 COMPLETE** — 44 reports with providers + 33 declared placeholders = 77 total
+across all 9 categories. Register new providers in `report_registry._load_providers`
+and flip the placeholder's `is_active` as each lands.

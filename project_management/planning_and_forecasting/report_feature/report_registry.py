@@ -93,7 +93,7 @@ def _load_providers():
     from .providers import demo  # noqa: F401  (Part 1 sample providers)
     from .providers import executive, planning, progress  # noqa: F401  (Part 4)
     from .providers import financial, resource  # noqa: F401  (Part 5)
-    # TODO (Part 6): from .providers import risk, quality, forecast, kpi
+    from .providers import risk, quality, forecast, kpi  # noqa: F401  (Part 6)
 
 
 # Ensure providers are registered on first import of the registry.
