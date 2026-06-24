@@ -28,6 +28,7 @@ from inventory_management.material_issue.models import (
 from inventory_management.material_issue.utils.material_issue_service import (
     MaterialIssueService,
 )
+from requisition_management.models import Requisition
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
@@ -91,6 +92,8 @@ class MaterialIssueUtils:
                 ).values('project_code', 'project_name')
             )
             if project_code:
+                information['requisitions'] = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+                                                                              project__project_code=project_code).values('id','requisition_no'))
                 information['warehouses'] = list(
                     Warehouse.objects.filter(
                         project__project_type__company__id=company_id,
