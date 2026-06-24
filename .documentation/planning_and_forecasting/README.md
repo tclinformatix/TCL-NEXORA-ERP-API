@@ -141,6 +141,7 @@ flowchart TD
 | **Dashboard Engine — Domain Cockpits & Drill-down** | Per-domain cockpits (financial/risk-quality/resource-load/forecast) over the shared filter contract + a `WIDGET_REGISTRY` widget dispatcher (1:1 query-service slices) | [pf_dashboard/cockpits_drilldown_workflow.md](pf_dashboard/cockpits_drilldown_workflow.md) |
 | **Dashboard Engine — Configurable Dashboards & Export** | `DashboardDefinition`/`DashboardWidget` configurable layouts (audited; system-protected) + cockpit export (JSON/CSV audited `DOWNLOAD`; PDF/XLSX deferred to Phase 9) | [pf_dashboard/definitions_export_workflow.md](pf_dashboard/definitions_export_workflow.md) |
 | **Dashboard Engine — Refresh (Scheduled · Manual · Event)** | `enqueue_refresh` ancestor-aware helper + Celery `refresh_dashboard_snapshot_task`/`dashboard_full_refresh_task` + manual refresh endpoint + freshness tagging; event hooks from budget approval & baseline freeze | [pf_dashboard/refresh_workflow.md](pf_dashboard/refresh_workflow.md) |
+| **Reporting Engine — Declarative Framework & Registry** | Declarative report registry (`ReportDefinition`) + provider contract + `ReportRunner` (permission/scope-enforced sync run → audited pollable `ReportSnapshot`); generic `reports/{catalogue,schema,run,snapshots}` + registry CRUD; JSON/CSV exporters. Reports reuse Phase-8 facts (single source of truth) | [reporting/reporting_framework_workflow.md](reporting/reporting_framework_workflow.md) |
 
 ---
 
@@ -162,6 +163,7 @@ flowchart TD
 | `stakeholder-management` | Stakeholder register + influence/interest matrix; generic comments/mentions/notifications; communication plans & activities; meetings + attendees + action items; decision log (signatory approval); document review + e-signatures; escalations (Phase 6) | view, create, update, delete, sign (document signatures; decision approval via signatory) |
 | `quality-planning` | Quality standards/plans + acceptance gate; defects + state machine + RCA reuse; inspection/test plans + executions with inventory QC link + auto-defect; QA/QC checklists + scored runs; NCR/CAPA/audit findings + signatory (Phase 7, Parts 1–5) | view, create, update, delete, transition (defect), run (checklist), approve (NCR disposition/CAPA/finding), close (NCR) |
 | `pf-dashboard` | Dashboard cockpit — KPI snapshots + per-company RAG thresholds (Phase 8) | view, manage-definitions (thresholds/definitions), export, refresh |
+| `pf-reports` | Reporting engine — declarative registry, generic run, snapshots (Phase 9, Part 1) | view, generate (run), manage-definitions; export/schedule arrive in Parts 2–3. **Plus each report's own `required_permission` (`feature.action`) layered on top.** |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -179,8 +181,13 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-Reporting (Phase 9), AI forecast (Phase 10), and construction contract execution
-(Phase 11). **Phases 1–8 are feature-complete.**
+AI forecast (Phase 10) and construction contract execution (Phase 11).
+**Phases 1–8 are feature-complete; Phase 9 (Reporting) is in progress — Part 1 of 6 built.**
+
+**Reporting Engine — remaining parts (TODO):**
+- **Part 2** — async materialisation (Celery `run_report_async` + size/time threshold) + XLSX/PDF exporters + `reports/{id}/export` + `ReportExportLog`/DOWNLOAD audit.
+- **Part 3** — `ReportSchedule` cron CRUD (syncs `django_celery_beat` `CrontabSchedule`+`PeriodicTask`) + `run_scheduled_report` beat task + HRM-notification delivery.
+- **Parts 4–6** — per-category providers (Executive/Planning/Progress · Financial/Resource · Risk/Quality/Forecast/KPI) + data migration seeding the full ~70-report catalogue (providerless rows `is_active=False`) + acceptance reconciliation vs Phase-8 dashboards.
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -426,3 +433,18 @@ Reporting (Phase 9), AI forecast (Phase 10), and construction contract execution
 >   from `BudgetVersionUtils.post_budget_approval` and `ProjectScheduleUtils.baseline_schedule`.
 >
 > Slug `pf-dashboard` (view + domain `manage-definitions`, `export`, `refresh`).
+>
+> **Phase 9 · Part 1 built:** Reporting Engine — declarative framework & registry — 4 models
+> (`ReportDefinition`/`ReportSchedule`/`ReportSnapshot`/`ReportExportLog`; migration `0034`).
+> Code registry `report_feature/report_registry.py` (`@register` code→provider + metadata) +
+> `seeding.py::sync_report_definitions` (upsert `ReportDefinition` from specs; reused by the
+> Part-6 seed migration). `report_feature/runner.py::ReportRunner.run` enforces the layered
+> `required_permission` + company scope, runs the provider sync, and persists an audited
+> (`GENERATE`) pollable `ReportSnapshot`. `exporters.py` (`to_json`/`to_csv`; xlsx/pdf → Part 2).
+> 3 representative providers in `providers/demo.py` (`project_health` reads the same
+> `DashboardKPISnapshot` as the cockpit — single source of truth; `risk_register`;
+> `budget_vs_actual`). Endpoints `reports/{catalogue,{code}/schema,run,snapshots,{id}/get-snapshot}`
+> + `reports/definitions/*` CRUD. Slug `pf-reports` (view + `generate`, `manage-definitions`).
+> 1 feature doc under reporting/. **TODO: Parts 2–6 (async+exports · scheduling · per-category
+> providers + full ~70-report seed) — see §6.** Tests `test_report_framework.py` (15 passing).
+> Migration `0034` generated, NOT applied to dev.

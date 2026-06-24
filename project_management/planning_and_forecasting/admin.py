@@ -44,6 +44,8 @@ from .models import (
     NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
     # dashboard engine (Phase 8)
     DashboardKPISnapshot, KPIThresholdConfig, DashboardDefinition, DashboardWidget,
+    # reporting engine (Phase 9)
+    ReportDefinition, ReportSchedule, ReportSnapshot, ReportExportLog,
 )
 
 
@@ -1047,3 +1049,38 @@ class DashboardWidgetAdmin(admin.ModelAdmin):
     list_filter = ['viz_type']
     search_fields = ['title', 'widget_code']
     raw_id_fields = ['dashboard']
+
+
+# ============================================================ Reporting Engine (Phase 9)
+@admin.register(ReportDefinition)
+class ReportDefinitionAdmin(admin.ModelAdmin):
+    list_display = ['code', 'title', 'category', 'is_active', 'is_scheduleable', 'data_service']
+    list_filter = ['category', 'is_active', 'is_scheduleable']
+    search_fields = ['code', 'title', 'description']
+    raw_id_fields = ['created_by']
+
+
+@admin.register(ReportSchedule)
+class ReportScheduleAdmin(admin.ModelAdmin):
+    list_display = ['name', 'report_definition', 'cron_expression', 'scope', 'company',
+                    'is_active', 'last_run_at', 'next_run_at']
+    list_filter = ['scope', 'delivery_format', 'is_active']
+    search_fields = ['name', 'cron_expression']
+    raw_id_fields = ['report_definition', 'company', 'periodic_task', 'created_by']
+
+
+@admin.register(ReportSnapshot)
+class ReportSnapshotAdmin(admin.ModelAdmin):
+    list_display = ['report_definition', 'scope_ref', 'status', 'as_of_date', 'row_count',
+                    'generated_by', 'generated_at']
+    list_filter = ['status', 'triggered_by', 'as_of_date']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['report_definition', 'company', 'generated_by']
+    date_hierarchy = 'generated_at'
+
+
+@admin.register(ReportExportLog)
+class ReportExportLogAdmin(admin.ModelAdmin):
+    list_display = ['report_snapshot', 'format', 'exported_by', 'exported_at', 'ip_address']
+    list_filter = ['format', 'exported_at']
+    raw_id_fields = ['report_snapshot', 'exported_by']

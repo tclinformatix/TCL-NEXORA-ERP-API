@@ -56,6 +56,9 @@ from .planning_and_forecasting.dashboard_feature.views import (
     KPIThresholdConfigViewSet, DashboardViewSet as PFDashboardViewSet,
     DashboardDefinitionViewSet,
 )
+from .planning_and_forecasting.report_feature.views import (
+    ReportViewSet, ReportDefinitionViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -160,6 +163,10 @@ router.register(r'quality/kpis', QualityKPIViewSet, basename='quality-kpi')
 router.register(r'dashboard/thresholds', KPIThresholdConfigViewSet, basename='pf-dashboard-threshold')
 router.register(r'dashboard/cockpit', PFDashboardViewSet, basename='pf-dashboard')
 router.register(r'dashboard/definitions', DashboardDefinitionViewSet, basename='pf-dashboard-definition')
+
+# Phase 9 — Reporting Engine
+router.register(r'reports', ReportViewSet, basename='pf-report')
+router.register(r'reports/definitions', ReportDefinitionViewSet, basename='pf-report-definition')
 
 app_name = 'project_management'
 

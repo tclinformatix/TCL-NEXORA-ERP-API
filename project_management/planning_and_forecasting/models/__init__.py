@@ -130,6 +130,12 @@ from .dashboard import (
     DashboardDefinition,
     DashboardWidget,
 )
+from .report import (
+    ReportDefinition,
+    ReportSchedule,
+    ReportSnapshot,
+    ReportExportLog,
+)
 
 __all__ = [
     # calendar
@@ -173,4 +179,6 @@ __all__ = [
     # dashboard engine (Phase 8)
     'DashboardKPISnapshot', 'KPIThresholdConfig',
     'DashboardDefinition', 'DashboardWidget',
+    # reporting engine (Phase 9)
+    'ReportDefinition', 'ReportSchedule', 'ReportSnapshot', 'ReportExportLog',
 ]
