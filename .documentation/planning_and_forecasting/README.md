@@ -169,6 +169,7 @@ flowchart TD
 | `quality-planning` | Quality standards/plans + acceptance gate; defects + state machine + RCA reuse; inspection/test plans + executions with inventory QC link + auto-defect; QA/QC checklists + scored runs; NCR/CAPA/audit findings + signatory (Phase 7, Parts 1–5) | view, create, update, delete, transition (defect), run (checklist), approve (NCR disposition/CAPA/finding), close (NCR) |
 | `pf-dashboard` | Dashboard cockpit — KPI snapshots + per-company RAG thresholds (Phase 8) | view, manage-definitions (thresholds/definitions), export, refresh |
 | `pf-reports` | Reporting engine — declarative registry, generic run (sync + async), snapshots, multi-format export, cron-scheduled delivery (Phase 9, Parts 1–3) | view, generate (run), export, schedule, manage-definitions. **Plus each report's own `required_permission` (`feature.action`) layered on top.** |
+| `pf-ai` | AI forecast engine — feature store (auto-collected), model registry (statistical↔ML swap), early-warning rules; predictions/insights/accuracy (Phase 10, Chunk 1 = config layer) | view, configure (feature sets / model registry / alert rules), run (feature build / prediction — later chunks) |
 
 Company/location scoping is layered on top of every feature permission.
 
@@ -186,8 +187,13 @@ Company/location scoping is layered on top of every feature permission.
 
 ## 6. Not yet built
 
-AI forecast (Phase 10) and construction contract execution (Phase 11).
-**Phases 1–9 are feature-complete.**
+Construction contract execution (Phase 11). **Phases 1–9 are feature-complete;
+Phase 10 (AI Forecast Engine) is in progress (Chunk 1 — config layer — done).**
+
+> **AI ML status — NOT IMPLEMENTED YET (seam only):** actual ML dependencies,
+> trained/loaded model artifacts, and inference are **not** built. Only the
+> statistical strategies + the swap seam (`ForecastModelRegistry`/`StrategyResolver`/
+> `MLStrategyAdapter`) exist; adopting ML later needs no schema/API change.
 
 > **Reporting Engine (Phase 9) note:** 44 of the 77 declared reports have working
 > providers; the remaining 33 are seeded as **inactive** catalogue placeholders
@@ -527,3 +533,16 @@ exporters · scheduling · providers/{demo,executive,planning,progress,financial
 + _common · utils · views) + tasks.py (run_report_async, run_scheduled_report, _materialise_report_snapshot).
 Migrations 0034–0035. 6 reporting feature docs. Slug `pf-reports` (view + generate/export/schedule/manage-definitions).
 77-report catalogue (44 active providers). **Next per SDD build order: Phase 10 (AI Forecast Engine) — see PHASE_10 SDD.**
+
+> **Phase 10 · Chunk 1 built:** AI Forecast Engine — models + config layer. 7 new models in
+> `models/ai.py` (migration **0036**): FeatureSet, FeatureVector, ForecastModelRegistry, Prediction,
+> Insight, PredictionAccuracy, AIAlertRule. `ai_feature/` (utils.py `_BaseAIUtils` + FeatureSetUtils
+> [global codes] / ForecastModelRegistryUtils / AIAlertRuleUtils [company-scoped] + views.py 3 ViewSets).
+> Registry rows are created **inactive**; `activate` deactivates the prior active `(target, company)`
+> row in one transaction (unique-active invariant) and emits the audited governance event
+> `UPDATE` op="Forecast strategy changed". URLs `ai/{feature-sets,model-registry,alert-rules}`
+> (basenames `pf-ai-feature-set`/`-model-registry`/`-alert-rule`). Slug `pf-ai` (view + `configure`;
+> `run` reserved for later chunks). serializers/ai_serializer.py + admin (7 models). 2 feature docs
+> under ai_forecast/. Tests `test_ai_config.py` (10 passing). Migration 0036 generated, NOT applied to dev.
+> **ML = seam-only (not implemented yet);** data is auto-collected (no manual entry).
+> **Next: Chunk 2 (FeatureBuilder auto-collection + build_features Celery task + rebuild endpoint).**

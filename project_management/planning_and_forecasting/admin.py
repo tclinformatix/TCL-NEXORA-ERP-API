@@ -46,6 +46,9 @@ from .models import (
     DashboardKPISnapshot, KPIThresholdConfig, DashboardDefinition, DashboardWidget,
     # reporting engine (Phase 9)
     ReportDefinition, ReportSchedule, ReportSnapshot, ReportExportLog,
+    # AI forecast engine (Phase 10)
+    FeatureSet, FeatureVector, ForecastModelRegistry, Prediction,
+    Insight, PredictionAccuracy, AIAlertRule,
 )
 
 
@@ -1084,3 +1087,65 @@ class ReportExportLogAdmin(admin.ModelAdmin):
     list_display = ['report_snapshot', 'format', 'exported_by', 'exported_at', 'ip_address']
     list_filter = ['format', 'exported_at']
     raw_id_fields = ['report_snapshot', 'exported_by']
+
+
+# ============================================================ AI Forecast Engine (Phase 10)
+@admin.register(FeatureSet)
+class FeatureSetAdmin(admin.ModelAdmin):
+    list_display = ['code', 'name', 'target', 'scope_level', 'is_active', 'refresh_cron']
+    list_filter = ['target', 'scope_level', 'is_active']
+    search_fields = ['code', 'name']
+    raw_id_fields = ['created_by']
+
+
+@admin.register(FeatureVector)
+class FeatureVectorAdmin(admin.ModelAdmin):
+    list_display = ['feature_set', 'scope_ref', 'as_of_date', 'computed_at']
+    list_filter = ['as_of_date']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['feature_set']
+    date_hierarchy = 'as_of_date'
+
+
+@admin.register(ForecastModelRegistry)
+class ForecastModelRegistryAdmin(admin.ModelAdmin):
+    list_display = ['target', 'company', 'strategy_code', 'strategy_kind', 'version',
+                    'is_active', 'activated_at']
+    list_filter = ['target', 'strategy_kind', 'is_active']
+    search_fields = ['strategy_code']
+    raw_id_fields = ['company', 'activated_by']
+
+
+@admin.register(Prediction)
+class PredictionAdmin(admin.ModelAdmin):
+    list_display = ['target', 'scope_level', 'scope_ref', 'confidence', 'as_of_date',
+                    'status', 'created_at']
+    list_filter = ['target', 'scope_level', 'status', 'as_of_date']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['company', 'model_registry', 'inputs_ref']
+    date_hierarchy = 'as_of_date'
+
+
+@admin.register(Insight)
+class InsightAdmin(admin.ModelAdmin):
+    list_display = ['title', 'insight_type', 'category', 'severity', 'scope_ref',
+                    'status', 'created_at']
+    list_filter = ['insight_type', 'category', 'severity', 'status']
+    search_fields = ['title', 'scope_ref']
+    raw_id_fields = ['company', 'linked_prediction', 'generated_by', 'handled_by', 'content_type']
+
+
+@admin.register(PredictionAccuracy)
+class PredictionAccuracyAdmin(admin.ModelAdmin):
+    list_display = ['target', 'scope_ref', 'model_registry', 'evaluated_at']
+    list_filter = ['target', 'evaluated_at']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['model_registry', 'prediction']
+
+
+@admin.register(AIAlertRule)
+class AIAlertRuleAdmin(admin.ModelAdmin):
+    list_display = ['name', 'target', 'company', 'severity', 'channel', 'is_active']
+    list_filter = ['target', 'severity', 'channel', 'is_active']
+    search_fields = ['name']
+    raw_id_fields = ['company', 'created_by']

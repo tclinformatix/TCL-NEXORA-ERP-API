@@ -60,6 +60,9 @@ from .planning_and_forecasting.dashboard_feature.views import (
 from .planning_and_forecasting.report_feature.views import (
     ReportViewSet, ReportDefinitionViewSet, ReportScheduleViewSet,
 )
+from .planning_and_forecasting.ai_feature.views import (
+    FeatureSetViewSet, ForecastModelRegistryViewSet, AIAlertRuleViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -170,6 +173,11 @@ router.register(r'dashboard/definitions', DashboardDefinitionViewSet, basename='
 router.register(r'reports', ReportViewSet, basename='pf-report')
 router.register(r'reports/definitions', ReportDefinitionViewSet, basename='pf-report-definition')
 router.register(r'reports/schedules', ReportScheduleViewSet, basename='pf-report-schedule')
+
+# Phase 10 — AI Forecast Engine
+router.register(r'ai/feature-sets', FeatureSetViewSet, basename='pf-ai-feature-set')
+router.register(r'ai/model-registry', ForecastModelRegistryViewSet, basename='pf-ai-model-registry')
+router.register(r'ai/alert-rules', AIAlertRuleViewSet, basename='pf-ai-alert-rule')
 
 app_name = 'project_management'
 

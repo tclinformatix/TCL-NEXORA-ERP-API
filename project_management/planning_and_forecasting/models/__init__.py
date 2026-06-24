@@ -136,6 +136,15 @@ from .report import (
     ReportSnapshot,
     ReportExportLog,
 )
+from .ai import (
+    FeatureSet,
+    FeatureVector,
+    ForecastModelRegistry,
+    Prediction,
+    Insight,
+    PredictionAccuracy,
+    AIAlertRule,
+)
 
 __all__ = [
     # calendar
@@ -181,4 +190,7 @@ __all__ = [
     'DashboardDefinition', 'DashboardWidget',
     # reporting engine (Phase 9)
     'ReportDefinition', 'ReportSchedule', 'ReportSnapshot', 'ReportExportLog',
+    # AI forecast engine (Phase 10)
+    'FeatureSet', 'FeatureVector', 'ForecastModelRegistry', 'Prediction',
+    'Insight', 'PredictionAccuracy', 'AIAlertRule',
 ]

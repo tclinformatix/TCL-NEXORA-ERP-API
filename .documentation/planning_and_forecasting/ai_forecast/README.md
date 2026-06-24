@@ -1,0 +1,59 @@
+# AI Forecast Engine (Phase 10)
+
+The differentiating intelligence layer. It **consumes the facts every prior engine
+already materialised** (Phases 1–9) into a decoupled **feature store**, runs a
+**strategy** per metric/company to produce **point-in-time, immutable, explainable**
+predictions, and surfaces human-facing **insights** + early warnings. Built
+**statistical-first** behind a uniform strategy interface so an ML model can slot in
+later **with no schema/API change** (SDD §12).
+
+> **Data is auto-collected, never entered manually.** The user never types feature
+> values into the AI. The `FeatureBuilder` (Chunk 2) reads already-materialised
+> module facts; if an input is missing, confidence drops and it is flagged in the
+> explanation — there is no manual data-entry surface.
+
+> **ML status — NOT IMPLEMENTED YET (seam only).** Real ML dependencies, trained/
+> loaded model artifacts, and inference wiring are **not** built. Only the *seam*
+> exists: a `ForecastModelRegistry` row can name an `ml:<name>` strategy and the
+> `MLStrategyAdapter` (Chunk 3) implements the strategy interface but raises
+> "no artifact". Adopting ML later needs **no schema or API change** — just an
+> active registry row pointing at a real adapter.
+
+Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction) +
+`configure` (feature sets / model registry / alert rules).
+
+## Models (`models/ai.py`, migration `0036`)
+- **FeatureSet** — declarative feature definition per target (`feature_schema`
+  declares each feature + its source service). Global, like `ReportDefinition`.
+- **FeatureVector** — materialised, point-in-time feature values per scope (the
+  ML-training-ready store); `label` filled later when actuals arrive. Immutable.
+- **ForecastModelRegistry** — active strategy per `(target, company)` — the
+  statistical↔ML swap point. `null` company = global default. Unique-active
+  enforced in `activate`.
+- **Prediction** — point prediction with `predicted_value` + mandatory
+  `explanation`; immutable, superseding.
+- **Insight** — explainable narrative + recommendation; early warnings + summaries.
+- **PredictionAccuracy** — backtest/drift records (written when actuals land).
+- **AIAlertRule** — configurable early-warning thresholds (company-scoped).
+
+## The nine targets
+`completion_date`, `overrun_prob`, `resource_shortage`, `procurement_delay`,
+`cashflow`, `risk_score`, `burn_rate`, `defect_rate`, `productivity`.
+
+## Feature docs
+- [feature_store_config_workflow.md](feature_store_config_workflow.md) — Chunk 1:
+  models + config layer (feature sets, model registry swap, alert rules).
+- _feature_builder_workflow.md_ — Chunk 2 (planned).
+- _strategies_explainability_workflow.md_ — Chunk 3 (planned).
+- _prediction_workflow.md_ — Chunk 4 (planned).
+- _insights_alerts_workflow.md_ — Chunk 5 (planned).
+- _accuracy_integration_workflow.md_ — Chunk 6 (planned).
+
+## Build status
+- **Chunk 1 — DONE:** 7 models + migration `0036`; config layer (FeatureSet CRUD,
+  ForecastModelRegistry create→activate with audited "Forecast strategy changed"
+  swap + unique-active invariant, AIAlertRule company-scoped CRUD); admin; URLs
+  (`ai/feature-sets`, `ai/model-registry`, `ai/alert-rules`); tests
+  `test_ai_config.py` (10 passing).
+- Chunks 2–6 layer FeatureBuilder, strategies, predictions, insights, and the
+  accuracy loop onto this schema.
