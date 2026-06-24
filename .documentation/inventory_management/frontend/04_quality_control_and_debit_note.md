@@ -224,10 +224,10 @@ sequenceDiagram
     QCO->>FE: set dispositions per line
     FE->>QCAPI: POST {id}/record-result/
     QCO->>FE: Submit
-    FE->>QCAPI: POST {id}/submit-approval/  (→ signatory → APPROVED cascade)
-    Note over QCAPI: ACCEPT → AVAILABLE; REJECT/COND → Debit Note(s) created
+    FE->>QCAPI: POST {id}/submit-approval/ (signatory -> APPROVED cascade)
+    Note over QCAPI: ACCEPT->AVAILABLE<br/>REJECT/COND->Debit Notes created
     FE->>DNAPI: GET debit-note/fetch/?grn=...  (find spawned DNs)
-    QCO->>FE: open DN → Submit → (signatory) → POSTED
+    QCO->>FE: open DN, Submit, signatory, POSTED
     FE->>DNAPI: POST {id}/submit-approval/
 ```
 

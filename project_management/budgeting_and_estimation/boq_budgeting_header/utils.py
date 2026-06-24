@@ -851,10 +851,39 @@ class BOQBudgetingHeaderUtils:
 
             version_ids = [v.pk for v in all_versions]
 
-            line_items_qs = BOQBudgetingLine.objects.select_related('boq_item').filter(
+            BOQ_ITEM_TYPE_LABELS = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
+            
+            all_line_items_base = BOQBudgetingLine.objects.select_related('boq_item').filter(
                 boq_budgeting_header=boq_budgeting_header,
                 version_id__in=version_ids
             )
+            distinct_item_types_qs = (
+                all_line_items_base
+                .exclude(boq_item_type__isnull=True)
+                .values_list('boq_item_type', flat=True)
+                .distinct()
+            )
+            available_item_types = [
+                {'value': itype, 'label': BOQ_ITEM_TYPE_LABELS.get(itype, itype.replace('_', ' ').title())}
+                for itype in distinct_item_types_qs
+            ]
+            distinct_items_qs = (
+                all_line_items_base
+                .values('boq_item__id', 'boq_item__name', 'boq_item_type')
+                .distinct()
+                .order_by('boq_item_type', 'boq_item__name')
+            )
+            available_items = [
+                {
+                    'item_id': str(row['boq_item__id']),
+                    'item_name': row['boq_item__name'],
+                    'item_type': row['boq_item_type'],
+                    'item_type_label': BOQ_ITEM_TYPE_LABELS.get(row['boq_item_type'], ''),
+                }
+                for row in distinct_items_qs
+            ]
+
+            line_items_qs = all_line_items_base
             if item_type_filter:
                 line_items_qs = line_items_qs.filter(boq_item_type=item_type_filter)
             if item_name_filter:
@@ -866,8 +895,6 @@ class BOQBudgetingHeaderUtils:
                 total_planned_quantity=Sum('planned_quantity'),
                 total_planned_cost=Sum('planned_cost')
             )
-
-            BOQ_ITEM_TYPE_LABELS = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
 
             # {item_type: {item_id: {item_name, version_data: {version_id: {qty, cost}}}}}
             item_type_map = {}
@@ -976,9 +1003,8 @@ class BOQBudgetingHeaderUtils:
                 'item_types': item_types_result,
                 'grand_totals': grand_totals_list,
                 'filters': {
-                    'available_item_types': [
-                        {'value': k, 'label': lbl} for k, lbl in BOQ_ITEM_TYPE_LABELS.items()
-                    ],
+                    'available_item_types': available_item_types,
+                    'available_items': available_items,
                     'applied_item_type': item_type_filter,
                     'applied_item_name': item_name_filter,
                 },
