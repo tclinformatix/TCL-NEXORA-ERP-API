@@ -47,6 +47,7 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
     line_items = MaterialIssueLineSerializer(many=True, read_only=True)
     can_submit = serializers.SerializerMethodField()
+    can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
 
@@ -62,8 +63,14 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
             'journal_entry', 'issue_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
             'line_items','can_submit',
+            'can_reverse',
             'signatory_details','signatory_history'
         ]
+
+    def get_can_reverse(self,obj):
+        if obj.status ==  MaterialIssueStatus.APPROVED:
+            return True
+        return False
 
     def get_can_submit(self,obj):
         if obj.status ==  MaterialIssueStatus.DRAFT:
