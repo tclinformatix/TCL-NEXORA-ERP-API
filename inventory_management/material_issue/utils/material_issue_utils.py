@@ -83,22 +83,26 @@ class MaterialIssueUtils:
         information = {'material_issue_status': dict(MaterialIssueStatus.choices)}
         information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
         company_id = self.request.query_params.get('company_id')
+        project_code = self.request.query_params.get('project_code')
         if company_id:
-            information['warehouses'] = list(
-                Warehouse.objects.filter(
-                    project__project_type__company__id=company_id
-                ).values('id', 'code', 'name')
-            )
             information['projects'] = list(
                 Project.objects.filter(
                     project_type__company__id=company_id
                 ).values('project_code', 'project_name')
             )
-            information['cost_centers'] = list(
-                CostCenter.objects.filter(
-                    cost_center_project__project_type__company__id=company_id
-                ).values('id', 'cost_center_name')
-            )
+            if project_code:
+                information['warehouses'] = list(
+                    Warehouse.objects.filter(
+                        project__project_type__company__id=company_id,
+                        project__project_code=project_code
+                    ).values('id', 'code', 'name')
+                )
+                information['cost_centers'] = list(
+                    CostCenter.objects.filter(
+                        cost_center_project__project_type__company__id=company_id,
+                        cost_center_project__project_code=project_code
+                    ).values('id', 'cost_center_name')
+                )
         return information
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
