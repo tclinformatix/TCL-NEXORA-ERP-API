@@ -29,6 +29,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Procurement Debit Note': '/{id}?company_id={company_id}',
     'Non-Conformance Report': 'project-management/quality-planning/ncrs/{id}?company_id={company_id}',
     'Audit Finding':        'project-management/quality-planning/audit-findings/{id}?company_id={company_id}',
+    'Material Issue':       '/{id}?company_id={company_id}'
 }
 
 class ERPSignatoryEngine(models.Model):

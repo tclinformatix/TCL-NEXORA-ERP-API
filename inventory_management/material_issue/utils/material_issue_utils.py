@@ -208,7 +208,7 @@ class MaterialIssueUtils:
                 MaterialIssueDetailSerializer,
             )
             return Response({'message': f'Material Issue {issue.issue_no} created.',
-                             'data': MaterialIssueDetailSerializer(issue).data},
+                             'data': MaterialIssueDetailSerializer(issue,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -234,7 +234,7 @@ class MaterialIssueUtils:
                 MaterialIssueDetailSerializer,
             )
             return Response({'message': f'Material Issue {issue.issue_no} created from requisition.',
-                             'data': MaterialIssueDetailSerializer(issue).data},
+                             'data': MaterialIssueDetailSerializer(issue,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError, Requisition.DoesNotExist) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
