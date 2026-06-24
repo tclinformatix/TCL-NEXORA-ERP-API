@@ -30,12 +30,18 @@ from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineIt
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 
 logger = logging.getLogger(__name__)
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
 
+
+NOTIFICATION_LINK_DICT = {
+    'Supplier Quotation Comparison': 'procurement/rfq/comparative-statement/{id}?company_id={company_id}',
+}
 
 class QuotationComparisonUtils:
     """
@@ -1126,6 +1132,12 @@ class QuotationComparisonUtils:
 
         QuotationComparisonUtils._generate_pos_from_cs(cs, approver_employee)
 
+        QuotationComparisonUtils._notify_receiver(
+            cs,
+            title=f'Quotation Comparison {cs.comparison_no} Approved',
+            description=f'Supplier Quotation Comparison {cs.comparison_no} has been approved.',
+        )
+
     @staticmethod
     @transaction.atomic
     def post_rejection_logic(task_object_id):
@@ -1147,10 +1159,42 @@ class QuotationComparisonUtils:
             performed_by=cs.created_by,
         )
 
+        QuotationComparisonUtils._notify_receiver(
+            cs,
+            title=f'Quotation Comparison {cs.comparison_no} Rejected',
+            description=f'Supplier Quotation Comparison {cs.comparison_no} has been rejected.',
+        )
+
     @staticmethod
     def get_main_status(task_object_id):
         cs = SupplierQuotationComparison.objects.get(pk=task_object_id)
         return cs.comparison_status.lower()
+    
+    @staticmethod
+    def _notify_receiver(sqc: SupplierQuotationComparison, title: str, description: str):
+        notified_by = sqc.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_LINK_DICT.get('Supplier Quotation Comparison')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=sqc.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
 
 
 

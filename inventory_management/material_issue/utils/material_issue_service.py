@@ -43,6 +43,8 @@ from inventory_management.material_issue.utils.material_issue_budget_service imp
     MaterialIssueBudgetService,
 )
 from inventory_management.stock_management.utils import reservation_service
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,10 @@ _ZERO = Decimal('0')
 
 # Requisition statuses an issue may be raised against
 _ISSUABLE_REQUISITION_STATUSES = {'APPROVED', 'RECIEVED'}
+
+NOTIFICATION_LINK_DICT = {
+    'Material Issue': '/{id}?company_id={company_id}'
+}
 
 
 class MaterialIssueService:
@@ -190,6 +196,11 @@ class MaterialIssueService:
 
         service = MaterialIssueService()
         service._execute_issue_cascade(issue, approver_employee)
+        MaterialIssueService._notify_inspector(
+            issue,
+            title=f'Material Issue {issue.issue_no} Approved',
+            description=f'Material Issue {issue.issue_no} has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -201,6 +212,11 @@ class MaterialIssueService:
             rejected_at=timezone.now(),
         )
         logger.info('Material Issue %s rejected via signatory workflow.', issue.issue_no)
+        MaterialIssueService._notify_inspector(
+            issue,
+            title=f'Material Issue {issue.issue_no} Rejected',
+            description=f'Material Issue {issue.issue_no} has been rejected.',
+        )
 
     @staticmethod
     def get_main_status(task_object_id):
@@ -291,3 +307,29 @@ class MaterialIssueService:
             last_updated_by=reversed_by,
         )
         logger.info('Material Issue %s reversed: %s', issue.issue_no, reason)
+
+    @staticmethod
+    def _notify_inspector(material_issue: MaterialIssue, title: str, description: str):
+        notified_by = material_issue.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_LINK_DICT.get('Material Issue')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=material_issue.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })

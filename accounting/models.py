@@ -986,13 +986,13 @@ class AccountTemplate(models.Model):
 
 class TemplateAccount(models.Model):
     """Individual accounts within a template"""
-    
+
     template = models.ForeignKey(
         AccountTemplate,
         on_delete=models.CASCADE,
         related_name='template_accounts'
     )
-    
+
     code = models.CharField(max_length=20)
     name = models.CharField(max_length=200)
     account_type = models.CharField(max_length=20, choices=Account.ACCOUNT_TYPES)
@@ -1014,20 +1014,30 @@ class TemplateAccount(models.Model):
     def __str__(self):
         return f"Template Account - ID: {self.id} - Code: {self.code} - Name: {self.name} in Template: {self.template.name}"
     
+    # Standard double-entry mapping: assets/expenses increase on debit; liabilities/equity/revenue on credit
+    _NORMAL_BALANCE_MAP = {
+        'ASSET': 'DEBIT',
+        'EXPENSE': 'DEBIT',
+        'LIABILITY': 'CREDIT',
+        'EQUITY': 'CREDIT',
+        'REVENUE': 'CREDIT',
+    }
+
     def create_account_for_company(self, company, parent_account=None):
         """Create actual account from this template for a company"""
-        # Create the account
+        normal_balance = self._NORMAL_BALANCE_MAP.get(self.account_type, 'DEBIT')
         account = Account.objects.create(
             company=company,
             name=self.name,
             account_type=self.account_type,
+            normal_balance=normal_balance,
             description=self.description,
             is_header=self.is_header,
             parent=parent_account,
             created_by_user_type='CLI',
             created_by_user_display_name='System Template Importer',
             updated_by_user_type='CLI',
-            updated_by_user_display_name='System Template Importer'           
+            updated_by_user_display_name='System Template Importer'
         )
         
         # Recursively create children

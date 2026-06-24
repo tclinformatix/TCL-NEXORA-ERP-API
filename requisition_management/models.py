@@ -11,6 +11,7 @@ from cost_center.models import CostCenter
 from project_management.models import Project,ProjectWorks
 from snapshot.models import EmployeeModelSnapshot
 from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+from system_manager.utils.model_utils import ModelSettings
 
 # Create your models here.
 
@@ -123,7 +124,7 @@ class Requisition(models.Model):
     
     # Financial Summary (calculated fields)
     total_amount = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=False, blank=False, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Total amount of all line items"
     )
     
@@ -326,7 +327,7 @@ class RequisitionLineItem(models.Model):
     
     # Quantity & Pricing
     requisition_quantity = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=False, blank=False, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Requested quantity"
     )
     unit = models.ForeignKey(
@@ -334,31 +335,31 @@ class RequisitionLineItem(models.Model):
         help_text="Unit of measurement"
     )
     unit_price = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=False, blank=False, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Estimated unit price"
     )
     line_total = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=False, blank=False, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Line total (quantity × unit_price)"
     )
     
     # Budget and Inventory Tracking
     total_committed_quantity_on_requisition_date = models.DecimalField(
-        null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
+        null=True, blank=True, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Total quantity across all SUBMITTED + APPROVED requisitions for the same BOQ item at the time this line item was created (snapshot)"
     )
     remaining_quantity_on_requisition_date = models.DecimalField(
-        null=True, blank=True, decimal_places=4, max_digits=16, default=0.0000,
+        null=True, blank=True, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Budget quantity remaining (budget_quantity − total_committed) at the time this line item was created (snapshot)"
     )
     
     # Order & Receive Tracking
     ordered_quantity = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=False, blank=False, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Quantity ordered via purchase orders"
     )
     received_quantity = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=False, blank=False, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Quantity actually received"
     )
     

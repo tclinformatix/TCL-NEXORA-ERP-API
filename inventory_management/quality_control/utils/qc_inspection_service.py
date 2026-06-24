@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 _ZERO = Decimal('0')
 
 NOTIFICATION_LINK_DICT = {
-    'QC Inspection': 'inventory-management/qc-inspection/{id}/',
+    'QC Inspection': 'inventory-management/qc-inspection/{id}?company_id={company_id}',
 }
 
 class QCInspectionService:
@@ -214,7 +214,7 @@ class QCInspectionService:
         if not notified_by:
             return
 
-        path_template = NOTIFICATION_LINK_DICT.get('Qc inspection')
+        path_template = NOTIFICATION_LINK_DICT.get('QC Inspection')
         if not path_template:
             return
 

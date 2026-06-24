@@ -40,15 +40,21 @@ class BOQBudgetingHeaderDetailSerializer(serializers.ModelSerializer):
     signatory_history = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
+    can_resubmit_after_approved = serializers.SerializerMethodField()
     boq_header_line_estimated_cost = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingHeader
         fields = [
             'id','title','boq_header_pk','vat','boq_header_code','boq_header_project_code','boq_header_project_name',
-            'status_display','can_submit','can_resubmit','boq_budget_latest_version_pk','boq_budget_versions','signatory_details','signatory_history','created_at','created_by',
+            'status_display','can_submit','can_resubmit','can_resubmit_after_approved','boq_budget_latest_version_pk','boq_budget_versions','signatory_details','signatory_history','created_at','created_by',
             'boq_header_line_estimated_cost'
         ]
+
+    def get_can_resubmit_after_approved(self,obj):
+        if obj.status == 'approved':
+            return True
+        return False
 
     def get_created_by(self,obj):
         if obj.created_by:

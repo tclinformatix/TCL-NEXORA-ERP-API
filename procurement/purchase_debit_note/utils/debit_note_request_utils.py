@@ -18,8 +18,13 @@ from authentication.user_handler import UserHandler
 from snapshot.models import EmployeeModelSnapshot
 from system_manager.error_flattener import flatten_error
 
-from procurement.purchase_debit_note.models import ProcurementDebitNote, DebitNoteStatus
+from procurement.purchase_debit_note.models import ProcurementDebitNote, DebitNoteStatus,DebitNoteReasonType
 from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
+from django.db.models import Q
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+from supplier_management.models import Supplier
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +34,26 @@ class DebitNoteRequestUtils:
     def __init__(self, request):
         self.request = request
         self._service = DebitNoteService()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
+
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            information['debit_note_reason_type'] = dict(DebitNoteReasonType.choices)
+            information['debit_note_status'] = dict(DebitNoteStatus.choices)
+            if company_id:
+                information['grn'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id)
+                                          .values('id','grn_no','challan_no')) 
+                information['suppliers'] = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
+            return information
+        except Exception:
+            raise
 
     def _get_employee(self):
         try:
@@ -43,9 +68,12 @@ class DebitNoteRequestUtils:
         return None
 
     def fetch_debit_notes(self, params):
+        company_id = params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
         qs = ProcurementDebitNote.objects.select_related(
             'grn', 'qc_inspection', 'supplier', 'purchase_order',
-        ).order_by('-created_at')
+        ).filter(company__id=company_id).order_by('-created_at')
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('grn'):
@@ -54,6 +82,13 @@ class DebitNoteRequestUtils:
             qs = qs.filter(supplier_id=params['supplier'])
         if params.get('reason_type'):
             qs = qs.filter(reason_type=params['reason_type'])
+        search = params.get('search')
+        if search:
+            qs = qs.filter(
+                Q(debit_note_no__icontains=search)|
+                Q(reason_type__icontains=search)|
+                Q(status__icontains=search)
+            )
         return qs
 
     def get_detail(self, pk):

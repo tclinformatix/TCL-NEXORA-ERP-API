@@ -26,8 +26,10 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Risk Response':        'project-management/risk-management/responses/{id}?company_id={company_id}',
     'QC Inspection':        'inventory-management/qc-inspection/{id}?company_id={company_id}',
     'Decision Log':         'project-management/stakeholder-management/decisions/{id}?company_id={company_id}',
+    'Procurement Debit Note': 'inventory-management/debit-note/{id}?company_id={company_id}',
     'Non-Conformance Report': 'project-management/quality-planning/ncrs/{id}?company_id={company_id}',
     'Audit Finding':        'project-management/quality-planning/audit-findings/{id}?company_id={company_id}',
+    'Material Issue':       '/{id}?company_id={company_id}'
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -645,61 +647,64 @@ class ERPSignatoryApproval(models.Model):
 
     @staticmethod
     def create_approvals_for_task(task, engine,context):
-        content_type = ContentType.objects.get_for_model(task)
-        approvals = []
-        context = context or {}
+        try:
+            content_type = ContentType.objects.get_for_model(task)
+            approvals = []
+            context = context or {}
+            
+            sequence = 0
+            
+            # Role-based approvals
+            if engine.allow_project_manager_first_signatory and context.get('project_managers'):
+                sequence += 1
+                for pm in context['project_managers']:
+                    approval = ERPSignatoryApproval.objects.create(
+                        task_content_type=content_type,
+                        task_object_id=str(task.pk),
+                        layer=None,
+                        role_type='project_manager',
+                        sequence=sequence,
+                        status='Pending',
+                        approver_employee_id=pm.employee_id,
+                        approver_name=pm.employee_full_name,
+                        approver_company=pm.company_name,
+                        approver_department = pm.employee_department_name,
+                        approver_designation = pm.employee_designation_title
+                    )
+                    approval.role_approvers.add(pm)
+                    approvals.append(approval)
+            
+            # Layer-based approvals
+            if not engine.layers.exists():
+                raise ValidationError("No signatory layers created")
         
-        sequence = 0
-        
-        # Role-based approvals
-        if engine.allow_project_manager_first_signatory and context.get('project_managers'):
-            sequence += 1
-            for pm in context['project_managers']:
-                approval = ERPSignatoryApproval.objects.create(
-                    task_content_type=content_type,
-                    task_object_id=str(task.pk),
-                    layer=None,
-                    role_type='project_manager',
-                    sequence=sequence,
-                    status='Pending',
-                    approver_employee_id=pm.employee_id,
-                    approver_name=pm.employee_full_name,
-                    approver_company=pm.company_name,
-                    approver_department = pm.employee_department_name,
-                    approver_designation = pm.employee_designation_title
-                )
-                approval.role_approvers.add(pm)
-                approvals.append(approval)
-        
-        # Layer-based approvals
-        if not engine.layers.exists():
-            raise ValidationError("No signatory layers created")
-    
-        for layer in engine.layers.order_by('layer_number'):
-            sequence += 1
-            for signatory in layer.signatories.all():
-                approval = ERPSignatoryApproval.objects.create(
-                    task_content_type=content_type,
-                    task_object_id=str(task.pk),
-                    layer=layer,
-                    role_type='signatory',
-                    sequence=sequence,
-                    status='Pending',
-                    approver_employee_id=signatory.employee_id,
-                    approver_name=signatory.employee_full_name,
-                    approver_company=signatory.company_name,
-                    approver_department = signatory.employee_department_name,
-                    approver_designation = signatory.employee_designation_title
-                )
-                approval.role_approvers.add(signatory)
-                approvals.append(approval)
+            for layer in engine.layers.order_by('layer_number'):
+                sequence += 1
+                for signatory in layer.signatories.all():
+                    approval = ERPSignatoryApproval.objects.create(
+                        task_content_type=content_type,
+                        task_object_id=str(task.pk),
+                        layer=layer,
+                        role_type='signatory',
+                        sequence=sequence,
+                        status='Pending',
+                        approver_employee_id=signatory.employee_id,
+                        approver_name=signatory.employee_full_name,
+                        approver_company=signatory.company_name,
+                        approver_department = signatory.employee_department_name,
+                        approver_designation = signatory.employee_designation_title
+                    )
+                    approval.role_approvers.add(signatory)
+                    approvals.append(approval)
 
-        model_name = capfirst(content_type.model_class()._meta.verbose_name)
-        title = f"Approval Required for {model_name}."
-        description = f"{model_name} requires approval."
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f"Approval Required for {model_name}."
+            description = f"{model_name} requires approval."
 
-        ERPSignatoryApproval.notify_current_layer(task,title,description,model_name)
-        return approvals
+            ERPSignatoryApproval.notify_current_layer(task,title,description,model_name)
+            return approvals
+        except Exception:
+            raise ValidationError("No signatory Engine found for this task")
     
     @staticmethod
     def _is_last_layer_signatory(employee,content_type,task_pk):

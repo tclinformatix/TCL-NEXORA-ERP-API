@@ -336,7 +336,7 @@ class PurchaseOrderUtils:
         try:
             data = []
             raised_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
-                                                                                                   status__in=['PENDING','PO_CREATED']).order_by('-created_at')
+                                                                                                   status__in=['PENDING']).order_by('-created_at')
             for item in raised_for_po:
                 data.append({
                     'id':item.pk,
@@ -1036,7 +1036,11 @@ class PurchaseOrderUtils:
                 "po_no":po.po_no,
                 "requisition_no":po.requisition.requisition_no.requisition_no if po.requisition and po.requisition.requisition_no else None,
                 "supplier":po.supplier.supplier_name,
-                "terms_and_conditions":po.terms_and_conditions,
+                "terms_and_conditions": {
+                    "id": str(po.terms_and_conditions.id),
+                    "title": po.terms_and_conditions.title,
+                    "terms_and_conditions": po.terms_and_conditions.terms_and_conditions,
+                } if po.terms_and_conditions else None,
                 "purchaser":f"{po.purchaser.employee_full_name} ({po.purchaser.employee_id})",
                 "purchase_currency":po.purchase_currency.name,
                 "exchange_rate":po.exchange_rate,

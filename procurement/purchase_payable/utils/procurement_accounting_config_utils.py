@@ -12,6 +12,8 @@ from ..serializers.procurement_accounting_config_serializer import (
     ProcurementAccountingConfigCreateSerializer,
     ProcurementAccountingConfigUpdateSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from accounting.models import Account, Journal, CompanyAccountingConfig
 
 logger = logging.getLogger(__name__)
 
@@ -33,14 +35,33 @@ class ProcurementAccountingConfigUtils:
             'vendor_bill_journal', 'grni_ap_account', 'input_vat_account',
             'ait_payable_account', 'purchase_price_variance_account', 'landed_cost_clearing_account',
         )
-
-    def get_config(self, company_id=None):
-        """Get config for a company (falls back to query param company_id)"""
+    
+    def utility_information(self):
         try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+                if company_accounting_config:
+                    if company_accounting_config.coa_entity_type == 'SINGLE':
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                    else:
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+                else:
+                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
+                information['journal'] = list(Journal.objects.filter(company__id=company_id).values('id','code','name'))
+            return information
+        except Exception:
+            raise
+
+    def get_config(self):
+        """Get config for a company using ?company_id= query param"""
+        try:
+            company_id = self.request.query_params.get('company_id')
             if not company_id:
-                company_id = self.request.query_params.get('company_id')
-            if not company_id:
-                raise DjangoValidationError("Company ID is required.")
+                raise DjangoValidationError("company_id query parameter is required.")
             SystemManager._check_user_company_permission(self.user_companies, company_id)
             config = self.get_queryset().get(company__id=company_id)
             return ProcurementAccountingConfigDetailSerializer(config).data
@@ -49,20 +70,9 @@ class ProcurementAccountingConfigUtils:
         except Exception:
             raise
 
-    def get_config_by_pk(self, pk):
-        """Get config by primary key"""
-        try:
-            config = self.get_queryset().get(pk=pk)
-            SystemManager._check_user_company_permission(self.user_companies, config.company.id)
-            return ProcurementAccountingConfigDetailSerializer(config).data
-        except ProcurementAccountingConfig.DoesNotExist:
-            raise DjangoValidationError(f"Procurement accounting config with ID {pk} does not exist.")
-        except Exception:
-            raise
-
     @transaction.atomic
-    def create_config(self):
-        """Create a new procurement accounting config — one per company"""
+    def set_config(self):
+        """Create or update the procurement accounting config for a company (one per company)."""
         try:
             data = self.request.data.copy()
             company_id = data.get('company')
@@ -77,47 +87,30 @@ class ProcurementAccountingConfigUtils:
 
             SystemManager._check_user_company_permission(self.user_companies, company_id)
 
-            if ProcurementAccountingConfig.objects.filter(company=company).exists():
-                raise DjangoValidationError(
-                    "Procurement accounting config already exists for this company. "
-                    "Each company can have only one config."
+            existing = self.get_queryset().filter(company=company).first()
+
+            if existing:
+                old_data = ProcurementAccountingConfigDetailSerializer(existing).data
+                serializer = ProcurementAccountingConfigUpdateSerializer(
+                    existing, data=data, partial=True
                 )
+                serializer.is_valid(raise_exception=True)
+                updated_instance = serializer.save()
+                new_data = ProcurementAccountingConfigDetailSerializer(
+                    self.get_queryset().get(pk=updated_instance.pk)
+                ).data
+                changes = self.audit_logger._get_changes(old_data=old_data, new_data=new_data)
+                self.audit_logger.log_action(
+                    request=self.request, action='UPDATE', instance=updated_instance, changes=changes
+                )
+                return new_data, False
+            else:
+                serializer = ProcurementAccountingConfigCreateSerializer(data=data)
+                serializer.is_valid(raise_exception=True)
+                instance = serializer.save()
+                self.audit_logger.log_action(request=self.request, action='CREATE', instance=instance)
+                return ProcurementAccountingConfigDetailSerializer(self.get_queryset().get(pk=instance.pk)).data, True
 
-            serializer = ProcurementAccountingConfigCreateSerializer(data=data)
-            serializer.is_valid(raise_exception=True)
-            instance = serializer.save()
-
-            self.audit_logger.log_action(request=self.request, action='CREATE', instance=instance)
-            return ProcurementAccountingConfigDetailSerializer(self.get_queryset().get(pk=instance.pk)).data
-        except (DjangoValidationError, DRFValidationError, IntegrityError):
-            raise
-        except Exception:
-            raise
-
-    @transaction.atomic
-    def update_config(self, pk):
-        """Update an existing procurement accounting config"""
-        try:
-            instance = self.get_queryset().get(pk=pk)
-            SystemManager._check_user_company_permission(self.user_companies, instance.company.id)
-            old_data = ProcurementAccountingConfigDetailSerializer(instance).data
-
-            serializer = ProcurementAccountingConfigUpdateSerializer(
-                instance, data=self.request.data, partial=True
-            )
-            serializer.is_valid(raise_exception=True)
-            updated_instance = serializer.save()
-
-            new_data = ProcurementAccountingConfigDetailSerializer(
-                self.get_queryset().get(pk=updated_instance.pk)
-            ).data
-            changes = self.audit_logger._get_changes(old_data=old_data, new_data=new_data)
-            self.audit_logger.log_action(
-                request=self.request, action='UPDATE', instance=updated_instance, changes=changes
-            )
-            return new_data
-        except ProcurementAccountingConfig.DoesNotExist:
-            raise DjangoValidationError(f"Procurement accounting config with ID {pk} does not exist.")
         except (DjangoValidationError, DRFValidationError, IntegrityError):
             raise
         except Exception:

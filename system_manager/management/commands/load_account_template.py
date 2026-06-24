@@ -81,58 +81,58 @@ class Command(BaseCommand):
         # Define construction-specific accounts
         accounts = [
             # ASSETS
-            {'code': '1000', 'name': 'Assets', 'type': 'ASSET', 'header': True, 'parent': None},
-            {'code': '1100', 'name': 'Current Assets', 'type': 'ASSET', 'header': True, 'parent': '1000'},
-            {'code': '1110', 'name': 'Cash on Hand', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1120', 'name': 'Cash in Bank', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1130', 'name': 'Accounts Receivable', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1140', 'name': 'Retainage Receivable', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1150', 'name': 'Work in Progress', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1160', 'name': 'Materials Inventory', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1200', 'name': 'Fixed Assets', 'type': 'ASSET', 'header': True, 'parent': '1000'},
-            {'code': '1210', 'name': 'Equipment', 'type': 'ASSET', 'header': False, 'parent': '1200'},
-            {'code': '1220', 'name': 'Vehicles', 'type': 'ASSET', 'header': False, 'parent': '1200'},
-            {'code': '1230', 'name': 'Tools and Machinery', 'type': 'ASSET', 'header': False, 'parent': '1200'},
-            {'code': '1240', 'name': 'Accumulated Depreciation', 'type': 'ASSET', 'header': False, 'parent': '1200'},
-            
+            {'code': '1000', 'name': 'Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': None},
+            {'code': '1100', 'name': 'Current Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': '1000'},
+            {'code': '1110', 'name': 'Cash on Hand', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1120', 'name': 'Cash in Bank', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1130', 'name': 'Accounts Receivable', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1140', 'name': 'Retainage Receivable', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1150', 'name': 'Work in Progress', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1160', 'name': 'Materials Inventory', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1200', 'name': 'Fixed Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': '1000'},
+            {'code': '1210', 'name': 'Equipment', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1200'},
+            {'code': '1220', 'name': 'Vehicles', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1200'},
+            {'code': '1230', 'name': 'Tools and Machinery', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1200'},
+            {'code': '1240', 'name': 'Accumulated Depreciation', 'type': 'ASSET', 'normal_balance': 'CREDIT', 'header': False, 'parent': '1200'},
+
             # LIABILITIES
-            {'code': '2000', 'name': 'Liabilities', 'type': 'LIABILITY', 'header': True, 'parent': None},
-            {'code': '2100', 'name': 'Current Liabilities', 'type': 'LIABILITY', 'header': True, 'parent': '2000'},
-            {'code': '2110', 'name': 'Accounts Payable', 'type': 'LIABILITY', 'header': False, 'parent': '2100'},
-            {'code': '2120', 'name': 'Retainage Payable', 'type': 'LIABILITY', 'header': False, 'parent': '2100'},
-            {'code': '2130', 'name': 'Subcontractor Payables', 'type': 'LIABILITY', 'header': False, 'parent': '2100'},
-            {'code': '2140', 'name': 'Progress Billing Payable', 'type': 'LIABILITY', 'header': False, 'parent': '2100'},
-            {'code': '2200', 'name': 'Long Term Liabilities', 'type': 'LIABILITY', 'header': True, 'parent': '2000'},
-            {'code': '2210', 'name': 'Equipment Loans', 'type': 'LIABILITY', 'header': False, 'parent': '2200'},
-            {'code': '2220', 'name': 'Bank Loans', 'type': 'LIABILITY', 'header': False, 'parent': '2200'},
-            
+            {'code': '2000', 'name': 'Liabilities', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '2100', 'name': 'Current Liabilities', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': '2000'},
+            {'code': '2110', 'name': 'Accounts Payable', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2100'},
+            {'code': '2120', 'name': 'Retainage Payable', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2100'},
+            {'code': '2130', 'name': 'Subcontractor Payables', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2100'},
+            {'code': '2140', 'name': 'Progress Billing Payable', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2100'},
+            {'code': '2200', 'name': 'Long Term Liabilities', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': '2000'},
+            {'code': '2210', 'name': 'Equipment Loans', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2200'},
+            {'code': '2220', 'name': 'Bank Loans', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2200'},
+
             # EQUITY
-            {'code': '3000', 'name': 'Equity', 'type': 'EQUITY', 'header': True, 'parent': None},
-            {'code': '3100', 'name': 'Owner\'s Equity', 'type': 'EQUITY', 'header': False, 'parent': '3000'},
-            {'code': '3200', 'name': 'Retained Earnings', 'type': 'EQUITY', 'header': False, 'parent': '3000'},
-            
+            {'code': '3000', 'name': 'Equity', 'type': 'EQUITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '3100', 'name': 'Owner\'s Equity', 'type': 'EQUITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '3000'},
+            {'code': '3200', 'name': 'Retained Earnings', 'type': 'EQUITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '3000'},
+
             # REVENUE
-            {'code': '4000', 'name': 'Revenue', 'type': 'REVENUE', 'header': True, 'parent': None},
-            {'code': '4100', 'name': 'Construction Revenue', 'type': 'REVENUE', 'header': True, 'parent': '4000'},
-            {'code': '4110', 'name': 'Residential Construction', 'type': 'REVENUE', 'header': False, 'parent': '4100'},
-            {'code': '4120', 'name': 'Commercial Construction', 'type': 'REVENUE', 'header': False, 'parent': '4100'},
-            {'code': '4130', 'name': 'Renovation Projects', 'type': 'REVENUE', 'header': False, 'parent': '4100'},
-            {'code': '4200', 'name': 'Other Income', 'type': 'REVENUE', 'header': False, 'parent': '4000'},
-            
+            {'code': '4000', 'name': 'Revenue', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '4100', 'name': 'Construction Revenue', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': True, 'parent': '4000'},
+            {'code': '4110', 'name': 'Residential Construction', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': False, 'parent': '4100'},
+            {'code': '4120', 'name': 'Commercial Construction', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': False, 'parent': '4100'},
+            {'code': '4130', 'name': 'Renovation Projects', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': False, 'parent': '4100'},
+            {'code': '4200', 'name': 'Other Income', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': False, 'parent': '4000'},
+
             # EXPENSES
-            {'code': '5000', 'name': 'Expenses', 'type': 'EXPENSE', 'header': True, 'parent': None},
-            {'code': '5100', 'name': 'Direct Costs', 'type': 'EXPENSE', 'header': True, 'parent': '5000'},
-            {'code': '5110', 'name': 'Materials', 'type': 'EXPENSE', 'header': False, 'parent': '5100'},
-            {'code': '5120', 'name': 'Direct Labor', 'type': 'EXPENSE', 'header': False, 'parent': '5100'},
-            {'code': '5130', 'name': 'Subcontractor Costs', 'type': 'EXPENSE', 'header': False, 'parent': '5100'},
-            {'code': '5140', 'name': 'Equipment Rental', 'type': 'EXPENSE', 'header': False, 'parent': '5100'},
-            {'code': '5200', 'name': 'Operating Expenses', 'type': 'EXPENSE', 'header': True, 'parent': '5000'},
-            {'code': '5210', 'name': 'Office Salaries', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
-            {'code': '5220', 'name': 'Rent', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
-            {'code': '5230', 'name': 'Utilities', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
-            {'code': '5240', 'name': 'Insurance', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
-            {'code': '5250', 'name': 'Vehicle Expenses', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
-            {'code': '5260', 'name': 'Depreciation', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
+            {'code': '5000', 'name': 'Expenses', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': True, 'parent': None},
+            {'code': '5100', 'name': 'Direct Costs', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': True, 'parent': '5000'},
+            {'code': '5110', 'name': 'Materials', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5100'},
+            {'code': '5120', 'name': 'Direct Labor', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5100'},
+            {'code': '5130', 'name': 'Subcontractor Costs', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5100'},
+            {'code': '5140', 'name': 'Equipment Rental', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5100'},
+            {'code': '5200', 'name': 'Operating Expenses', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': True, 'parent': '5000'},
+            {'code': '5210', 'name': 'Office Salaries', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
+            {'code': '5220', 'name': 'Rent', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
+            {'code': '5230', 'name': 'Utilities', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
+            {'code': '5240', 'name': 'Insurance', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
+            {'code': '5250', 'name': 'Vehicle Expenses', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
+            {'code': '5260', 'name': 'Depreciation', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
         ]
         
         self._create_template_accounts(template, accounts)
@@ -155,38 +155,38 @@ class Command(BaseCommand):
         
         accounts = [
             # ASSETS
-            {'code': '1000', 'name': 'Assets', 'type': 'ASSET', 'header': True, 'parent': None},
-            {'code': '1100', 'name': 'Current Assets', 'type': 'ASSET', 'header': True, 'parent': '1000'},
-            {'code': '1110', 'name': 'Cash', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1120', 'name': 'Bank Account', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1130', 'name': 'Accounts Receivable', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1140', 'name': 'Merchandise Inventory', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1200', 'name': 'Fixed Assets', 'type': 'ASSET', 'header': True, 'parent': '1000'},
-            {'code': '1210', 'name': 'Store Equipment', 'type': 'ASSET', 'header': False, 'parent': '1200'},
-            {'code': '1220', 'name': 'Furniture & Fixtures', 'type': 'ASSET', 'header': False, 'parent': '1200'},
-            
+            {'code': '1000', 'name': 'Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': None},
+            {'code': '1100', 'name': 'Current Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': '1000'},
+            {'code': '1110', 'name': 'Cash', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1120', 'name': 'Bank Account', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1130', 'name': 'Accounts Receivable', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1140', 'name': 'Merchandise Inventory', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1200', 'name': 'Fixed Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': '1000'},
+            {'code': '1210', 'name': 'Store Equipment', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1200'},
+            {'code': '1220', 'name': 'Furniture & Fixtures', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1200'},
+
             # LIABILITIES
-            {'code': '2000', 'name': 'Liabilities', 'type': 'LIABILITY', 'header': True, 'parent': None},
-            {'code': '2100', 'name': 'Current Liabilities', 'type': 'LIABILITY', 'header': True, 'parent': '2000'},
-            {'code': '2110', 'name': 'Accounts Payable', 'type': 'LIABILITY', 'header': False, 'parent': '2100'},
-            {'code': '2120', 'name': 'Sales Tax Payable', 'type': 'LIABILITY', 'header': False, 'parent': '2100'},
-            
+            {'code': '2000', 'name': 'Liabilities', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '2100', 'name': 'Current Liabilities', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': '2000'},
+            {'code': '2110', 'name': 'Accounts Payable', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2100'},
+            {'code': '2120', 'name': 'Sales Tax Payable', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2100'},
+
             # EQUITY
-            {'code': '3000', 'name': 'Equity', 'type': 'EQUITY', 'header': True, 'parent': None},
-            {'code': '3100', 'name': 'Owner\'s Equity', 'type': 'EQUITY', 'header': False, 'parent': '3000'},
-            
+            {'code': '3000', 'name': 'Equity', 'type': 'EQUITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '3100', 'name': 'Owner\'s Equity', 'type': 'EQUITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '3000'},
+
             # REVENUE
-            {'code': '4000', 'name': 'Revenue', 'type': 'REVENUE', 'header': True, 'parent': None},
-            {'code': '4100', 'name': 'Sales Revenue', 'type': 'REVENUE', 'header': False, 'parent': '4000'},
-            {'code': '4200', 'name': 'Sales Returns', 'type': 'REVENUE', 'header': False, 'parent': '4000'},
-            
+            {'code': '4000', 'name': 'Revenue', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '4100', 'name': 'Sales Revenue', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': False, 'parent': '4000'},
+            {'code': '4200', 'name': 'Sales Returns', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': False, 'parent': '4000'},
+
             # EXPENSES
-            {'code': '5000', 'name': 'Expenses', 'type': 'EXPENSE', 'header': True, 'parent': None},
-            {'code': '5100', 'name': 'Cost of Goods Sold', 'type': 'EXPENSE', 'header': False, 'parent': '5000'},
-            {'code': '5200', 'name': 'Operating Expenses', 'type': 'EXPENSE', 'header': True, 'parent': '5000'},
-            {'code': '5210', 'name': 'Salaries', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
-            {'code': '5220', 'name': 'Rent', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
-            {'code': '5230', 'name': 'Marketing', 'type': 'EXPENSE', 'header': False, 'parent': '5200'},
+            {'code': '5000', 'name': 'Expenses', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': True, 'parent': None},
+            {'code': '5100', 'name': 'Cost of Goods Sold', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5000'},
+            {'code': '5200', 'name': 'Operating Expenses', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': True, 'parent': '5000'},
+            {'code': '5210', 'name': 'Salaries', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
+            {'code': '5220', 'name': 'Rent', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
+            {'code': '5230', 'name': 'Marketing', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5200'},
         ]
         
         self._create_template_accounts(template, accounts)
@@ -209,23 +209,23 @@ class Command(BaseCommand):
         
         accounts = [
             # Basic structure for service industry
-            {'code': '1000', 'name': 'Assets', 'type': 'ASSET', 'header': True, 'parent': None},
-            {'code': '1100', 'name': 'Current Assets', 'type': 'ASSET', 'header': True, 'parent': '1000'},
-            {'code': '1110', 'name': 'Cash', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            {'code': '1120', 'name': 'Accounts Receivable', 'type': 'ASSET', 'header': False, 'parent': '1100'},
-            
-            {'code': '2000', 'name': 'Liabilities', 'type': 'LIABILITY', 'header': True, 'parent': None},
-            {'code': '2100', 'name': 'Accounts Payable', 'type': 'LIABILITY', 'header': False, 'parent': '2000'},
-            
-            {'code': '3000', 'name': 'Equity', 'type': 'EQUITY', 'header': True, 'parent': None},
-            {'code': '3100', 'name': 'Owner\'s Equity', 'type': 'EQUITY', 'header': False, 'parent': '3000'},
-            
-            {'code': '4000', 'name': 'Revenue', 'type': 'REVENUE', 'header': True, 'parent': None},
-            {'code': '4100', 'name': 'Service Revenue', 'type': 'REVENUE', 'header': False, 'parent': '4000'},
-            
-            {'code': '5000', 'name': 'Expenses', 'type': 'EXPENSE', 'header': True, 'parent': None},
-            {'code': '5100', 'name': 'Operating Expenses', 'type': 'EXPENSE', 'header': True, 'parent': '5000'},
-            {'code': '5110', 'name': 'Salaries', 'type': 'EXPENSE', 'header': False, 'parent': '5100'},
+            {'code': '1000', 'name': 'Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': None},
+            {'code': '1100', 'name': 'Current Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': '1000'},
+            {'code': '1110', 'name': 'Cash', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+            {'code': '1120', 'name': 'Accounts Receivable', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': False, 'parent': '1100'},
+
+            {'code': '2000', 'name': 'Liabilities', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '2100', 'name': 'Accounts Payable', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '2000'},
+
+            {'code': '3000', 'name': 'Equity', 'type': 'EQUITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '3100', 'name': 'Owner\'s Equity', 'type': 'EQUITY', 'normal_balance': 'CREDIT', 'header': False, 'parent': '3000'},
+
+            {'code': '4000', 'name': 'Revenue', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '4100', 'name': 'Service Revenue', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': False, 'parent': '4000'},
+
+            {'code': '5000', 'name': 'Expenses', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': True, 'parent': None},
+            {'code': '5100', 'name': 'Operating Expenses', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': True, 'parent': '5000'},
+            {'code': '5110', 'name': 'Salaries', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': False, 'parent': '5100'},
         ]
         
         self._create_template_accounts(template, accounts)
@@ -247,11 +247,11 @@ class Command(BaseCommand):
             return
         
         accounts = [
-            {'code': '1000', 'name': 'Assets', 'type': 'ASSET', 'header': True, 'parent': None},
-            {'code': '2000', 'name': 'Liabilities', 'type': 'LIABILITY', 'header': True, 'parent': None},
-            {'code': '3000', 'name': 'Equity', 'type': 'EQUITY', 'header': True, 'parent': None},
-            {'code': '4000', 'name': 'Revenue', 'type': 'REVENUE', 'header': True, 'parent': None},
-            {'code': '5000', 'name': 'Expenses', 'type': 'EXPENSE', 'header': True, 'parent': None},
+            {'code': '1000', 'name': 'Assets', 'type': 'ASSET', 'normal_balance': 'DEBIT', 'header': True, 'parent': None},
+            {'code': '2000', 'name': 'Liabilities', 'type': 'LIABILITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '3000', 'name': 'Equity', 'type': 'EQUITY', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '4000', 'name': 'Revenue', 'type': 'REVENUE', 'normal_balance': 'CREDIT', 'header': True, 'parent': None},
+            {'code': '5000', 'name': 'Expenses', 'type': 'EXPENSE', 'normal_balance': 'DEBIT', 'header': True, 'parent': None},
         ]
         
         self._create_template_accounts(template, accounts)
@@ -260,7 +260,7 @@ class Command(BaseCommand):
     def _create_template_accounts(self, template, accounts):
         """Helper to create template accounts with parent relationships"""
         created_accounts = {}
-        
+
         # First pass: create accounts without parents
         for idx, acc in enumerate(accounts):
             if acc['parent'] is None:
@@ -273,7 +273,7 @@ class Command(BaseCommand):
                     sort_order=idx * 10
                 )
                 created_accounts[acc['code']] = ta
-        
+
         # Second pass: create accounts with parents
         for idx, acc in enumerate(accounts):
             if acc['parent'] is not None:
