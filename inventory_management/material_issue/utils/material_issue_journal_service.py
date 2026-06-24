@@ -47,7 +47,13 @@ class MaterialIssueJournalPostingService:
         period = self._get_open_period(company, issue.issue_date)
         currency = self._get_base_currency(company)
 
-        # Group consumed value by ItemCategory for both the Dr (COGS) and Cr (Inventory) legs.
+        from inventory_management.work_in_progress.utils.wip_posting_service import (
+            WIPPostingService,
+        )
+
+        # Group consumed value by ItemCategory. The debit leg is WIP for project-tagged
+        # consumption (capitalized as an asset, relieved to COGS later) and COGS otherwise;
+        # the credit leg always relieves inventory.
         category_amounts = defaultdict(Decimal)
         total_amount = _ZERO
         for line in issue.line_items.select_related(
@@ -57,15 +63,21 @@ class MaterialIssueJournalPostingService:
             if amount <= _ZERO:
                 continue
             category = line.item.sub_category.category
-            if not category.cogs_account_id:
-                raise ValidationError(
-                    f'Item category "{category.name}" has no COGS account configured. '
-                    f'Set cogs_account on the category before approving material issues.'
-                )
             if not category.inventory_account_id:
                 raise ValidationError(
                     f'Item category "{category.name}" has no inventory account configured. '
                     f'Set inventory_account on the category before approving material issues.'
+                )
+            if WIPPostingService.is_wip_line(issue, category):
+                if not category.wip_account_id:
+                    raise ValidationError(
+                        f'Item category "{category.name}" has no WIP account configured. '
+                        f'Set wip_account on the category before approving project material issues.'
+                    )
+            elif not category.cogs_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no COGS account configured. '
+                    f'Set cogs_account on the category before approving material issues.'
                 )
             category_amounts[category] += amount
             total_amount += amount
@@ -78,9 +90,12 @@ class MaterialIssueJournalPostingService:
 
         lines_data = []
         for category, amount in category_amounts.items():
+            is_wip = WIPPostingService.is_wip_line(issue, category)
+            debit_account = category.wip_account if is_wip else category.cogs_account
+            leg_label = 'Capitalize WIP' if is_wip else 'Consumption'
             lines_data.append({
-                'account': category.cogs_account,
-                'description': f'Consumption {category.name} — {issue.issue_no}',
+                'account': debit_account,
+                'description': f'{leg_label} {category.name} — {issue.issue_no}',
                 'debit': amount,
                 'credit': _ZERO,
             })
@@ -179,8 +194,10 @@ class MaterialIssueJournalPostingService:
     def _get_base_currency(self, company):
         from accounting.models import CompanyAccountingConfig
         try:
+            # CompanyAccountingConfig is keyed by the company FK (a CompanyModelSnapShot),
+            # not a `company_reference_id` column.
             config = CompanyAccountingConfig.objects.select_related('currency').get(
-                company_reference_id=company.reference_id
+                company=company
             )
             return config.currency
         except Exception:

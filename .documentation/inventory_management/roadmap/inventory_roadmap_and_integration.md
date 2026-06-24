@@ -45,7 +45,8 @@ flowchart LR
 | GRN (receiving) | ✅ full cascade (stock + GL + PO + payable) | [GRN](../good_reciept_note/GRN_workflow.md) |
 | QC + Debit Note | ✅ full disposition + posting | [quality_control](../quality_control/qc_and_debit_note_workflow.md) |
 | Stock ledger / balances / WAVG | ✅ inbound + issue writers | [stock_management](../stock_management/stock_ledger_and_valuation.md) |
-| **Material Issue (consumption)** | ✅ full cascade (AVAILABLE withdrawal + GL Dr COGS / Cr Inventory, cost-center tagged) | [material_issue](../material_issue/material_issue_workflow.md) |
+| **Material Issue (consumption)** | ✅ full cascade (AVAILABLE withdrawal + GL); now also feeds requisition issued-qty, BOQ + planning budget consumption, and WIP capitalization | [material_issue](../material_issue/material_issue_workflow.md) · [integration changes](../material_issue/material_issue_integration_changes.md) |
+| **Work In Progress (WIP)** | ✅ project consumption capitalized (Dr WIP / Cr Inventory) + `WIPEntry`/`WIPBalance` subledger + reports/analytics API; relief + POC pending | [work_in_progress](../work_in_progress/wip_workflow.md) |
 | **Inter-Warehouse Transfer** | ✅ two-leg AVAILABLE move (value-neutral, no GL); signatory-approved + reversible | [stock_transfer](../stock_transfer/stock_transfer_workflow.md) |
 | **Stock Adjustment & Physical Count** | ✅ write-on/off + count variance; GL via `adjustment_account`, cost-center tagged | [stock_adjustment](../stock_adjustment/stock_adjustment_workflow.md) |
 | **Opening Stock load** | ✅ go-live load into AVAILABLE + balancing equity journal; idempotent | [opening_stock](../opening_stock/opening_stock_workflow.md) |

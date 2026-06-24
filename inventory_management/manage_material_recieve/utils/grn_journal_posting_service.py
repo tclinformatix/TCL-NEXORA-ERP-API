@@ -228,8 +228,10 @@ class GRNJournalPostingService:
         from accounting.models import CompanyAccountingConfig
         company = self._get_company_snapshot(grn)
         try:
+            # CompanyAccountingConfig is keyed by the company FK (a CompanyModelSnapShot),
+            # not a `company_reference_id` column.
             config = CompanyAccountingConfig.objects.select_related('currency').get(
-                company_reference_id=company.reference_id
+                company=company
             )
             return config.currency
         except Exception:

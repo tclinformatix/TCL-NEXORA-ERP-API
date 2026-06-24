@@ -288,7 +288,15 @@ class RequisitionLineItem(models.Model):
         ('PARTIALLY_RECEIVED', 'Partially Received'),
         ('FULLY_RECEIVED', 'Fully Received')
     )
-    
+
+    # Store-issue (material-issue consumption) fulfilment axis — distinct from the
+    # procurement order/receive axis above.
+    ITEM_ISSUE_STATUS = (
+        ('NOT_ISSUED', 'Not Issued Yet'),
+        ('PARTIALLY_ISSUED', 'Partially Issued'),
+        ('FULLY_ISSUED', 'Fully Issued')
+    )
+
     # Primary Fields
     id = models.UUIDField(null=False, blank=False, default=uuid.uuid4, primary_key=True, editable=False)
     line_no = models.IntegerField(
@@ -354,6 +362,12 @@ class RequisitionLineItem(models.Model):
         help_text="Quantity actually received"
     )
     
+    # Quantity issued out of store stock via approved Material Issues (consumption axis)
+    issued_quantity = models.DecimalField(
+        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        help_text="Quantity issued from store stock via approved material issues"
+    )
+
     order_status = models.CharField(
         choices=ITEM_ORDER_STATUS, max_length=20,
         null=False, blank=False, default='NOT_ORDERED'
@@ -362,7 +376,11 @@ class RequisitionLineItem(models.Model):
         choices=ITEM_RECEIVE_STATUS, max_length=20,
         null=False, blank=False, default='NOT_RECEIVED'
     )
-    
+    issue_status = models.CharField(
+        choices=ITEM_ISSUE_STATUS, max_length=20,
+        null=False, blank=False, default='NOT_ISSUED'
+    )
+
     # Additional Details
     requisition_remarks = models.TextField(
         null=True, blank=True,
@@ -387,6 +405,7 @@ class RequisitionLineItem(models.Model):
             models.Index(fields=['requisition_item']),
             models.Index(fields=['order_status']),
             models.Index(fields=['receive_status']),
+            models.Index(fields=['issue_status']),
         ]
     
     def clean(self):
@@ -435,7 +454,15 @@ class RequisitionLineItem(models.Model):
             self.receive_status = 'FULLY_RECEIVED'
         else:
             self.receive_status = 'PARTIALLY_RECEIVED'
-        
+
+        # Update store-issue status (material-issue consumption axis)
+        if self.issued_quantity == 0:
+            self.issue_status = 'NOT_ISSUED'
+        elif self.issued_quantity >= self.requisition_quantity:
+            self.issue_status = 'FULLY_ISSUED'
+        else:
+            self.issue_status = 'PARTIALLY_ISSUED'
+
         # Assign line number if this is a new item
         if not self.pk and not self.line_no:
             # Get the maximum line_no for this requisition
@@ -458,6 +485,10 @@ class RequisitionLineItem(models.Model):
     def get_pending_receive_quantity(self):
         """Get quantity pending to be received"""
         return self.ordered_quantity - self.received_quantity
+
+    def get_pending_issue_quantity(self):
+        """Get quantity still open to be issued from store stock (requisition − issued)."""
+        return (self.requisition_quantity or Decimal('0')) - (self.issued_quantity or Decimal('0'))
     
     def __str__(self):
         req_no = self.requisition.requisition_no if self.requisition else 'N/A'
