@@ -346,7 +346,7 @@ Each feature name links to its detailed frontend doc — use this table as the m
 | [**UoM**](01_item_master.md) | D | Setup — supporting master |
 | [**UoM Conversion**](01_item_master.md) | C / D | Reached **inside the UoM** area (a conversions tab/section), in Setup |
 | [**Item Category / Sub-Category**](01_item_master.md) | D | Setup — the category tree; sub-category is managed under its category |
-| [**GRN**](03_goods_receipt_note.md) | A | Top-level operational workflow (the §6 document pattern) |
+| [**Goods Reciept Note (GRN)**](03_goods_receipt_note.md) | A | Top-level operational workflow (the §6 document pattern) |
 | [**Quality Control (QC)**](04_quality_control_and_debit_note.md) | A | Top-level — but each QC record is **seeded from a GRN**; link to it from the GRN detail too |
 | [**Debit Note**](04_quality_control_and_debit_note.md) | C | **Raised from a QC disposition** (return/scrap); reached from the QC record, not a fresh "create debit note" menu item. (Also lives under `…/api/procurement/…`, §1.) |
 | [**Material Issue**](05_material_issue.md) | A | Top-level operational workflow |

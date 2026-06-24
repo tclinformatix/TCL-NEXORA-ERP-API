@@ -326,6 +326,10 @@ class WBSUtils:
     @transaction.atomic
     def sign_off_milestone(self, milestone_id, payload):
         milestone = self._get_milestone(milestone_id)
+        # Phase-7 quality gate: block sign-off while mandatory acceptance criteria
+        # attached to this milestone are unmet (no criteria ⇒ allowed).
+        from ..quality_feature.acceptance_guard import assert_acceptance_allowed
+        assert_acceptance_allowed(milestone, label="milestone")
         employee_id = payload.get('approved_by')
         milestone.status = 'achieved'
         milestone.actual_date = payload.get('actual_date') or now().date()
