@@ -560,3 +560,19 @@ Migrations 0034–0035. 6 reporting feature docs. Slug `pf-reports` (view + gene
 > triggers collection — never accepts feature values). Feature doc ai_forecast/feature_builder_workflow.md
 > (+Mermaid). Tests test_ai_feature_builder.py (8). Migrations 0036–0037 generated, NOT applied to dev.
 > **Next: Chunk 3 (ForecastStrategy interface + 9 statistical strategies + explainer + ML seam + resolver).**
+
+> **Phase 10 · Chunk 3 built:** ForecastStrategy interface + 9 statistical strategies + explainer + ML
+> seam + resolver. New `engine_core/forecasting/forecast_strategy.py` (pure): `ForecastStrategy` interface
+> (`predict(features, context)->ForecastOutput`), 9 target strategies — evm_completion, overrun_logistic,
+> capacity_projection, leadtime_trend, cashflow_trend, exposure_trend, burn_ma, defect_ma, productivity_trend
+> — each defensive (missing inputs never raise) + `get_forecast_strategy(code)` registry +
+> `DEFAULT_STRATEGY_BY_TARGET`. `engine_core/forecasting/explainer.py` (mandatory SDD §5): drivers +
+> plain-language narrative + confidence + bounds + coverage; `scale_confidence` lowers confidence by the
+> FeatureBuilder `_coverage`. **ML seam (NOT IMPLEMENTED):** `engine_core/ml/{__init__,adapter}.py` —
+> `MLStrategyAdapter` implements the interface but `predict` raises `MLNotImplemented`;
+> `get_forecast_strategy('ml:<name>')` returns it. `ai_feature/strategy_resolver.py::StrategyResolver.resolve(
+> target, company)` reads ForecastModelRegistry (company override → global → built-in default).
+> `seeding.sync_model_registry(model=)` + **data migration 0038** (one active global statistical row per
+> target). Feature doc strategies_explainability_workflow.md (+Mermaid). Tests test_ai_strategies.py (12,
+> mostly SimpleTestCase). Migrations 0036–0038 generated, NOT applied to dev. **Next: Chunk 4 (PredictionUtils
+> + predict Celery tasks + prediction APIs).**

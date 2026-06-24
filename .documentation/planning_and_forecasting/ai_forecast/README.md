@@ -45,7 +45,8 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   models + config layer (feature sets, model registry swap, alert rules).
 - [feature_builder_workflow.md](feature_builder_workflow.md) — Chunk 2:
   FeatureBuilder auto-collection (no manual entry) + seeding + Celery + rebuild.
-- _strategies_explainability_workflow.md_ — Chunk 3 (planned).
+- [strategies_explainability_workflow.md](strategies_explainability_workflow.md) —
+  Chunk 3: 9 statistical strategies + explainer + ML seam + resolver.
 - _prediction_workflow.md_ — Chunk 4 (planned).
 - _insights_alerts_workflow.md_ — Chunk 5 (planned).
 - _accuracy_integration_workflow.md_ — Chunk 6 (planned).
@@ -63,5 +64,10 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
   + `sync_feature_sets`) + data migration **0037** (9 default feature sets). Celery
   `build_features_task` / `build_features_for_active_sets_task`; `rebuild` endpoint
   (async 202, perm `run`). Tests `test_ai_feature_builder.py` (8 passing).
-- Chunks 3–6 layer strategies, predictions, insights, and the accuracy loop onto
-  this schema.
+- **Chunk 3 — DONE:** `ForecastStrategy` interface + 9 pure statistical strategies
+  (`engine_core/forecasting/forecast_strategy.py`), mandatory `Explainer`
+  (`explainer.py`), **ML seam** (`engine_core/ml/adapter.py::MLStrategyAdapter` —
+  raises `MLNotImplemented`, **not built**), `StrategyResolver` (company→global→
+  built-in default), `sync_model_registry` + data migration **0038** (one active
+  global statistical row per target). Tests `test_ai_strategies.py` (12 passing).
+- Chunks 4–6 layer predictions, insights, and the accuracy loop onto this schema.

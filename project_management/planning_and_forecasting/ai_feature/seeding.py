@@ -90,6 +90,31 @@ def feature_set_code(target, scope_level='project'):
     return f"{target}_{scope_level}"
 
 
+def sync_model_registry(model=None):
+    """
+    Seed one **active global-default** ``ForecastModelRegistry`` row per target,
+    pointing at its built-in statistical strategy (``strategy_kind='statistical'``).
+    Idempotent: if an active global row already exists for a target it is left alone.
+    ``model`` lets the data migration pass the historical model. Returns the count
+    of rows created.
+    """
+    from ..engine_core.forecasting.forecast_strategy import DEFAULT_STRATEGY_BY_TARGET
+    if model is None:
+        from ..models import ForecastModelRegistry as model
+
+    created = 0
+    for target, strategy_code in DEFAULT_STRATEGY_BY_TARGET.items():
+        exists = model.objects.filter(
+            target=target, company__isnull=True, is_active=True).exists()
+        if exists:
+            continue
+        model.objects.create(
+            target=target, company=None, strategy_code=strategy_code,
+            strategy_kind='statistical', version='v1', is_active=True, params={})
+        created += 1
+    return created
+
+
 def sync_feature_sets(targets=None, scope_level='project', model=None):
     """
     Upsert one default ``FeatureSet`` per target (idempotent on ``code``). ``model``
