@@ -36,7 +36,7 @@ from inventory_management.stock_management.utils.batch_service import resolve_li
 from inventory_management.stock_management.utils.serial_service import validate_line_serials
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.models import Item,UnitOfMeasure, Batch
-from warehouse_management.models import BinLocation
+from inventory_management.warehouse_management.models import BinLocation
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
 
 logger = logging.getLogger(__name__)
