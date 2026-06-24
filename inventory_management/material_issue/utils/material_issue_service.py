@@ -36,6 +36,12 @@ from inventory_management.material_issue.utils.material_issue_stock_service impo
 from inventory_management.material_issue.utils.material_issue_journal_service import (
     MaterialIssueJournalPostingService,
 )
+from inventory_management.material_issue.utils.material_issue_requisition_service import (
+    MaterialIssueRequisitionService,
+)
+from inventory_management.material_issue.utils.material_issue_budget_service import (
+    MaterialIssueBudgetService,
+)
 from inventory_management.stock_management.utils import reservation_service
 
 logger = logging.getLogger(__name__)
@@ -51,6 +57,12 @@ class MaterialIssueService:
     def __init__(self):
         self._stock_service = MaterialIssueStockService()
         self._journal_service = MaterialIssueJournalPostingService()
+        self._requisition_service = MaterialIssueRequisitionService()
+        self._budget_service = MaterialIssueBudgetService()
+        from inventory_management.work_in_progress.utils.wip_posting_service import (
+            WIPPostingService,
+        )
+        self._wip_service = WIPPostingService()
 
     # ── Creation from requisition ──────────────────────────────────────────────
 
@@ -83,16 +95,20 @@ class MaterialIssueService:
         )
         issue.save()
 
-        for idx, req_line in enumerate(
-            requisition.line_items.select_related('requisition_item').order_by('line_no'),
-            start=1,
-        ):
+        idx = 0
+        for req_line in requisition.line_items.select_related('requisition_item').order_by('line_no'):
+            # Seed only the still-open quantity (requisition − already issued); skip
+            # lines that have been fully issued by earlier material issues.
+            remaining = req_line.get_pending_issue_quantity()
+            if remaining <= _ZERO:
+                continue
+            idx += 1
             MaterialIssueLineItem(
                 material_issue=issue,
                 line_no=idx,
                 item=req_line.requisition_item,
                 requisition_line=req_line,
-                quantity=req_line.requisition_quantity or _ZERO,
+                quantity=remaining,
                 created_by=employee,
                 last_updated_by=employee,
             ).save()
@@ -209,9 +225,21 @@ class MaterialIssueService:
         # A2. The demand is fulfilled — settle its reservations (drops reserved_quantity).
         reservation_service.consume_for_source(issue)
 
-        # B. Post the consumption journal (Dr COGS / Cr Inventory)
+        # A3. Reflect the issued quantities back onto the source requisition (store-issue
+        # fulfilment axis): accumulate issued_quantity, roll up issue_status / requisition.
+        self._requisition_service.apply_issue(issue, employee=approver_employee)
+
+        # A4. Deplete the project budget — BOQ consumption (qty) + planning actual (value).
+        # Runs after stock so line.total_cost is snapshotted.
+        self._budget_service.apply_consumption(issue)
+
+        # B. Post the consumption journal (Dr WIP/COGS / Cr Inventory)
         journal_entry, total_value = self._journal_service.post_issue_journal(issue)
         self._stock_service.link_journal_to_ledger_entries(issue, journal_entry)
+
+        # B2. Capitalize project-tagged consumption into the WIP subledger (mirrors the
+        # WIP debit legs of the journal); non-project lines went straight to COGS.
+        self._wip_service.capitalize(issue, journal_entry=journal_entry, employee=approver_employee)
 
         # C. Finalize
         MaterialIssue.objects.filter(pk=issue.pk).update(
@@ -239,6 +267,15 @@ class MaterialIssueService:
 
         # A. Restore stock into AVAILABLE
         self._stock_service.post_reversal(issue, employee=reversed_by)
+
+        # A2. Roll back the requisition fulfilment (issued_quantity / status).
+        self._requisition_service.reverse_issue(issue, employee=reversed_by)
+
+        # A3. Restore the project budget (BOQ consumption + planning actual).
+        self._budget_service.reverse_consumption(issue)
+
+        # A4. Unwind WIP capitalization (subledger); the GL reversal below undoes the legs.
+        self._wip_service.reverse_capitalization(issue, employee=reversed_by)
 
         # B. Reverse the GL journal
         if issue.journal_entry_id:

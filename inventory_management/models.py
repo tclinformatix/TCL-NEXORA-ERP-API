@@ -185,6 +185,15 @@ class ItemCategory(models.Model):
         related_name="inventory_adjustment_categories"
     )
 
+    # Work-in-Progress (project consumption capitalization) asset account. When a
+    # material issue is tagged to a project, consumption is capitalized here
+    # (Dr WIP / Cr Inventory) and later relieved to COGS; non-project issues post
+    # straight to cogs_account.
+    wip_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="wip_item_categories"
+    )
+
     is_active = models.BooleanField(default=True)
     category_priority=models.IntegerField(null=False,blank=False,default=0)
 

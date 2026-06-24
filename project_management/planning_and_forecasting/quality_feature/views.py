@@ -22,11 +22,13 @@ from audit.utils import get_model_class_history
 from .utils import (
     QualityStandardUtils, QualityPlanUtils, AcceptanceCriterionUtils, DefectUtils,
     InspectionPlanUtils, TestPlanUtils, InspectionUtils, ChecklistUtils,
+    NCRUtils, CAPAUtils, AuditFindingUtils, QualityKPIUtils,
 )
 from ..models import (
     QualityStandard, QualityPlan, AcceptanceCriterion, Defect,
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
     Checklist, ChecklistItem, ChecklistRun,
+    NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
 )
 
 import logging
@@ -965,4 +967,352 @@ class ChecklistViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(Checklist), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching checklist model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class NCRViewSet(viewsets.ViewSet):
+    FEATURE = FEATURE
+
+    @property
+    def utils(self):
+        return NCRUtils(self.request)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-ncrs', permission_classes=[IsAuthenticated])
+    def fetch_ncrs(self, request):
+        try:
+            return Response(self.utils.fetch(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching NCRs. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-ncr', permission_classes=[IsAuthenticated])
+    def get_ncr(self, request, pk=None):
+        try:
+            return Response(self.utils.detail(pk), status=STATUS.HTTP_200_OK)
+        except NonConformanceReport.DoesNotExist:
+            return Response({'error': f"NCR not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching NCR {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching NCR. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'create')
+    @action(detail=False, methods=['POST'], url_path='create-ncr', permission_classes=[IsAuthenticated])
+    def create_ncr(self, request):
+        try:
+            return Response(self.utils.create(request.data.copy()), status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error creating NCR. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-ncr', permission_classes=[IsAuthenticated])
+    def update_ncr(self, request, pk=None):
+        try:
+            return Response(self.utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except NonConformanceReport.DoesNotExist:
+            return Response({'error': f"NCR not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating NCR {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'approve')
+    @action(detail=True, methods=['POST'], url_path='submit-disposition', permission_classes=[IsAuthenticated])
+    def submit_disposition(self, request, pk=None):
+        try:
+            return Response(self.utils.submit_disposition(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except NonConformanceReport.DoesNotExist:
+            return Response({'error': f"NCR not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error submitting NCR disposition {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'close')
+    @action(detail=True, methods=['POST'], url_path='close', permission_classes=[IsAuthenticated])
+    def close(self, request, pk=None):
+        try:
+            return Response(self.utils.close(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except NonConformanceReport.DoesNotExist:
+            return Response({'error': f"NCR not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error closing NCR {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete-ncr', permission_classes=[IsAuthenticated])
+    def delete_ncr(self, request, pk=None):
+        try:
+            return Response({'message': self.utils.delete(pk)}, status=STATUS.HTTP_200_OK)
+        except NonConformanceReport.DoesNotExist:
+            return Response({'error': f"NCR not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error deleting NCR {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-ncr-history', permission_classes=[IsAuthenticated])
+    def get_ncr_history(self, request, pk=None):
+        try:
+            return Response(self.utils.history(pk), status=STATUS.HTTP_200_OK)
+        except NonConformanceReport.DoesNotExist:
+            return Response({'error': f"NCR not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching NCR history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-ncr-model-history', permission_classes=[IsAuthenticated])
+    def get_ncr_model_history(self, request):
+        try:
+            return Response(get_model_class_history(NonConformanceReport), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching NCR model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class CAPAViewSet(viewsets.ViewSet):
+    FEATURE = FEATURE
+
+    @property
+    def utils(self):
+        return CAPAUtils(self.request)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-capa', permission_classes=[IsAuthenticated])
+    def fetch_capa(self, request):
+        try:
+            return Response(self.utils.fetch(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching CAPA. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-capa', permission_classes=[IsAuthenticated])
+    def get_capa(self, request, pk=None):
+        try:
+            return Response(self.utils.detail(pk), status=STATUS.HTTP_200_OK)
+        except CorrectivePreventiveAction.DoesNotExist:
+            return Response({'error': f"CAPA not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching CAPA {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching CAPA. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'create')
+    @action(detail=False, methods=['POST'], url_path='create-capa', permission_classes=[IsAuthenticated])
+    def create_capa(self, request):
+        try:
+            return Response(self.utils.create(request.data.copy()), status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error creating CAPA. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-capa', permission_classes=[IsAuthenticated])
+    def update_capa(self, request, pk=None):
+        try:
+            return Response(self.utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except CorrectivePreventiveAction.DoesNotExist:
+            return Response({'error': f"CAPA not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating CAPA {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'approve')
+    @action(detail=True, methods=['POST'], url_path='verify-effectiveness', permission_classes=[IsAuthenticated])
+    def verify_effectiveness(self, request, pk=None):
+        try:
+            return Response(self.utils.verify_effectiveness(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except CorrectivePreventiveAction.DoesNotExist:
+            return Response({'error': f"CAPA not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error verifying CAPA {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete-capa', permission_classes=[IsAuthenticated])
+    def delete_capa(self, request, pk=None):
+        try:
+            return Response({'message': self.utils.delete(pk)}, status=STATUS.HTTP_200_OK)
+        except CorrectivePreventiveAction.DoesNotExist:
+            return Response({'error': f"CAPA not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error deleting CAPA {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-capa-history', permission_classes=[IsAuthenticated])
+    def get_capa_history(self, request, pk=None):
+        try:
+            return Response(self.utils.history(pk), status=STATUS.HTTP_200_OK)
+        except CorrectivePreventiveAction.DoesNotExist:
+            return Response({'error': f"CAPA not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching CAPA history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-capa-model-history', permission_classes=[IsAuthenticated])
+    def get_capa_model_history(self, request):
+        try:
+            return Response(get_model_class_history(CorrectivePreventiveAction), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching CAPA model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class AuditFindingViewSet(viewsets.ViewSet):
+    FEATURE = FEATURE
+
+    @property
+    def utils(self):
+        return AuditFindingUtils(self.request)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-findings', permission_classes=[IsAuthenticated])
+    def fetch_findings(self, request):
+        try:
+            return Response(self.utils.fetch(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching audit findings. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-finding', permission_classes=[IsAuthenticated])
+    def get_finding(self, request, pk=None):
+        try:
+            return Response(self.utils.detail(pk), status=STATUS.HTTP_200_OK)
+        except AuditFinding.DoesNotExist:
+            return Response({'error': f"Audit finding not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching audit finding {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching audit finding. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'create')
+    @action(detail=False, methods=['POST'], url_path='create-finding', permission_classes=[IsAuthenticated])
+    def create_finding(self, request):
+        try:
+            return Response(self.utils.create(request.data.copy()), status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error creating audit finding. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-finding', permission_classes=[IsAuthenticated])
+    def update_finding(self, request, pk=None):
+        try:
+            return Response(self.utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except AuditFinding.DoesNotExist:
+            return Response({'error': f"Audit finding not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating audit finding {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'approve')
+    @action(detail=True, methods=['POST'], url_path='submit', permission_classes=[IsAuthenticated])
+    def submit(self, request, pk=None):
+        try:
+            return Response(self.utils.submit(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except AuditFinding.DoesNotExist:
+            return Response({'error': f"Audit finding not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error submitting audit finding {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete-finding', permission_classes=[IsAuthenticated])
+    def delete_finding(self, request, pk=None):
+        try:
+            return Response({'message': self.utils.delete(pk)}, status=STATUS.HTTP_200_OK)
+        except AuditFinding.DoesNotExist:
+            return Response({'error': f"Audit finding not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error deleting audit finding {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-finding-history', permission_classes=[IsAuthenticated])
+    def get_finding_history(self, request, pk=None):
+        try:
+            return Response(self.utils.history(pk), status=STATUS.HTTP_200_OK)
+        except AuditFinding.DoesNotExist:
+            return Response({'error': f"Audit finding not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching audit finding history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-finding-model-history', permission_classes=[IsAuthenticated])
+    def get_finding_model_history(self, request):
+        try:
+            return Response(get_model_class_history(AuditFinding), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching audit finding model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class QualityKPIViewSet(viewsets.ViewSet):
+    FEATURE = FEATURE
+
+    @property
+    def utils(self):
+        return QualityKPIUtils(self.request)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-kpis', permission_classes=[IsAuthenticated])
+    def fetch_kpis(self, request):
+        try:
+            return Response(self.utils.fetch(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching quality KPIs. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['POST'], url_path='compute', permission_classes=[IsAuthenticated])
+    def compute(self, request):
+        try:
+            return Response(self.utils.compute(request.data.copy()), status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error computing quality KPIs. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='cost-of-nonconformance', permission_classes=[IsAuthenticated])
+    def cost_of_nonconformance(self, request):
+        try:
+            return Response(self.utils.cost_of_nonconformance(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching cost of non-conformance. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

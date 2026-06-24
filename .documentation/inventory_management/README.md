@@ -121,6 +121,10 @@ Detailed docs:
 - **Roadmap & cross-module integration** (what's next): [roadmap/inventory_roadmap_and_integration.md](roadmap/inventory_roadmap_and_integration.md)
 - **🖥️ Frontend implementation guide** (for the FE team — screens, exact API contracts, TS types, prerequisites, button matrices): [frontend/README.md](frontend/README.md)
 
+> **Upstream of the GRN is the Purchase Order** (procurement). For the buying side that feeds receiving
+> — PO, payable accrual, debit notes — see [procurement Purchase Order](../procurement/purchase_order/purchase_order_workflow.md)
+> and the [procurement integration map](../procurement/module_integration/procurement_integration_map.md).
+
 ---
 
 ## 5. Status machines at a glance

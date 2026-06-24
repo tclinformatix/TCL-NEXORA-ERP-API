@@ -156,6 +156,12 @@ class ProjectScheduleUtils:
         schedule.save(update_fields=['is_locked', 'baseline_type', 'status', 'baseline_at', 'updated_at'])
         self._log('UPDATE', schedule, operation="Baseline frozen",
                   additional_context={'event': 'baseline_freeze', 'baseline_type': baseline_type})
+        # Phase 8: a baseline freeze resets schedule variance — invalidate the cockpit.
+        try:
+            from ..dashboard_feature.refresh import enqueue_refresh
+            enqueue_refresh('project', schedule.project.project_code)
+        except Exception:  # pragma: no cover - best-effort, never blocks the freeze
+            pass
         return ProjectScheduleDetailSerializer(schedule).data
 
     @transaction.atomic

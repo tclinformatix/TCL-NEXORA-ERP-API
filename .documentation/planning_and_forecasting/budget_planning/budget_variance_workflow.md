@@ -66,9 +66,15 @@ per-type rows and the TOTAL. Feeds Phase 4 EVM and Phase 10 overrun prediction.
 ## 3. Models (migration `0010`)
 
 - `BudgetLine.source` — `manual` / `boq` / `resource_load` (drives idempotent re-loads).
-- `BudgetActualLink` — `budget_line`, `actual_source` (gl_journal/vendor_bill/payment/grn/payroll),
-  `actual_reference_id`, `actual_amount_base`, `actual_date`; unique
-  `(budget_line, actual_source, actual_reference_id)`.
+- `BudgetActualLink` — `budget_line`, `actual_source`
+  (gl_journal/vendor_bill/payment/grn/**material_issue**/payroll), `actual_reference_id`,
+  `actual_amount_base`, `actual_date`; unique `(budget_line, actual_source, actual_reference_id)`.
+  - **`material_issue`** links are pushed directly by the inventory issue cascade
+    (`MaterialIssueBudgetService`, keyed on the issue line) — see
+    [material issue §11](../../inventory_management/material_issue/material_issue_integration_changes.md).
+    To avoid double counting, `sync_actuals` **excludes** GL journal lines whose source document is a
+    `MaterialIssue` (by `entry.external_model_content_type`), so each issue spend is counted once via
+    its `material_issue` link rather than also via `gl_journal`.
 - `BudgetVariance` — `version`, `cost_type` (null = TOTAL), `cost_center`, `as_of_date`,
   `planned/committed/actual/variance_base`, `variance_pct`.
 

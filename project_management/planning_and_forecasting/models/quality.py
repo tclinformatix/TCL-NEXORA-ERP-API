@@ -27,6 +27,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from system_manager.utils.model_utils import ModelSettings
+from project_management.models import Project
 
 from .risk import _ScopedPlanningItem, RootCauseAnalysis
 
@@ -143,6 +144,58 @@ CHECKLIST_RUN_RESULT_CHOICES = (
     ('pass', 'Pass'),
     ('fail', 'Fail'),
     ('conditional', 'Conditional'),
+)
+
+NCR_DISPOSITION_CHOICES = (
+    ('use_as_is', 'Use As Is'),
+    ('rework', 'Rework'),
+    ('repair', 'Repair'),
+    ('reject', 'Reject'),
+    ('regrade', 'Regrade'),
+    ('return', 'Return'),
+)
+
+NCR_STATUS_CHOICES = (
+    ('open', 'Open'),
+    ('under_review', 'Under Review'),
+    ('disposition_approved', 'Disposition Approved'),
+    ('capa_pending', 'CAPA Pending'),
+    ('closed', 'Closed'),
+    ('void', 'Void'),
+)
+
+CAPA_KIND_CHOICES = (
+    ('corrective', 'Corrective'),
+    ('preventive', 'Preventive'),
+)
+
+CAPA_STATUS_CHOICES = (
+    ('planned', 'Planned'),
+    ('in_progress', 'In Progress'),
+    ('implemented', 'Implemented'),
+    ('verified', 'Verified'),
+    ('closed', 'Closed'),
+    ('overdue', 'Overdue'),
+)
+
+CAPA_EFFECTIVENESS_CHOICES = (
+    ('pending', 'Pending'),
+    ('effective', 'Effective'),
+    ('ineffective', 'Ineffective'),
+)
+
+AUDIT_FINDING_TYPE_CHOICES = (
+    ('major_nc', 'Major Non-Conformance'),
+    ('minor_nc', 'Minor Non-Conformance'),
+    ('observation', 'Observation'),
+    ('opportunity', 'Opportunity for Improvement'),
+)
+
+AUDIT_FINDING_STATUS_CHOICES = (
+    ('open', 'Open'),
+    ('in_progress', 'In Progress'),
+    ('closed', 'Closed'),
+    ('void', 'Void'),
 )
 
 
@@ -591,3 +644,218 @@ class ChecklistResult(models.Model):
 
     def __str__(self):
         return f"ChecklistResult {'PASS' if self.passed else 'FAIL'} for item {self.item_id}"
+
+
+class NonConformanceReport(models.Model):
+    """
+    A formal non-conformance. Its disposition is approved through the generic
+    signatory engine, and (for rework/repair) drives a CAPA; closure is also
+    signatory-gated. Carries the signatory contract (get_notification_id /
+    get_approval_version → self, not versioned).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='ncrs')
+    ncr_ref = models.CharField(max_length=50, help_text="Auto NCR-#### per company")
+
+    content_type = models.ForeignKey(
+        ContentType, null=True, blank=True, on_delete=models.SET_NULL, related_name='ncrs'
+    )
+    object_id = models.CharField(max_length=64, null=True, blank=True)
+    content_object = GenericForeignKey('content_type', 'object_id')
+
+    standard = models.ForeignKey(
+        QualityStandard, null=True, blank=True, on_delete=models.SET_NULL, related_name='ncrs'
+    )
+    severity = models.CharField(choices=DEFECT_SEVERITY_CHOICES, max_length=10, default='major')
+    description = models.TextField()
+    nonconformity_detail = models.TextField(null=True, blank=True)
+    disposition = models.CharField(choices=NCR_DISPOSITION_CHOICES, max_length=12, null=True, blank=True)
+    status = models.CharField(choices=NCR_STATUS_CHOICES, max_length=22, default='open')
+
+    raised_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='raised_ncrs'
+    )
+    rca = models.ForeignKey(
+        RootCauseAnalysis, null=True, blank=True, on_delete=models.SET_NULL, related_name='ncrs'
+    )
+    linked_defect = models.ForeignKey(
+        Defect, null=True, blank=True, on_delete=models.SET_NULL, related_name='ncrs'
+    )
+    cost_of_nonconformance = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True
+    )
+
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_ncrs'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    closed_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='closed_ncrs'
+    )
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Non-Conformance Report"
+        verbose_name_plural = "Non-Conformance Reports"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['company', 'status']),
+            models.Index(fields=['content_type', 'object_id']),
+        ]
+
+    def __str__(self):
+        return f"NCR {self.ncr_ref} [{self.status}]"
+
+    def get_notification_id(self):
+        return self.pk
+
+    def get_approval_version(self):
+        """NCR is not versioned — it is its own approval task."""
+        return self
+
+
+class CorrectivePreventiveAction(models.Model):
+    """A corrective or preventive action (CAPA) sourced from an NCR / Defect / Risk / AuditFinding."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='capas')
+    capa_ref = models.CharField(max_length=50, help_text="Auto CAPA-#### per company")
+    action_kind = models.CharField(choices=CAPA_KIND_CHOICES, max_length=12, default='corrective')
+
+    # Source entity (NCR / Defect / Risk / AuditFinding) via GenericFK.
+    content_type = models.ForeignKey(
+        ContentType, null=True, blank=True, on_delete=models.SET_NULL, related_name='capas'
+    )
+    object_id = models.CharField(max_length=64, null=True, blank=True)
+    source_object = GenericForeignKey('content_type', 'object_id')
+
+    description = models.TextField()
+    root_cause_ref = models.ForeignKey(
+        RootCauseAnalysis, null=True, blank=True, on_delete=models.SET_NULL, related_name='capas'
+    )
+    owner = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='owned_capas'
+    )
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(choices=CAPA_STATUS_CHOICES, max_length=12, default='planned')
+    effectiveness_check = models.TextField(null=True, blank=True)
+    effectiveness_result = models.CharField(choices=CAPA_EFFECTIVENESS_CHOICES, max_length=12, default='pending')
+    verified_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='verified_capas'
+    )
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_capas'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Corrective/Preventive Action"
+        verbose_name_plural = "Corrective/Preventive Actions"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['company', 'status']),
+            models.Index(fields=['content_type', 'object_id']),
+        ]
+
+    def __str__(self):
+        return f"CAPA {self.capa_ref} [{self.action_kind}/{self.status}]"
+
+
+class AuditFinding(models.Model):
+    """A quality-audit finding. Major findings route their action through the signatory engine."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='audit_findings')
+    finding_ref = models.CharField(max_length=50, help_text="Auto AF-#### per company")
+
+    content_type = models.ForeignKey(
+        ContentType, null=True, blank=True, on_delete=models.SET_NULL, related_name='audit_findings'
+    )
+    object_id = models.CharField(max_length=64, null=True, blank=True)
+    content_object = GenericForeignKey('content_type', 'object_id')
+
+    audit_title = models.CharField(max_length=200)
+    finding = models.TextField()
+    finding_type = models.CharField(choices=AUDIT_FINDING_TYPE_CHOICES, max_length=12, default='observation')
+    standard = models.ForeignKey(
+        QualityStandard, null=True, blank=True, on_delete=models.SET_NULL, related_name='audit_findings'
+    )
+    status = models.CharField(choices=AUDIT_FINDING_STATUS_CHOICES, max_length=12, default='open')
+    owner = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='owned_audit_findings'
+    )
+    linked_capa = models.ForeignKey(
+        CorrectivePreventiveAction, null=True, blank=True, on_delete=models.SET_NULL, related_name='audit_findings'
+    )
+
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_audit_findings'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Audit Finding"
+        verbose_name_plural = "Audit Findings"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['company', 'status']),
+            models.Index(fields=['finding_type']),
+        ]
+
+    def __str__(self):
+        return f"AuditFinding {self.finding_ref} [{self.finding_type}/{self.status}]"
+
+    def get_notification_id(self):
+        return self.pk
+
+    def get_approval_version(self):
+        """AuditFinding is not versioned — it is its own approval task."""
+        return self
+
+
+class QualityKPISnapshot(models.Model):
+    """
+    Materialised quality KPIs (read model) for a company / project at a point in
+    time. Computed by ``engine_core.quality.kpis`` (Celery or on-demand). Blends
+    project-level executions with material QC rolled up by project from
+    ``inventory_management.quality_control`` (read-only).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='quality_kpi_snapshots')
+    project = models.ForeignKey(
+        Project, null=True, blank=True, on_delete=models.CASCADE, related_name='quality_kpi_snapshots',
+        help_text="Null = company-wide snapshot"
+    )
+    as_of_date = models.DateField()
+
+    open_defects = models.PositiveIntegerField(default=0)
+    critical_defects = models.PositiveIntegerField(default=0)
+    ncr_count = models.PositiveIntegerField(default=0)
+    defect_density = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+    ncr_closure_rate = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    capa_closure_rate = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    first_pass_yield = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    rework_pct = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    inspection_pass_rate = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    cost_of_nonconformance = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+
+    computed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Quality KPI Snapshot"
+        verbose_name_plural = "Quality KPI Snapshots"
+        ordering = ['-as_of_date']
+        unique_together = [['company', 'project', 'as_of_date']]
+        indexes = [models.Index(fields=['company', 'as_of_date'])]
+
+    def __str__(self):
+        return f"QualityKPISnapshot {self.company_id}/{self.project_id} @ {self.as_of_date}"
