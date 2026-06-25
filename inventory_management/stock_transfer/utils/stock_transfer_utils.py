@@ -244,7 +244,9 @@ class StockTransferUtils:
             queryset = StockTransferLineItem.objects.filter(stock_transfer=transfer).order_by('-created_at')
             if search:
                 queryset = queryset.filter(
-                    Q(line_no__icontains=search)
+                    Q(line_no__icontains=search)|
+                    Q(item__sku__icontains=search)|
+                    Q(item__name__icontains=search)
                 )
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
