@@ -30,6 +30,8 @@ from inventory_management.stock_transfer.utils.stock_transfer_service import (
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
 from inventory_management.stock_management.utils.batch_service import resolve_line_batch
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,11 @@ class StockTransferUtils:
     def __init__(self, request):
         self.request = request
         self._service = StockTransferService()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee(self):
         try:
@@ -65,6 +72,8 @@ class StockTransferUtils:
     def _utility_information(self):
         from inventory_management.warehouse_management.models import Warehouse
         information = {'stock_transfer_status': dict(StockTransferStatus.choices)}
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+
         company_id = self.request.query_params.get('company_id')
         if company_id:
             information['warehouses'] = list(
@@ -166,7 +175,7 @@ class StockTransferUtils:
                 StockTransferDetailSerializer,
             )
             return Response({'message': f'Stock Transfer {transfer.transfer_no} created.',
-                             'data': StockTransferDetailSerializer(transfer).data},
+                             'data': StockTransferDetailSerializer(transfer,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

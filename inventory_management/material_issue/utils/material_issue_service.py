@@ -196,7 +196,7 @@ class MaterialIssueService:
 
         service = MaterialIssueService()
         service._execute_issue_cascade(issue, approver_employee)
-        MaterialIssueService._notify_inspector(
+        MaterialIssueService._notify(
             issue,
             title=f'Material Issue {issue.issue_no} Approved',
             description=f'Material Issue {issue.issue_no} has been approved.',
@@ -212,7 +212,7 @@ class MaterialIssueService:
             rejected_at=timezone.now(),
         )
         logger.info('Material Issue %s rejected via signatory workflow.', issue.issue_no)
-        MaterialIssueService._notify_inspector(
+        MaterialIssueService._notify(
             issue,
             title=f'Material Issue {issue.issue_no} Rejected',
             description=f'Material Issue {issue.issue_no} has been rejected.',
@@ -309,7 +309,7 @@ class MaterialIssueService:
         logger.info('Material Issue %s reversed: %s', issue.issue_no, reason)
 
     @staticmethod
-    def _notify_inspector(material_issue: MaterialIssue, title: str, description: str):
+    def _notify(material_issue: MaterialIssue, title: str, description: str):
         notified_by = material_issue.created_by
         if not notified_by:
             return

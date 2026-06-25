@@ -13,6 +13,7 @@ from .models import (
 
 import inventory_management.manage_material_recieve.admin  # GoodsReceiptNote, GRNLineItem
 import inventory_management.stock_management.admin          # InventoryStockLedger, WarehouseStockBalance
+import inventory_management.stock_transfer.admin            # StockTransfer, StockTransferLineItem
 
 
 # ============================================================================
