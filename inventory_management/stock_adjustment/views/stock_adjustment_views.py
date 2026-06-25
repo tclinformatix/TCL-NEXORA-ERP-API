@@ -12,6 +12,10 @@ from inventory_management.stock_adjustment.utils.stock_adjustment_utils import S
 from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import (
     StockAdjustmentListSerializer, StockAdjustmentDetailSerializer,
 )
+from ..models import StockAdjustment
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+from system_manager.error_flattener import flatten_error
+
 
 logger = logging.getLogger(__name__)
 
@@ -145,3 +149,28 @@ class StockAdjustmentViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reverse(adjustment, request.data)
+    
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            adjustment = StockAdjustment.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=adjustment,
+                identifier_fields=build_identifier_fields(adjustment),
+                label='Stock Adjustment',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except StockAdjustment.DoesNotExist:
+            return Response({'error': f'Stock Adjustment not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Stock Adjustment history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        try:
+            return Response(get_model_class_history(StockAdjustment), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Stock Adjustment model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
