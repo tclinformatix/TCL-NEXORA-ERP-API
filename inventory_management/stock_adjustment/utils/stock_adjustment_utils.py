@@ -23,10 +23,13 @@ from system_manager.error_flattener import flatten_error
 
 from inventory_management.stock_adjustment.models import (
     StockAdjustment, StockAdjustmentLineItem, StockAdjustmentStatus, AdjustmentDirection,
+    PhysicalCount
 )
+from inventory_management.warehouse_management.models import BinLocation
 from inventory_management.stock_adjustment.utils.stock_adjustment_service import (
     StockAdjustmentService,
 )
+from inventory_management.models import Item,UnitOfMeasure,Batch
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
 from inventory_management.stock_management.utils.batch_service import resolve_line_batch
@@ -34,6 +37,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import (
                 StockAdjustmentDetailSerializer,StockAdjustmentLineSerializer
             )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -74,16 +78,31 @@ class StockAdjustmentUtils:
         from inventory_management.warehouse_management.models import Warehouse
         from cost_center.models import CostCenter
         info = {
+            'companies': CompanyModelSnapshotListSerializer(self.user_companies,many=True).data,
             'stock_adjustment_status': dict(StockAdjustmentStatus.choices),
             'adjustment_direction': dict(AdjustmentDirection.choices),
         }
         company_id = self.request.query_params.get('company_id')
+        warehouse_id = self.request.query_params.get('warehouse_id')
+        item_id = self.request.query_params.get('item_id')
         if company_id:
+            info['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id)
+                               .values('id','symbol','name'))
+            info['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id)
+                                 .values('id','sku','name'))
             info['warehouses'] = list(Warehouse.objects.filter(
                 project__project_type__company__id=company_id).values('id', 'code', 'name'))
             info['cost_centers'] = list(CostCenter.objects.filter(
                 cost_center_project__project_type__company__id=company_id
             ).values('id', 'cost_center_name'))
+            if warehouse_id:
+                info['bin_location'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
+                                                                       warehouse__id=warehouse_id).values('id','code','name'))
+                info['physical_count'] = list(PhysicalCount.objects.filter(company__id=company_id,
+                                                                           warehouse__id=warehouse_id).values('id','count_no'))
+            if item_id:
+                info['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id)
+                                     .values('id','batch_number'))
         return info
 
     def fetch_adjustments(self, params):
