@@ -197,7 +197,7 @@ class StockTransferUtils:
         if transfer.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT stock transfers can be updated.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
-        old_data = StockTransferDetailSerializer(transfer).data
+        old_data = StockTransferDetailSerializer(transfer,context={'request':self.request}).data
         employee = self._get_employee()
         for field in ('transfer_date', 'reason', 'remarks'):
             if field in payload:
@@ -209,7 +209,7 @@ class StockTransferUtils:
         transfer.last_updated_by = employee
         try:
             transfer.save()
-            new_data = StockTransferDetailSerializer(transfer).data
+            new_data = StockTransferDetailSerializer(transfer,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -361,10 +361,10 @@ class StockTransferUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
         try:
-            old_data = StockTransferDetailSerializer(transfer).data
+            old_data = StockTransferDetailSerializer(transfer,context={'request':self.request}).data
             self._service.reverse(transfer, reversed_by=employee, reason=reason)
             transfer.refresh_from_db()
-            new_data = StockTransferDetailSerializer(transfer).data
+            new_data = StockTransferDetailSerializer(transfer,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
             self.audit_logger.log_action(
                 request=self.request,
