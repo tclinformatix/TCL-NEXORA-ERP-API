@@ -64,6 +64,10 @@ from .planning_and_forecasting.ai_feature.views import (
     FeatureSetViewSet, ForecastModelRegistryViewSet, AIAlertRuleViewSet,
     PredictionViewSet, InsightViewSet,
 )
+from .planning_and_forecasting.wip_feature.views import WIPViewSet
+from .planning_and_forecasting.construction_contract.views import (
+    ContractViewSet, ContractMilestoneViewSet,
+)
 
 # Create a router
 router = DefaultRouter()
@@ -181,6 +185,11 @@ router.register(r'ai/model-registry', ForecastModelRegistryViewSet, basename='pf
 router.register(r'ai/alert-rules', AIAlertRuleViewSet, basename='pf-ai-alert-rule')
 router.register(r'ai/predictions', PredictionViewSet, basename='pf-ai-prediction')
 router.register(r'ai/insights', InsightViewSet, basename='pf-ai-insight')
+
+# Phase 11 — Construction Contract, Site Execution & WIP
+router.register(r'wip', WIPViewSet, basename='pf-wip')
+router.register(r'construction/contracts', ContractViewSet, basename='construction-contract')
+router.register(r'construction/contract-milestones', ContractMilestoneViewSet, basename='construction-contract-milestone')
 
 app_name = 'project_management'
 

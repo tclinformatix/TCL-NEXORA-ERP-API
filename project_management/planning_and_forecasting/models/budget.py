@@ -358,6 +358,8 @@ class BudgetActualLink(models.Model):
         ('grn', 'Goods Receipt Note'),
         ('material_issue', 'Material Issue'),
         ('payroll', 'Payroll'),
+        ('subcontract_ra', 'Subcontractor RA Bill'),  # Phase 11 — certified RA bill actual
+        ('wip_relief', 'WIP Relief'),                 # Phase 11 — WIP→COGS relief / POC recognition
     )
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

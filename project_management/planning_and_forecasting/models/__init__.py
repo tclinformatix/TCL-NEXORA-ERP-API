@@ -145,6 +145,19 @@ from .ai import (
     PredictionAccuracy,
     AIAlertRule,
 )
+# Phase 11 — Construction Contract, Site Execution & WIP
+from .construction_config import (
+    ConstructionAccountingConfig,
+)
+from .wip import (
+    WIPEntry,
+    WIPBalance,
+    WIPEntryStatus,
+)
+from .construction_contract import (
+    Contract,
+    ContractMilestone,
+)
 
 __all__ = [
     # calendar
@@ -193,4 +206,8 @@ __all__ = [
     # AI forecast engine (Phase 10)
     'FeatureSet', 'FeatureVector', 'ForecastModelRegistry', 'Prediction',
     'Insight', 'PredictionAccuracy', 'AIAlertRule',
+    # construction contract, site execution & WIP (Phase 11)
+    'ConstructionAccountingConfig',
+    'WIPEntry', 'WIPBalance', 'WIPEntryStatus',
+    'Contract', 'ContractMilestone',
 ]

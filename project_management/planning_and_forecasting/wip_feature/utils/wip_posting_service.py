@@ -1,19 +1,20 @@
 """
-WIP Posting Service
-===================
-The WIP *subledger* — records `WIPEntry` rows and maintains `WIPBalance`. The GL
-legs (Dr WIP / Cr Inventory on capitalize; Dr COGS / Cr WIP on relief) are built by
-the document's journal service and passed in for linkage; this service never posts
-GL itself (single source of GL truth = PostingEngine via the journal services).
+WIP Posting Service (Phase 11)
+==============================
+The WIP *subledger* — records `WIPEntry` rows and maintains `WIPBalance`. Relocated
+from ``inventory_management/work_in_progress`` into Planning & Forecasting. The GL legs
+(Dr WIP / Cr Inventory on capitalize; Dr COGS / Cr WIP on relief) are built by the
+document's journal service and passed in for linkage; this service never posts GL itself
+(single source of GL truth = PostingEngine via the journal services).
 
 Stateless; all methods run inside the caller's @transaction.atomic. Concurrency-safe
 balance mutation via select_for_update.
 
   is_wip_line(issue, category)        → the WIP-vs-COGS classifier shared with the
-                                        journal service (project-tagged + wip_account).
+                                        material-issue journal service (project-tagged + wip_account).
   capitalize(issue, journal_entry)    → WIPEntry(+) per WIP category + bump balance.
   reverse_capitalization(issue)       → mark entries REVERSED + unwind balance.
-  relieve(...) / reverse_relief(...)  → added in B2 (WIP relief document).
+  relieve(...) / reverse_relief(...)  → added in F1 (WIP relief document).
 """
 
 import logging
@@ -22,7 +23,7 @@ from decimal import Decimal
 
 from django.contrib.contenttypes.models import ContentType
 
-from inventory_management.work_in_progress.models import (
+from project_management.planning_and_forecasting.models.wip import (
     WIPEntry, WIPBalance, WIPEntryStatus,
 )
 

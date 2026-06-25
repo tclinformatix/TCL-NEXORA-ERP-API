@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import WIPEntry, WIPBalance
+from ..models.wip import WIPEntry, WIPBalance
 
 
 class WIPEntrySerializer(serializers.ModelSerializer):

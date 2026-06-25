@@ -1,12 +1,15 @@
 """
-WIP Reporting & Analytics
-=========================
+WIP Reporting & Analytics (Phase 11)
+====================================
 Read-side utilities for WIP balances, the WIP ledger, and chart-ready statistical
 analysis (by project / category / status + a monthly capitalized-vs-relieved trend).
-Scoped by company_id. Request-scoped utility, mirroring the inventory util pattern.
+Relocated from ``inventory_management/work_in_progress`` into Planning & Forecasting.
+Scoped by company_id. Request-scoped utility, mirroring the planning util pattern.
 
-Visual analytics are emitted as plain aggregates the frontend can chart directly
-(bar / pie / line) — no charting lib on the backend.
+The full construction **WIP report** (contract value, revenue received, original &
+revised estimate, billed-to-date, % complete, costs-to-date, over/under-billing) is
+added in chunk G2 (`engine_core/wip/report.py` + `WIPReportUtils.wip_report`). This file
+keeps the subledger balance/ledger/analytics surfaces from the original module.
 """
 
 import logging
@@ -15,7 +18,9 @@ from decimal import Decimal
 from django.db.models import Sum, Count, F, DecimalField, ExpressionWrapper
 from django.db.models.functions import TruncMonth, Coalesce
 
-from inventory_management.work_in_progress.models import WIPEntry, WIPBalance, WIPEntryStatus
+from project_management.planning_and_forecasting.models.wip import (
+    WIPEntry, WIPBalance, WIPEntryStatus,
+)
 
 logger = logging.getLogger(__name__)
 

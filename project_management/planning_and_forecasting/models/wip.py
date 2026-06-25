@@ -1,17 +1,20 @@
 """
-Work In Progress (WIP) — project cost capitalization ledger
-===========================================================
-A standalone module that accumulates project consumption into a WIP asset and
-tracks its relief to COGS. Material Issue is the first feeder (project-tagged
-consumption → Dr WIP / Cr Inventory); labour / overhead / subcontract can feed the
-same ledger later (the source is generic via content-type). WIP is relieved to
-COGS by an explicit relief document (B2) or, later, by POC revenue recognition (C2).
+Planning & Forecasting — Phase 11 Work-In-Progress (WIP) subledger.
+
+Relocated from ``inventory_management/work_in_progress`` (material-lifecycle chunk B1)
+into Planning & Forecasting, where WIP belongs alongside construction contract cost
+control. It accumulates project consumption into a WIP asset and tracks its relief to
+COGS. Material Issue is the first feeder (project-tagged consumption → Dr WIP / Cr
+Inventory); labour / overhead / subcontract feed the same ledger (the source is generic
+via content-type). WIP is relieved to COGS by an explicit relief document (F1) or by POC
+revenue recognition (F2).
 
   WIPEntry   — one capitalized (or relieved) cost row, tied to a source document.
   WIPBalance — running capitalized − relieved per (project, cost_center, category).
 
-Money is base currency (the issue/relief already resolved base value). UUID PKs,
-audit snapshots, `ModelSettings`-style decimals (18,3) to match planning amounts.
+Field shapes are kept identical to the inventory original so the relocation migration is
+a clean column-for-column copy. Money is base currency; UUID PKs; `ModelSettings`-style
+decimals (18,3) to match planning amounts.
 """
 
 import uuid
@@ -57,7 +60,7 @@ class WIPEntry(models.Model):
     entry_date = models.DateField()
     status = models.CharField(choices=WIPEntryStatus.choices, max_length=12, default=WIPEntryStatus.CAPITALIZED)
 
-    # Generic source document (Material Issue first; labour/overhead/subcontract later).
+    # Generic source document (Material Issue first; labour/overhead/subcontract/relief later).
     source_content_type = models.ForeignKey(
         'contenttypes.ContentType', null=True, blank=True, on_delete=models.SET_NULL, related_name='wip_entries'
     )
@@ -113,7 +116,7 @@ class WIPBalance(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['project', 'cost_center', 'item_category'],
-                name='uniq_wip_balance_dimension',
+                name='uniq_pf_wip_balance_dimension',
             ),
         ]
         indexes = [

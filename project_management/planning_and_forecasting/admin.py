@@ -49,6 +49,9 @@ from .models import (
     # AI forecast engine (Phase 10)
     FeatureSet, FeatureVector, ForecastModelRegistry, Prediction,
     Insight, PredictionAccuracy, AIAlertRule,
+    # construction contract, site execution & WIP (Phase 11)
+    ConstructionAccountingConfig, WIPEntry, WIPBalance,
+    Contract, ContractMilestone,
 )
 
 
@@ -1149,3 +1152,62 @@ class AIAlertRuleAdmin(admin.ModelAdmin):
     list_filter = ['target', 'severity', 'channel', 'is_active']
     search_fields = ['name']
     raw_id_fields = ['company', 'created_by']
+
+
+# ============================================================ Construction (Phase 11)
+@admin.register(ConstructionAccountingConfig)
+class ConstructionAccountingConfigAdmin(admin.ModelAdmin):
+    list_display = ['company', 'ar_account', 'revenue_account', 'wip_control_account', 'updated_at']
+    search_fields = ['company__company_name']
+    raw_id_fields = [
+        'company', 'ar_account', 'revenue_account', 'retention_receivable_account',
+        'advance_received_account', 'unbilled_receivable_account', 'deferred_revenue_account',
+        'wip_control_account', 'cogs_account', 'retention_payable_account',
+        'advance_recovery_account', 'ait_payable_account', 'vat_account',
+        'ipc_journal', 'ra_bill_journal', 'revenue_recognition_journal',
+    ]
+
+
+@admin.register(WIPEntry)
+class WIPEntryAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'cost_center', 'item_category', 'direction',
+                    'amount_base', 'status', 'entry_date')
+    list_filter = ('direction', 'status', 'entry_date')
+    search_fields = ('project__project_name', 'project__project_code', 'source_object_id')
+    raw_id_fields = ('company', 'project', 'cost_center', 'item_category',
+                     'source_content_type', 'journal_entry', 'created_by')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(WIPBalance)
+class WIPBalanceAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'cost_center', 'item_category',
+                    'capitalized_base', 'relieved_base', 'outstanding_base')
+    search_fields = ('project__project_name', 'project__project_code')
+    raw_id_fields = ('company', 'project', 'cost_center', 'item_category')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+class ContractMilestoneInline(admin.TabularInline):
+    model = ContractMilestone
+    extra = 0
+    raw_id_fields = ('milestone',)
+
+
+@admin.register(Contract)
+class ContractAdmin(admin.ModelAdmin):
+    list_display = ('contract_no', 'title', 'project', 'company', 'contract_type',
+                    'contract_value', 'status', 'created_at')
+    list_filter = ('contract_type', 'status', 'has_escalation')
+    search_fields = ('contract_no', 'title', 'client_name', 'project__project_code')
+    raw_id_fields = ('project', 'company', 'currency', 'approved_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'approved_at')
+    inlines = [ContractMilestoneInline]
+
+
+@admin.register(ContractMilestone)
+class ContractMilestoneAdmin(admin.ModelAdmin):
+    list_display = ('name', 'contract', 'trigger', 'milestone_value', 'target_date', 'status')
+    list_filter = ('trigger', 'status')
+    search_fields = ('name', 'contract__contract_no')
+    raw_id_fields = ('contract', 'milestone')

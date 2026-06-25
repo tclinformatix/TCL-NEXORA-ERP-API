@@ -1,3 +1,15 @@
+"""
+WIP read + analytics ViewSet (Phase 11).
+
+Relocated from ``inventory_management/work_in_progress`` into Planning & Forecasting.
+Read-only subledger surfaces; the full construction WIP report is added in G2.
+
+Endpoints (under /api/project-management/wip/):
+    GET fetch-balances   – outstanding WIP balances (filter: company_id, project_code)
+    GET fetch-ledger     – WIP entries (filter: company_id, project_code, status, direction, date_from/to)
+    GET analytics        – chart-ready stats: summary + by_project / by_category / by_status / monthly_trend
+"""
+
 import logging
 
 from rest_framework import viewsets, status as STATUS
@@ -5,26 +17,23 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
-from requisition_management.pagination import CustomPageNumberPagination
+from system_manager.utils.pagination_utils import Pagination
 
-from ..utils.wip_report_utils import WIPReportUtils
-from ..serializers import WIPEntrySerializer, WIPBalanceSerializer
+from .utils.wip_report_utils import WIPReportUtils
+from ..serializers.wip_serializer import WIPEntrySerializer, WIPBalanceSerializer
 
 logger = logging.getLogger(__name__)
 
+FEATURE = 'wip'
+
 
 class WIPViewSet(viewsets.ViewSet):
-    """
-    Read + analytics surface for Work In Progress.
+    """Read + analytics surface for Work In Progress."""
 
-    Endpoints (under /inventory-management/wip/):
-        GET /balances/   – outstanding WIP balances (filter: company_id, project_code)
-        GET /ledger/     – WIP entries (filter: company_id, project_code, status, direction, date_from/to)
-        GET /analytics/  – chart-ready stats: summary + by_project / by_category / by_status / monthly_trend
-    """
-
-    pagination_class = CustomPageNumberPagination
+    FEATURE = FEATURE
+    pagination_class = Pagination
 
     @property
     def report_utils(self):
@@ -36,8 +45,9 @@ class WIPViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    @action(detail=False, methods=['GET'], url_path='balances', permission_classes=[IsAuthenticated])
-    def balances(self, request):
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-balances', permission_classes=[IsAuthenticated])
+    def fetch_balances(self, request):
         try:
             qs = self.report_utils.balances()
             page = self.paginator.paginate_queryset(qs, request)
@@ -49,8 +59,9 @@ class WIPViewSet(viewsets.ViewSet):
             return Response({'error': f'Error fetching WIP balances: {flatten_error(e)}'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
-    @action(detail=False, methods=['GET'], url_path='ledger', permission_classes=[IsAuthenticated])
-    def ledger(self, request):
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-ledger', permission_classes=[IsAuthenticated])
+    def fetch_ledger(self, request):
         try:
             qs = self.report_utils.ledger()
             page = self.paginator.paginate_queryset(qs, request)
@@ -62,11 +73,11 @@ class WIPViewSet(viewsets.ViewSet):
             return Response({'error': f'Error fetching WIP ledger: {flatten_error(e)}'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='analytics', permission_classes=[IsAuthenticated])
     def analytics(self, request):
         try:
-            data = self.report_utils.analytics()
-            return Response(data, status=STATUS.HTTP_200_OK)
+            return Response(self.report_utils.analytics(), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('WIP analytics failed', exc_info=True)
             return Response({'error': f'Error building WIP analytics: {flatten_error(e)}'},

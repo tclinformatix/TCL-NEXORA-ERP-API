@@ -47,7 +47,7 @@ class MaterialIssueJournalPostingService:
         period = self._get_open_period(company, issue.issue_date)
         currency = self._get_base_currency(company)
 
-        from inventory_management.work_in_progress.utils.wip_posting_service import (
+        from project_management.planning_and_forecasting.wip_feature.utils.wip_posting_service import (
             WIPPostingService,
         )
 
