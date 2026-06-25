@@ -32,7 +32,9 @@ from inventory_management.stock_management.utils.bin_resolver import resolve_bin
 from inventory_management.stock_management.utils.batch_service import resolve_line_batch
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-
+from inventory_management.stock_transfer.serializers.stock_transfer_serializers import (
+                StockTransferDetailSerializer,StockTransferLineSerializer
+            )
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
@@ -44,6 +46,7 @@ class StockTransferUtils:
     def __init__(self, request):
         self.request = request
         self._service = StockTransferService()
+        self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
     @property
@@ -171,9 +174,6 @@ class StockTransferUtils:
 
             AuditLogMixin().log_action(request=self.request, action='CREATE', instance=transfer,
                                        operation='Stock Transfer created (DRAFT)')
-            from inventory_management.stock_transfer.serializers.stock_transfer_serializers import (
-                StockTransferDetailSerializer,
-            )
             return Response({'message': f'Stock Transfer {transfer.transfer_no} created.',
                              'data': StockTransferDetailSerializer(transfer,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
@@ -185,6 +185,7 @@ class StockTransferUtils:
         if transfer.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT stock transfers can be updated.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = StockTransferDetailSerializer(transfer).data
         employee = self._get_employee()
         for field in ('transfer_date', 'reason', 'remarks'):
             if field in payload:
@@ -196,6 +197,14 @@ class StockTransferUtils:
         transfer.last_updated_by = employee
         try:
             transfer.save()
+            new_data = StockTransferDetailSerializer(transfer).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=transfer,
+                changes=changes
+            )
             return Response({'message': 'Stock Transfer updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -205,6 +214,11 @@ class StockTransferUtils:
         if transfer.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT stock transfers can be deleted.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=transfer
+        )
         transfer.delete()
         return Response({'message': 'Stock Transfer deleted.'}, status=STATUS.HTTP_200_OK)
 
@@ -221,7 +235,7 @@ class StockTransferUtils:
             next_no = (transfer.line_items.count() or 0) + 1
             item = Item.objects.get(pk=payload['item_id'])
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
-            StockTransferLineItem(
+            line_item = StockTransferLineItem(
                 stock_transfer=transfer,
                 line_no=next_no,
                 item=item,
@@ -234,7 +248,14 @@ class StockTransferUtils:
                 remarks=payload.get('remarks'),
                 created_by=employee,
                 last_updated_by=employee,
-            ).save()
+            )
+            line_item.save()
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=line_item
+            )
+
             return Response({'message': 'Line item added.'}, status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -244,6 +265,7 @@ class StockTransferUtils:
         if transfer.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be updated on DRAFT stock transfers.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = StockTransferLineSerializer(line).data
         employee = self._get_employee()
         if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
             base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
@@ -259,6 +281,14 @@ class StockTransferUtils:
         line.last_updated_by = employee
         try:
             line.save()
+            new_data = StockTransferLineSerializer(line).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=line,
+                changes=changes
+            )
             return Response({'message': 'Line item updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -268,6 +298,11 @@ class StockTransferUtils:
         if transfer.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT stock transfers.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=line
+        )
         line.delete()
         return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
 
@@ -314,7 +349,17 @@ class StockTransferUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
         try:
+            old_data = StockTransferDetailSerializer(transfer).data
             self._service.reverse(transfer, reversed_by=employee, reason=reason)
+            transfer.refresh_from_db()
+            new_data = StockTransferDetailSerializer(transfer).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=transfer,
+                changes=changes
+            )
             return Response({'message': f'Stock Transfer {transfer.transfer_no} reversed.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
