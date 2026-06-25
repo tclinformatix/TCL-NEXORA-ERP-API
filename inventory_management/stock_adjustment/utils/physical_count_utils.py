@@ -28,6 +28,13 @@ from inventory_management.stock_adjustment.models import (
     PhysicalCount, PhysicalCountLineItem,
     StockAdjustment, StockAdjustmentLineItem, StockAdjustmentStatus, AdjustmentDirection,
 )
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from audit.mixins import AuditLogMixin
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from inventory_management.warehouse_management.models import Warehouse
+from inventory_management.models import Item
+from ..serializers.physical_count_serializers import PhysicalCountLineSerializer,PhysicalCountDetailSerializer
+from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import StockAdjustmentDetailSerializer,StockAdjustmentLineSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +45,12 @@ class PhysicalCountUtils:
 
     def __init__(self, request):
         self.request = request
+        self.audit_logger = AuditLogMixin()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee(self):
         try:
@@ -55,6 +68,22 @@ class PhysicalCountUtils:
             return CompanyModelSnapShot.objects.filter(
                 reference_id=employee.company_reference_id).first()
         return None
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            information['physical_count_status'] = dict(PhysicalCount.STATUS)
+            if company_id:
+                information['warehouses'] = list(Warehouse.objects.filter(
+                    project__project_type__company__id=company_id).values('id', 'code', 'name'))
+                information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id)
+                                 .values('id','sku','name'))
+
+            return information
+        except Exception:
+            raise
 
     def fetch_counts(self, params):
         company_id = params.get('company_id')
@@ -98,13 +127,24 @@ class PhysicalCountUtils:
                 created_by=employee, last_updated_by=employee,
             )
             count.save()
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=count
+            )
             for idx, ld in enumerate(payload.get('lines', []), start=1):
-                PhysicalCountLineItem(
+                l = PhysicalCountLineItem(
                     physical_count=count, line_no=idx,
                     item=Item.objects.get(pk=ld['item_id']),
                     counted_quantity=Decimal(str(ld.get('counted_quantity', 0))),
                     remarks=ld.get('remarks'),
-                ).save()
+                )
+                l.save()
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='CREATE',
+                    instance=l
+                )
             self._snapshot(count)
             from inventory_management.stock_adjustment.serializers.physical_count_serializers import (
                 PhysicalCountDetailSerializer,
@@ -127,16 +167,36 @@ class PhysicalCountUtils:
                 warehouse=count.warehouse, stock_status=StockStatus.AVAILABLE,
             )
         }
+        old_data = PhysicalCountDetailSerializer(count).data
         for line in count.line_items.all():
+            old_data = PhysicalCountLineSerializer(line).data
             system_qty = balances.get(line.item_id, _ZERO)
             line.system_quantity = system_qty
             line.variance = (line.counted_quantity or _ZERO) - system_qty
             line.save(update_fields=['system_quantity', 'variance'])
+            new_data = PhysicalCountLineSerializer(line).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=line,
+                changes=changes
+            )
         PhysicalCount.objects.filter(pk=count.pk).update(status='COUNTED')
+        count.refresh_from_db()
+        new_data = PhysicalCountDetailSerializer(count).data
+        changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='UPDATE',
+            instance=count,
+            changes=changes
+        )
 
     @transaction.atomic
     def generate_adjustment(self, count, payload):
         """Spawn a DRAFT StockAdjustment for the non-zero variances of this count."""
+        old_data = PhysicalCountDetailSerializer(count).data
         if count.status == 'ADJUSTED':
             return Response({'error': 'An adjustment has already been generated for this count.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
@@ -171,17 +231,37 @@ class PhysicalCountUtils:
                 created_by=employee, last_updated_by=employee,
             )
             adjustment.save()
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=adjustment
+            )
             for idx, l in enumerate(variance_lines, start=1):
                 is_in = l.variance > _ZERO
-                StockAdjustmentLineItem(
+                s = StockAdjustmentLineItem(
                     stock_adjustment=adjustment, line_no=idx, item=l.item,
                     direction=AdjustmentDirection.IN if is_in else AdjustmentDirection.OUT,
                     quantity=abs(l.variance),
                     unit_cost=avg_costs.get(l.item_id, _ZERO) if is_in else _ZERO,
                     remarks=f'Count {count.count_no} line {l.line_no}',
                     created_by=employee, last_updated_by=employee,
-                ).save()
+                )
+                s.save()
+                self.audit_logger.log_action(
+                    request=self.request,
+                    action='CREATE',
+                    instance=s
+                )
             PhysicalCount.objects.filter(pk=count.pk).update(status='ADJUSTED')
+            count.refresh_from_db()
+            new_data = PhysicalCountDetailSerializer(count).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=count,
+                changes=changes
+            )
             from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import (
                 StockAdjustmentDetailSerializer,
             )
