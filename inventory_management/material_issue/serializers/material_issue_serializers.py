@@ -49,6 +49,7 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    requisition_no = serializers.SerializerMethodField()
 
 
     class Meta:
@@ -56,7 +57,7 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'issue_no', 'company', 'status', 'status_display',
             'warehouse', 'warehouse_name', 'project', 'project_name',
-            'cost_center', 'cost_center_name', 'requisition',
+            'cost_center', 'cost_center_name', 'requisition','requisition_no',
             'issue_date', 'issued_by', 'purpose',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'journal_entry', 'issue_value_base', 'is_reversed', 'reversal_of',
@@ -64,6 +65,11 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
             'can_submit','can_reverse',
             'signatory_details','signatory_history'
         ]
+    
+    def get_requisition_no(self,obj):
+        if obj.requisition:
+            return obj.requisition.requisition_no
+        return None
 
     def get_can_reverse(self,obj):
         if obj.status ==  MaterialIssueStatus.APPROVED:
