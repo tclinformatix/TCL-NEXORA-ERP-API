@@ -26,7 +26,7 @@ from procurement.quotation.models import (
     RequestForQuotation, SupplierQuotation, SupplierQuotationStatus,
     SupplierQuotationComparison, ComparisonLineAward, QuotationComparisonStatus, RFQStatus
 )
-from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems
+from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems,PurchaseOrderStatusChoices
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
@@ -300,12 +300,13 @@ class QuotationComparisonUtils:
             rfq=rfq, comparison_status__in=('DRAFT', 'PENDING_APPROVAL','APPROVED')
         ).exists()
         if existing_active:
-            return Response({
-                'error': (
-                    'An active Comparative Statement (DRAFT or PENDING_APPROVAL) already exists for this RFQ. '
-                    'Cancel or approve it before creating a new one.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
+            if not PurchaseOrder.objects.filter(source_rfq=rfq).order_by('-created_at').first().status == PurchaseOrderStatusChoices.REJECTED:
+                return Response({
+                    'error': (
+                        'An active Comparative Statement (DRAFT or PENDING_APPROVAL) already exists for this RFQ. '
+                        'Cancel or approve it before creating a new one.'
+                    )
+                }, status=STATUS.HTTP_400_BAD_REQUEST)
 
         if not employee:
             return Response({'error': 'Could not resolve employee snapshot.'}, status=STATUS.HTTP_400_BAD_REQUEST)
