@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from snapshot.models import CompanyModelSnapShot
 from ..serializers.boq_header_lineitem_serializer import *
-from ..models import BOQHeader,WorkBreakdown
+from ..models import BOQHeader,WorkBreakdown,Project
 from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
@@ -16,7 +16,7 @@ from inventory_management.models import UnitOfMeasure
 from django.db.models import Q
 from decimal import Decimal
 from system_manager.utils.system_manager_utils import SystemManager
-from ..models import Project
+from project_management.models import WorkType
 
 
 import logging
@@ -47,6 +47,7 @@ class BOQHeaderLineItemsUtils:
             company_id = self.request.query_params.get('company_id')
             project_code = self.request.query_params.get('project_code')
             if company_id:
+                informations['work_types'] = list(WorkType.objects.filter(company__id=company_id).values('id','work_type'))
                 informations['work_breakdown'] = self._get_work_breakdown(company_id)
                 informations['units'] = self._get_units(company_id)
                 informations['projects'] = self._get_projects(company_id)

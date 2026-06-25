@@ -45,11 +45,11 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
-    line_items = MaterialIssueLineSerializer(many=True, read_only=True)
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    requisition_no = serializers.SerializerMethodField()
 
 
     class Meta:
@@ -57,15 +57,19 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'issue_no', 'company', 'status', 'status_display',
             'warehouse', 'warehouse_name', 'project', 'project_name',
-            'cost_center', 'cost_center_name', 'requisition',
+            'cost_center', 'cost_center_name', 'requisition','requisition_no',
             'issue_date', 'issued_by', 'purpose',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'journal_entry', 'issue_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
-            'line_items','can_submit',
-            'can_reverse',
+            'can_submit','can_reverse',
             'signatory_details','signatory_history'
         ]
+    
+    def get_requisition_no(self,obj):
+        if obj.requisition:
+            return obj.requisition.requisition_no
+        return None
 
     def get_can_reverse(self,obj):
         if obj.status ==  MaterialIssueStatus.APPROVED:

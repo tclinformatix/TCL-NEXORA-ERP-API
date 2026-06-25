@@ -84,13 +84,21 @@ class StockTransferViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error('fetch stock transfers failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
+    def fetch_lines(self, request,pk=None):
+        try:
+            return Response(self.utils.fetch_line_item(pk),status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('fetch stock lines failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         transfer, error = self.utils.get_transfer(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': StockTransferDetailSerializer(transfer).data})
+        return Response({'data': StockTransferDetailSerializer(transfer,context={'request':request}).data})
 
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_transfer(self, request):

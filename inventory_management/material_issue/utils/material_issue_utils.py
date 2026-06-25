@@ -38,6 +38,10 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.models import Item,UnitOfMeasure, Batch
 from inventory_management.warehouse_management.models import BinLocation
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
+from inventory_management.material_issue.serializers.material_issue_serializers import (
+                MaterialIssueDetailSerializer,MaterialIssueLineSerializer
+            )
+from system_manager.utils.pagination_utils import Pagination
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +54,7 @@ class MaterialIssueUtils:
 
     def __init__(self, request):
         self.request = request
+        self.audit_logger = AuditLogMixin()
         self._service = MaterialIssueService()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
@@ -88,21 +93,25 @@ class MaterialIssueUtils:
         information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
         company_id = self.request.query_params.get('company_id')
         project_code = self.request.query_params.get('project_code')
+        warehouse_id = self.request.query_params.get('warehouse_id')
         requisition_id = self.request.query_params.get('requisition_id')
+        item_id=self.request.query_params.get('item_id')
+
         if company_id:
             information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
-            information['bin_locations'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id)
-                                                .values('id','code','name'))
-            information['batch'] = [{'id':item.id,'item':item.item.name,'batch_number':item.batch_number} for item in Batch.objects.select_related('item').filter(company__id=company_id)]
             information['projects'] = list(
                 Project.objects.filter(
                     project_type__company__id=company_id
                 ).values('project_code', 'project_name')
             )
             information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id).values('id','sku','name'))
+            if item_id:
+                information['batch'] = [{'id':item.id,'item':item.item.name,'batch_number':item.batch_number} for item in Batch.objects.select_related('item').filter(company__id=company_id,
+                                                                                                                                                                      item__id=item_id)]
             if project_code:
                 information['requisitions'] = list(Requisition.objects.filter(project__project_type__company__id=company_id,
-                                                                              project__project_code=project_code).values('id','requisition_no'))
+                                                                              project__project_code=project_code,
+                                                                              requisition_status='APPROVED').values('id','requisition_no'))
                 information['warehouses'] = list(
                     Warehouse.objects.filter(
                         project__project_type__company__id=company_id,
@@ -115,9 +124,13 @@ class MaterialIssueUtils:
                         cost_center_project__project_code=project_code
                     ).values('id', 'cost_center_name')
                 )
-                if requisition_id:
-                    lines = RequisitionLineItem.objects.filter(requisition__id=requisition_id)
-                    information['requisition_lines'] = LineItemListSerializer(lines,many=True).data
+            if requisition_id:
+                lines = RequisitionLineItem.objects.filter(requisition__id=requisition_id)
+                information['requisition_lines'] = LineItemListSerializer(lines,many=True).data
+            if warehouse_id:
+                information['bin_locations'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
+                                                                               warehouse__id=warehouse_id)
+                                                .values('id','code','name'))
         return information
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
@@ -245,9 +258,8 @@ class MaterialIssueUtils:
                 cost_center=None,
                 purpose=payload.get('purpose'),
             )
-            from inventory_management.material_issue.serializers.material_issue_serializers import (
-                MaterialIssueDetailSerializer,
-            )
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=issue,
+                                       operation='Material Issue created (DRAFT) from Requisition')
             return Response({'message': f'Material Issue {issue.issue_no} created from requisition.',
                              'data': MaterialIssueDetailSerializer(issue,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
@@ -261,6 +273,7 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT material issues can be updated.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = MaterialIssueDetailSerializer(issue,context={'request':self.request}).data
         employee = self._get_employee()
         for field in ('issue_date', 'purpose', 'remarks'):
             if field in payload:
@@ -273,6 +286,14 @@ class MaterialIssueUtils:
         issue.last_updated_by = employee
         try:
             issue.save()
+            new_data = MaterialIssueDetailSerializer(issue,context={'request':self.request}).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=issue,
+                changes=changes
+            )
             return Response({'message': 'Material Issue updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -282,10 +303,35 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT material issues can be deleted.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=issue
+        )
         issue.delete()
         return Response({'message': 'Material Issue deleted.'}, status=STATUS.HTTP_200_OK)
 
     # ── Line items (DRAFT only) ──────────────────────────────────────────────────
+
+    @transaction.atomic
+    def fetch_line_item(self, issue_pk):
+        try:
+            issue = MaterialIssue.objects.get(pk=issue_pk)
+            search = self.request.query_params.get('search')
+            queryset = MaterialIssueLineItem.objects.filter(material_issue=issue).order_by('-created_at')
+            if search:
+                queryset = queryset.filter(
+                    Q(line_no__icontains=search)|
+                    Q(item__sku__icontains=search)|
+                    Q(item__name__icontains=search)
+                )
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = MaterialIssueLineSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        except Exception:
+            raise
 
     @transaction.atomic
     def add_line_item(self, issue, payload):
@@ -314,6 +360,11 @@ class MaterialIssueUtils:
                 last_updated_by=employee,
             )
             line.save()
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=line
+            )
             return Response({'message': 'Line item added.'}, status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -323,6 +374,7 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be updated on DRAFT material issues.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = MaterialIssueLineSerializer(line).data
         employee = self._get_employee()
         if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
             base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
@@ -336,6 +388,14 @@ class MaterialIssueUtils:
         line.last_updated_by = employee
         try:
             line.save()
+            new_data = MaterialIssueLineSerializer(line).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=line,
+                changes=changes
+            )
             return Response({'message': 'Line item updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -345,6 +405,11 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT material issues.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=line
+        )
         line.delete()
         return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
 
@@ -391,9 +456,19 @@ class MaterialIssueUtils:
         if not reason:
             return Response({'error': 'reversal_reason is required.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = MaterialIssueDetailSerializer(issue,context={'request':self.request}).data
         employee = self._get_employee()
         try:
             self._service.reverse(issue, reversed_by=employee, reason=reason)
+            issue.refresh_from_db()
+            new_data = MaterialIssueDetailSerializer(issue,context={'request':self.request}).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=issue,
+                changes=changes
+            )
             return Response({'message': f'Material Issue {issue.issue_no} reversed.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

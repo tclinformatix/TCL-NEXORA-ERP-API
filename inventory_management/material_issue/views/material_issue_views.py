@@ -86,6 +86,14 @@ class MaterialIssueViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error('fetch material issues failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
+    def fetch_lines(self, request,pk=None):
+        try:
+            return Response(self.utils.fetch_line_item(pk),status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('fetch material issue lines failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):

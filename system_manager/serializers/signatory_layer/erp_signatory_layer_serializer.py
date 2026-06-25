@@ -36,4 +36,4 @@ class ERPSignatoryLayerCreateSerializer(serializers.ModelSerializer):
 class ERPSignatoryLayerUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ERPSignatoryLayer
-        fields = ['layer_number', 'name','signatories','can_override']
+        fields = ['name','signatories','can_override']

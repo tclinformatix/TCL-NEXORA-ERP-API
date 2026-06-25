@@ -29,7 +29,9 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Procurement Debit Note': 'inventory-management/debit-note/{id}?company_id={company_id}',
     'Non-Conformance Report': 'project-management/quality-planning/ncrs/{id}?company_id={company_id}',
     'Audit Finding':        'project-management/quality-planning/audit-findings/{id}?company_id={company_id}',
-    'Material Issue':       '/{id}?company_id={company_id}'
+    'Material Issue':       'inventory-management/material-issue/{id}?company_id={company_id}',
+    'Stock Transfer':       '/{id}?company_id={company_id}',
+    'Stock Adjustment':     '/{id}?company_id={company_id}'
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -129,22 +131,44 @@ class ERPSignatoryLayer(models.Model):
 
     def clean(self):
         super().clean()
-        
+
+        if self.pk:
+            original = ERPSignatoryLayer.objects.get(pk=self.pk)
+
+            if original.layer_number != self.layer_number:
+                raise ValidationError(
+                    "Layer number cannot be changed after creation."
+                )
+
         if self.layer_number < 1:
             raise ValidationError("Layer number must be at least 1.")
-        
-        # Validate sequential layers
-        if self.engine_id:
-            existing_layers = ERPSignatoryLayer.objects.filter(
-                engine=self.engine
-            ).exclude(pk=self.pk).order_by('layer_number')
-            
-            if existing_layers.exists():
-                max_layer = existing_layers.last().layer_number
-                if self.layer_number > max_layer + 1:
-                    raise ValidationError(
-                        f"Layer number must be sequential. Expected {max_layer + 1} or less, got {self.layer_number}."
-                    )
+
+        if not self.engine_id:
+            return
+
+        existing_layers = (
+            ERPSignatoryLayer.objects
+            .filter(engine=self.engine)
+            .exclude(pk=self.pk)
+            .order_by('layer_number')
+        )
+
+        if not existing_layers.exists():
+            # First layer must be 1
+            if self.layer_number != 1:
+                raise ValidationError(
+                    "The first layer of an engine must have layer number 1."
+                )
+            return
+
+        max_layer = existing_layers.last().layer_number
+
+        # Only allow next immediate layer
+        if self.layer_number != max_layer + 1:
+            raise ValidationError(
+                f"Layer number must be {max_layer + 1}. "
+                f"Current highest layer is {max_layer}."
+            )
 
     def save(self, *args, **kwargs):
         self.full_clean()
@@ -187,6 +211,22 @@ class ERPSignatoryLayer(models.Model):
             engine=engine,
             signatories__employee_id=employee.employee_id
         ).first()
+    
+    def delete(self, *args, **kwargs):
+        highest_layer = (
+            ERPSignatoryLayer.objects
+            .filter(engine=self.engine)
+            .order_by('-layer_number')
+            .first()
+        )
+
+        if highest_layer and highest_layer.pk != self.pk:
+            raise ValidationError(
+                f"Cannot delete Layer {self.layer_number}. "
+                f"Delete Layer {highest_layer.layer_number} first."
+            )
+
+        super().delete(*args, **kwargs)
 
 
 class CurrentRoundManager(models.Manager):
