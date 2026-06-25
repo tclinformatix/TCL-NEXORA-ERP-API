@@ -6,7 +6,10 @@ from django.utils.html import format_html
 from django.db.models import Count, Q
 from django.urls import reverse
 from django.utils.safestring import mark_safe
-from .models import UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item
+from .models import (
+    UnitOfMeasure, UoMConversion, ItemCategory, ItemSubCategory, Item,
+    ItemSupplier, Batch, SerialNumber,
+)
 
 import inventory_management.manage_material_recieve.admin  # GoodsReceiptNote, GRNLineItem
 import inventory_management.stock_management.admin          # InventoryStockLedger, WarehouseStockBalance
@@ -65,10 +68,12 @@ class UnitOfMeasureAdmin(admin.ModelAdmin):
     
     # Autocomplete
     autocomplete_fields = ['company']
-    
+
+    list_select_related = ['company']
+
     # Pagination
     list_per_page = 50
-    
+
     # Custom Methods
     @admin.display(description='Company', ordering='company__company_name')
     def company_name(self, obj):
@@ -159,6 +164,7 @@ class UoMConversionAdmin(admin.ModelAdmin):
     ordering = ['company', 'from_uom__symbol', 'to_uom__symbol']
     readonly_fields = ['id', 'created_at', 'updated_at']
     autocomplete_fields = ['company', 'from_uom', 'to_uom']
+    list_select_related = ['company', 'from_uom', 'to_uom']
     list_per_page = 50
 
     fieldsets = (
@@ -204,7 +210,7 @@ class ItemSubCategoryInline(admin.TabularInline):
     def items_count(self, obj):
         """Count items in this subcategory"""
         if obj.pk:
-            count = obj.item_set.count()
+            count = obj.items.count()
             return format_html(
                 '<span style="color: {};">{} items</span>',
                 'green' if count > 0 else 'gray',
@@ -302,7 +308,9 @@ class ItemCategoryAdmin(admin.ModelAdmin):
         'cogs_account',
         'adjustment_account',
     ]
-    
+
+    list_select_related = ['company', 'parent']
+
     # Inlines
     inlines = [ItemSubCategoryInline]
     
@@ -412,7 +420,7 @@ class ItemCategoryAdmin(admin.ModelAdmin):
     
     def statistics_display(self, obj):
         """Display detailed statistics"""
-        subcategories = obj.itemsubcategory_set.count()
+        subcategories = obj.subcategories.count()
         total_items = Item.objects.filter(sub_category__category=obj).count()
         active_items = Item.objects.filter(
             sub_category__category=obj,
@@ -517,7 +525,9 @@ class ItemSubCategoryAdmin(admin.ModelAdmin):
     
     # Autocomplete
     autocomplete_fields = ['category']
-    
+
+    list_select_related = ['category', 'category__company']
+
     # Pagination
     list_per_page = 100
     
@@ -568,12 +578,12 @@ class ItemSubCategoryAdmin(admin.ModelAdmin):
     
     def detailed_stats(self, obj):
         """Detailed statistics display"""
-        total_items = obj.item_set.count()
-        active_items = obj.item_set.filter(is_active=True).count()
-        stock_items = obj.item_set.filter(is_stock_item=True).count()
-        service_items = obj.item_set.filter(is_service=True).count()
-        producible = obj.item_set.filter(is_producible=True).count()
-        tools = obj.item_set.filter(is_tool=True).count()
+        total_items = obj.items.count()
+        active_items = obj.items.filter(is_active=True).count()
+        stock_items = obj.items.filter(is_stock_item=True).count()
+        service_items = obj.items.filter(is_service=True).count()
+        producible = obj.items.filter(is_producible=True).count()
+        tools = obj.items.filter(is_tool=True).count()
         
         html = f"""
         <div style="padding: 15px; background: #f5f5f5; border-radius: 5px;">
@@ -733,7 +743,14 @@ class ItemAdmin(admin.ModelAdmin):
         'purchase_uom',
         'sale_uom',
     ]
-    
+
+    list_select_related = [
+        'company',
+        'sub_category',
+        'sub_category__category',
+        'base_uom',
+    ]
+
     # Pagination
     list_per_page = 100
     list_max_show_all = 500
@@ -993,6 +1010,194 @@ class ItemAdmin(admin.ModelAdmin):
         """Enable serial tracking for selected items"""
         updated = queryset.update(is_serial_tracked=True)
         self.message_user(request, f'Serial tracking enabled for {updated} items.')
+
+
+# ============================================================================
+# ITEM SUPPLIER ADMIN
+# ============================================================================
+
+@admin.register(ItemSupplier)
+class ItemSupplierAdmin(admin.ModelAdmin):
+    list_display = [
+        'item_sku',
+        'item_name',
+        'supplier_name',
+        'supplier_sku',
+        'last_purchase_price',
+        'lead_time_days',
+        'is_preferred',
+        'updated_at',
+    ]
+    list_filter = [
+        'is_preferred',
+        'supplier',
+        'item__sub_category__category',
+    ]
+    search_fields = [
+        'item__sku',
+        'item__name',
+        'supplier__supplier_name',
+        'supplier_sku',
+    ]
+    ordering = ['item__sku', 'supplier__supplier_name']
+    list_editable = ['is_preferred']
+    readonly_fields = ['id', 'created_at', 'updated_at']
+    autocomplete_fields = ['item', 'supplier']
+    list_per_page = 100
+    list_select_related = ['item', 'item__company', 'supplier']
+
+    fieldsets = (
+        ('Link', {
+            'fields': ('id', 'item', 'supplier'),
+        }),
+        ('Supplier Details', {
+            'fields': ('supplier_sku', 'last_purchase_price', 'lead_time_days', 'is_preferred'),
+        }),
+        ('Audit', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',),
+        }),
+    )
+
+    @admin.display(description='SKU', ordering='item__sku')
+    def item_sku(self, obj):
+        url = reverse('admin:inventory_management_item_change', args=[obj.item_id])
+        return format_html('<a href="{}">{}</a>', url, obj.item.sku)
+
+    @admin.display(description='Item', ordering='item__name')
+    def item_name(self, obj):
+        return obj.item.name
+
+    @admin.display(description='Supplier', ordering='supplier__supplier_name')
+    def supplier_name(self, obj):
+        return obj.supplier.supplier_name
+
+
+# ============================================================================
+# BATCH ADMIN
+# ============================================================================
+
+@admin.register(Batch)
+class BatchAdmin(admin.ModelAdmin):
+    list_display = [
+        'batch_number',
+        'item_sku',
+        'item_name',
+        'company_name',
+        'manufacture_date',
+        'expiry_date',
+        'is_active',
+        'created_at',
+    ]
+    list_filter = [
+        'company',
+        'is_active',
+        'manufacture_date',
+        'expiry_date',
+        'item__sub_category__category',
+    ]
+    search_fields = [
+        'batch_number',
+        'item__sku',
+        'item__name',
+        'company__company_name',
+    ]
+    ordering = ['item__sku', 'batch_number']
+    list_editable = ['is_active']
+    readonly_fields = ['id', 'created_at', 'updated_at']
+    autocomplete_fields = ['company', 'item']
+    list_per_page = 100
+    list_select_related = ['company', 'item', 'item__sub_category']
+
+    fieldsets = (
+        ('Identification', {
+            'fields': ('id', 'company', 'item', 'batch_number'),
+        }),
+        ('Dates', {
+            'fields': ('manufacture_date', 'expiry_date'),
+        }),
+        ('Status', {
+            'fields': ('is_active',),
+        }),
+        ('Audit', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',),
+        }),
+    )
+
+    @admin.display(description='SKU', ordering='item__sku')
+    def item_sku(self, obj):
+        url = reverse('admin:inventory_management_item_change', args=[obj.item_id])
+        return format_html('<a href="{}">{}</a>', url, obj.item.sku)
+
+    @admin.display(description='Item', ordering='item__name')
+    def item_name(self, obj):
+        return obj.item.name
+
+    @admin.display(description='Company', ordering='company__company_name')
+    def company_name(self, obj):
+        return obj.company.company_name
+
+
+# ============================================================================
+# SERIAL NUMBER ADMIN
+# ============================================================================
+
+@admin.register(SerialNumber)
+class SerialNumberAdmin(admin.ModelAdmin):
+    list_display = [
+        'serial_no',
+        'item_sku',
+        'item_name',
+        'company_name',
+        'status',
+        'is_active',
+        'created_at',
+    ]
+    list_filter = [
+        'company',
+        'status',
+        'is_active',
+        'item__sub_category__category',
+    ]
+    search_fields = [
+        'serial_no',
+        'item__sku',
+        'item__name',
+        'company__company_name',
+    ]
+    ordering = ['item__sku', 'serial_no']
+    list_editable = ['status', 'is_active']
+    readonly_fields = ['id', 'created_at', 'updated_at']
+    autocomplete_fields = ['company', 'item']
+    list_per_page = 100
+    list_select_related = ['company', 'item', 'item__sub_category']
+
+    fieldsets = (
+        ('Identification', {
+            'fields': ('id', 'company', 'item', 'serial_no'),
+        }),
+        ('Status', {
+            'fields': ('status', 'is_active'),
+        }),
+        ('Audit', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',),
+        }),
+    )
+
+    @admin.display(description='SKU', ordering='item__sku')
+    def item_sku(self, obj):
+        url = reverse('admin:inventory_management_item_change', args=[obj.item_id])
+        return format_html('<a href="{}">{}</a>', url, obj.item.sku)
+
+    @admin.display(description='Item', ordering='item__name')
+    def item_name(self, obj):
+        return obj.item.name
+
+    @admin.display(description='Company', ordering='company__company_name')
+    def company_name(self, obj):
+        return obj.company.company_name
 
 
 # ============================================================================
