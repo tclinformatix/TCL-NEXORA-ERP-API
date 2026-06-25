@@ -804,11 +804,11 @@ class SupplierQuotationComparison(models.Model):
                 )
 
         # Rejection reason required when rejecting
-        if self.comparison_status == QuotationComparisonStatus.REJECTED:
-            if not self.rejection_reason:
-                errors['rejection_reason'] = (
-                    'A rejection reason is required when rejecting the comparison.'
-                )
+        # if self.comparison_status == QuotationComparisonStatus.REJECTED:
+        #     if not self.rejection_reason:
+        #         errors['rejection_reason'] = (
+        #             'A rejection reason is required when rejecting the comparison.'
+        #         )
 
         # APPROVED status requires all ComparisonLineAwards to have a non-null awarded_quotation_line.
         # This is validated at the business layer (in utils) before status is set to APPROVED;
