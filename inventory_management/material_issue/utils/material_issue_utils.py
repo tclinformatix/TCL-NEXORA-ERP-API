@@ -95,7 +95,7 @@ class MaterialIssueUtils:
         warehouse_id = self.request.query_params.get('warehouse_id')
         requisition_id = self.request.query_params.get('requisition_id')
         item_id=self.request.query_params.get('item_id')
-        
+
         if company_id:
             information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
             information['projects'] = list(
@@ -272,7 +272,7 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT material issues can be updated.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
-        old_data = MaterialIssueDetailSerializer(issue).data
+        old_data = MaterialIssueDetailSerializer(issue,context={'request':self.request}).data
         employee = self._get_employee()
         for field in ('issue_date', 'purpose', 'remarks'):
             if field in payload:
@@ -285,7 +285,7 @@ class MaterialIssueUtils:
         issue.last_updated_by = employee
         try:
             issue.save()
-            new_data = MaterialIssueDetailSerializer(issue).data
+            new_data = MaterialIssueDetailSerializer(issue,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -435,12 +435,12 @@ class MaterialIssueUtils:
         if not reason:
             return Response({'error': 'reversal_reason is required.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
-        old_data = MaterialIssueDetailSerializer(issue).data
+        old_data = MaterialIssueDetailSerializer(issue,context={'request':self.request}).data
         employee = self._get_employee()
         try:
             self._service.reverse(issue, reversed_by=employee, reason=reason)
             issue.refresh_from_db()
-            new_data = MaterialIssueDetailSerializer(issue).data
+            new_data = MaterialIssueDetailSerializer(issue,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
             self.audit_logger.log_action(
                 request=self.request,
