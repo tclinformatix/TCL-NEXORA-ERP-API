@@ -548,53 +548,52 @@ class QuotationComparisonUtils:
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
 
-        try:
-            old_status = instance.comparison_status
-            instance.comparison_status = QuotationComparisonStatus.PENDING_APPROVAL
-            instance.last_updated_by = employee
-            instance.save(update_fields=['comparison_status', 'last_updated_at', 'last_updated_by'])
+        
+        old_status = instance.comparison_status
+        instance.comparison_status = QuotationComparisonStatus.PENDING_APPROVAL
+        instance.last_updated_by = employee
+        instance.save(update_fields=['comparison_status', 'last_updated_at', 'last_updated_by'])
 
-            # Signatory Approval
-            content_type = ContentType.objects.get_for_model(instance)
-            model_name = capfirst(content_type.model_class()._meta.verbose_name)
-            title = f'Approval Required for {model_name}.'
-            description = f'{model_name} requires approval.'
+        # Signatory Approval
+        content_type = ContentType.objects.get_for_model(instance)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'Approval Required for {model_name}.'
+        description = f'{model_name} requires approval.'
 
-            has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(instance.pk),
+        ).exists()
+
+        if has_previous_approvals:
+            ERPSignatoryApproval.reset_all_approvals(instance)
+            ERPSignatoryApproval.notify_current_layer(instance, title, description, model_name)
+        else:
+            engine = ERPSignatoryEngine.objects.get(
                 task_content_type=content_type,
-                task_object_id=str(instance.pk),
-            ).exists()
-
-            if has_previous_approvals:
-                ERPSignatoryApproval.reset_all_approvals(instance)
-                ERPSignatoryApproval.notify_current_layer(instance, title, description, model_name)
-            else:
-                engine = ERPSignatoryEngine.objects.get(
-                    task_content_type=content_type,
-                    company__reference_id=instance.created_by.company_reference_id,
-                )
-                ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
-
-            AuditLogMixin().log_action(
-                request=self.request, action='UPDATE', instance=instance,
-                changes={'status': {'old': old_status, 'new': QuotationComparisonStatus.PENDING_APPROVAL}},
+                company__reference_id=instance.created_by.company_reference_id,
             )
-            TransactionLogUtils.log(
-                transaction_type=TransactionType.CS_SUBMITTED,
-                description=f'CS {instance.comparison_no} submitted for approval.',
-                request=self.request, rfq=instance.rfq, comparison=instance,
-                raised_for_po=instance.rfq.raised_requisition_for_po,
-                metadata={'comparison_no': instance.comparison_no},
-                performed_by=employee,
-            )
+            ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
 
-            return Response({
-                'message': f'CS {instance.comparison_no} submitted for approval.',
-                'data': {'id': str(instance.id), 'status': instance.comparison_status},
-            }, status=STATUS.HTTP_200_OK)
+        AuditLogMixin().log_action(
+            request=self.request, action='UPDATE', instance=instance,
+            changes={'status': {'old': old_status, 'new': QuotationComparisonStatus.PENDING_APPROVAL}},
+        )
+        TransactionLogUtils.log(
+            transaction_type=TransactionType.CS_SUBMITTED,
+            description=f'CS {instance.comparison_no} submitted for approval.',
+            request=self.request, rfq=instance.rfq, comparison=instance,
+            raised_for_po=instance.rfq.raised_requisition_for_po,
+            metadata={'comparison_no': instance.comparison_no},
+            performed_by=employee,
+        )
 
-        except Exception as e:
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        return Response({
+            'message': f'CS {instance.comparison_no} submitted for approval.',
+            'data': {'id': str(instance.id), 'status': instance.comparison_status},
+        }, status=STATUS.HTTP_200_OK)
+
+        
 
     # ── Approve (with multi-PO generation) ───────────────────────────────────────
 
