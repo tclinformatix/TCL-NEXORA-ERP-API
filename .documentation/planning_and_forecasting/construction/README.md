@@ -25,7 +25,7 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | A | A1 | Scaffold + additive enums + GL config (`ConstructionAccountingConfig`) | ✅ Done |
 | B | B1/B2 | Relocate WIP subledger from inventory; rewire material-issue | ✅ Done |
 | C | C1 | `Contract` + `ContractMilestone` + signatory | ✅ Done |
-| D | D1 | `WorkMeasurement` + `BillingMeasurement` + physical EVM | 📋 Planned |
+| D | D1 | `WorkMeasurement` + physical EVM (BillingMeasurement deferred to E2/I2) | ✅ Done |
 | E | E1/E2 | Contract finance + IPC billing/AR | 📋 Planned |
 | F | F1/F2 | WIP relief + POC revenue recognition (P&L linkage) | 📋 Planned |
 | G | G1/G2 | WIP calc methods + WIP report (over/under-billing) | 📋 Planned |
@@ -137,3 +137,33 @@ milestones under `construction/contract-milestones/*`. All writes audited via `A
 
 **Validation:** percentages bounded 0–100 and non-negative value (guards the "incorrect figures"
 WIP pitfall at the source).
+
+---
+
+## D1 — Work measurement & physical EVM
+
+**Feature slug:** `construction-site` · **Base path:** `/api/project-management/construction/measurements/...`
+
+| Model (`models/construction_site.py`, migration `0043`) | Purpose |
+|---|---|
+| `WorkMeasurement` | Measured BOQ quantity executed against a `boq_management.BOQHeaderLineItem` (and optionally a `ScheduleTask`). Tracks `previous_cum_qty`, `current_qty`, `cumulative_qty`, `rate_snapshot`, `measured_value`; `is_joint_measurement`; status `draft → submitted → verified → billed`. |
+
+> `BillingMeasurement` (the measurement↔bill link) is built in **E2** with the IPC FK and extended
+> in **I2** with the RA-bill FK — it has no meaning until a bill exists.
+
+**Engine** (`engine_core/construction/physical_evm.py`, pure functions):
+- `physical_progress_pct(cum_qty, boq_qty)` = cum ÷ BOQ qty × 100 (capped at 100% unless a VO raised the BOQ qty).
+- `physical_earned_value(cum_qty, rate)` = cum × rate.
+- `aggregate_physical_evm(lines)` → per-line breakdown + project totals (earned value, weighted overall %).
+
+**Business rules:**
+- **Over-measurement guard:** `cumulative_qty ≤ BOQ quantity` on create/update — blocked with a message
+  pointing to a variation order (the VO raises `BOQHeaderLineItem.quantity` in H1, which lifts the cap).
+- **Verify** (joint measurement) sets `verified_by`/`verified_at` and **writes physical progress back to
+  Phase 1 `TaskProgressLog`** (`update_or_create` on `(task, log_date)` with the task's BOQ-quantity %).
+- `cumulative_qty` is derived (`previous max cumulative + current_qty`); `rate_snapshot` taken from the BOQ line; `measured_value = current_qty × rate_snapshot`.
+
+**APIs:** `fetch-measurements`, `get-measurement`, `create-measurement`, `update-measurement`
+(draft only), `delete-measurement` (draft only), `verify-measurement`, `physical-progress`
+(`?project_code=` → BOQ-quantity % + physical EV), `get-measurement-history`,
+`get-measurement-model-history`. All writes audited; `@require_hrm_permission('construction-site', …)`.

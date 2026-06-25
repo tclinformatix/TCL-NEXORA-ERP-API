@@ -68,6 +68,7 @@ from .planning_and_forecasting.wip_feature.views import WIPViewSet
 from .planning_and_forecasting.construction_contract.views import (
     ContractViewSet, ContractMilestoneViewSet,
 )
+from .planning_and_forecasting.construction_site.views import WorkMeasurementViewSet
 
 # Create a router
 router = DefaultRouter()
@@ -190,6 +191,7 @@ router.register(r'ai/insights', InsightViewSet, basename='pf-ai-insight')
 router.register(r'wip', WIPViewSet, basename='pf-wip')
 router.register(r'construction/contracts', ContractViewSet, basename='construction-contract')
 router.register(r'construction/contract-milestones', ContractMilestoneViewSet, basename='construction-contract-milestone')
+router.register(r'construction/measurements', WorkMeasurementViewSet, basename='construction-measurement')
 
 app_name = 'project_management'
 

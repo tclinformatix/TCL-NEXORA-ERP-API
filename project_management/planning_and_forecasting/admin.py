@@ -51,7 +51,7 @@ from .models import (
     Insight, PredictionAccuracy, AIAlertRule,
     # construction contract, site execution & WIP (Phase 11)
     ConstructionAccountingConfig, WIPEntry, WIPBalance,
-    Contract, ContractMilestone,
+    Contract, ContractMilestone, WorkMeasurement,
 )
 
 
@@ -1211,3 +1211,14 @@ class ContractMilestoneAdmin(admin.ModelAdmin):
     list_filter = ('trigger', 'status')
     search_fields = ('name', 'contract__contract_no')
     raw_id_fields = ('contract', 'milestone')
+
+
+@admin.register(WorkMeasurement)
+class WorkMeasurementAdmin(admin.ModelAdmin):
+    list_display = ('measurement_no', 'project', 'boq_line', 'current_qty', 'cumulative_qty',
+                    'measured_value', 'status', 'is_joint_measurement')
+    list_filter = ('status', 'is_joint_measurement')
+    search_fields = ('measurement_no', 'project__project_code', 'boq_line__code')
+    raw_id_fields = ('company', 'project', 'boq_line', 'schedule_task',
+                     'measured_by', 'verified_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'verified_at')

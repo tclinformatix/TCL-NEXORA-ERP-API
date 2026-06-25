@@ -158,6 +158,9 @@ from .construction_contract import (
     Contract,
     ContractMilestone,
 )
+from .construction_site import (
+    WorkMeasurement,
+)
 
 __all__ = [
     # calendar
@@ -210,4 +213,5 @@ __all__ = [
     'ConstructionAccountingConfig',
     'WIPEntry', 'WIPBalance', 'WIPEntryStatus',
     'Contract', 'ContractMilestone',
+    'WorkMeasurement',
 ]
