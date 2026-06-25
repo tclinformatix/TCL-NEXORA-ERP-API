@@ -4,7 +4,7 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from decimal import Decimal
 
-from ..models import ProjectType, Project, ProjectWorks,WorkType
+from ..models import ProjectType, Project, ProjectWorks
 from snapshot.models import CompanyModelSnapShot
 from ..serializers.project_work_serializers import *
 from audit.mixins import AuditLogMixin
@@ -46,7 +46,6 @@ class ProjectWorkUtils:
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['projects'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-                information['work_types'] = list(WorkType.objects.filter(company__id=company_id).values('id','work_type'))
                 if project_code:
                     information['project_works'] = list(ProjectWorks.objects.filter(project__project_type__company__id=company_id,
                                                                                     project__project_code=project_code).values('project_work_id','project_work_name'))
