@@ -54,7 +54,7 @@ _ZERO = Decimal('0')
 _ISSUABLE_REQUISITION_STATUSES = {'APPROVED', 'RECIEVED'}
 
 NOTIFICATION_LINK_DICT = {
-    'Material Issue': '/{id}?company_id={company_id}'
+    'Material Issue': 'inventory-management/material-issue/{id}?company_id={company_id}'
 }
 
 
