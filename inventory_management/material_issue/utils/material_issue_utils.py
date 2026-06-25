@@ -92,18 +92,21 @@ class MaterialIssueUtils:
         information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
         company_id = self.request.query_params.get('company_id')
         project_code = self.request.query_params.get('project_code')
+        warehouse_id = self.request.query_params.get('warehouse_id')
         requisition_id = self.request.query_params.get('requisition_id')
+        item_id=self.request.query_params.get('item_id')
+        
         if company_id:
             information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
-            information['bin_locations'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id)
-                                                .values('id','code','name'))
-            information['batch'] = [{'id':item.id,'item':item.item.name,'batch_number':item.batch_number} for item in Batch.objects.select_related('item').filter(company__id=company_id)]
             information['projects'] = list(
                 Project.objects.filter(
                     project_type__company__id=company_id
                 ).values('project_code', 'project_name')
             )
             information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id).values('id','sku','name'))
+            if item_id:
+                information['batch'] = [{'id':item.id,'item':item.item.name,'batch_number':item.batch_number} for item in Batch.objects.select_related('item').filter(company__id=company_id,
+                                                                                                                                                                      item__id=item_id)]
             if project_code:
                 information['requisitions'] = list(Requisition.objects.filter(project__project_type__company__id=company_id,
                                                                               project__project_code=project_code,
@@ -120,9 +123,13 @@ class MaterialIssueUtils:
                         cost_center_project__project_code=project_code
                     ).values('id', 'cost_center_name')
                 )
-                if requisition_id:
-                    lines = RequisitionLineItem.objects.filter(requisition__id=requisition_id)
-                    information['requisition_lines'] = LineItemListSerializer(lines,many=True).data
+            if requisition_id:
+                lines = RequisitionLineItem.objects.filter(requisition__id=requisition_id)
+                information['requisition_lines'] = LineItemListSerializer(lines,many=True).data
+            if warehouse_id:
+                information['bin_locations'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
+                                                                               warehouse__id=warehouse_id)
+                                                .values('id','code','name'))
         return information
 
     # ── Fetch ─────────────────────────────────────────────────────────────────

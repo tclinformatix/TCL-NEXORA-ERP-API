@@ -35,6 +35,8 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.stock_transfer.serializers.stock_transfer_serializers import (
                 StockTransferDetailSerializer,StockTransferLineSerializer
             )
+from inventory_management.models import Item, UnitOfMeasure,Batch
+from inventory_management.warehouse_management.models import BinLocation
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
@@ -78,12 +80,22 @@ class StockTransferUtils:
         information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
 
         company_id = self.request.query_params.get('company_id')
+        warehouse_id = self.request.query_params.get('warehouse_id')
+        item_id = self.request.query_params.get('item_id')
         if company_id:
             information['warehouses'] = list(
                 Warehouse.objects.filter(
                     project__project_type__company__id=company_id
                 ).values('id', 'code', 'name')
             )
+            information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id).values('id','sku','name'))
+            information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','symbol','name'))
+            if warehouse_id:
+                information['bin_location'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
+                                                                              warehouse__id=warehouse_id).values('id','code','name'))
+            if item_id:
+                information['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id).values('id','batch_number'))
+
         return information
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
