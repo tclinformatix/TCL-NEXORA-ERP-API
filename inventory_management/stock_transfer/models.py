@@ -122,6 +122,10 @@ class StockTransfer(models.Model):
 
     def clean(self):
         errors = {}
+
+        if self.transfer_date and self.transfer_date > timezone.now().date():
+            errors['transfer_date'] = 'Transfer Date cannot be in the future.'
+
         if self.source_warehouse_id and self.destination_warehouse_id and \
                 self.source_warehouse_id == self.destination_warehouse_id:
             errors['destination_warehouse'] = (

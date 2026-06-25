@@ -37,6 +37,7 @@ from inventory_management.stock_transfer.serializers.stock_transfer_serializers 
             )
 from inventory_management.models import Item, UnitOfMeasure,Batch
 from inventory_management.warehouse_management.models import BinLocation
+from system_manager.utils.pagination_utils import Pagination
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
@@ -235,6 +236,23 @@ class StockTransferUtils:
         return Response({'message': 'Stock Transfer deleted.'}, status=STATUS.HTTP_200_OK)
 
     # ── Lines ─────────────────────────────────────────────────────────────────
+    @transaction.atomic
+    def fetch_line_item(self, transfer_pk):
+        try:
+            transfer = StockTransfer.objects.get(pk=transfer_pk)
+            search = self.request.query_params.get('search')
+            queryset = StockTransferLineItem.objects.filter(stock_transfer=transfer).order_by('-created_at')
+            if search:
+                queryset = queryset.filter(
+                    Q(line_no__icontains=search)
+                )
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = StockTransferLineSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        except Exception:
+            raise
 
     @transaction.atomic
     def add_line_item(self, transfer, payload):

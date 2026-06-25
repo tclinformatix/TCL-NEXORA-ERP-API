@@ -44,7 +44,6 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     source_warehouse_name = serializers.CharField(source='source_warehouse.name', read_only=True)
     destination_warehouse_name = serializers.CharField(source='destination_warehouse.name', read_only=True)
-    line_items = StockTransferLineSerializer(many=True, read_only=True)
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
@@ -60,7 +59,7 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'transfer_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
-            'line_items','can_submit','can_reverse',
+            'can_submit','can_reverse',
             'signatory_details','signatory_history'
         ]
 
