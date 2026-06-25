@@ -297,7 +297,7 @@ class QuotationComparisonUtils:
 
         # Check for existing active CS
         existing_active = SupplierQuotationComparison.objects.filter(
-            rfq=rfq, comparison_status__in=('DRAFT', 'PENDING_APPROVAL')
+            rfq=rfq, comparison_status__in=('DRAFT', 'PENDING_APPROVAL','APPROVED')
         ).exists()
         if existing_active:
             return Response({
