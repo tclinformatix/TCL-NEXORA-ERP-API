@@ -34,14 +34,14 @@ class MaterialIssueLineItemInline(admin.TabularInline):
     can_delete = False
     fields = [
         'line_no', 'item', 'quantity', 'entered_quantity', 'entered_uom',
-        'bin', 'batch', 'unit_cost', 'total_cost', 'remarks',
+        'bin', 'batch', 'unit_cost', 'total_cost', 'remarks','created_by'
     ]
     readonly_fields = ['line_no', 'unit_cost', 'total_cost']
     # raw_id_fields prevents loading thousands of options in dropdowns
-    raw_id_fields = ['item', 'entered_uom', 'bin', 'batch', 'requisition_line']
+    raw_id_fields = ['item', 'entered_uom', 'bin', 'batch', 'requisition_line','created_by']
 
-    def has_add_permission(self, request, obj=None):
-        return False
+    # def has_add_permission(self, request, obj=None):
+    #     return False
 
 
 # ── MaterialIssue ─────────────────────────────────────────────────────────────
@@ -166,11 +166,11 @@ class MaterialIssueLineItemAdmin(admin.ModelAdmin):
         'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
     ]
 
-    def has_add_permission(self, request):
-        return False
+    # def has_add_permission(self, request):
+    #     return False
 
-    def has_change_permission(self, request, obj=None):
-        return False
+    # def has_change_permission(self, request, obj=None):
+    #     return False
 
     @admin.display(description='Material Issue', ordering='material_issue__issue_no')
     def issue_link(self, obj):

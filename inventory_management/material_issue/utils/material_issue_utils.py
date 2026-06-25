@@ -41,6 +41,7 @@ from requisition_management.serializers.line_item_serializers import LineItemLis
 from inventory_management.material_issue.serializers.material_issue_serializers import (
                 MaterialIssueDetailSerializer,MaterialIssueLineSerializer
             )
+from system_manager.utils.pagination_utils import Pagination
 
 logger = logging.getLogger(__name__)
 
@@ -311,6 +312,26 @@ class MaterialIssueUtils:
         return Response({'message': 'Material Issue deleted.'}, status=STATUS.HTTP_200_OK)
 
     # ── Line items (DRAFT only) ──────────────────────────────────────────────────
+
+    @transaction.atomic
+    def fetch_line_item(self, issue_pk):
+        try:
+            issue = MaterialIssue.objects.get(pk=issue_pk)
+            search = self.request.query_params.get('search')
+            queryset = MaterialIssueLineItem.objects.filter(material_issue=issue).order_by('-created_at')
+            if search:
+                queryset = queryset.filter(
+                    Q(line_no__icontains=search)|
+                    Q(item__sku__icontains=search)|
+                    Q(item__name__icontains=search)
+                )
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = MaterialIssueLineSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        except Exception:
+            raise
 
     @transaction.atomic
     def add_line_item(self, issue, payload):

@@ -45,7 +45,6 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
-    line_items = MaterialIssueLineSerializer(many=True, read_only=True)
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
@@ -62,8 +61,7 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'journal_entry', 'issue_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
-            'line_items','can_submit',
-            'can_reverse',
+            'can_submit','can_reverse',
             'signatory_details','signatory_history'
         ]
 

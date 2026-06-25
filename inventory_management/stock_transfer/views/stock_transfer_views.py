@@ -86,7 +86,7 @@ class StockTransferViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
-    def fetch(self, request,pk=None):
+    def fetch_lines(self, request,pk=None):
         try:
             return Response(self.utils.fetch_line_item(pk),status=STATUS.HTTP_200_OK)
         except Exception as e:
