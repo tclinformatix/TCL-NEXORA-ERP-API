@@ -52,6 +52,7 @@ from .models import (
     # construction contract, site execution & WIP (Phase 11)
     ConstructionAccountingConfig, WIPEntry, WIPBalance,
     Contract, ContractMilestone, WorkMeasurement,
+    RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
 )
 
 
@@ -1222,3 +1223,32 @@ class WorkMeasurementAdmin(admin.ModelAdmin):
     raw_id_fields = ('company', 'project', 'boq_line', 'schedule_task',
                      'measured_by', 'verified_by', 'created_by')
     readonly_fields = ('created_at', 'updated_at', 'verified_at')
+
+
+@admin.register(RetentionLedger)
+class RetentionLedgerAdmin(admin.ModelAdmin):
+    list_display = ('contract', 'bill_type', 'bill_ref', 'held_amount', 'released_amount', 'balance')
+    list_filter = ('bill_type', 'release_trigger')
+    search_fields = ('bill_ref', 'contract__contract_no')
+    raw_id_fields = ('contract',)
+
+
+class AdvanceRecoveryInline(admin.TabularInline):
+    model = AdvanceRecoverySchedule
+    extra = 0
+
+
+@admin.register(AdvancePayment)
+class AdvancePaymentAdmin(admin.ModelAdmin):
+    list_display = ('contract', 'advance_type', 'advance_amount', 'balance', 'status', 'paid_date')
+    list_filter = ('advance_type', 'status')
+    search_fields = ('contract__contract_no',)
+    raw_id_fields = ('contract', 'created_by')
+    inlines = [AdvanceRecoveryInline]
+
+
+@admin.register(PriceEscalation)
+class PriceEscalationAdmin(admin.ModelAdmin):
+    list_display = ('contract', 'period_from', 'period_to', 'escalation_factor', 'escalation_amount')
+    search_fields = ('contract__contract_no',)
+    raw_id_fields = ('contract', 'computed_by')
