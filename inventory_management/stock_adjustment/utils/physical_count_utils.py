@@ -31,7 +31,7 @@ from inventory_management.stock_adjustment.models import (
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from audit.mixins import AuditLogMixin
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-from inventory_management.warehouse_management.models import Warehouse
+from inventory_management.warehouse_management.models import Warehouse,CostCenter
 from inventory_management.models import Item
 from ..serializers.physical_count_serializers import PhysicalCountLineSerializer,PhysicalCountDetailSerializer
 from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import StockAdjustmentDetailSerializer,StockAdjustmentLineSerializer
@@ -80,6 +80,7 @@ class PhysicalCountUtils:
                     project__project_type__company__id=company_id).values('id', 'code', 'name'))
                 information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id)
                                  .values('id','sku','name'))
+                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
 
             return information
         except Exception:
