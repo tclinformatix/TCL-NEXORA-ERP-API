@@ -89,6 +89,14 @@ class StockAdjustmentViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.delete_adjustment(adjustment)
+    
+    @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
+    def fetch_lines(self, request,pk=None):
+        try:
+            return Response(self.utils.fetch_line_item(pk),status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('fetch stock adjustment lines failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['POST'], url_path='lines/add', permission_classes=[IsAuthenticated])
     def add_line(self, request, pk=None):

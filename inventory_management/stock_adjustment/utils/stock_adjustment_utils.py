@@ -38,6 +38,7 @@ from inventory_management.stock_adjustment.serializers.stock_adjustment_serializ
                 StockAdjustmentDetailSerializer,StockAdjustmentLineSerializer
             )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from system_manager.utils.pagination_utils import Pagination
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +230,26 @@ class StockAdjustmentUtils:
         )
         adjustment.delete()
         return Response({'message': 'Stock Adjustment deleted.'}, status=STATUS.HTTP_200_OK)
+    
+    @transaction.atomic
+    def fetch_line_item(self, adjustment_pk):
+        try:
+            adjustment = StockAdjustment.objects.get(pk=adjustment_pk)
+            search = self.request.query_params.get('search')
+            queryset = StockAdjustmentLineItem.objects.filter(stock_adjustment=adjustment).order_by('-created_at')
+            if search:
+                queryset = queryset.filter(
+                    Q(line_no__icontains=search)|
+                    Q(item__sku__icontains=search)|
+                    Q(item__name__icontains=search)
+                )
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = StockAdjustmentLineSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        except Exception:
+            raise
 
     @transaction.atomic
     def add_line_item(self, adjustment, payload):

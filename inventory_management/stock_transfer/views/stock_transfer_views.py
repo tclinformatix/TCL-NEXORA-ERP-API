@@ -90,7 +90,7 @@ class StockTransferViewSet(viewsets.ViewSet):
         try:
             return Response(self.utils.fetch_line_item(pk),status=STATUS.HTTP_200_OK)
         except Exception as e:
-            logger.error('fetch stock lines transfers failed: %s', e, exc_info=True)
+            logger.error('fetch stock lines failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
