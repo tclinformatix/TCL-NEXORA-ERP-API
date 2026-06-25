@@ -186,7 +186,7 @@ class PhysicalCountUtils:
                 StockAdjustmentDetailSerializer,
             )
             return Response({'message': f'Draft adjustment {adjustment.adjustment_no} generated.',
-                             'data': StockAdjustmentDetailSerializer(adjustment).data},
+                             'data': StockAdjustmentDetailSerializer(adjustment,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

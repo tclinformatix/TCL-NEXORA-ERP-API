@@ -31,11 +31,16 @@ from inventory_management.stock_adjustment.utils.stock_adjustment_stock_service 
 from inventory_management.stock_adjustment.utils.stock_adjustment_journal_service import (
     StockAdjustmentJournalPostingService,
 )
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
 
+NOTIFICATION_LINK_DICT = {
+    'Stock Adjustment': '/{id}?company_id={company_id}'
+}
 
 class StockAdjustmentService:
 
@@ -91,6 +96,11 @@ class StockAdjustmentService:
         approver_employee = final_approver.action_by if final_approver else None
 
         StockAdjustmentService()._execute_adjustment_cascade(adjustment, approver_employee)
+        StockAdjustmentService._notify(
+            adjustment,
+            title=f'Stock Adjustment {adjustment.adjustment_no} Approved',
+            description=f'Stock Adjustment {adjustment.adjustment_no} has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -100,6 +110,11 @@ class StockAdjustmentService:
             status=StockAdjustmentStatus.REJECTED, rejected_at=timezone.now(),
         )
         logger.info('Stock Adjustment %s rejected via signatory workflow.', adjustment.adjustment_no)
+        StockAdjustmentService._notify(
+            adjustment,
+            title=f'Stock Adjustment {adjustment.adjustment_no} Rejected',
+            description=f'Stock Adjustment {adjustment.adjustment_no} has been rejected.',
+        )
 
     @staticmethod
     def get_main_status(task_object_id):
@@ -152,3 +167,29 @@ class StockAdjustmentService:
             is_reversed=True, last_updated_by=reversed_by,
         )
         logger.info('Stock Adjustment %s reversed: %s', adjustment.adjustment_no, reason)
+
+    @staticmethod
+    def _notify(stock_adjustment: StockAdjustment, title: str, description: str):
+        notified_by = stock_adjustment.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_LINK_DICT.get('Stock Adjustment')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=stock_adjustment.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })

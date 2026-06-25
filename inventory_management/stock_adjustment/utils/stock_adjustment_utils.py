@@ -30,6 +30,10 @@ from inventory_management.stock_adjustment.utils.stock_adjustment_service import
 from inventory_management.stock_management.utils.uom_resolver import resolve_line_quantity
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
 from inventory_management.stock_management.utils.batch_service import resolve_line_batch
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import (
+                StockAdjustmentDetailSerializer,StockAdjustmentLineSerializer
+            )
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +46,12 @@ class StockAdjustmentUtils:
     def __init__(self, request):
         self.request = request
         self._service = StockAdjustmentService()
+        self.audit_logger = AuditLogMixin()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee(self):
         try:
@@ -153,11 +163,8 @@ class StockAdjustmentUtils:
                 ).save()
             AuditLogMixin().log_action(request=self.request, action='CREATE', instance=adjustment,
                                        operation='Stock Adjustment created (DRAFT)')
-            from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import (
-                StockAdjustmentDetailSerializer,
-            )
             return Response({'message': f'Stock Adjustment {adjustment.adjustment_no} created.',
-                             'data': StockAdjustmentDetailSerializer(adjustment).data},
+                             'data': StockAdjustmentDetailSerializer(adjustment,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -167,6 +174,7 @@ class StockAdjustmentUtils:
         if adjustment.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT adjustments can be updated.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = StockAdjustmentDetailSerializer(adjustment,context={'request':self.request}).data
         employee = self._get_employee()
         for field in ('adjustment_date', 'reason', 'remarks'):
             if field in payload:
@@ -178,6 +186,14 @@ class StockAdjustmentUtils:
         adjustment.last_updated_by = employee
         try:
             adjustment.save()
+            new_data = StockAdjustmentDetailSerializer(adjustment,context={'request':self.request}).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=adjustment,
+                changes=changes
+            )
             return Response({'message': 'Stock Adjustment updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -187,6 +203,11 @@ class StockAdjustmentUtils:
         if adjustment.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT adjustments can be deleted.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=adjustment
+        )
         adjustment.delete()
         return Response({'message': 'Stock Adjustment deleted.'}, status=STATUS.HTTP_200_OK)
 
@@ -201,7 +222,7 @@ class StockAdjustmentUtils:
             next_no = (adjustment.line_items.count() or 0) + 1
             item = Item.objects.get(pk=payload['item_id'])
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
-            StockAdjustmentLineItem(
+            line_item = StockAdjustmentLineItem(
                 stock_adjustment=adjustment, line_no=next_no,
                 item=item,
                 direction=payload['direction'],
@@ -213,7 +234,13 @@ class StockAdjustmentUtils:
                 unit_cost=Decimal(str(payload.get('unit_cost', 0))),
                 remarks=payload.get('remarks'),
                 created_by=employee, last_updated_by=employee,
-            ).save()
+            )
+            line_item.save()
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=line_item
+            )
             return Response({'message': 'Line item added.'}, status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -223,6 +250,7 @@ class StockAdjustmentUtils:
         if adjustment.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be updated on DRAFT adjustments.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = StockAdjustmentLineSerializer(line).data
         employee = self._get_employee()
         for f in ('direction', 'remarks'):
             if f in payload:
@@ -239,6 +267,14 @@ class StockAdjustmentUtils:
         line.last_updated_by = employee
         try:
             line.save()
+            new_data = StockAdjustmentLineSerializer(line).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=line,
+                changes=changes
+            )
             return Response({'message': 'Line item updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -248,6 +284,11 @@ class StockAdjustmentUtils:
         if adjustment.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT adjustments.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=line
+        )
         line.delete()
         return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
 
@@ -289,7 +330,17 @@ class StockAdjustmentUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
         try:
+            old_data = StockAdjustmentDetailSerializer(adjustment,context={'request':self.request}).data
             self._service.reverse(adjustment, reversed_by=employee, reason=reason)
+            adjustment.refresh_from_db()
+            new_data = StockAdjustmentDetailSerializer(adjustment,context={'request':self.request}).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=adjustment,
+                changes=changes
+            )
             return Response({'message': f'Stock Adjustment {adjustment.adjustment_no} reversed.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
