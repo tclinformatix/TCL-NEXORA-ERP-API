@@ -38,6 +38,9 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.models import Item,UnitOfMeasure, Batch
 from inventory_management.warehouse_management.models import BinLocation
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
+from inventory_management.material_issue.serializers.material_issue_serializers import (
+                MaterialIssueDetailSerializer,MaterialIssueLineSerializer
+            )
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +53,7 @@ class MaterialIssueUtils:
 
     def __init__(self, request):
         self.request = request
+        self.audit_logger = AuditLogMixin()
         self._service = MaterialIssueService()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
 
@@ -246,9 +250,8 @@ class MaterialIssueUtils:
                 cost_center=None,
                 purpose=payload.get('purpose'),
             )
-            from inventory_management.material_issue.serializers.material_issue_serializers import (
-                MaterialIssueDetailSerializer,
-            )
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=issue,
+                                       operation='Material Issue created (DRAFT) from Requisition')
             return Response({'message': f'Material Issue {issue.issue_no} created from requisition.',
                              'data': MaterialIssueDetailSerializer(issue,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
@@ -262,6 +265,7 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT material issues can be updated.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = MaterialIssueDetailSerializer(issue).data
         employee = self._get_employee()
         for field in ('issue_date', 'purpose', 'remarks'):
             if field in payload:
@@ -274,6 +278,14 @@ class MaterialIssueUtils:
         issue.last_updated_by = employee
         try:
             issue.save()
+            new_data = MaterialIssueDetailSerializer(issue).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=issue,
+                changes=changes
+            )
             return Response({'message': 'Material Issue updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -283,6 +295,11 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT material issues can be deleted.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=issue
+        )
         issue.delete()
         return Response({'message': 'Material Issue deleted.'}, status=STATUS.HTTP_200_OK)
 
@@ -315,6 +332,11 @@ class MaterialIssueUtils:
                 last_updated_by=employee,
             )
             line.save()
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=line
+            )
             return Response({'message': 'Line item added.'}, status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -324,6 +346,7 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be updated on DRAFT material issues.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = MaterialIssueLineSerializer(line).data
         employee = self._get_employee()
         if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
             base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
@@ -337,6 +360,14 @@ class MaterialIssueUtils:
         line.last_updated_by = employee
         try:
             line.save()
+            new_data = MaterialIssueLineSerializer(line).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=line,
+                changes=changes
+            )
             return Response({'message': 'Line item updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -346,6 +377,11 @@ class MaterialIssueUtils:
         if issue.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT material issues.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=line
+        )
         line.delete()
         return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
 
@@ -392,9 +428,19 @@ class MaterialIssueUtils:
         if not reason:
             return Response({'error': 'reversal_reason is required.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = MaterialIssueDetailSerializer(issue).data
         employee = self._get_employee()
         try:
             self._service.reverse(issue, reversed_by=employee, reason=reason)
+            issue.refresh_from_db()
+            new_data = MaterialIssueDetailSerializer(issue).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=issue,
+                changes=changes
+            )
             return Response({'message': f'Material Issue {issue.issue_no} reversed.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
