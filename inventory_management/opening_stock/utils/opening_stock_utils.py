@@ -198,7 +198,7 @@ class OpeningStockUtils:
                 OpeningStockDetailSerializer,
             )
             return Response({'message': f'Opening Stock {opening.opening_no} created.',
-                             'data': OpeningStockDetailSerializer(opening).data},
+                             'data': OpeningStockDetailSerializer(opening, context={'request': self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -208,7 +208,7 @@ class OpeningStockUtils:
         if opening.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT opening stock can be updated.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
-        old_data = OpeningStockDetailSerializer(opening).data
+        old_data = OpeningStockDetailSerializer(opening, context={'request': self.request}).data
         employee = self._get_employee()
         for field in ('opening_date', 'remarks'):
             if field in payload:
@@ -219,7 +219,7 @@ class OpeningStockUtils:
         opening.last_updated_by = employee
         try:
             opening.save()
-            new_data = OpeningStockDetailSerializer(opening).data
+            new_data = OpeningStockDetailSerializer(opening, context={'request': self.request}).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
             self.audit_logger.log_action(
                 request=self.request,
@@ -381,10 +381,10 @@ class OpeningStockUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
         try:
-            old_data = OpeningStockDetailSerializer(opening).data
+            old_data = OpeningStockDetailSerializer(opening, context={'request': self.request}).data
             self._service.reverse(opening, reversed_by=employee, reason=reason)
             opening.refresh_from_db()
-            new_data = OpeningStockDetailSerializer(opening).data
+            new_data = OpeningStockDetailSerializer(opening, context={'request': self.request}).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
             self.audit_logger.log_action(
                 request=self.request,

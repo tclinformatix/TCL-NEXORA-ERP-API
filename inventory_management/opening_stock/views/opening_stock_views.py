@@ -72,7 +72,7 @@ class OpeningStockViewSet(viewsets.ViewSet):
         opening, error = self.utils.get_opening(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': OpeningStockDetailSerializer(opening).data})
+        return Response({'data': OpeningStockDetailSerializer(opening, context={'request': request}).data})
 
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_opening(self, request):
