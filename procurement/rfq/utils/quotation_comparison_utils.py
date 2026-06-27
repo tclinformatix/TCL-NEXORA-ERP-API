@@ -802,29 +802,47 @@ class QuotationComparisonUtils:
         return generated_pos
 
     @staticmethod
+    @transaction.atomic
     def _create_po_from_awards(raised_for_po, supplier, awards, rfq, employee, comparison, request=None):
         """Create a new PurchaseOrder (DRAFT) from a supplier's group of CS line awards."""
         from procurement.purchase_order.utils.purchase_order_utils import _resolve_default_currency
 
         purchase_currency, exchange_currency, _ = _resolve_default_currency(employee)
 
-        po = PurchaseOrder(
+        po, created = PurchaseOrder.objects.get_or_create(
             requisition=raised_for_po,
-            supplier=supplier,
             source_rfq=rfq,
-            purchaser=employee,
-            purchase_currency=purchase_currency,
-            exchange_currency=exchange_currency,
-            exchange_rate=Decimal('1.000000'),
-            expected_delivery_date=(
+            supplier=supplier,
+            defaults={
+                "purchaser": employee,
+                "purchase_currency": purchase_currency,
+                "exchange_currency": exchange_currency,
+                "exchange_rate": Decimal("1.000000"),
+                "expected_delivery_date": (
+                    rfq.item_required_delivery_date
+                    or (timezone.now().date() + timezone.timedelta(days=30))
+                ),
+                "delivery_address": rfq.delivery_location or "",
+                "status": "DRAFT",
+                "created_by": employee,
+            },
+        )
+        if not created:
+            # Update PO header
+            po.purchaser = employee
+            po.purchase_currency = purchase_currency
+            po.exchange_currency = exchange_currency
+            po.exchange_rate = Decimal("1.000000")
+            po.expected_delivery_date = (
                 rfq.item_required_delivery_date
                 or (timezone.now().date() + timezone.timedelta(days=30))
-            ),
-            delivery_address=rfq.delivery_location or '',
-            status='DRAFT',
-            created_by=employee,
-        )
-        po.save()  # generates po_no
+            )
+            po.delivery_address = rfq.delivery_location or ""
+            po.status = "DRAFT"
+            po.save()
+
+            # Remove existing PO lines
+            PurchaseOrderLineItems.objects.filter(purchase_order=po).delete()
 
         line_no = 1
         for award in awards:
@@ -864,10 +882,11 @@ class QuotationComparisonUtils:
         # Recalculate PO totals
         from procurement.purchase_order.utils.purchase_order_utils import recalculate_po_totals
         recalculate_po_totals(po)
-
+        
+        action = "created" if created else "updated"
         TransactionLogUtils.log(
             transaction_type=TransactionType.PO_CREATED_FROM_CS,
-            description=f'PO {po.po_no} created for supplier {supplier.supplier_name} from CS {comparison.comparison_no}.',
+            description=f'PO {po.po_no} {action} for supplier {supplier.supplier_name} from CS {comparison.comparison_no}.',
             request=request,
             rfq=rfq,
             comparison=comparison,

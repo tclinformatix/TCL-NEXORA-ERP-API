@@ -31,7 +31,8 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Audit Finding':        'project-management/quality-planning/audit-findings/{id}?company_id={company_id}',
     'Material Issue':       'inventory-management/material-issue/{id}?company_id={company_id}',
     'Stock Transfer':       '/{id}?company_id={company_id}',
-    'Stock Adjustment':     '/{id}?company_id={company_id}'
+    'Stock Adjustment':     '/{id}?company_id={company_id}',
+    'Opening Stock':        '/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):
@@ -688,6 +689,8 @@ class ERPSignatoryApproval(models.Model):
     @staticmethod
     def create_approvals_for_task(task, engine,context):
         try:
+            print("herer")
+            print(engine)
             content_type = ContentType.objects.get_for_model(task)
             approvals = []
             context = context or {}
@@ -743,8 +746,8 @@ class ERPSignatoryApproval(models.Model):
 
             ERPSignatoryApproval.notify_current_layer(task,title,description,model_name)
             return approvals
-        except Exception:
-            raise ValidationError("No signatory Engine found for this task")
+        except Exception as e:
+            raise ValidationError("Error creating approvals for task: " + str(e))
     
     @staticmethod
     def _is_last_layer_signatory(employee,content_type,task_pk):
