@@ -36,6 +36,14 @@ class InventoryAnalyticsViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error('%s failed: %s', fn.__name__, e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('utility_information failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['GET'], url_path='valuation', permission_classes=[IsAuthenticated])
     def valuation(self, request):
