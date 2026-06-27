@@ -11,7 +11,7 @@ from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.opening_stock.utils.opening_stock_utils import OpeningStockUtils
-from ..models import OpeningStock
+from ..models import OpeningStock, OpeningStockLineItem
 from inventory_management.opening_stock.serializers.opening_stock_serializers import (
     OpeningStockListSerializer, OpeningStockDetailSerializer,
 )
@@ -171,4 +171,29 @@ class OpeningStockViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(OpeningStock), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Opening Stock model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            opening_stock_line_item = OpeningStockLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=opening_stock_line_item,
+                identifier_fields=build_identifier_fields(opening_stock_line_item),
+                label='Opening Stock Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except OpeningStockLineItem.DoesNotExist:
+            return Response({'error': f'Opening Stock Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Opening Stock Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(OpeningStockLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Opening Stock Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

@@ -136,7 +136,7 @@ class OpeningStockUtils:
         if params.get('is_reversed') is not None:
             qs = qs.filter(is_reversed=params['is_reversed'])
         if params.get('search'):
-            qs = qs.filter(Q(opening_no__icontains=params['search']))
+            qs = qs.filter(Q(opening_no__icontains=params[' ']))
         return qs
 
     def get_opening(self, pk):
