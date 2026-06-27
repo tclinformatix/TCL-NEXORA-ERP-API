@@ -5,12 +5,13 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from inventory_management.stock_transfer.models import StockTransferLineItem
 from requisition_management.pagination import CustomPageNumberPagination
 
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from system_manager.error_flattener import flatten_error
 
-from inventory_management.material_issue.models import MaterialIssue
+from inventory_management.material_issue.models import MaterialIssue,MaterialIssueLineItem
 from inventory_management.material_issue.utils.material_issue_utils import MaterialIssueUtils
 from inventory_management.material_issue.serializers.material_issue_serializers import (
     MaterialIssueListSerializer, MaterialIssueDetailSerializer,
@@ -195,4 +196,29 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(MaterialIssue), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Material Issue model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            material_issue_line_item = MaterialIssueLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=material_issue_line_item,
+                identifier_fields=build_identifier_fields(material_issue_line_item),
+                label='Material Issue Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except MaterialIssueLineItem.DoesNotExist:
+            return Response({'error': f'Material Issue Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Material Issue Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(MaterialIssueLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Material Issue Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

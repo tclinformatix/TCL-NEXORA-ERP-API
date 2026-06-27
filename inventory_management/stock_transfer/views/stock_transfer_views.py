@@ -5,12 +5,13 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from inventory_management.stock_adjustment.models import StockAdjustmentLineItem
 from requisition_management.pagination import CustomPageNumberPagination
 
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from system_manager.error_flattener import flatten_error
 
-from inventory_management.stock_transfer.models import StockTransfer
+from inventory_management.stock_transfer.models import StockTransfer,StockTransferLineItem
 from inventory_management.stock_transfer.utils.stock_transfer_utils import StockTransferUtils
 from inventory_management.stock_transfer.serializers.stock_transfer_serializers import (
     StockTransferListSerializer, StockTransferDetailSerializer,
@@ -189,4 +190,29 @@ class StockTransferViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(StockTransfer), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Stock Transfer model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            stock_transfer_line_item = StockTransferLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=stock_transfer_line_item,
+                identifier_fields=build_identifier_fields(stock_transfer_line_item),
+                label='Stock Transfer Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except StockTransferLineItem.DoesNotExist:
+            return Response({'error': f'Stock Transfer Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Stock Transfer Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(StockTransferLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Stock Transfer Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from inventory_management.material_issue.models import MaterialIssueLineItem
 from requisition_management.pagination import CustomPageNumberPagination
 
 from inventory_management.manage_material_recieve.models import GoodsReceiptNote, GoodsReceiptNoteLineItem
@@ -112,6 +113,14 @@ class GRNViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error('fetch_grns failed: %s', e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
+    def fetch_lines(self, request,pk=None):
+        try:
+            return Response(self.utils.fetch_line_item(pk),status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('fetch GRN lines failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
@@ -265,3 +274,28 @@ class GRNViewSet(viewsets.ViewSet):
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            good_receipt_note_line_item = GoodsReceiptNoteLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=good_receipt_note_line_item,
+                identifier_fields=build_identifier_fields(good_receipt_note_line_item),
+                label='Goods Receipt Note Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except GoodsReceiptNoteLineItem.DoesNotExist:
+            return Response({'error': f'Goods Receipt Note Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Goods Receipt Note Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(GoodsReceiptNoteLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Goods Receipt Note Line Item model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

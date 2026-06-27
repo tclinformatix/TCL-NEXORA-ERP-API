@@ -28,6 +28,7 @@ from inventory_management.manage_material_recieve.models import (
 from inventory_management.manage_material_recieve.utils.grn_approval_service import (
     GRNApprovalService,
 )
+from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from django.db.models import Q
 from system_manager.utils.system_manager_utils import SystemManager
@@ -35,6 +36,7 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from procurement.purchase_order.models import PurchaseOrder,PurchaseOrderStatusChoices,PurchaseOrderLineItems
 from procurement.purchase_order.serializers.purchase_order_line_item_serializers import POLineItemSerializer
 from inventory_management.warehouse_management.models import Warehouse
+from ..serializers.grn_line_serializers import GRNLineDetailSerializer
 from accounting.models import Currency
 logger = logging.getLogger(__name__)
 
@@ -340,6 +342,26 @@ class GRNUtils:
         return Response({'message': f'GRN {grn_no} deleted.'}, status=STATUS.HTTP_200_OK)
 
     # ── Line Item CRUD ────────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def fetch_line_item(self, grn_pk):
+        try:
+            grn = GoodsReceiptNote.objects.get(pk=grn_pk)
+            search = self.request.query_params.get('search')
+            queryset = GoodsReceiptNoteLineItem.objects.filter(grn=grn).order_by('-created_at')
+            if search:
+                queryset = queryset.filter(
+                    Q(line_no__icontains=search)|
+                    Q(po_line_item__item__sku__icontains=search)|
+                    Q(po_line_item__item__name__icontains=search)
+                )
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = GRNLineDetailSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        except Exception:
+            raise
 
     @transaction.atomic
     def add_line_item(self, grn, payload):

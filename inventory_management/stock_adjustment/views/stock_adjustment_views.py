@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from inventory_management.opening_stock.models import OpeningStockLineItem
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 
@@ -12,7 +13,7 @@ from inventory_management.stock_adjustment.utils.stock_adjustment_utils import S
 from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import (
     StockAdjustmentListSerializer, StockAdjustmentDetailSerializer,
 )
-from ..models import StockAdjustment
+from ..models import StockAdjustment,StockAdjustmentLineItem
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from system_manager.error_flattener import flatten_error
 
@@ -173,4 +174,29 @@ class StockAdjustmentViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(StockAdjustment), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Stock Adjustment model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            stock_adjustment_line_item = StockAdjustmentLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=stock_adjustment_line_item,
+                identifier_fields=build_identifier_fields(stock_adjustment_line_item),
+                label='Stock Adjustment Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except StockAdjustmentLineItem.DoesNotExist:
+            return Response({'error': f'Stock Adjustment Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Stock Adjustment Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(StockAdjustmentLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Stock Adjustment Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
