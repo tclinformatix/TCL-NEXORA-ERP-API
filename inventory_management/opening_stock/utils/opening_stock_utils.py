@@ -18,6 +18,7 @@ from rest_framework import status as STATUS
 
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
+from inventory_management.opening_stock.serializers.opening_stock_serializers import OpeningStockLineSerializer
 from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
 from system_manager.error_flattener import flatten_error
 
@@ -29,6 +30,16 @@ from inventory_management.stock_management.utils.uom_resolver import resolve_lin
 from inventory_management.stock_management.utils.bin_resolver import resolve_bin
 from inventory_management.stock_management.utils.batch_service import resolve_line_batch
 from inventory_management.stock_management.utils.serial_service import validate_line_serials
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.pagination_utils import Pagination
+from inventory_management.warehouse_management.models import Warehouse, BinLocation
+from accounting.models import Account,CompanyAccountingConfig
+from cost_center.models import CostCenter
+from inventory_management.models import Item, UnitOfMeasure, Batch
+from inventory_management.opening_stock.serializers.opening_stock_serializers import (
+    OpeningStockDetailSerializer
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +52,12 @@ class OpeningStockUtils:
     def __init__(self, request):
         self.request = request
         self._service = OpeningStockService()
+        self.audit_logger = AuditLogMixin()
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee(self):
         try:
@@ -60,17 +77,50 @@ class OpeningStockUtils:
         return None
 
     def _utility_information(self):
-        from inventory_management.warehouse_management.models import Warehouse
-        from cost_center.models import CostCenter
-        info = {'opening_stock_status': dict(OpeningStockStatus.choices)}
+        info = {'opening_stock_status': dict(OpeningStockStatus.choices),
+                'companies':CompanyModelSnapshotListSerializer(self.user_companies,many=True).data}
+        
         company_id = self.request.query_params.get('company_id')
+        cost_center_id = self.request.query_params.get('cost_center_id')
+        ware_house_id = self.request.query_params.get('warehouse_id')
+        item_id = self.request.query_params.get('item_id')
         if company_id:
-            info['warehouses'] = list(Warehouse.objects.filter(
-                project__project_type__company__id=company_id).values('id', 'code', 'name'))
+            info['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'symbol', 'name'))
+            info['item'] = list(Item.objects.filter(company__id=company_id).values('id', 'sku', 'name'))
             info['cost_centers'] = list(CostCenter.objects.filter(
                 cost_center_project__project_type__company__id=company_id
             ).values('id', 'cost_center_name'))
+            info['accounts'] = self._get_account_list(company_id)
+            if cost_center_id:
+                info['warehouses'] = list(Warehouse.objects.filter(
+                    project__project_type__company__id=company_id,
+                    cost_center__id=cost_center_id
+                ).values('id', 'code', 'name'))
+            if ware_house_id:
+                info['bins'] = list(BinLocation.objects.filter(
+                        warehouse__id=ware_house_id,
+                        warehouse__project__project_type__company__id=company_id
+                    ).values('id', 'code', 'name'))
+            if item_id:
+                info['batch'] = list(Batch.objects.filter(
+                        item__id=item_id,
+                        company__id=company_id
+                    ).values('id', 'batch_number'))
+            
         return info
+    
+    def _get_account_list(self,company_id):
+        try:
+            config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+            if config:
+                if config.coa_type == 'SINGLE':
+                    return list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                else:
+                    return list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+            else:
+                return [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
+        except Exception:
+            raise
 
     def fetch_openings(self, params):
         company_id = params.get('company_id')
@@ -158,6 +208,7 @@ class OpeningStockUtils:
         if opening.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT opening stock can be updated.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = OpeningStockDetailSerializer(opening).data
         employee = self._get_employee()
         for field in ('opening_date', 'remarks'):
             if field in payload:
@@ -168,6 +219,14 @@ class OpeningStockUtils:
         opening.last_updated_by = employee
         try:
             opening.save()
+            new_data = OpeningStockDetailSerializer(opening).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=opening,
+                changes=changes
+            )
             return Response({'message': 'Opening Stock updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -177,8 +236,33 @@ class OpeningStockUtils:
         if opening.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Only DRAFT opening stock can be deleted.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=opening
+        )
         opening.delete()
         return Response({'message': 'Opening Stock deleted.'}, status=STATUS.HTTP_200_OK)
+    
+    @transaction.atomic
+    def fetch_line_item(self, opening_stock_pk):
+        try:
+            opening = OpeningStock.objects.get(pk=opening_stock_pk)
+            search = self.request.query_params.get('search')
+            queryset = OpeningStockLineItem.objects.filter(opening_stock=opening).order_by('-created_at')
+            if search:
+                queryset = queryset.filter(
+                    Q(line_no__icontains=search)|
+                    Q(item__sku__icontains=search)|
+                    Q(item__name__icontains=search)
+                )
+            paginator = Pagination()
+            page = paginator.paginate_queryset(queryset, self.request)
+            serializer = OpeningStockLineSerializer(page, many=True)
+            data = paginator.get_paginated_response(serializer.data)
+            return data
+        except Exception:
+            raise
 
     @transaction.atomic
     def add_line_item(self, opening, payload):
@@ -191,7 +275,7 @@ class OpeningStockUtils:
             next_no = (opening.line_items.count() or 0) + 1
             item = Item.objects.get(pk=payload['item_id'])
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
-            OpeningStockLineItem(
+            line_item = OpeningStockLineItem(
                 opening_stock=opening, line_no=next_no,
                 item=item,
                 quantity=base_qty,
@@ -203,7 +287,13 @@ class OpeningStockUtils:
                 unit_cost=Decimal(str(payload.get('unit_cost', 0))),
                 remarks=payload.get('remarks'),
                 created_by=employee, last_updated_by=employee,
-            ).save()
+            )
+            line_item.save()
+            self.audit_logger.log_action(
+                request=self.request,
+                action='CREATE',
+                instance=line_item
+            )
             return Response({'message': 'Line item added.'}, status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -213,6 +303,7 @@ class OpeningStockUtils:
         if opening.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be updated on DRAFT opening stock.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        old_data = OpeningStockLineSerializer(line).data
         employee = self._get_employee()
         if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
             base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
@@ -228,6 +319,14 @@ class OpeningStockUtils:
         line.last_updated_by = employee
         try:
             line.save()
+            new_data = OpeningStockLineSerializer(line).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=line,
+                changes=changes
+            )
             return Response({'message': 'Line item updated.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -237,6 +336,11 @@ class OpeningStockUtils:
         if opening.status not in _EDITABLE_STATUSES:
             return Response({'error': 'Lines can only be deleted from DRAFT opening stock.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        self.audit_logger.log_action(
+            request=self.request,
+            action='DELETE',
+            instance=line
+        )
         line.delete()
         return Response({'message': 'Line item removed.'}, status=STATUS.HTTP_200_OK)
 
@@ -277,7 +381,17 @@ class OpeningStockUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         employee = self._get_employee()
         try:
+            old_data = OpeningStockDetailSerializer(opening).data
             self._service.reverse(opening, reversed_by=employee, reason=reason)
+            opening.refresh_from_db()
+            new_data = OpeningStockDetailSerializer(opening).data
+            changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=opening,
+                changes=changes
+            )
             return Response({'message': f'Opening Stock {opening.opening_no} reversed.'})
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

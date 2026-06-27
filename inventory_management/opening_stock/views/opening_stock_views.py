@@ -5,13 +5,18 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from inventory_management.stock_adjustment.models import StockAdjustment
+from inventory_management.stock_adjustment.models import StockAdjustment
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.opening_stock.utils.opening_stock_utils import OpeningStockUtils
+from ..models import OpeningStock
 from inventory_management.opening_stock.serializers.opening_stock_serializers import (
     OpeningStockListSerializer, OpeningStockDetailSerializer,
 )
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +91,14 @@ class OpeningStockViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.delete_opening(opening)
+    
+    @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
+    def fetch_lines(self, request,pk=None):
+        try:
+            return Response(self.utils.fetch_line_item(pk),status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('fetch opening stock lines failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['POST'], url_path='lines/add', permission_classes=[IsAuthenticated])
     def add_line(self, request, pk=None):
@@ -134,3 +147,28 @@ class OpeningStockViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reverse(opening, request.data)
+    
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            opening = OpeningStock.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=opening,
+                identifier_fields=build_identifier_fields(opening),
+                label='Opening Stock',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except OpeningStock.DoesNotExist:
+            return Response({'error': f'Opening Stock not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Opening Stock history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        try:
+            return Response(get_model_class_history(OpeningStock), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Opening Stock model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

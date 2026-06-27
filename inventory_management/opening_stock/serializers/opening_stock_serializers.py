@@ -1,7 +1,8 @@
 from rest_framework import serializers
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from inventory_management.opening_stock.models import (
-    OpeningStock, OpeningStockLineItem,
+    OpeningStock, OpeningStockLineItem, OpeningStockStatus
 )
 
 
@@ -39,7 +40,10 @@ class OpeningStockDetailSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
-    line_items = OpeningStockLineSerializer(many=True, read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    can_reverse = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = OpeningStock
@@ -50,5 +54,23 @@ class OpeningStockDetailSerializer(serializers.ModelSerializer):
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'journal_entry', 'opening_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
-            'line_items',
+            'can_submit', 'can_reverse','signatory_details', 'signatory_history',
         ]
+
+    def get_can_reverse(self,obj):
+        if obj.status == OpeningStockStatus.APPROVED:
+            return True
+        return False
+
+    def get_can_submit(self,obj):
+        if obj.status ==  OpeningStockStatus.DRAFT:
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
