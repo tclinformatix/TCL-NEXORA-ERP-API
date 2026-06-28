@@ -124,7 +124,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
         
     @require_hrm_permission('physical-count', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
-    def get_history(self, request, pk=None):
+    def get_line_history(self, request, pk=None):
         try:
             count = PhysicalCountLineItem.objects.get(pk=pk)
             history = get_object_audit_history(
@@ -142,7 +142,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
 
     @require_hrm_permission('physical-count', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
-    def get_model_history(self, request):
+    def get_line_model_history(self, request):
         try:
             return Response(get_model_class_history(PhysicalCountLineItem), status=STATUS.HTTP_200_OK)
         except Exception as e:
