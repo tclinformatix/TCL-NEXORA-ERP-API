@@ -791,6 +791,8 @@ class QuotationComparisonUtils:
                     comparison=comparison,
                     request=request,
                 )
+                rfq.po = new_po
+                rfq.save()
                 generated_pos.append(new_po)
 
             # Update raised_for_po status → PO_CREATED
