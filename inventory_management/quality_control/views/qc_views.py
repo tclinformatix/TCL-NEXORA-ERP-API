@@ -15,6 +15,7 @@ from audit.utils import get_object_audit_history, get_model_class_history, build
 from django.db import DatabaseError
 from system_manager.error_flattener import flatten_error
 from ..models import QCInspection
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
         qc, error = self.utils.get_detail(pk)
         return qc, error
     
+    @require_hrm_permission('material-issue', 'view')
     @action(detail=False, methods=['GET'], url_path='utils',permission_classes=[IsAuthenticated])
     def utility_inmformation(self, request):
         try:
