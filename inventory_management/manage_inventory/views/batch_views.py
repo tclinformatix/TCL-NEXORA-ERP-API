@@ -9,6 +9,7 @@ from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
 from ..utils.inventory_utils import InventoryUtils
 from ...models import Batch
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 
 import logging
 
@@ -34,8 +35,20 @@ class BatchViewSet(viewsets.ViewSet):
     @property
     def inventory_utils(self):
         return InventoryUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utils(self, request):
+        try:
+            data = self.inventory_utils.get_batch_utils()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching batch utils", exc_info=True)
+            return Response(
+                {'error': f"Error fetching batch utils: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
-    @action(detail=False, methods=['GET'], url_path='fetch-batches', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch_batches(self, request):
         """Fetch batches for the user's company (optional ?item_id=)"""
         try:
@@ -48,7 +61,7 @@ class BatchViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @action(detail=False, methods=['POST'], url_path='create-batch', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_batch(self, request):
         """Create a new batch"""
         try:
@@ -68,7 +81,7 @@ class BatchViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-batch', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_batch(self, request, pk):
         """Update a batch"""
         try:
@@ -100,7 +113,7 @@ class BatchViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @action(detail=True, methods=['DELETE'], url_path='delete-batch', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_batch(self, request, pk):
         """Delete a batch"""
         try:
@@ -132,3 +145,28 @@ class BatchViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting batch: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            batch = Batch.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=batch,
+                identifier_fields=build_identifier_fields(batch),
+                label='Batch',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Batch.DoesNotExist:
+            return Response({'error': f'Batch not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Batch history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        try:
+            return Response(get_model_class_history(Batch), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Batch model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

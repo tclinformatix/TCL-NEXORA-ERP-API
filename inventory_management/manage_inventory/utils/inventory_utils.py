@@ -982,6 +982,17 @@ class InventoryUtils:
     # BATCH
     # ========================================================================
 
+    def get_batch_utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
+            return information
+        except Exception:
+            raise
+
     def get_batches(self):
         """List batches for a company with an optional item filter."""
         company_id = self.request.query_params.get('company_id')
@@ -990,9 +1001,20 @@ class InventoryUtils:
         
         qs = Batch.objects.select_related('item').filter(company__id=company_id)
         item_id = self.request.query_params.get('item_id')
+        search = self.request.query_params.get('search')
         if item_id:
             qs = qs.filter(item_id=item_id)
-        return BatchListSerializer(qs, many=True).data
+        if search:
+            qs = qs.filter(
+                Q(item__sku__icontains=search)|
+                Q(item__name__icontains=search)
+            )
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = BatchListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
 
     @transaction.atomic
     def create_batch(self, payload: dict):
@@ -1035,9 +1057,23 @@ class InventoryUtils:
     # SERIAL NUMBER
     # ========================================================================
 
-    def get_serial_numbers(self, company):
+    def get_serial_utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
+            return information
+        except Exception:
+            raise
+
+    def get_serial_numbers(self):
         """List serial numbers for a company with optional item/status filters."""
-        qs = SerialNumber.objects.select_related('item').filter(company=company)
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        qs = SerialNumber.objects.select_related('item').filter(company__id=company_id)
         item_id = self.request.query_params.get('item_id')
         status_filter = self.request.query_params.get('status')
         if item_id:
