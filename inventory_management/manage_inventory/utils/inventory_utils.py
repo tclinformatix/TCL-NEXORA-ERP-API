@@ -676,7 +676,7 @@ class InventoryUtils:
         
         return True, f"Item cloned successfully as '{cloned_item.sku}'.", ItemDetailSerializer(cloned_item).data
 
-    def _low_stock_rows(self, company):
+    def _low_stock_rows(self):
         """
         Build live low-stock rows by comparing each stock item's total AVAILABLE
         on-hand quantity (summed across warehouses) against its min_stock_level.
@@ -686,11 +686,15 @@ class InventoryUtils:
         """
         from inventory_management.stock_management.models import WarehouseStockBalance, StockStatus
 
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+
         qs = Item.objects.select_related(
             'company', 'sub_category', 'sub_category__category',
             'base_uom', 'purchase_uom', 'sale_uom'
         ).filter(
-            company=company,
+            company__id=company_id,
             is_stock_item=True,
             is_active=True,
             min_stock_level__gt=0,
@@ -700,7 +704,7 @@ class InventoryUtils:
         available_map = {
             row['item_id']: row['available_qty']
             for row in WarehouseStockBalance.objects.filter(
-                company=company, stock_status=StockStatus.AVAILABLE
+                company__id=company_id, stock_status=StockStatus.AVAILABLE
             ).values('item_id').annotate(available_qty=Sum('quantity'))
         }
 
@@ -724,14 +728,22 @@ class InventoryUtils:
                     'suggested_order_qty': suggested,
                 })
         return rows
+    
+    def get_analytics_util(self):
+        try:
+            information = {}
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
-    def get_low_stock_items(self, company):
+    def get_low_stock_items(self):
         """Get stock items at/below their minimum level (live AVAILABLE balances)."""
-        return self._low_stock_rows(company)
+        return self._low_stock_rows()
 
-    def get_reorder_suggestions(self, company):
+    def get_reorder_suggestions(self):
         """Low-stock items with a positive suggested order quantity (reorder report)."""
-        return [r for r in self._low_stock_rows(company) if r['suggested_order_qty'] > 0]
+        return [r for r in self._low_stock_rows() if r['suggested_order_qty'] > 0]
 
     def convert_qty(self, from_uom, to_uom, qty, item=None):
         """
@@ -767,9 +779,13 @@ class InventoryUtils:
             f"No UoM conversion defined from '{from_uom}' to '{to_uom}'."
         )
     
-    def get_category_summary(self, company):
+    def get_category_summary(self):
         """Get summary statistics by category"""
-        categories = ItemCategory.objects.filter(company=company).annotate(
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        
+        categories = ItemCategory.objects.filter(company__id=company_id).annotate(
             total_items=Count('subcategories__items'),
             active_items=Count(
                 'subcategories__items',
@@ -795,9 +811,12 @@ class InventoryUtils:
             'service_items': cat.service_items,
         } for cat in categories]
     
-    def get_item_type_distribution(self, company):
+    def get_item_type_distribution(self):
         """Get distribution of items by type"""
-        items = Item.objects.filter(company=company, is_active=True)
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        items = Item.objects.filter(company__id=company_id, is_active=True)
 
         return {
             'total_items': items.count(),
