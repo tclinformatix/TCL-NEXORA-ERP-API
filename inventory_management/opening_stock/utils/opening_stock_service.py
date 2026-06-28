@@ -113,9 +113,9 @@ class OpeningStockService:
         return opening.status.lower()
 
     def _execute_opening_cascade(self, opening, approver_employee):
-        if opening.status != OpeningStockStatus.PENDING_APPROVAL:
+        if opening.status not in [OpeningStockStatus.PENDING_APPROVAL,OpeningStockStatus.REJECTED]:
             raise ValidationError(
-                f'Opening stock {opening.opening_no} is not pending approval '
+                f'Opening stock {opening.opening_no} is not pending approval or rejected status'
                 f'(status: {opening.get_status_display()}).')
         if opening.is_reversed:
             raise ValidationError(f'Opening stock {opening.opening_no} has been reversed.')
