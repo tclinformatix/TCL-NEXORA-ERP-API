@@ -16,6 +16,7 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.warehouse_management.models import Warehouse
 from inventory_management.models import Item
 from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
     
+    @require_hrm_permission('warehouse-stock-balance', 'view')
     @action(detail=False, methods=['GET'], url_path='utils',permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -53,6 +55,7 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error':"Error fetching utility information for warehouse stock balances: " + str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('warehouse-stock-balance', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_balances(self, request):
         """
@@ -105,6 +108,7 @@ class InventoryStockLedgerViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
+    @require_hrm_permission('inventory-stock-ledger', 'view')
     @action(detail=False, methods=['GET'], url_path='utils',permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -123,6 +127,7 @@ class InventoryStockLedgerViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error':"Error fetching utility information for warehouse stock balances: " + str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('inventory-stock-ledger', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_ledger(self, request):
         """

@@ -12,6 +12,7 @@ from authentication.permissions import IsAuthenticated
 from ..utils.warehouse_utils import WarehouseUtils
 from ..serializers import WarehouseDetailSerializer
 from ..models import Warehouse
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ class WarehouseViewSet(viewsets.ViewSet):
     def warehouse_utils(self):
         return WarehouseUtils(self.request)
 
+    @require_hrm_permission('warehouse-management', 'view') 
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
@@ -34,6 +36,7 @@ class WarehouseViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('warehouse-management', 'view') 
     @action(detail=False, methods=['GET'], url_path='fetch-warehouses', permission_classes=[IsAuthenticated])
     def fetch_warehouses(self, request):
         try:
@@ -46,6 +49,7 @@ class WarehouseViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('warehouse-management', 'create') 
     @action(detail=False, methods=['POST'], url_path='create-warehouse', permission_classes=[IsAuthenticated])
     def create_warehouse(self, request):
         try:
@@ -60,6 +64,7 @@ class WarehouseViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('warehouse-management', 'update') 
     @action(detail=True, methods=['PATCH'], url_path='update-warehouse', permission_classes=[IsAuthenticated])
     def update_warehouse(self, request, pk=None):
         try:
@@ -80,7 +85,8 @@ class WarehouseViewSet(viewsets.ViewSet):
                 {'error': f"Error updating warehouse: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+    
+    @require_hrm_permission('warehouse-management', 'view') 
     @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
     def get_warehouse_detail(self, request, pk=None):
         try:
@@ -95,7 +101,7 @@ class WarehouseViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching warehouse detail: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+    @require_hrm_permission('warehouse-management', 'delete') 
     @action(detail=True, methods=['DELETE'], url_path='delete-warehouse', permission_classes=[IsAuthenticated])
     def delete_warehouse(self, request, pk=None):
         try:
@@ -117,7 +123,7 @@ class WarehouseViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting warehouse: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+    @require_hrm_permission('warehouse-management', 'protected') 
     @action(detail=True, methods=['PATCH'], url_path='toggle-status', permission_classes=[IsAuthenticated])
     def toggle_status(self, request, pk=None):
         try:
@@ -134,7 +140,7 @@ class WarehouseViewSet(viewsets.ViewSet):
                 {'error': f"Error toggling warehouse status: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+    @require_hrm_permission('warehouse-management', 'audit-view') 
     @action(detail=True, methods=['GET'], url_path='get-warehouse-history', permission_classes=[IsAuthenticated])
     def get_warehouse_history(self, request, pk=None):
         try:
@@ -162,6 +168,7 @@ class WarehouseViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('warehouse-management', 'audit-view-model') 
     @action(detail=False, methods=['GET'], url_path='get-warehouse-model-history', permission_classes=[IsAuthenticated])
     def get_warehouse_model_history(self, request):
         try:

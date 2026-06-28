@@ -49,7 +49,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
         qc, error = self.utils.get_detail(pk)
         return qc, error
     
-    @require_hrm_permission('material-issue', 'view')
+    @require_hrm_permission('qc-inspection', 'view')
     @action(detail=False, methods=['GET'], url_path='utils',permission_classes=[IsAuthenticated])
     def utility_inmformation(self, request):
         try:
@@ -60,6 +60,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('qc-inspection', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch(self, request):
         try:
@@ -83,6 +84,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('qc-inspection', 'view')
     @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         qc, error = self._get_qc(pk)
@@ -91,13 +93,14 @@ class QCInspectionViewSet(viewsets.ViewSet):
         return Response({'data': QCDetailSerializer(qc,context={'request':self.request}).data})
 
     # ── Create from GRN ───────────────────────────────────────────────────────
-
+    @require_hrm_permission('qc-inspection', 'create')
     @action(detail=False, methods=['POST'], url_path='create-from-grn',permission_classes=[IsAuthenticated])
     def create_from_grn(self, request):
         return self.utils.create_from_grn(request.data)
 
     # ── Record inspection result ──────────────────────────────────────────────
 
+    @require_hrm_permission('qc-inspection', 'update')
     @action(detail=True, methods=['POST'], url_path='record-result',permission_classes=[IsAuthenticated])
     def record_result(self, request, pk=None):
         qc, error = self._get_qc(pk)
@@ -107,6 +110,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
 
     # ── Submit for approval ───────────────────────────────────────────────────
 
+    @require_hrm_permission('qc-inspection', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-approval',permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
         qc, error = self._get_qc(pk)
@@ -116,6 +120,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
 
     # ── Reject ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('qc-inspection', 'protected')
     @action(detail=True, methods=['POST'], url_path='reject',permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
         qc, error = self._get_qc(pk)
@@ -123,6 +128,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reject(qc, request.data)
     
+    @require_hrm_permission('qc-inspection', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-qc-history", permission_classes=[IsAuthenticated])
     def get_qc_history(self, request, pk=None):
         try:
@@ -155,6 +161,7 @@ class QCInspectionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('qc-inspection', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-qc-model-history", permission_classes=[IsAuthenticated])
     def get_qc_model_history(self, request):
         try:

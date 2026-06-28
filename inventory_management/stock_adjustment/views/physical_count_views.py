@@ -15,6 +15,7 @@ from inventory_management.stock_adjustment.serializers.physical_count_serializer
 from ..models import PhysicalCount
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from system_manager.error_flattener import flatten_error
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
     
+    @require_hrm_permission('physical-count', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -44,6 +46,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('physical-count', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):
         try:
@@ -63,6 +66,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('physical-count', 'view')
     @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         count, error = self.utils.get_count(pk)
@@ -70,10 +74,12 @@ class PhysicalCountViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return Response({'data': PhysicalCountDetailSerializer(count).data})
 
+    @require_hrm_permission('physical-count', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_count(self, request):
         return self.utils.create_count(request.data)
 
+    @require_hrm_permission('physical-count', 'update')
     @action(detail=True, methods=['POST'], url_path='snapshot', permission_classes=[IsAuthenticated])
     def snapshot(self, request, pk=None):
         count, error = self.utils.get_count(pk)
@@ -81,6 +87,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.snapshot(count)
 
+    @require_hrm_permission('physical-count', 'create')
     @action(detail=True, methods=['POST'], url_path='generate-adjustment', permission_classes=[IsAuthenticated])
     def generate_adjustment(self, request, pk=None):
         count, error = self.utils.get_count(pk)
@@ -88,6 +95,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.generate_adjustment(count, request.data)
     
+    @require_hrm_permission('physical-count', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
     def get_history(self, request, pk=None):
         try:
@@ -105,6 +113,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
             logger.error('Physical Count history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('physical-count', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:
