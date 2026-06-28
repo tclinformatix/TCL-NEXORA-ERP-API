@@ -11,7 +11,7 @@ from procurement.purchase_debit_note.utils.debit_note_request_utils import Debit
 from procurement.purchase_debit_note.serializers.debit_note_serializers import (
     DebitNoteListSerializer, DebitNoteDetailSerializer,
 )
-from procurement.purchase_debit_note.models import ProcurementDebitNote
+from procurement.purchase_debit_note.models import ProcurementDebitNote, ProcurementDebitNoteLineItem
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from django.db import DatabaseError
 from system_manager.error_flattener import flatten_error
@@ -152,3 +152,30 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @require_hrm_permission('debit-note', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            debit_note_line = ProcurementDebitNoteLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=debit_note_line,
+                identifier_fields=build_identifier_fields(debit_note_line),
+                label='Procurement Debit Note Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except ProcurementDebitNoteLineItem.DoesNotExist:
+            return Response({'error': f'Procurement Debit Note Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Procurement Debit Note Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('debit-note', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(ProcurementDebitNoteLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Procurement Debit Note Line Item model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

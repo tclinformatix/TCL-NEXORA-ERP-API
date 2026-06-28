@@ -14,7 +14,7 @@ from inventory_management.quality_control.serializers.qc_serializers import (
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from django.db import DatabaseError
 from system_manager.error_flattener import flatten_error
-from ..models import QCInspection
+from ..models import QCInspection,QCInspectionLine
 from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
@@ -181,3 +181,30 @@ class QCInspectionViewSet(viewsets.ViewSet):
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @require_hrm_permission('qc-inspection', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            qc_line = QCInspectionLine.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=qc_line,
+                identifier_fields=build_identifier_fields(qc_line),
+                label='Quality Control Inspection Line',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except QCInspectionLine.DoesNotExist:
+            return Response({'error': f'QC Inspection Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('QC Inspection Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('qc-inspection', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(QCInspectionLine), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('QC Inspection Line Item model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
