@@ -78,6 +78,7 @@ class RFQDetailSerializer(RFQListSerializer):
     active_comparison_id = serializers.SerializerMethodField()
     submitted_quotation_count = serializers.SerializerMethodField()
     raised_requisition_for_po_code = serializers.SerializerMethodField()
+    raised_requisition_for_po_pk = serializers.SerializerMethodField()
     can_publish = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
 
@@ -88,11 +89,15 @@ class RFQDetailSerializer(RFQListSerializer):
             'active_comparison_id',
             'submitted_quotation_count',
             'can_publish','can_cancel',
-            'raised_requisition_for_po_code'
+            'raised_requisition_for_po_code',
+            'raised_requisition_for_po_pk'
         ]
 
     def get_raised_requisition_for_po_code(self,obj):
         return obj.raised_requisition_for_po.requisition_no.requisition_no
+    
+    def get_raised_requisition_for_po_pk(self,obj):
+        return obj.raised_requisition_for_po.requisition_no.pk
 
     def get_can_publish(self,obj):
         if obj.status == RFQStatus.DRAFT:
