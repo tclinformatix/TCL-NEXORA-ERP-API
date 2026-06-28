@@ -32,7 +32,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Material Issue':       'inventory-management/material-issue/{id}?company_id={company_id}',
     'Stock Transfer':       'inventory-management/stock-transfer/{id}?company_id={company_id}',
     'Stock Adjustment':     'inventory-management/stock-adjustment/{id}?company_id={company_id}',
-    'Opening Stock':        '/{id}?company_id={company_id}',
+    'Opening Stock':        'inventory-management/opening-stock/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):

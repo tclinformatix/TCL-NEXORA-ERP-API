@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 _ZERO = Decimal('0')
 
 NOTIFICATION_LINK_DICT = {
-    'Opening Stock': '/{id}?company_id={company_id}'
+    'Opening Stock': 'inventory-management/opening-stock/{id}?company_id={company_id}'
 }
 
 
