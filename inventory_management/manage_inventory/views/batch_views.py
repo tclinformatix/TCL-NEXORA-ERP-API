@@ -39,8 +39,7 @@ class BatchViewSet(viewsets.ViewSet):
     def fetch_batches(self, request):
         """Fetch batches for the user's company (optional ?item_id=)"""
         try:
-            company = self.inventory_utils._get_company()
-            data = self.inventory_utils.get_batches(company)
+            data = self.inventory_utils.get_batches()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching batches", exc_info=True)
@@ -49,7 +48,6 @@ class BatchViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('inventory', 'create')
     @action(detail=False, methods=['POST'], url_path='create-batch', permission_classes=[IsAuthenticated])
     def create_batch(self, request):
         """Create a new batch"""
@@ -70,7 +68,6 @@ class BatchViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('inventory', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-batch', permission_classes=[IsAuthenticated])
     def update_batch(self, request, pk):
         """Update a batch"""
@@ -103,7 +100,6 @@ class BatchViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('inventory', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-batch', permission_classes=[IsAuthenticated])
     def delete_batch(self, request, pk):
         """Delete a batch"""

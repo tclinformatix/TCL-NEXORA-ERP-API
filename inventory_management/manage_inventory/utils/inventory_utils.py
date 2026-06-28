@@ -982,9 +982,13 @@ class InventoryUtils:
     # BATCH
     # ========================================================================
 
-    def get_batches(self, company):
+    def get_batches(self):
         """List batches for a company with an optional item filter."""
-        qs = Batch.objects.select_related('item').filter(company=company)
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        
+        qs = Batch.objects.select_related('item').filter(company__id=company_id)
         item_id = self.request.query_params.get('item_id')
         if item_id:
             qs = qs.filter(item_id=item_id)

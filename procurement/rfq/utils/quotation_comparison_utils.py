@@ -705,7 +705,7 @@ class QuotationComparisonUtils:
 
         generated_pos = []
 
-        if rfq.po_id:
+        if rfq.po:
             # ── Flow 3: RFQ raised from existing PO ──
             # There should be exactly one PO (rfq.po); assign supplier and update line awards.
             # If multiple suppliers (split award), assign the supplier who won the most lines,
