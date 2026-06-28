@@ -40,7 +40,7 @@ _ZERO = Decimal('0')
 
 
 NOTIFICATION_LINK_DICT = {
-    'Supplier Quotation Comparison': '{id}?company_id={company_id}',
+    'Supplier Quotation Comparison': 'procurement-management/comparative-statement/{id}?company_id={company_id}',
 }
 
 class QuotationComparisonUtils:
