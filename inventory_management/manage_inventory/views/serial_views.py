@@ -48,7 +48,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @action(detail=False, methods=['GET'], url_path='fetch-serials', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch_serials(self, request):
         """Fetch serial numbers for the user's company (optional ?item_id=, ?status=)"""
         try:
@@ -62,7 +62,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
             )
 
     # @require_hrm_permission('inventory', 'create')
-    @action(detail=False, methods=['POST'], url_path='create-serial', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_serial(self, request):
         """Create a new serial number"""
         try:
@@ -83,7 +83,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
             )
 
     # @require_hrm_permission('inventory', 'update')
-    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-serial', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_serial(self, request, pk):
         """Update a serial number"""
         try:
@@ -116,7 +116,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
             )
 
     # @require_hrm_permission('inventory', 'delete')
-    @action(detail=True, methods=['DELETE'], url_path='delete-serial', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_serial(self, request, pk):
         """Delete a serial number"""
         try:

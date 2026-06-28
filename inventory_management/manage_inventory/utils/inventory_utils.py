@@ -1061,6 +1061,7 @@ class InventoryUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            information['status'] = dict(SerialNumber.SerialStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
@@ -1076,11 +1077,23 @@ class InventoryUtils:
         qs = SerialNumber.objects.select_related('item').filter(company__id=company_id)
         item_id = self.request.query_params.get('item_id')
         status_filter = self.request.query_params.get('status')
+        search = self.request.query_params.get('search')
         if item_id:
             qs = qs.filter(item_id=item_id)
         if status_filter:
             qs = qs.filter(status=status_filter)
-        return SerialNumberListSerializer(qs, many=True).data
+        if search:
+            qs = qs.filter(
+                Q(status__icontains=search)|
+                Q(item__sku__icontains=search)|
+                Q(item__name__icontains=search)
+            )
+
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        serializer = SerialNumberListSerializer(page, many=True)
+        data = paginator.get_paginated_response(serializer.data)
+        return data
 
     @transaction.atomic
     def create_serial_number(self, payload: dict):
