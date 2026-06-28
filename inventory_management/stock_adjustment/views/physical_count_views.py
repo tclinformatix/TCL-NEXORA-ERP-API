@@ -123,7 +123,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
         
     @require_hrm_permission('physical-count', 'audit-view')
-    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
     def get_history(self, request, pk=None):
         try:
             count = PhysicalCountLineItem.objects.get(pk=pk)
@@ -141,7 +141,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @require_hrm_permission('physical-count', 'audit-view-model')
-    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:
             return Response(get_model_class_history(PhysicalCountLineItem), status=STATUS.HTTP_200_OK)
