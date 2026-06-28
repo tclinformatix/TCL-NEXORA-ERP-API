@@ -12,7 +12,7 @@ from inventory_management.stock_adjustment.utils.physical_count_utils import Phy
 from inventory_management.stock_adjustment.serializers.physical_count_serializers import (
     PhysicalCountListSerializer, PhysicalCountDetailSerializer,
 )
-from ..models import PhysicalCount
+from ..models import PhysicalCount, PhysicalCountLineItem
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from system_manager.error_flattener import flatten_error
 from permission_manager.decorators import require_hrm_permission
@@ -119,5 +119,32 @@ class PhysicalCountViewSet(viewsets.ViewSet):
         try:
             return Response(get_model_class_history(PhysicalCount), status=STATUS.HTTP_200_OK)
         except Exception as e:
-            logger.error('Stock Adjustment model history failed: %s', e, exc_info=True)
+            logger.error('Physical Count model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @require_hrm_permission('physical-count', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            count = PhysicalCountLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=count,
+                identifier_fields=build_identifier_fields(count),
+                label='Physical Count Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except PhysicalCountLineItem.DoesNotExist:
+            return Response({'error': f'Physical Count Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Physical Count Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('physical-count', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        try:
+            return Response(get_model_class_history(PhysicalCountLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Physical Count Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
