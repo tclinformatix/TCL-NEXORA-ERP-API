@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from procurement.quotation.models import SupplierQuotationComparison, ComparisonLineAward,SupplierQuotationStatus,QuotationComparisonStatus
+from procurement.quotation.models import SupplierQuotationComparison, ComparisonLineAward,SupplierQuotationStatus,QuotationComparisonStatus,PurchaseOrder
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 class ComparisonLineAwardSerializer(serializers.ModelSerializer):
@@ -148,7 +148,6 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
     requisition = serializers.CharField(source='rfq.raised_requisition_for_po.requisition_no.pk',read_only=True)
     requisition_no = serializers.CharField(source='rfq.raised_requisition_for_po.requisition_no.requisition_no',read_only=True)
     po = serializers.SerializerMethodField()
-    po_no = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
 
@@ -160,7 +159,7 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
             'compared_quotations_info',
             'rejection_reason',
             'requisition',
-            'requisition_no','po','po_no',
+            'requisition_no','po',
             'approved_at', 'approved_by', 'approved_by_name',
             'rejected_at', 'rejected_by', 'rejected_by_name',
             'can_submit','can_re_draft','can_re_submit',
@@ -169,14 +168,8 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
         ]
 
     def get_po(self,obj):
-        if obj.rfq.po:
-            return obj.rfq.po.pk
-        return None
-
-    def get_po_no(self,obj):
-        if obj.rfq.po:
-            return obj.rfq.po.po_no
-        return None
+        pos = [{'po':x.id,'po_no':x.po_no} for x in PurchaseOrder.objects.filter(source_rfq=obj.rfq)]
+        return pos
 
     def get_can_submit(self,obj):
         if obj.comparison_status == QuotationComparisonStatus.DRAFT:
