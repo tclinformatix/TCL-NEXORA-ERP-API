@@ -1,6 +1,5 @@
 import uuid
 from django.db import models
-from django.db.models import Q
 from django.core.exceptions import ValidationError
 from ..terms_and_conditions.models import TermsandConditions
 from accounting.models import Currency
@@ -42,6 +41,9 @@ class RequisitionRaisedForPO(models.Model):
         null=False, blank=False, default='PENDING'
     )
 
+    # Auto-generated raise number — format: {project_prefix}-RAISE-{YYMMDD}-{serial}
+    raise_no = models.CharField(max_length=60, unique=True)
+
     # Optional remarks
     remarks = models.TextField(null=True, blank=True)
 
@@ -69,17 +71,38 @@ class RequisitionRaisedForPO(models.Model):
             models.Index(fields=['status']),
             models.Index(fields=['created_at']),
         ]
-        constraints = [
-            models.UniqueConstraint(
-                fields=['requisition_no'],
-                condition=~Q(status='CANCELLED'),
-                name='unique_active_raise_per_requisition',
-            )
-        ]
+        constraints = []
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.raise_no:
+            self.raise_no = self._generate_raise_no()
+        super().save(*args, **kwargs)
+
+    def _generate_raise_no(self):
+        from django.utils import timezone
+        date_str = timezone.now().strftime('%y%m%d')
+        req_no_str = self.requisition_no.requisition_no
+        project_prefix = req_no_str.split('-REQ-')[0] if '-REQ-' in req_no_str else req_no_str
+        base = f'{project_prefix}-RAISE-{date_str}'
+        last = (
+            RequisitionRaisedForPO.objects
+            .filter(raise_no__startswith=f'{base}-')
+            .order_by('-created_at')
+            .first()
+        )
+        if last:
+            try:
+                serial = int(last.raise_no.rsplit('-', 1)[-1]) + 1
+            except ValueError:
+                serial = 1
+        else:
+            serial = 1
+        return f'{base}-{serial}'
 
     def __str__(self):
         req_no = self.requisition_no.requisition_no if self.requisition_no else 'N/A'
-        return f"Requisition: {req_no} | Status: {self.get_status_display()}"
+        raise_no = self.raise_no or 'N/A'
+        return f"{raise_no} | Requisition: {req_no} | Status: {self.get_status_display()}"
 
 class PurchaseOrderStatusChoices(models.TextChoices):
     DRAFT = 'DRAFT', 'Draft'

@@ -67,7 +67,7 @@ class RequisitionRaisedForPOListSerializer(serializers.ModelSerializer):
     class Meta:
         model = RequisitionRaisedForPO
         fields = [
-            'id',
+            'id', 'raise_no',
             'requisition_no', 'requisition_no_display', 'requisition_id',
             'project_code', 'project_name',
             'status', 'status_display',
@@ -107,7 +107,7 @@ class RequisitionRaisedForPODetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = RequisitionRaisedForPO
         fields = [
-            'id',
+            'id', 'raise_no',
             'requisition_no', 'requisition_no_display', 'requisition_id',
             'requisition_info',
             'status', 'status_display',
@@ -116,7 +116,7 @@ class RequisitionRaisedForPODetailSerializer(serializers.ModelSerializer):
             'created_by', 'created_by_name', 'created_by_employee_id',
             'created_at',
             'last_updated_by', 'last_updated_by_name', 'last_updated_at',
-            'can_edit', 'can_delete','can_raise_for_rfq',
+            'can_edit', 'can_delete', 'can_raise_for_rfq',
         ]
 
     def get_can_raise_for_rfq(self,obj):
