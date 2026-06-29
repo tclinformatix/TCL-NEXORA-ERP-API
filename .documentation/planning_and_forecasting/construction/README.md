@@ -32,7 +32,7 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | F | F2 | POC revenue recognition + automated WIP relief (unbilled/deferred) | ✅ Done |
 | G | G1 | WIP revised-estimate methods (%-complete / units / cost-to-finish) — see [wip/README.md](../wip/README.md) | ✅ Done |
 | G | G2 | WIP report (contract value, billed, revised estimate, % complete, over/under-billing) — see [wip/README.md](../wip/README.md) | ✅ Done |
-| H | H1 | Variation orders | 📋 Planned |
+| H | H1 | `VariationOrder` + lines — revises contract value + BOQ via signatory | ✅ Done |
 | I | I1/I2 | Subcontract commitment + RA bills + hybrid AP adapter | 📋 Planned |
 | J | J1/J2 | Site execution (reconciliation, equipment, DPR, productivity) | 📋 Planned |
 | K | K1 | Documentation & tracker reconciliation | 🚧 In progress |
@@ -337,3 +337,38 @@ auto WIP relief) → `reverse-run`. All writes audited; history + model-history 
 (3 tests green): underbilled run posts `Dr Unbilled / Cr Revenue` + relieves WIP `Dr COGS / Cr WIP`
 (balance drops); overbilled run posts `Dr Revenue / Cr Deferred Revenue`; reversal undoes both the
 revenue entry and the WIP relief (balance restored).
+
+---
+
+## H1 — Variation Orders
+
+**Feature slug:** `construction-vo` · **Base path:** `/api/project-management/construction/variation-orders/...`
+
+Variations *extend* (do not duplicate) the Phase 1 `ScopeChangeRequest` with BOQ/contract-value
+impact. On approval the signatory hook atomically revises the contract value and applies the BOQ
+changes — so a VO that raised a BOQ quantity also lifts the D1 over-measurement cap, and the revised
+contract value flows straight into the WIP report (G2).
+
+| Model (`models/construction_contract.py`, migration `0051`) | Purpose |
+|---|---|
+| `VariationOrder` | `contract`, `project`, optional `scope_change_request` link, `vo_no`, `vo_type` (addition/omission/rate_change/extra_item), `contract_value_impact` (signed), `time_impact_days`, status `draft → submitted → under_review → approved → rejected → implemented → cancelled`, `revised_contract_value`. |
+| `VariationOrderLine` | BOQ-level change: `action` (add/omit/rate_change/new_item), `boq_line` FK (null for new_item), `new_item_payload` JSON, `quantity`, `rate`, `amount`, `applied`. |
+
+**Lifecycle:** `create-vo` (+ lines) → `submit-vo` → signatory (content type `VariationOrder`). Final
+approval → `VariationOrderUtils.post_vo_approval`: `contract.contract_value += contract_value_impact`
+(guarded non-negative), each line applied to the BOQ —
+
+```
+rate_change : boq.rate = line.rate                       → estimated_cost = qty × rate
+add         : boq.quantity += line.quantity              → estimated_cost recomputed
+omit        : boq.quantity  = max(qty − line.quantity, 0)→ estimated_cost recomputed
+new_item    : create BOQHeaderLineItem from new_item_payload (needs boq_header + unit)
+```
+
+— lines flipped `applied`, status `implemented`, `revised_contract_value` recorded. Rejection →
+`post_vo_rejection`. Line CRUD (`add-line` / `delete-line`) is allowed only while draft/rejected. A
+Phase 3 budget revision off the revised BOQ/value is a follow-up (run `rolling-forecast/recompute`).
+
+**Verification:** `tests/project_management/planning_and_forecasting/test_variation_order.py` (4 tests
+green): approval revises contract value; omission reduces it; over-omission blocked (negative guard);
+`rate_change` line updates the BOQ rate + estimated cost and marks the line applied.

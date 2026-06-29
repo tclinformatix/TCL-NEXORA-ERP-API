@@ -159,6 +159,8 @@ from .wip import (
 from .construction_contract import (
     Contract,
     ContractMilestone,
+    VariationOrder,
+    VariationOrderLine,
 )
 from .construction_site import (
     WorkMeasurement,
@@ -225,7 +227,7 @@ __all__ = [
     # construction contract, site execution & WIP (Phase 11)
     'ConstructionAccountingConfig',
     'WIPEntry', 'WIPBalance', 'WIPEntryStatus', 'WIPReliefDocument', 'WIPReliefLine',
-    'Contract', 'ContractMilestone',
+    'Contract', 'ContractMilestone', 'VariationOrder', 'VariationOrderLine',
     'WorkMeasurement',
     'RetentionLedger', 'AdvancePayment', 'AdvanceRecoverySchedule', 'PriceEscalation',
     'InterimPaymentCertificate', 'BillingMeasurement', 'RevenueRecognitionRun',

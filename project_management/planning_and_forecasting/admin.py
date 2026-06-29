@@ -51,7 +51,7 @@ from .models import (
     Insight, PredictionAccuracy, AIAlertRule,
     # construction contract, site execution & WIP (Phase 11)
     ConstructionAccountingConfig, WIPEntry, WIPBalance, WIPReliefDocument, WIPReliefLine,
-    Contract, ContractMilestone, WorkMeasurement,
+    Contract, ContractMilestone, VariationOrder, VariationOrderLine, WorkMeasurement,
     RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
     InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun,
 )
@@ -1204,6 +1204,23 @@ class WIPReliefDocumentAdmin(admin.ModelAdmin):
     raw_id_fields = ('company', 'project', 'contract', 'journal_entry', 'created_by')
     readonly_fields = ('created_at', 'updated_at', 'approved_at')
     inlines = [WIPReliefLineInline]
+
+
+class VariationOrderLineInline(admin.TabularInline):
+    model = VariationOrderLine
+    extra = 0
+    raw_id_fields = ('boq_line',)
+
+
+@admin.register(VariationOrder)
+class VariationOrderAdmin(admin.ModelAdmin):
+    list_display = ('vo_no', 'contract', 'company', 'vo_type', 'contract_value_impact', 'status', 'created_at')
+    list_filter = ('status', 'vo_type')
+    search_fields = ('vo_no', 'title', 'contract__contract_no')
+    raw_id_fields = ('company', 'contract', 'project', 'scope_change_request',
+                     'requested_by', 'decided_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'decided_at', 'revised_contract_value')
+    inlines = [VariationOrderLineInline]
 
 
 class ContractMilestoneInline(admin.TabularInline):

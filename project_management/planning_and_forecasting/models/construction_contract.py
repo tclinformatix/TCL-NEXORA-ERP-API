@@ -152,3 +152,119 @@ class ContractMilestone(models.Model):
 
     def __str__(self):
         return f"Milestone {self.name} ({self.status}) — {self.milestone_value}"
+
+
+class VariationOrder(models.Model):
+    """
+    A change to contract scope/value — extends (does not replace) the Phase 1
+    `ScopeChangeRequest` for BOQ/contract-value impact. On approval the signatory hook
+    atomically revises `Contract.contract_value`, applies the lines to the BOQ
+    (add / omit / rate-change / new-item), and marks the lines applied.
+    """
+
+    VO_TYPE_CHOICES = (
+        ('addition', 'Addition'),
+        ('omission', 'Omission'),
+        ('rate_change', 'Rate Change'),
+        ('extra_item', 'Extra Item'),
+    )
+    STATUS_CHOICES = (
+        ('draft', 'Draft'),
+        ('submitted', 'Submitted'),
+        ('under_review', 'Under Review'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+        ('implemented', 'Implemented'),
+        ('cancelled', 'Cancelled'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='variation_orders')
+    contract = models.ForeignKey(
+        'planning_and_forecasting.Contract', on_delete=models.PROTECT, related_name='variation_orders',
+    )
+    project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name='variation_orders')
+    scope_change_request = models.ForeignKey(
+        'planning_and_forecasting.ScopeChangeRequest', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='variation_orders', help_text="Phase 1 scope CR this VO implements (link, not duplicate).",
+    )
+
+    vo_no = models.CharField(max_length=60, help_text="Sequential per contract")
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True, default="")
+    justification = models.TextField(blank=True, default="")
+    vo_type = models.CharField(choices=VO_TYPE_CHOICES, max_length=12, default='addition')
+    contract_value_impact = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                                help_text="Signed change to contract value (+ addition / − omission)")
+    time_impact_days = models.IntegerField(default=0)
+
+    status = models.CharField(choices=STATUS_CHOICES, max_length=12, default='draft')
+    revised_contract_value = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True,
+                                                 help_text="Contract value after this VO was implemented")
+
+    requested_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='requested_variation_orders'
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='decided_variation_orders'
+    )
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_variation_orders'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Variation Order"
+        verbose_name_plural = "Variation Orders"
+        ordering = ['-created_at']
+        unique_together = [['contract', 'vo_no']]
+        indexes = [
+            models.Index(fields=['contract', 'status']),
+            models.Index(fields=['company', 'status']),
+        ]
+
+    def get_notification_id(self):
+        return self.pk
+
+    def __str__(self):
+        return f"VO {self.vo_no} | {self.contract_value_impact} ({self.status})"
+
+
+class VariationOrderLine(models.Model):
+    """A BOQ-level change carried by a VariationOrder."""
+
+    ACTION_CHOICES = (
+        ('add', 'Add Quantity'),
+        ('omit', 'Omit Quantity'),
+        ('rate_change', 'Rate Change'),
+        ('new_item', 'New Item'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    variation_order = models.ForeignKey(VariationOrder, on_delete=models.CASCADE, related_name='lines')
+    action = models.CharField(choices=ACTION_CHOICES, max_length=12, default='add')
+    boq_line = models.ForeignKey(
+        'boq_management.BOQHeaderLineItem', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='variation_lines', help_text="Existing BOQ line affected (null for new_item).",
+    )
+    new_item_payload = models.JSONField(null=True, blank=True,
+                                        help_text="For new_item: {code, description, unit, quantity, rate}.")
+    quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    rate = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    amount = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                 help_text="Signed value impact of this line")
+    applied = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Variation Order Line"
+        verbose_name_plural = "Variation Order Lines"
+        ordering = ['created_at']
+        indexes = [models.Index(fields=['variation_order'])]
+
+    def __str__(self):
+        return f"VOLine {self.action} {self.amount} (VO {self.variation_order_id})"

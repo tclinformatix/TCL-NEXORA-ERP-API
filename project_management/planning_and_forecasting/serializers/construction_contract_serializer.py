@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from ..models import Contract, ContractMilestone
+from ..models import Contract, ContractMilestone, VariationOrder, VariationOrderLine
 
 
 class ContractMilestoneSerializer(serializers.ModelSerializer):
@@ -75,3 +75,55 @@ class ContractWriteSerializer(serializers.ModelSerializer):
         if value is not None and value < 0:
             raise serializers.ValidationError({'contract_value': "Contract value cannot be negative."})
         return attrs
+
+
+class VariationOrderLineSerializer(serializers.ModelSerializer):
+    action_display = serializers.CharField(source='get_action_display', read_only=True)
+    boq_code = serializers.CharField(source='boq_line.code', read_only=True, default=None)
+
+    class Meta:
+        model = VariationOrderLine
+        fields = [
+            'id', 'variation_order', 'action', 'action_display', 'boq_line', 'boq_code',
+            'new_item_payload', 'quantity', 'rate', 'amount', 'applied', 'created_at',
+        ]
+        read_only_fields = ['variation_order', 'applied', 'created_at']
+
+
+class VariationOrderLineWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VariationOrderLine
+        fields = ['action', 'boq_line', 'new_item_payload', 'quantity', 'rate', 'amount']
+
+
+class VariationOrderListSerializer(serializers.ModelSerializer):
+    contract_no = serializers.CharField(source='contract.contract_no', read_only=True, default=None)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    vo_type_display = serializers.CharField(source='get_vo_type_display', read_only=True)
+
+    class Meta:
+        model = VariationOrder
+        fields = [
+            'id', 'company', 'contract', 'contract_no', 'project', 'vo_no', 'title',
+            'vo_type', 'vo_type_display', 'contract_value_impact', 'time_impact_days',
+            'status', 'status_display', 'created_at',
+        ]
+
+
+class VariationOrderDetailSerializer(VariationOrderListSerializer):
+    lines = VariationOrderLineSerializer(many=True, read_only=True)
+
+    class Meta(VariationOrderListSerializer.Meta):
+        fields = VariationOrderListSerializer.Meta.fields + [
+            'description', 'justification', 'scope_change_request', 'revised_contract_value',
+            'requested_by', 'decided_at', 'decided_by', 'updated_at', 'lines',
+        ]
+
+
+class VariationOrderWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VariationOrder
+        fields = [
+            'contract', 'company', 'project', 'scope_change_request', 'vo_no', 'title',
+            'description', 'justification', 'vo_type', 'contract_value_impact', 'time_impact_days',
+        ]

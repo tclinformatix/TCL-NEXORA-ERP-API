@@ -47,6 +47,7 @@ AUDIT_FINDING                  = 'auditfinding'
 CONTRACT                       = 'contract'
 INTERIM_PAYMENT_CERTIFICATE    = 'interimpaymentcertificate'
 WIP_RELIEF_DOCUMENT            = 'wipreliefdocument'
+VARIATION_ORDER                = 'variationorder'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1079,6 +1080,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == WIP_RELIEF_DOCUMENT:
             from project_management.planning_and_forecasting.wip_feature.utils.wip_relief_utils import WIPReliefUtils
             WIPReliefUtils.post_relief_approval(task_object_id)
+        elif task_content_type.model == VARIATION_ORDER:
+            from project_management.planning_and_forecasting.construction_contract.vo_utils import VariationOrderUtils
+            VariationOrderUtils.post_vo_approval(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1170,6 +1174,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == WIP_RELIEF_DOCUMENT:
             from project_management.planning_and_forecasting.wip_feature.utils.wip_relief_utils import WIPReliefUtils
             WIPReliefUtils.post_relief_rejection(task_object_id)
+        elif task_content_type.model == VARIATION_ORDER:
+            from project_management.planning_and_forecasting.construction_contract.vo_utils import VariationOrderUtils
+            VariationOrderUtils.post_vo_rejection(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
