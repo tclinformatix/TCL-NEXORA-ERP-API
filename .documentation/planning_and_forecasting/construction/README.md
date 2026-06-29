@@ -35,7 +35,7 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | H | H1 | `VariationOrder` + lines — revises contract value + BOQ via signatory | ✅ Done |
 | I | I1 | Subcontract packages, BOQ lines, work orders, material-to-SC (commitment spine) | ✅ Done |
 | I | I2 | `SubcontractorRABill` + hybrid AP adapter (Dr WIP / Cr AP) + payment | ✅ Done |
-| J | J1/J2 | Site execution (reconciliation, equipment, DPR, productivity) | 📋 Planned |
+| J | J1/J2 | Site execution: material reconciliation, equipment logs, DPR + lines, productivity norms | ✅ Done |
 | K | K1 | Documentation & tracker reconciliation | 🚧 In progress |
 
 ---
@@ -455,3 +455,30 @@ posts a real `accounting.payment_management.Payment` (VENDOR, allocated to the R
 `compute_ra_bill` math; certification posts a balanced `Dr WIP 100,000 / Cr AP 73,000` (+ retention
 5k / advance 10k / material 10k / AIT 2k) entry, writes the retention ledger, recovers the advance,
 and applies the material recovery; idempotent re-certification.
+
+---
+
+## J1 + J2 — Site execution
+
+**Feature slug:** `construction-site` · **Base paths:** `/api/project-management/construction/material-reconciliation/...`, `.../equipment-logs/...`, `.../daily-progress-reports/...`, `.../productivity-norms/...`
+
+Operational site records (no GL) that feed cost, schedule and the AI feature store.
+
+| Model (`models/construction_site_exec.py`, migration `0055`) | Purpose |
+|---|---|
+| `MaterialReconciliation` | BOQ-theoretical vs issued vs consumed vs measured; **wastage** computed (consumed − baseline, %; value = wastage × rate). |
+| `EquipmentLog` | Daily plant & machinery: working/idle/breakdown hours (`utilisation_pct` property), fuel, hire cost. |
+| `DailyProgressReport` + `DPRLine` | Site diary: weather + lost-hours, summary/issues, lines (labour/equipment/work_done/material); unique `(project, report_date, location_ref)`; status `draft → submitted → approved`. |
+| `ProductivityNorm` | Expected crew output/day, compared against measured `WorkMeasurement`/`DPRLine` actuals. |
+
+**Integrations:** on `submit`, a DPR with `weather_lost_hours > 0` raises a Phase 4
+`DelayEvent(delay_type='weather')` against the project's schedule (best-effort — a safe no-op when no
+schedule exists; the reference is stored on `delay_event_ref`). Reconciliation wastage feeds Phase 3
+cost / Phase 10 wastage predictors; productivity variance feeds Phase 2 / Phase 10.
+
+**Lifecycle:** reconciliation/equipment/norm are CRUD (reconciliation computes wastage on create). DPR
+`create` (+ lines) → `add-line` → `submit` (weather→DelayEvent) → `approve`. All writes audited.
+
+**Verification:** `tests/project_management/planning_and_forecasting/test_site_execution.py` (3 tests
+green): reconciliation wastage compute, equipment utilisation %, DPR create→submit→approve with the
+weather branch (safe no-op without a schedule).

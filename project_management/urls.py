@@ -73,6 +73,9 @@ from .planning_and_forecasting.construction_contract.subcontract_views import (
     SubcontractPackageViewSet, WorkOrderViewSet, MaterialIssueToSubcontractorViewSet,
 )
 from .planning_and_forecasting.construction_site.views import WorkMeasurementViewSet
+from .planning_and_forecasting.construction_site.site_exec_views import (
+    MaterialReconciliationViewSet, EquipmentLogViewSet, DailyProgressReportViewSet, ProductivityNormViewSet,
+)
 from .planning_and_forecasting.construction_billing.finance_views import (
     RetentionLedgerViewSet, AdvancePaymentViewSet, PriceEscalationViewSet,
 )
@@ -212,6 +215,10 @@ router.register(r'construction/escalation', PriceEscalationViewSet, basename='co
 router.register(r'construction/ipc', InterimPaymentCertificateViewSet, basename='construction-ipc')
 router.register(r'construction/revenue-recognition', RevenueRecognitionViewSet, basename='construction-revrec')
 router.register(r'construction/ra-bills', SubcontractorRABillViewSet, basename='construction-ra-bill')
+router.register(r'construction/material-reconciliation', MaterialReconciliationViewSet, basename='construction-material-reconciliation')
+router.register(r'construction/equipment-logs', EquipmentLogViewSet, basename='construction-equipment-log')
+router.register(r'construction/daily-progress-reports', DailyProgressReportViewSet, basename='construction-dpr')
+router.register(r'construction/productivity-norms', ProductivityNormViewSet, basename='construction-productivity-norm')
 
 app_name = 'project_management'
 

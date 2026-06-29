@@ -55,6 +55,7 @@ from .models import (
     SubcontractPackage, SubcontractBOQLine, WorkOrder, MaterialIssueToSubcontractor,
     RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
     InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun, SubcontractorRABill,
+    MaterialReconciliation, EquipmentLog, DailyProgressReport, DPRLine, ProductivityNorm,
 )
 
 
@@ -1366,3 +1367,46 @@ class RevenueRecognitionRunAdmin(admin.ModelAdmin):
     search_fields = ('run_no', 'contract__contract_no')
     raw_id_fields = ('company', 'contract', 'project', 'journal_entry', 'wip_relief', 'created_by')
     readonly_fields = ('created_at', 'updated_at', 'posted_at')
+
+
+@admin.register(MaterialReconciliation)
+class MaterialReconciliationAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'company', 'item_ref', 'issued_qty', 'consumed_qty',
+                    'wastage_qty', 'wastage_pct', 'created_at')
+    search_fields = ('item_ref',)
+    raw_id_fields = ('company', 'project', 'boq_line', 'reconciled_by')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(EquipmentLog)
+class EquipmentLogAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'company', 'resource', 'log_date', 'working_hours',
+                    'idle_hours', 'breakdown_hours')
+    list_filter = ('log_date',)
+    raw_id_fields = ('company', 'project', 'resource')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+class DPRLineInline(admin.TabularInline):
+    model = DPRLine
+    extra = 0
+    raw_id_fields = ('boq_line',)
+
+
+@admin.register(DailyProgressReport)
+class DailyProgressReportAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'company', 'report_date', 'location_ref', 'weather',
+                    'weather_lost_hours', 'status')
+    list_filter = ('status', 'weather')
+    raw_id_fields = ('company', 'project', 'prepared_by')
+    readonly_fields = ('created_at', 'updated_at', 'delay_event_ref')
+    inlines = [DPRLineInline]
+
+
+@admin.register(ProductivityNorm)
+class ProductivityNormAdmin(admin.ModelAdmin):
+    list_display = ('id', 'company', 'crew_definition', 'expected_output_per_day', 'unit', 'is_active')
+    list_filter = ('is_active',)
+    search_fields = ('crew_definition',)
+    raw_id_fields = ('company', 'work_breakdown', 'boq_line', 'unit')
+    readonly_fields = ('created_at', 'updated_at')
