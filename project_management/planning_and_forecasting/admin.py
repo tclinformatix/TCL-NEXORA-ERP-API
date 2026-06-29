@@ -53,7 +53,7 @@ from .models import (
     ConstructionAccountingConfig, WIPEntry, WIPBalance, WIPReliefDocument, WIPReliefLine,
     Contract, ContractMilestone, WorkMeasurement,
     RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
-    InterimPaymentCertificate, BillingMeasurement,
+    InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun,
 )
 
 
@@ -1292,3 +1292,13 @@ class BillingMeasurementAdmin(admin.ModelAdmin):
     list_display = ('id', 'work_measurement', 'ipc', 'billed_qty', 'billed_value')
     search_fields = ('work_measurement__measurement_no', 'ipc__ipc_no')
     raw_id_fields = ('work_measurement', 'ipc')
+
+
+@admin.register(RevenueRecognitionRun)
+class RevenueRecognitionRunAdmin(admin.ModelAdmin):
+    list_display = ('run_no', 'contract', 'company', 'method', 'percent_complete',
+                    'period_revenue', 'period_cost', 'status', 'as_of_date')
+    list_filter = ('status', 'method')
+    search_fields = ('run_no', 'contract__contract_no')
+    raw_id_fields = ('company', 'contract', 'project', 'journal_entry', 'wip_relief', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'posted_at')

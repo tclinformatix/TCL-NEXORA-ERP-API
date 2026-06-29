@@ -29,7 +29,7 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | E | E1 | Contract finance models (retention/advance/escalation) | ✅ Done |
 | E | E2 | `InterimPaymentCertificate` + IPC posting (incl. client-withheld tax leg) + real `Receipt` creation | ✅ Done |
 | F | F1 | `WIPReliefDocument` + relief posting (Dr COGS / Cr WIP) + signatory | ✅ Done |
-| F | F2 | POC revenue recognition + automated WIP relief (unbilled/deferred) | 📋 Planned |
+| F | F2 | POC revenue recognition + automated WIP relief (unbilled/deferred) | ✅ Done |
 | G | G1/G2 | WIP calc methods + WIP report (over/under-billing) | 📋 Planned |
 | H | H1 | Variation orders | 📋 Planned |
 | I | I1/I2 | Subcontract commitment + RA bills + hybrid AP adapter | 📋 Planned |
@@ -288,3 +288,51 @@ restores balances, flips entries `REVERSED`. Rejection → `post_relief_rejectio
 **Verification:** `tests/project_management/planning_and_forecasting/test_wip_relief.py` (3 tests
 green): balanced `Dr COGS / Cr WIP` posting + balance drop + `RELIEVED` entry; over-relief guard
 (cannot exceed outstanding); reversal restores the balance and posts the mirror entry.
+
+---
+
+## F2 — POC revenue recognition + automated WIP relief (P&L linkage)
+
+**Feature slug:** `construction-billing` · **Base path:** `/api/project-management/construction/revenue-recognition/...`
+
+Construction revenue is recognised **over time** (IFRS 15), not only when billed. Billing (the IPC,
+E2) already credits Revenue for what was billed; the POC run posts the *reconciling adjustment* so
+revenue-in-GL trends to the recognised-to-date figure, parking the difference as a contract asset /
+liability. This is the **P&L ↔ balance-sheet linkage** that makes the WIP report (G2) reconcile.
+
+| Model (`models/construction_billing.py`, migration `0049`) | Purpose |
+|---|---|
+| `RevenueRecognitionRun` | Per-contract POC run as of a date: `method` (cost_to_cost/measured/manual), `percent_complete`, snapshots (contract value, estimated cost, cost incurred), recognised revenue/cost to date, period delta, billed-to-date, `unbilled_amount` / `deferred_amount`, status `draft → posted → reversed`, `journal_entry`, `wip_relief` FK. |
+
+**Engine** `engine_core/construction/poc.py` `compute_poc`: % = **cost-to-cost** (cost incurred ÷
+estimated cost) by default, or a measured-%/manual override; clamped to 0–100 % (the "incorrect
+figures" pitfall). Returns recognised revenue/cost to date, the period deltas, and the signed
+per-account deltas (`d_unbilled` / `d_deferred` / `revenue_adjustment`) that self-balance.
+
+**Inputs resolved by `RevenueRecognitionUtils`:** cost incurred = Σ `WIPBalance.capitalized_base` for
+the project; billed-to-date = Σ certified IPC revenue (gross + escalation); estimated cost =
+payload override, else latest `RollingForecast.eac_base` for the project budget. Prior cumulative
+position comes from the last **posted** run, so each run posts only the *change*.
+
+**Posting on `post-run`** (two legs, both via `PostingEngine`, GENERAL `revenue_recognition_journal`):
+
+```
+1. WIP relief for the period cost (F1 path — reuses WIPReliefDocument, trigger='poc'):
+   Dr  COGS            period_cost          Cr  WIP control      period_cost
+2. Revenue reconciliation (signed deltas → one balanced entry):
+   recognised > billed (underbilled):   Dr  Unbilled Receivable   Cr  Revenue
+   billed > recognised (overbilled):    Dr  Revenue               Cr  Deferred Revenue
+```
+
+The period cost is relieved across the project's outstanding `WIPBalance` rows (FIFO, capped to
+outstanding) — keeping **WIP relief the single cost truth**; no parallel cost posting. `post-run`
+re-computes on fresh data before posting. `reverse-run` posts the mirror revenue entry and reverses
+the linked WIP relief (restoring `WIPBalance`).
+
+**Lifecycle:** `preview` (compute, no persist) → `create-run` (draft snapshot) → `post-run` (GL +
+auto WIP relief) → `reverse-run`. All writes audited; history + model-history endpoints.
+
+**Verification:** `tests/project_management/planning_and_forecasting/test_revenue_recognition.py`
+(3 tests green): underbilled run posts `Dr Unbilled / Cr Revenue` + relieves WIP `Dr COGS / Cr WIP`
+(balance drops); overbilled run posts `Dr Revenue / Cr Deferred Revenue`; reversal undoes both the
+revenue entry and the WIP relief (balance restored).

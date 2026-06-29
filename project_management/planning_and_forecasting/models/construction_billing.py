@@ -89,6 +89,92 @@ class InterimPaymentCertificate(models.Model):
         return f"IPC {self.ipc_no} | net {self.net_certified_amount} ({self.status})"
 
 
+class RevenueRecognitionRun(models.Model):
+    """
+    A percentage-of-completion (POC) revenue-recognition run for a contract as of a date.
+
+    Recognises revenue over time and reconciles it to billing (IPC, E2): the difference
+    between recognised and billed is parked as an **unbilled receivable** (recognised >
+    billed) or **deferred revenue** (billed > recognised). The matching cost is realised by
+    relieving WIP → COGS through the F1 relief path (`wip_relief`), keeping WIP relief the
+    single cost truth. Snapshots every input so the run is auditable and reproducible.
+    """
+
+    METHOD_CHOICES = (
+        ('cost_to_cost', 'Cost-to-cost'),
+        ('measured', 'Measured % (BOQ quantity)'),
+        ('manual', 'Manual %'),
+    )
+    STATUS_CHOICES = (
+        ('draft', 'Draft'),
+        ('posted', 'Posted'),
+        ('reversed', 'Reversed'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='revenue_recognition_runs')
+    contract = models.ForeignKey(
+        'planning_and_forecasting.Contract', on_delete=models.PROTECT, related_name='revenue_recognition_runs',
+    )
+    project = models.ForeignKey(
+        'project_management.Project', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='revenue_recognition_runs',
+    )
+
+    run_no = models.CharField(max_length=60, help_text="Sequential per contract")
+    method = models.CharField(choices=METHOD_CHOICES, max_length=14, default='cost_to_cost')
+    as_of_date = models.DateField()
+    period_label = models.CharField(max_length=40, blank=True, default="")
+
+    percent_complete = models.DecimalField(max_digits=9, decimal_places=3, default=0, help_text="0–100")
+    contract_value_snapshot = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    estimated_cost_snapshot = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    cost_incurred_to_date = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                                help_text="Σ WIP capitalized for the project")
+
+    recognised_revenue_to_date = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    recognised_cost_to_date = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    period_revenue = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    period_cost = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+
+    billed_to_date = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                         help_text="Σ certified IPC revenue (gross + escalation)")
+    unbilled_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                          help_text="Contract asset: recognised > billed")
+    deferred_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                          help_text="Contract liability: billed > recognised")
+
+    status = models.CharField(choices=STATUS_CHOICES, max_length=10, default='draft')
+    journal_entry = models.ForeignKey(
+        'accounting.JournalEntry', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='revenue_recognition_runs',
+    )
+    wip_relief = models.ForeignKey(
+        'planning_and_forecasting.WIPReliefDocument', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='revenue_recognition_runs', help_text="The POC-driven WIP relief (Dr COGS / Cr WIP).",
+    )
+
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_revrec_runs'
+    )
+    posted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Revenue Recognition Run"
+        verbose_name_plural = "Revenue Recognition Runs"
+        ordering = ['-as_of_date', '-created_at']
+        unique_together = [['contract', 'run_no']]
+        indexes = [
+            models.Index(fields=['contract', 'status']),
+            models.Index(fields=['company', 'status']),
+        ]
+
+    def __str__(self):
+        return f"RevRec {self.run_no} | {self.percent_complete}% ({self.status})"
+
+
 class BillingMeasurement(models.Model):
     """Links a `WorkMeasurement` to a bill (client IPC and/or subcontractor RA)."""
 

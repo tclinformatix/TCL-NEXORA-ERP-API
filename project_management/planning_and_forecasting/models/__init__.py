@@ -172,6 +172,7 @@ from .construction_finance import (
 from .construction_billing import (
     InterimPaymentCertificate,
     BillingMeasurement,
+    RevenueRecognitionRun,
 )
 
 __all__ = [
@@ -227,5 +228,5 @@ __all__ = [
     'Contract', 'ContractMilestone',
     'WorkMeasurement',
     'RetentionLedger', 'AdvancePayment', 'AdvanceRecoverySchedule', 'PriceEscalation',
-    'InterimPaymentCertificate', 'BillingMeasurement',
+    'InterimPaymentCertificate', 'BillingMeasurement', 'RevenueRecognitionRun',
 ]

@@ -73,6 +73,7 @@ from .planning_and_forecasting.construction_billing.finance_views import (
     RetentionLedgerViewSet, AdvancePaymentViewSet, PriceEscalationViewSet,
 )
 from .planning_and_forecasting.construction_billing.ipc_views import InterimPaymentCertificateViewSet
+from .planning_and_forecasting.construction_billing.revenue_recognition_views import RevenueRecognitionViewSet
 
 # Create a router
 router = DefaultRouter()
@@ -200,6 +201,7 @@ router.register(r'construction/retention-ledger', RetentionLedgerViewSet, basena
 router.register(r'construction/advances', AdvancePaymentViewSet, basename='construction-advance')
 router.register(r'construction/escalation', PriceEscalationViewSet, basename='construction-escalation')
 router.register(r'construction/ipc', InterimPaymentCertificateViewSet, basename='construction-ipc')
+router.register(r'construction/revenue-recognition', RevenueRecognitionViewSet, basename='construction-revrec')
 
 app_name = 'project_management'
 

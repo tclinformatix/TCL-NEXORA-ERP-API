@@ -1,0 +1,141 @@
+"""Phase 11 · POC Revenue Recognition ViewSet (thin) — F2."""
+
+import logging
+
+from rest_framework import viewsets, status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
+
+from system_manager.error_flattener import flatten_error
+from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
+from audit.utils import get_model_class_history
+
+from .revenue_recognition_utils import RevenueRecognitionUtils
+from ..models import RevenueRecognitionRun
+
+logger = logging.getLogger(__name__)
+
+FEATURE = 'construction-billing'
+
+
+def _vmsg(e):
+    if hasattr(e, "message_dict") and e.message_dict:
+        return " | ".join(f"{f}: {'; '.join(str(m) for m in msgs)}" for f, msgs in e.message_dict.items())
+    if hasattr(e, "messages"):
+        return " ".join(str(m) for m in e.messages)
+    return str(e)
+
+
+class RevenueRecognitionViewSet(viewsets.ViewSet):
+    FEATURE = FEATURE
+
+    @property
+    def utils(self):
+        return RevenueRecognitionUtils(self.request)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-runs', permission_classes=[IsAuthenticated])
+    def fetch_runs(self, request):
+        try:
+            return self.utils.fetch()
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching POC runs. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-run', permission_classes=[IsAuthenticated])
+    def get_run(self, request, pk=None):
+        try:
+            return Response(self.utils.detail(pk), status=STATUS.HTTP_200_OK)
+        except RevenueRecognitionRun.DoesNotExist:
+            return Response({'error': f"Run not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching POC run {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['POST'], url_path='preview', permission_classes=[IsAuthenticated])
+    def preview(self, request):
+        try:
+            return Response(self.utils.preview(request.data.copy()), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error previewing POC. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'create')
+    @action(detail=False, methods=['POST'], url_path='create-run', permission_classes=[IsAuthenticated])
+    def create_run(self, request):
+        try:
+            return Response(self.utils.run(request.data.copy()), status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error creating POC run. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete-run', permission_classes=[IsAuthenticated])
+    def delete_run(self, request, pk=None):
+        try:
+            return Response(self.utils.delete(pk), status=STATUS.HTTP_200_OK)
+        except RevenueRecognitionRun.DoesNotExist:
+            return Response({'error': f"Run not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error deleting POC run {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'post')
+    @action(detail=True, methods=['POST'], url_path='post-run', permission_classes=[IsAuthenticated])
+    def post_run(self, request, pk=None):
+        try:
+            return Response(self.utils.post(pk), status=STATUS.HTTP_200_OK)
+        except RevenueRecognitionRun.DoesNotExist:
+            return Response({'error': f"Run not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error posting POC run {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'post')
+    @action(detail=True, methods=['POST'], url_path='reverse-run', permission_classes=[IsAuthenticated])
+    def reverse_run(self, request, pk=None):
+        try:
+            return Response(self.utils.reverse(pk), status=STATUS.HTTP_200_OK)
+        except RevenueRecognitionRun.DoesNotExist:
+            return Response({'error': f"Run not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error reversing POC run {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-run-history', permission_classes=[IsAuthenticated])
+    def get_run_history(self, request, pk=None):
+        try:
+            return Response(self.utils.get_history(pk), status=STATUS.HTTP_200_OK)
+        except RevenueRecognitionRun.DoesNotExist:
+            return Response({'error': f"Run not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching POC run history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-run-model-history', permission_classes=[IsAuthenticated])
+    def get_run_model_history(self, request):
+        try:
+            search = request.query_params.get('search')
+            return Response(get_model_class_history(RevenueRecognitionRun, search=search), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching POC model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
