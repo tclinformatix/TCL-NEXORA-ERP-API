@@ -101,3 +101,15 @@ context `{as_of, method, spi}`).
 - **Part 3:** completion-prediction strategies, burn-down/up/velocity (`velocity` field), milestone slip.
 - **Part 4:** auto-reschedule + DelayEvent.
 - **Part 5:** Monte-Carlo simulation.
+
+---
+
+## Models & key fields
+
+`ForecastSnapshot` (`models/schedule_core.py`) — `schedule`, `snapshot_date`, `planned_value`, `earned_value`, `actual_cost`, `schedule_performance_index` (SPI), `cost_performance_index` (CPI), `estimate_at_completion` (EAC), `estimate_to_complete` (ETC), `schedule_variance_days`, `cost_variance`, `vac`, `tcpi`, `velocity`, `method` (cpi/spi/composite/manual), `confidence`, `forecasted_end_date`. Dated snapshot, idempotent per `(schedule, snapshot_date)`.
+
+## Utils & critical functions
+
+`ScheduleForecastUtils.compute_evm(?as_of=&persist=)` — resolves `ProjectBudget.linked_schedule` → version (baseline → current → latest); `BAC = total_planned_cost`; `EV = Σ BudgetLine.planned_amount_base × task.progress%`; `PV` via the engine's PV curve over each line's task span; `AC = Σ BudgetActualLink ≤ as_of`. **Schedule-only graceful degrade** when no budget (value proxy = working-day duration, `method='spi'`, cost metrics NULL). `get_snapshots` returns the trend.
+
+**Engine — `engine_core/evm/metrics.py` (pure):** `evm_indices(bac, pv, ev, ac)` → SPI/CPI/SV/CV/EAC/ETC/VAC/TCPI (all divide-guarded); `planned_value(...)` accrues PV linearly over each line's working-day span; `earned_schedule_days(...)` walks the PV curve to the date PV ≥ EV (signed wd gap = +ahead).

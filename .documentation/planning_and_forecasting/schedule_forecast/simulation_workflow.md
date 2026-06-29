@@ -82,3 +82,16 @@ CPM/PERT (Part 1) · EVM (Part 2) · completion prediction + burn (Part 3) · au
 (Part 4) · Monte-Carlo (Part 5). The Schedule Forecast Engine is feature-complete; it powers Phase 8
 dashboards, Phase 9 reports and the Phase 10 ML hooks (the Strategy registries in
 `forecasting`/`simulation`/`optimization`).
+
+---
+
+## Models & key fields
+
+`SimulationRun` (`models/forecast.py`) — `schedule`, `iterations`, `method` (pert_3point/triangular/beta), `p10/p50/p80/p90_finish`, `mean_finish`, `std_dev_days`, `critical_index` (JSON `{task_id: pct}`), `status` (queued/running/done/failed), `error_message`, `run_by`, `run_at`, `completed_at`.
+
+## Utils & critical functions (`ScheduleForecastUtils`)
+
+- **`queue_simulation(payload)`** — validates method + iterations (100–10000), creates a `queued` run, audits `GENERATE`, and enqueues `run_simulation_task` via `transaction.on_commit` (returns **202**).
+- **`get_simulation` / `fetch_simulations`** — poll + list.
+
+**Engine — `engine_core/simulation/montecarlo.py` (pure):** `run_simulation(SimTask[], ...)` — per iteration samples a duration (PERT-beta `α=1+4(m−o)/(p−o)`, `β=1+4(p−m)/(p−o)`, or triangular), rounds to working days, reuses `cpm.compute_cpm`, then aggregates nearest-rank percentiles + mean + pstdev + per-task criticality index (critical-count ÷ iters). Deterministic under a seed. **Celery:** `run_simulation_task(sim_id)` (in `tasks.py`) runs it request-free and persists done/failed.
