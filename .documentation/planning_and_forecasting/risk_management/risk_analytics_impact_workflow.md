@@ -93,3 +93,12 @@ Audit: the delay injection emits `CREATE`/`UPDATE` on the `DelayEvent` with an
 - Issue register (occur→issue), assumptions/constraints/dependencies, RCA, lessons-learned.
 - Celery `risk_review_reminder` / `risk_exposure_recompute` tasks (periodic refresh) — the analytics
   here compute live on request; Part 4 adds the scheduled refresh.
+
+---
+
+## Utils & critical functions
+
+- **`RiskAnalyticsUtils`** (`risk_feature/utils.py`): `matrix` (count/score per configured P×I cell), `heatmap` (matrix + exposure + priority breakdown), `exposure` (total/cost exposure + top-N + trend). Company-scoped + optional scope/ref; open-by-default unless `include=all`. **Cost exposure is read-only — risk never writes budget tables.**
+- **`RiskUtils.sync_schedule_impact`** — upserts a Phase-4 `DelayEvent(delay_type='risk')` keyed `(schedule, delay_type, source_reference=risk_ref)`; auto-called on status/impact change; resolves the delay when the risk leaves treatment.
+
+**Engines — `engine_core/risk_scoring/` (pure, ORM-free):** `analytics.py` (`build_matrix`, `build_heatmap`, `total_exposure` = Σ residual_score × cost_impact, `top_risks`, `risk_trend`) + `impact.py` (`should_inject`, `build_delay_event_data`; `risk_ref` is the idempotency key).

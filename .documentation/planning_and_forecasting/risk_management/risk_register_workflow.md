@@ -103,3 +103,22 @@ Permissions: `risk-management` view/create/update/delete (`assess` under `update
   so Part 2 only wires the dispatcher + `submit-acceptance`/`escalate` actions.
 - Every write emits a `CRUDLog` via `AuditLogMixin`; `assess` records the inherent/residual/priority
   in the audit context. Config, category and risk each expose per-object and whole-model history.
+
+---
+
+## Models & key fields (`models/risk.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `RiskMatrixConfig` | `company`, `probability_levels` (JSON), `impact_levels` (JSON), `scoring` (multiplicative/additive), `threshold_low/medium/high/critical`, `is_default` | Per-company P×I scale + scoring + thresholds. |
+| `RiskCategory` | `company`, `name`, `code`, `parent`, `is_active` | Taxonomy tree (auto `RCAT-####`). |
+| `Risk` | `risk_ref` (auto `RISK-####`), `level` + scope FKs, `category`, `probability_level`, `impact_level`, `inherent_score`, `residual_*`, `priority`, `status`, `response_strategy`, `owner`, `schedule_impact_days`, `cost_impact_amount`, `next_review_date` | `priority` = worst of inherent vs residual; the Risk row itself is the acceptance signatory task. |
+
+## Utils & critical functions (`risk_feature/utils.py` → `RiskUtils`)
+
+- **`create`/`update`** — `_apply_scores` recomputes inherent/residual/priority on create + when prob/impact change; resolves company from project or `company_id`.
+- **`assess`** — identified → assessed + re-score. High/critical risks are blocked from treatment statuses unless a `RiskResponse` exists.
+
+**Engine — `engine_core/risk_scoring/scoring.py` (pure):** `score_risk`, `residual_score`, `bucket_priority` (inclusive thresholds; degrades to 'low' with no config).
+
+> Responses/escalation/acceptance, analytics/impact, and issues/RCA/lessons are detailed in the sibling docs in this folder (each carries its own model/var + utils reference).

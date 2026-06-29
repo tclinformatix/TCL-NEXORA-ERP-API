@@ -82,3 +82,27 @@ Audit: every write emits a `CRUDLog`; occur→issue records `event=risk_occurred
 Risk Management ships the full governance loop: configurable scoring matrix → register → responses →
 escalation/acceptance approval (signatory) → matrix/heatmap/exposure + schedule (`DelayEvent`) / cost
 exposure → issues, logs, RCA, lessons. 4 feature docs under `risk_management/`. Migrations `0017`–`0019`.
+
+---
+
+## Models & key fields (`models/risk.py`)
+
+Built on the abstract **`_ScopedPlanningItem`** (`company`, `level`, portfolio/program/project/task scope, `owner`, `created_by`; related_names `%(class)ss` to avoid clashes):
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `Issue` | `issue_ref` (auto `ISSUE-####`), `source_risk`, `severity`, `priority`, `status`, `raised_by/date`, `resolution`, `resolved_date` | A risk reaching `status='occurred'` auto-spawns a linked Issue. |
+| `Assumption` | `statement`, `validity`, `impact_if_false`, `status` | scoped log |
+| `Constraint` | `constraint_type`, `description`, `severity`, `status` | scoped log |
+| `PlanningDependency` | `dependency_type`, `depends_on_ref`, `description`, `status`, `needed_by_date` | scoped log |
+| `RootCauseAnalysis` | `content_type`+`object_id` (GenericFK), `method` (5whys/fishbone/fault_tree), `analysis` (JSON), `root_cause`, `corrective_action`, `preventive_action`, `analyst` | Shared across risk/issue/defect/ncr/auditfinding. |
+| `LessonLearned` | `project`, `source_type`, `source_ref`, `category`, `title`, `what_happened`/`what_went_well`/`what_to_improve`/`recommendation`, `tags` (JSON), `visibility` | Searchable library. |
+
+## Utils & critical functions
+
+- **`IssueUtils`** — CRUD; a high/critical issue cannot reach resolved/closed without an attached `RootCauseAnalysis`.
+- **`AssumptionUtils`/`ConstraintUtils`/`PlanningDependencyUtils`** — share a generic `_ScopedLogUtils` base.
+- **`RootCauseAnalysisUtils`** — `TARGET_MODELS` = risk/issue/defect/ncr/auditfinding; fetch by target type+id.
+- **`LessonLearnedUtils`** — CRUD + search over title/text/tags. **`RiskUtils.close`** resolves any live risk `DelayEvent` and prompts a lesson for high/critical.
+
+**Celery (`tasks.py`):** `risk_review_reminder_task` (open risks with `next_review_date ≤ today` → notify owners), `risk_exposure_recompute_task`.
