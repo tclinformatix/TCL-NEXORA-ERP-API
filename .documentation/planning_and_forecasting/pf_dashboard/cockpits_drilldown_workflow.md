@@ -51,3 +51,9 @@ code + 404/400 on unknown; scope_ref required.
 ### 🔧 Updating this doc
 Added a widget code or cockpit? Update §1–§2 here and the parent [README](../README.md). Source of
 truth: `dashboard_feature/utils.py` (`WIDGET_REGISTRY`, `_cockpit`, `widget`).
+
+---
+
+## Utils & critical functions
+
+Domain cockpits (`dashboard/cockpit/{financial,risk-quality,resource-load,forecast}`) read over a shared filter contract; the `WIDGET_REGISTRY` maps each `widget_code` 1:1 to a query-service slice via `…/{widget_code}/widget`.

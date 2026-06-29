@@ -65,3 +65,9 @@ Wired as proof; all other phases are documented seams that may call `enqueue_ref
 Added an event hook or a beat schedule? Update §2/§4 here and the parent [README](../README.md). Source
 of truth: `dashboard_feature/refresh.py`, `tasks.py` (`refresh_dashboard_snapshot_task`,
 `dashboard_full_refresh_task`).
+
+---
+
+## Utils & critical functions
+
+`dashboard_feature/refresh.py::enqueue_refresh` is ancestor-aware (project → program → portfolio), fires on `transaction.on_commit`, and is best-effort. Celery `refresh_dashboard_snapshot_task` / `dashboard_full_refresh_task` run under a system context (`DashboardUtils(None)`); a manual `POST dashboard/cockpit/refresh` (perm `refresh`) plus `is_stale` freshness tagging round it out. Event hooks fire from `BudgetVersionUtils.post_budget_approval` and `ProjectScheduleUtils.baseline_schedule`.

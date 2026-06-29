@@ -78,3 +78,9 @@ health derivation, cache-first vs refresh, scope_ref required. Migration `0031` 
 ### 🔧 Updating this doc
 Changed a section's source fact or a bundle key? Update §1–§2 here and the parent [README](../README.md).
 Source of truth: `engine_core/dashboard/assemble.py`, `dashboard_feature/utils.py` (`DashboardUtils`).
+
+---
+
+## Utils & critical functions
+
+`DashboardUtils.assemble_project` (materialised-facts-first: `ForecastSnapshot`/`ScheduleAnalysis`, `BudgetVersion`/`BudgetVariance`/`RollingForecast`, `CashflowPlan`, `ResourceUtilisationFact`, risk `total_exposure`, `QualityKPISnapshot`) → rag'd `DashboardKPISnapshot`. Reads are cache-first `{data, computed_at, is_stale}`. Pure engine `engine_core/dashboard/assemble.py::build_kpi_bundle` defines the canonical bundle shape.
