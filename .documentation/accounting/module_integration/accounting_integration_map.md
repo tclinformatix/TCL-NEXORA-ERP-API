@@ -116,7 +116,7 @@ See: [asset depreciation module](../../asset-management/asset_depreciation_modul
 
 ## 5. Bank & Treasury — `TreasuryAccountingConfig` (one per company)
 Source: [`accounting/bank_management/models.py`](../../../accounting/bank_management/models.py).
-Full treatment in the [Bank & Treasury docs](../../bank_treasury/README.md); summary of the GL map:
+Full treatment in the [Bank & Treasury docs](../bank_treasury/README.md); summary of the GL map:
 
 | Group | Fields |
 |---|---|

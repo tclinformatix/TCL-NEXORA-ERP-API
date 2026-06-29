@@ -64,7 +64,7 @@ All routers mount under the `accounting` URLconf — see [`accounting/urls.py`](
 | Tax codes (Input VAT / Withholding AIT) | [tax_management/tax_code_workflow.md](tax_management/tax_code_workflow.md) |
 | **Module integration map** (where each ERP module's GL accounts are configured) | [module_integration/accounting_integration_map.md](module_integration/accounting_integration_map.md) |
 | GL / Trial-Balance reporting (accounting movement) | [reporting/gl_tb_reporting.md](reporting/gl_tb_reporting.md) |
-| Bank & Treasury (separate suite) | [../bank_treasury/README.md](../bank_treasury/README.md) |
+| Bank & Treasury (separate suite) | [../bank_treasury/README.md](bank_treasury/README.md) |
 | Fixed-asset depreciation (separate) | [../asset-management/asset_depreciation_module.md](../asset-management/asset_depreciation_module.md) |
 
 ---
@@ -142,7 +142,7 @@ Full account-by-account tables in the
 | **Procurement** (GRN, Vendor Bill, Debit Note) | `procurement.purchase_payable.ProcurementAccountingConfig` (1/company) | `default_ap_account` (GR-IR clearing), `grni_ap_account` (real AP), `input_vat_account`, `ait_payable_account`, `purchase_price_variance_account`, `landed_cost_clearing_account`, `purchase_returns_account`, `rejected_goods_loss_account` + GRN/bill/debit-note journals |
 | **Inventory** (stock valuation, COGS) | `inventory_management.ItemCategory` (per category) | `inventory_account`, `cogs_account`, `adjustment_account` + `valuation_method` |
 | **Fixed Assets** (depreciation) | `accounting.AssetCategoryGLConfig` (1/category) | `asset_account`, `accumulated_depreciation_account`, `depreciation_expense_account`, `impairment_loss_account`, gain/loss on disposal, `revaluation_surplus_account` |
-| **Bank & Treasury** | `accounting.bank_management.TreasuryAccountingConfig` (1/company) | bank/payment/receipt journals, bank charge, interest, FX, cheque clearing, AR/AP control fallbacks, cash-in-transit — see [bank_treasury](../bank_treasury/README.md) |
+| **Bank & Treasury** | `accounting.bank_management.TreasuryAccountingConfig` (1/company) | bank/payment/receipt journals, bank charge, interest, FX, cheque clearing, AR/AP control fallbacks, cash-in-transit — see [bank_treasury](bank_treasury/README.md) |
 | **Tax** | `tax_management.TaxCode.gl_account` (per code) | Input VAT account / AIT payable account |
 
 ---
