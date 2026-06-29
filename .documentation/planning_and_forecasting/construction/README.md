@@ -34,7 +34,7 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | G | G2 | WIP report (contract value, billed, revised estimate, % complete, over/under-billing) — see [wip/README.md](../wip/README.md) | ✅ Done |
 | H | H1 | `VariationOrder` + lines — revises contract value + BOQ via signatory | ✅ Done |
 | I | I1 | Subcontract packages, BOQ lines, work orders, material-to-SC (commitment spine) | ✅ Done |
-| I | I2 | `SubcontractorRABill` + RA bills + hybrid AP adapter | 📋 Planned |
+| I | I2 | `SubcontractorRABill` + hybrid AP adapter (Dr WIP / Cr AP) + payment | ✅ Done |
 | J | J1/J2 | Site execution (reconciliation, equipment, DPR, productivity) | 📋 Planned |
 | K | K1 | Documentation & tracker reconciliation | 🚧 In progress |
 
@@ -62,6 +62,8 @@ billing-specific accounts.
 | `deferred_revenue_account` | POC recognition | billed > recognised → contract liability (LIABILITY) — overbilled |
 | `wip_control_account` | WIP capitalize/relief | WIP control (ASSET); fallback + subcontract WIP debit |
 | `cogs_account` | WIP relief | Dr contract cost / COGS (EXPENSE); fallback to category cogs |
+| `ap_control_account` | RA bill certify | Accounts Payable control (LIABILITY) credited with the net payable |
+| `material_recovery_account` | RA bill certify | our material issued to the SC, recovered (ASSET clearing; falls back to WIP control) |
 | `retention_payable_account` | RA bill certify | retention withheld from subcontractor (LIABILITY) |
 | `advance_recovery_account` | RA bill certify | subcontractor advance / recovery clearing (ASSET) |
 | `ait_payable_account` | RA bill certify | withholding tax payable (LIABILITY) |
@@ -402,3 +404,54 @@ All writes audited; `construction-contract` slug.
 **Verification:** `tests/project_management/planning_and_forecasting/test_subcontract.py` (3 tests
 green): award records the commitment; award guards (subcontractor + positive value required); work
 order issue transition.
+
+---
+
+## I2 — Subcontractor RA bills (hybrid AP adapter)
+
+**Feature slug:** `construction-billing` · **Base path:** `/api/project-management/construction/ra-bills/...`
+
+The **payable** side of construction delivery. The RA bill is a first-class Phase-11 document that
+owns construction logic (measurement, retention, advance recovery, escalation, material recovery,
+cumulative billing) and posts the net payable into the **existing AP layer** — it does **not** reuse
+the PO/GRN goods pipeline (the hybrid rule). `Payment` settles it.
+
+| Model (`models/construction_billing.py`, migrations `0053`/`0054`) | Purpose |
+|---|---|
+| `SubcontractorRABill` | `package`/`work_order`/`subcontractor`, `ra_no`, gross/escalation/material_recovery/retention/advance_recovery/ait/vat → `net_payable_amount`, status `draft → submitted → certified → posted_to_ap → paid` (`rejected`), `ap_payable_ref`, `payment` FK, `journal_entry`. |
+| `BillingMeasurement.ra_bill` (FK) | A measurement may appear on one client IPC **and** one subcontractor RA (back-to-back), never twice on the same side. |
+| `RetentionLedger.package` / `AdvancePayment.package` (FKs added, `0054`) | Subcontract-side retention/advance. |
+
+**Engine** `engine_core/construction/ra_bill.py` `compute_ra_bill` →
+`net = gross + escalation − material_recovery − retention − advance_recovery − ait + vat`.
+
+**Posting** `RABillPostingService.post_ra_journal` (via `PostingEngine`, PURCHASE `ra_bill_journal`,
+accounts from `ConstructionAccountingConfig`, cost-center tagged — resolved from the package's
+project contract):
+
+```
+Dr  WIP / Subcontract cost   gross + escalation
+Dr  VAT (input)              vat
+    Cr  Accounts Payable      net_payable
+    Cr  Retention Payable     retention
+    Cr  Advance Recovery      advance_recovery
+    Cr  Material recovery      material_recovery
+    Cr  AIT / WHT payable      ait
+```
+
+Self-balancing for any split: `(gross + escalation + vat) = (net + retention + advance + material + ait)`.
+
+**Lifecycle:** `create-ra-bill` (computes retention from `package.retention_pct`, advance recovery
+floored to the package advance balance) → `submit-ra-bill` → signatory (content type
+`SubcontractorRABill`). Final certification → `RABillUtils.post_ra_approval`: posts the AP GL, writes
+the `RetentionLedger` (package side), recovers the `AdvancePayment`, applies the material recovery
+across our `MaterialIssueToSubcontractor` records (FIFO), logs a `ProcurementTransactionLog`
+(`SUBCONTRACT_RA_POSTED`, goods FKs null), status `posted_to_ap`. `pay-ra-bill` creates, approves and
+posts a real `accounting.payment_management.Payment` (VENDOR, allocated to the RA bill) and flips to
+`paid`. Recognised cost is the GL WIP debit (picked up by planning `sync_actuals` — single cost truth);
+**no PO/GRN/VendorBill goods records are created.**
+
+**Verification:** `tests/project_management/planning_and_forecasting/test_ra_bill.py` (3 tests green):
+`compute_ra_bill` math; certification posts a balanced `Dr WIP 100,000 / Cr AP 73,000` (+ retention
+5k / advance 10k / material 10k / AIT 2k) entry, writes the retention ledger, recovers the advance,
+and applies the material recovery; idempotent re-certification.

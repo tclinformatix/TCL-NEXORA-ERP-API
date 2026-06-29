@@ -35,6 +35,11 @@ class RetentionLedger(models.Model):
         'planning_and_forecasting.Contract', null=True, blank=True,
         on_delete=models.CASCADE, related_name='retention_ledger',
     )
+    package = models.ForeignKey(
+        'planning_and_forecasting.SubcontractPackage', null=True, blank=True,
+        on_delete=models.CASCADE, related_name='retention_ledger',
+        help_text="Set for subcontractor RA-bill retention (vs contract for client IPC retention).",
+    )
     bill_type = models.CharField(choices=BILL_TYPE_CHOICES, max_length=4)
     bill_ref = models.CharField(max_length=120, help_text="IPC/RA id or number this retention row belongs to")
     held_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
@@ -74,6 +79,11 @@ class AdvancePayment(models.Model):
     contract = models.ForeignKey(
         'planning_and_forecasting.Contract', null=True, blank=True,
         on_delete=models.CASCADE, related_name='advances',
+    )
+    package = models.ForeignKey(
+        'planning_and_forecasting.SubcontractPackage', null=True, blank=True,
+        on_delete=models.CASCADE, related_name='advances',
+        help_text="Set for an advance paid to a subcontractor (vs contract for a client advance).",
     )
     advance_type = models.CharField(choices=ADVANCE_TYPE_CHOICES, max_length=15, default='mobilization')
     advance_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)

@@ -88,10 +88,21 @@ class ConstructionAccountingConfig(models.Model):
     )
 
     # ── Subcontractor RA bill — payable side (hybrid AP adapter) ──────────────
+    ap_control_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='construction_ap_control_config',
+        help_text='Accounts Payable control (LIABILITY) credited with the net payable on subcontractor RA-bill certification.',
+    )
     retention_payable_account = models.ForeignKey(
         'accounting.Account', null=True, blank=True, on_delete=models.PROTECT,
         related_name='construction_retention_payable_config',
         help_text='Retention Payable (LIABILITY) — we withhold from subcontractor RA bills; released per trigger.',
+    )
+    material_recovery_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='construction_material_recovery_config',
+        help_text='Clearing for our material issued to a subcontractor and recovered on the RA bill '
+                  '(credited on certification; falls back to wip_control_account).',
     )
     advance_recovery_account = models.ForeignKey(
         'accounting.Account', null=True, blank=True, on_delete=models.PROTECT,

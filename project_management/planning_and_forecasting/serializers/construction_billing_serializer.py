@@ -2,7 +2,9 @@
 
 from rest_framework import serializers
 
-from ..models import InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun
+from ..models import (
+    InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun, SubcontractorRABill,
+)
 
 
 class BillingMeasurementSerializer(serializers.ModelSerializer):
@@ -65,4 +67,30 @@ class RevenueRecognitionDetailSerializer(RevenueRecognitionListSerializer):
         fields = RevenueRecognitionListSerializer.Meta.fields + [
             'contract_value_snapshot', 'estimated_cost_snapshot', 'cost_incurred_to_date',
             'journal_entry', 'journal_doc_no', 'wip_relief', 'wip_relief_no', 'posted_at', 'updated_at',
+        ]
+
+
+class RABillListSerializer(serializers.ModelSerializer):
+    package_no = serializers.CharField(source='package.package_no', read_only=True, default=None)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = SubcontractorRABill
+        fields = [
+            'id', 'company', 'package', 'package_no', 'work_order', 'subcontractor', 'ra_no',
+            'period_from', 'period_to', 'gross_work_value', 'net_payable_amount',
+            'status', 'status_display', 'created_at',
+        ]
+
+
+class RABillDetailSerializer(RABillListSerializer):
+    journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+    payment_no = serializers.CharField(source='payment.payment_no', read_only=True, default=None)
+
+    class Meta(RABillListSerializer.Meta):
+        fields = RABillListSerializer.Meta.fields + [
+            'previous_cum_value', 'escalation_amount', 'material_recovery_amount', 'retention_amount',
+            'advance_recovery_amount', 'ait_amount', 'vat_amount',
+            'ap_payable_ref', 'payment', 'payment_no', 'payment_ref', 'journal_entry', 'journal_doc_no',
+            'certified_by', 'certified_at', 'updated_at',
         ]

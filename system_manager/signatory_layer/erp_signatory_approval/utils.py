@@ -48,6 +48,7 @@ CONTRACT                       = 'contract'
 INTERIM_PAYMENT_CERTIFICATE    = 'interimpaymentcertificate'
 WIP_RELIEF_DOCUMENT            = 'wipreliefdocument'
 VARIATION_ORDER                = 'variationorder'
+SUBCONTRACTOR_RA_BILL          = 'subcontractorrabill'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1083,6 +1084,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == VARIATION_ORDER:
             from project_management.planning_and_forecasting.construction_contract.vo_utils import VariationOrderUtils
             VariationOrderUtils.post_vo_approval(task_object_id)
+        elif task_content_type.model == SUBCONTRACTOR_RA_BILL:
+            from project_management.planning_and_forecasting.construction_billing.ra_bill_utils import RABillUtils
+            RABillUtils.post_ra_approval(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1177,6 +1181,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == VARIATION_ORDER:
             from project_management.planning_and_forecasting.construction_contract.vo_utils import VariationOrderUtils
             VariationOrderUtils.post_vo_rejection(task_object_id)
+        elif task_content_type.model == SUBCONTRACTOR_RA_BILL:
+            from project_management.planning_and_forecasting.construction_billing.ra_bill_utils import RABillUtils
+            RABillUtils.post_ra_rejection(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):

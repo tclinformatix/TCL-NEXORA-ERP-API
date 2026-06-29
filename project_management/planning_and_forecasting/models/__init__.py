@@ -181,6 +181,7 @@ from .construction_billing import (
     InterimPaymentCertificate,
     BillingMeasurement,
     RevenueRecognitionRun,
+    SubcontractorRABill,
 )
 
 __all__ = [
@@ -237,5 +238,5 @@ __all__ = [
     'SubcontractPackage', 'SubcontractBOQLine', 'WorkOrder', 'MaterialIssueToSubcontractor',
     'WorkMeasurement',
     'RetentionLedger', 'AdvancePayment', 'AdvanceRecoverySchedule', 'PriceEscalation',
-    'InterimPaymentCertificate', 'BillingMeasurement', 'RevenueRecognitionRun',
+    'InterimPaymentCertificate', 'BillingMeasurement', 'RevenueRecognitionRun', 'SubcontractorRABill',
 ]

@@ -185,7 +185,10 @@ class BillingMeasurement(models.Model):
     ipc = models.ForeignKey(
         InterimPaymentCertificate, null=True, blank=True, on_delete=models.CASCADE, related_name='billing_measurements',
     )
-    # ra_bill FK added in chunk I2 (SubcontractorRABill).
+    ra_bill = models.ForeignKey(
+        'planning_and_forecasting.SubcontractorRABill', null=True, blank=True, on_delete=models.CASCADE,
+        related_name='billing_measurements',
+    )
     billed_qty = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     billed_value = models.DecimalField(max_digits=20, decimal_places=3, default=0)
 
@@ -202,3 +205,90 @@ class BillingMeasurement(models.Model):
 
     def __str__(self):
         return f"BillingMeasurement {self.billed_value} (WM {self.work_measurement_id})"
+
+
+class SubcontractorRABill(models.Model):
+    """
+    A subcontractor running-account (RA) bill — the **payable** side of construction
+    delivery. A first-class Phase-11 document that owns construction-specific logic
+    (measurement, retention, advance recovery, escalation, material recovery, cumulative
+    billing). On certification it posts the net payable into the **existing AP layer** via
+    `PostingEngine` (Dr WIP/Subcontract / Cr AP + retention/advance/material/AIT/VAT legs)
+    and is settled through `accounting.payment_management.Payment`. It does NOT reuse the
+    PO/GRN goods pipeline (the hybrid AP rule).
+    """
+
+    STATUS_CHOICES = (
+        ('draft', 'Draft'),
+        ('submitted', 'Submitted'),
+        ('certified', 'Certified'),
+        ('posted_to_ap', 'Posted to AP'),
+        ('paid', 'Paid'),
+        ('rejected', 'Rejected'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='subcontractor_ra_bills')
+    package = models.ForeignKey(
+        'planning_and_forecasting.SubcontractPackage', on_delete=models.PROTECT, related_name='ra_bills',
+    )
+    work_order = models.ForeignKey(
+        'planning_and_forecasting.WorkOrder', null=True, blank=True, on_delete=models.SET_NULL, related_name='ra_bills',
+    )
+    subcontractor = models.ForeignKey(
+        'supplier_management.Supplier', on_delete=models.PROTECT, related_name='ra_bills',
+    )
+
+    ra_no = models.CharField(max_length=60, help_text="Sequential running-account no per package")
+    period_from = models.DateField(null=True, blank=True)
+    period_to = models.DateField(null=True, blank=True)
+
+    previous_cum_value = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    gross_work_value = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                           help_text="Σ this-bill measured value (cumulative − previous)")
+    material_recovery_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                                   help_text="Value of our material issued to the SC, recovered here")
+    retention_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    advance_recovery_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    escalation_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    ait_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0, help_text="Withholding tax")
+    vat_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    net_payable_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                             help_text="gross + escalation − material − retention − advance − ait + vat")
+
+    status = models.CharField(choices=STATUS_CHOICES, max_length=14, default='draft')
+    ap_payable_ref = models.CharField(max_length=120, null=True, blank=True,
+                                      help_text="Reference for the AP payable posted on certify")
+    payment = models.ForeignKey(
+        'payment_management.Payment', null=True, blank=True, on_delete=models.SET_NULL, related_name='construction_ra_bills',
+    )
+    payment_ref = models.CharField(max_length=120, null=True, blank=True)
+    journal_entry = models.ForeignKey(
+        'accounting.JournalEntry', null=True, blank=True, on_delete=models.SET_NULL, related_name='construction_ra_bills',
+    )
+
+    certified_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='certified_ra_bills'
+    )
+    certified_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_ra_bills'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Subcontractor RA Bill"
+        verbose_name_plural = "Subcontractor RA Bills"
+        ordering = ['-created_at']
+        unique_together = [['package', 'ra_no']]
+        indexes = [
+            models.Index(fields=['package', 'ra_no']),
+            models.Index(fields=['company', 'status']),
+        ]
+
+    def get_notification_id(self):
+        return self.pk
+
+    def __str__(self):
+        return f"RA {self.ra_no} | net {self.net_payable_amount} ({self.status})"

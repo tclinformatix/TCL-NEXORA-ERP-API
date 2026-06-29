@@ -54,7 +54,7 @@ from .models import (
     Contract, ContractMilestone, VariationOrder, VariationOrderLine, WorkMeasurement,
     SubcontractPackage, SubcontractBOQLine, WorkOrder, MaterialIssueToSubcontractor,
     RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
-    InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun,
+    InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun, SubcontractorRABill,
 )
 
 
@@ -1345,6 +1345,17 @@ class BillingMeasurementAdmin(admin.ModelAdmin):
     list_display = ('id', 'work_measurement', 'ipc', 'billed_qty', 'billed_value')
     search_fields = ('work_measurement__measurement_no', 'ipc__ipc_no')
     raw_id_fields = ('work_measurement', 'ipc')
+
+
+@admin.register(SubcontractorRABill)
+class SubcontractorRABillAdmin(admin.ModelAdmin):
+    list_display = ('ra_no', 'package', 'company', 'subcontractor', 'gross_work_value',
+                    'net_payable_amount', 'status', 'created_at')
+    list_filter = ('status',)
+    search_fields = ('ra_no', 'package__package_no')
+    raw_id_fields = ('company', 'package', 'work_order', 'subcontractor', 'payment', 'journal_entry',
+                     'certified_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'certified_at', 'ap_payable_ref', 'payment_ref')
 
 
 @admin.register(RevenueRecognitionRun)
