@@ -108,3 +108,21 @@ Company scoping layered on top via `UserAccessServiceUtils` + `SystemManager`.
 > **HRM-side additions (Phase 2):** a minimal `EmployeeSkillCatalogue` + `EmployeeSkill` model
 > in the HRM `employee` app, exposed (with the effective salary structure) through two new
 > `sync_provider` endpoints under the existing `ServiceAuthentication`.
+
+---
+
+## Models & key fields (`models/resource_core.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `Resource` | `company`, `resource_type` (labour/machine/material/…), `name`, `code`, `reference_source`, `reference_id`, `employee`, `unit_of_measure`, `is_consumable`, `default_calendar`, `home_location_ref`, `department_ref`, `status`, `capacity_per_day` | Polymorphic, thin **pointer** to the real master (`reference_source`+`reference_id` dedup); personnel must link an `EmployeeModelSnapshot`. `capacity_per_day` feeds availability/capacity. Unique `(company, code)`. |
+| `Team` / `TeamMember` | `team`(company,name,code,lead) · `member`(team,resource,role_in_team,allocation_default,active_from/to) | Crews; members are `Resource`s. |
+| `Skill` | `company`, `name`, `code`, `category`, `is_active` | Skill catalogue. |
+| `ResourceSkill` | `resource`, `skill`, `proficiency`, `proficiency_score`, `certified`, `certified_until`, `source` | Resource↔skill matrix; `source=hrm` rows come from sync. |
+| `ResourceRate` | `resource`, `rate_type`, `currency`, `hourly_rate`, `daily_rate`, `cost_basis`, `effective_from/to`, `source` | **Time-bounded** cost rates resolved by the allocation engine; `source=hrm_payroll` from sync. |
+
+## Utils & critical functions
+
+- **`ResourceUtils`** (`resource_feature/utils.py`): `create`/`update`/`delete`/`detail`/`fetch`, `register_from_source` (builds a `Resource` from an `EmployeeModelSnapshot`/Asset/Item/Supplier, dedup on source+id), `add_skill`/`remove_skill`, `add_rate`/`update_rate`/`fetch_rates` (rate reads gated by the `view-rates` domain), `add_member`/`remove_member`, `skill_matrix` (resource×skill grid).
+- **`SkillUtils`** (`skill_feature/utils.py`): catalogue CRUD.
+- **HRM sync (`sync_consumer`):** `sync_skills` → `ResourceSkill(source=hrm)`, `sync_pay_rates` → `ResourceRate(source=hrm_payroll)`, mapped onto the matching personnel `Resource` (skipped if not registered), logged via `SyncAuditLog`.

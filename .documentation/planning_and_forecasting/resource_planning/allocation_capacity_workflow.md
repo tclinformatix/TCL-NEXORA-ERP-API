@@ -96,3 +96,25 @@ override gated by `override-clash`. Cost resolution feeds Phase 3 budgeting.
 - `scope` selectors: `resource` (ref=resource id), `team` (ref=team id → members), `department`
   (ref=department_ref), `company` (all company resources).
 - Backfill migration `0007` is idempotent and reversible (reverse only unlinks; never deletes resources).
+
+---
+
+## Models & key fields
+
+`ResourceAssignment` (in `models/schedule_core.py`) — `task`, `resource`/`employee`, `allocation_percentage`, `assigned_from/to`, `planned_units`, `rate_snapshot`, `currency`, `planned_cost`, `actual_cost`, `booking_type` (soft/hard), `status` (proposed/confirmed/released/completed). Only **hard** bookings count toward capacity/conflict demand.
+
+| Model (`models/resource_core.py`) | Key fields | Notes |
+|---|---|---|
+| `CapacityPlan` | `company`, `scope`, `scope_ref`, `period`, `start_date`, `end_date` | Capacity planning window header. |
+| `CapacityBucket` | `plan`, `resource`, `bucket_date`, `available_hours`, `demand_hours`, `allocation_pct`, `overallocation_hours` | Per-resource·bucket supply vs demand. |
+| `ResourceUtilisationFact` | `resource`, `period_date`, `available/allocated/actual_hours`, `utilisation_pct`, `billable_hours`, `bench_hours` | The materialised fact dashboards/reports read. |
+| `ResourceConflict` | `resource`, `conflict_type` (overallocation/double_book/leave/maintenance), `period_start/end`, `severity`, `detail` (JSON), `status` | Auto-scanned on every assignment change; OPEN rows replaced, human-touched preserved. |
+
+## Utils & critical functions (`allocation_feature/utils.py` → `AllocationUtils`)
+
+- **`create`/`update`/`delete`** — assignment CRUD; resolves cost via the rate engine (`resolve_rate` → `rate_snapshot`/`planned_cost`, quantized to 3dp).
+- **`confirm` / `release`** — `confirm` saves the hard booking **first**, then detects clashes and raises to roll back unless `override` (gated by `override-clash`).
+- **`capacity` / `utilisation` / `heatmap` / `bench`** — scoped (resource/team/department/company) read surfaces.
+- **`fetch_conflicts` / `resolve_conflict`** — conflict register.
+
+**Engine — `engine_core/optimization/capacity.py` (pure):** `compute_capacity`, `compute_utilisation`, `resolve_rate`, `detect_conflicts`.
