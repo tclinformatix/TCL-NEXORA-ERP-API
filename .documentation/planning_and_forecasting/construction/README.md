@@ -26,7 +26,8 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | B | B1/B2 | Relocate WIP subledger from inventory; rewire material-issue | ✅ Done |
 | C | C1 | `Contract` + `ContractMilestone` + signatory | ✅ Done |
 | D | D1 | `WorkMeasurement` + physical EVM (BillingMeasurement deferred to E2/I2) | ✅ Done |
-| E | E1/E2 | Contract finance + IPC billing/AR | 📋 Planned |
+| E | E1 | Contract finance models (retention/advance/escalation) | ✅ Done |
+| E | E2 | `InterimPaymentCertificate` + IPC posting + receipt routing | 📋 Planned |
 | F | F1/F2 | WIP relief + POC revenue recognition (P&L linkage) | 📋 Planned |
 | G | G1/G2 | WIP calc methods + WIP report (over/under-billing) | 📋 Planned |
 | H | H1 | Variation orders | 📋 Planned |
@@ -167,3 +168,28 @@ WIP pitfall at the source).
 (draft only), `delete-measurement` (draft only), `verify-measurement`, `physical-progress`
 (`?project_code=` → BOQ-quantity % + physical EV), `get-measurement-history`,
 `get-measurement-model-history`. All writes audited; `@require_hrm_permission('construction-site', …)`.
+
+---
+
+## E1 — Contract finance (retention, advance, escalation)
+
+**Feature slug:** `construction-billing` · **Base path:** `/api/project-management/construction/...`
+
+| Model (`models/construction_finance.py`, migration `0044`) | Purpose |
+|---|---|
+| `RetentionLedger` | Retention held/released per bill (`bill_type` ipc/ra, `bill_ref`, held/released/balance, `release_trigger`). Written by IPC (E2) / RA (I2) posting. |
+| `AdvancePayment` | Mobilization/material/plant advance; tracks `recovery_pct` + outstanding `balance`; status outstanding → partially_recovered → recovered. |
+| `AdvanceRecoverySchedule` | Per-bill recovery of an advance. |
+| `PriceEscalation` | Formula-based escalation for a period: `base_indices`/`current_indices` JSON, computed `escalation_factor`, `applicable_value`, `escalation_amount`. |
+
+> `package` FK (subcontract retention/advance) added in **I1**; `applied_to_ipc` FK added in **E2**.
+
+**Engine** (pure functions): `engine_core/construction/escalation.py`
+(`compute_escalation_factor` = Σ wᵢ·(currᵢ/baseᵢ − 1); `compute_escalation_amount`) and
+`retention.py` (`retention_for_bill` with cumulative cap; `advance_recovery_for_bill` floored to
+outstanding; `retention_balance`).
+
+**APIs:** `construction/retention-ledger/fetch-retention`; `construction/advances/*` (fetch / create /
+update / delete — outstanding-only edits); `construction/escalation/fetch-escalations` +
+`compute-escalation` (computes & persists, audited as `GENERATE`). All writes audited;
+`@require_hrm_permission('construction-billing', …)`.
