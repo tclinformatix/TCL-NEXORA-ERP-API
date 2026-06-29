@@ -52,6 +52,7 @@ from .models import (
     # construction contract, site execution & WIP (Phase 11)
     ConstructionAccountingConfig, WIPEntry, WIPBalance, WIPReliefDocument, WIPReliefLine,
     Contract, ContractMilestone, VariationOrder, VariationOrderLine, WorkMeasurement,
+    SubcontractPackage, SubcontractBOQLine, WorkOrder, MaterialIssueToSubcontractor,
     RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
     InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun,
 )
@@ -1204,6 +1205,41 @@ class WIPReliefDocumentAdmin(admin.ModelAdmin):
     raw_id_fields = ('company', 'project', 'contract', 'journal_entry', 'created_by')
     readonly_fields = ('created_at', 'updated_at', 'approved_at')
     inlines = [WIPReliefLineInline]
+
+
+class SubcontractBOQLineInline(admin.TabularInline):
+    model = SubcontractBOQLine
+    extra = 0
+    raw_id_fields = ('boq_line', 'unit')
+
+
+@admin.register(SubcontractPackage)
+class SubcontractPackageAdmin(admin.ModelAdmin):
+    list_display = ('package_no', 'project', 'company', 'execution_mode', 'subcontractor',
+                    'package_value', 'status', 'created_at')
+    list_filter = ('status', 'execution_mode', 'is_back_to_back')
+    search_fields = ('package_no', 'title')
+    raw_id_fields = ('company', 'project', 'subcontractor', 'currency', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'awarded_at')
+    inlines = [SubcontractBOQLineInline]
+
+
+@admin.register(WorkOrder)
+class WorkOrderAdmin(admin.ModelAdmin):
+    list_display = ('wo_no', 'project', 'company', 'issued_to_type', 'package', 'value', 'status', 'created_at')
+    list_filter = ('status', 'issued_to_type')
+    search_fields = ('wo_no', 'scope_description')
+    raw_id_fields = ('company', 'project', 'package', 'subcontractor', 'team', 'schedule_task',
+                     'issued_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(MaterialIssueToSubcontractor)
+class MaterialIssueToSubcontractorAdmin(admin.ModelAdmin):
+    list_display = ('id', 'package', 'work_order', 'subcontractor', 'issue_value', 'recovered_value', 'issue_date')
+    search_fields = ('material_issue_ref', 'item_ref')
+    raw_id_fields = ('company', 'package', 'work_order', 'subcontractor')
+    readonly_fields = ('created_at', 'updated_at')
 
 
 class VariationOrderLineInline(admin.TabularInline):

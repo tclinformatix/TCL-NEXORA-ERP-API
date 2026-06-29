@@ -214,16 +214,26 @@ class WIPReportUtils:
         ).aggregate(s=Coalesce(Sum('client_receipt__amount'), _ZERO))['s'] or _ZERO
 
     def _committed_costs(self, project):
-        from project_management.planning_and_forecasting.models import ProjectBudget
+        """Open-PO commitments + awarded subcontract commitments (the committed-cost pitfall)."""
+        from project_management.planning_and_forecasting.models import (
+            ProjectBudget, SubcontractPackage, WorkOrder,
+        )
+        total = _ZERO
         budget = ProjectBudget.objects.filter(project=project).first()
-        if not budget:
-            return _ZERO
-        try:
-            from project_management.planning_and_forecasting.budget_feature.utils import BudgetActualsUtils
-            return BudgetActualsUtils(self.request)._open_commitment_base(budget)
-        except Exception as e:
-            logger.warning(f"WIP report committed-cost computation skipped: {e}")
-            return _ZERO
+        if budget:
+            try:
+                from project_management.planning_and_forecasting.budget_feature.utils import BudgetActualsUtils
+                total += BudgetActualsUtils(self.request)._open_commitment_base(budget) or _ZERO
+            except Exception as e:
+                logger.warning(f"WIP report open-PO commitment skipped: {e}")
+        # Awarded/active subcontract packages + issued standalone work orders (own team).
+        total += SubcontractPackage.objects.filter(
+            project=project, status__in=['awarded', 'active']
+        ).aggregate(s=Coalesce(Sum('package_value'), _ZERO))['s'] or _ZERO
+        total += WorkOrder.objects.filter(
+            project=project, package__isnull=True, status__in=['issued', 'in_progress']
+        ).aggregate(s=Coalesce(Sum('value'), _ZERO))['s'] or _ZERO
+        return total
 
     def wip_report(self):
         """Assemble the full construction WIP report for a contract/project."""

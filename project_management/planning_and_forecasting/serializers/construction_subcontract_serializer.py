@@ -1,0 +1,93 @@
+"""Serializers for Phase 11 subcontract packages, BOQ lines, and work orders."""
+
+from rest_framework import serializers
+
+from ..models import (
+    SubcontractPackage, SubcontractBOQLine, WorkOrder, MaterialIssueToSubcontractor,
+)
+
+
+class SubcontractBOQLineSerializer(serializers.ModelSerializer):
+    margin = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SubcontractBOQLine
+        fields = ['id', 'package', 'boq_line', 'description', 'quantity', 'sub_rate',
+                  'client_rate', 'amount', 'unit', 'margin', 'created_at']
+        read_only_fields = ['package', 'created_at']
+
+    def get_margin(self, obj):
+        return str((obj.client_rate or 0) - (obj.sub_rate or 0))
+
+
+class SubcontractBOQLineWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SubcontractBOQLine
+        fields = ['boq_line', 'description', 'quantity', 'sub_rate', 'client_rate', 'amount', 'unit']
+
+
+class SubcontractPackageListSerializer(serializers.ModelSerializer):
+    project_code = serializers.CharField(source='project.project_code', read_only=True, default=None)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    execution_mode_display = serializers.CharField(source='get_execution_mode_display', read_only=True)
+
+    class Meta:
+        model = SubcontractPackage
+        fields = ['id', 'company', 'project', 'project_code', 'execution_mode', 'execution_mode_display',
+                  'subcontractor', 'package_no', 'title', 'package_value', 'status', 'status_display',
+                  'is_back_to_back', 'created_at']
+
+
+class SubcontractPackageDetailSerializer(SubcontractPackageListSerializer):
+    boq_lines = SubcontractBOQLineSerializer(many=True, read_only=True)
+
+    class Meta(SubcontractPackageListSerializer.Meta):
+        fields = SubcontractPackageListSerializer.Meta.fields + [
+            'currency', 'retention_pct', 'advance_pct', 'advance_recovery_pct',
+            'awarded_at', 'updated_at', 'boq_lines',
+        ]
+
+
+class SubcontractPackageWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SubcontractPackage
+        fields = ['company', 'project', 'execution_mode', 'subcontractor', 'package_no', 'title',
+                  'package_value', 'currency', 'retention_pct', 'advance_pct', 'advance_recovery_pct',
+                  'is_back_to_back']
+
+
+class WorkOrderListSerializer(serializers.ModelSerializer):
+    project_code = serializers.CharField(source='project.project_code', read_only=True, default=None)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = WorkOrder
+        fields = ['id', 'company', 'project', 'project_code', 'package', 'issued_to_type',
+                  'subcontractor', 'team', 'wo_no', 'value', 'status', 'status_display',
+                  'start_date', 'due_date', 'created_at']
+
+
+class WorkOrderDetailSerializer(WorkOrderListSerializer):
+    class Meta(WorkOrderListSerializer.Meta):
+        fields = WorkOrderListSerializer.Meta.fields + ['scope_description', 'schedule_task', 'issued_by', 'updated_at']
+
+
+class WorkOrderWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkOrder
+        fields = ['company', 'project', 'package', 'issued_to_type', 'subcontractor', 'team',
+                  'wo_no', 'scope_description', 'schedule_task', 'start_date', 'due_date', 'value']
+
+
+class MaterialIssueToSubcontractorSerializer(serializers.ModelSerializer):
+    outstanding_recovery = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MaterialIssueToSubcontractor
+        fields = ['id', 'company', 'package', 'work_order', 'subcontractor', 'material_issue_ref',
+                  'item_ref', 'issued_qty', 'issue_value', 'recovered_value', 'outstanding_recovery',
+                  'issue_date', 'created_at']
+        read_only_fields = ['recovered_value', 'created_at']
+
+    def get_outstanding_recovery(self, obj):
+        return str(obj.outstanding_recovery)

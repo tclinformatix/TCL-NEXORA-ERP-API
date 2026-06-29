@@ -69,6 +69,9 @@ from .planning_and_forecasting.construction_contract.views import (
     ContractViewSet, ContractMilestoneViewSet,
 )
 from .planning_and_forecasting.construction_contract.vo_views import VariationOrderViewSet
+from .planning_and_forecasting.construction_contract.subcontract_views import (
+    SubcontractPackageViewSet, WorkOrderViewSet, MaterialIssueToSubcontractorViewSet,
+)
 from .planning_and_forecasting.construction_site.views import WorkMeasurementViewSet
 from .planning_and_forecasting.construction_billing.finance_views import (
     RetentionLedgerViewSet, AdvancePaymentViewSet, PriceEscalationViewSet,
@@ -198,6 +201,9 @@ router.register(r'wip', WIPViewSet, basename='pf-wip')
 router.register(r'construction/contracts', ContractViewSet, basename='construction-contract')
 router.register(r'construction/contract-milestones', ContractMilestoneViewSet, basename='construction-contract-milestone')
 router.register(r'construction/variation-orders', VariationOrderViewSet, basename='construction-vo')
+router.register(r'construction/subcontract-packages', SubcontractPackageViewSet, basename='construction-subcontract-package')
+router.register(r'construction/work-orders', WorkOrderViewSet, basename='construction-work-order')
+router.register(r'construction/material-to-subcontractor', MaterialIssueToSubcontractorViewSet, basename='construction-material-to-sc')
 router.register(r'construction/measurements', WorkMeasurementViewSet, basename='construction-measurement')
 router.register(r'construction/retention-ledger', RetentionLedgerViewSet, basename='construction-retention')
 router.register(r'construction/advances', AdvancePaymentViewSet, basename='construction-advance')

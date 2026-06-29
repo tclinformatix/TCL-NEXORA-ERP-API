@@ -40,6 +40,11 @@ class WorkMeasurement(models.Model):
         on_delete=models.SET_NULL, related_name='work_measurements',
         help_text="Ties the measurement to the schedule for physical EVM",
     )
+    work_order = models.ForeignKey(
+        'planning_and_forecasting.WorkOrder', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='work_measurements',
+        help_text="The subcontract/own-crew work order this measurement is executed against",
+    )
 
     location_ref = models.CharField(max_length=120, null=True, blank=True, help_text="Site / block / level")
     measurement_no = models.CharField(max_length=60, help_text="Sequential per project")

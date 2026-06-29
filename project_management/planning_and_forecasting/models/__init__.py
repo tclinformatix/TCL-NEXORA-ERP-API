@@ -162,6 +162,12 @@ from .construction_contract import (
     VariationOrder,
     VariationOrderLine,
 )
+from .construction_subcontract import (
+    SubcontractPackage,
+    SubcontractBOQLine,
+    WorkOrder,
+    MaterialIssueToSubcontractor,
+)
 from .construction_site import (
     WorkMeasurement,
 )
@@ -228,6 +234,7 @@ __all__ = [
     'ConstructionAccountingConfig',
     'WIPEntry', 'WIPBalance', 'WIPEntryStatus', 'WIPReliefDocument', 'WIPReliefLine',
     'Contract', 'ContractMilestone', 'VariationOrder', 'VariationOrderLine',
+    'SubcontractPackage', 'SubcontractBOQLine', 'WorkOrder', 'MaterialIssueToSubcontractor',
     'WorkMeasurement',
     'RetentionLedger', 'AdvancePayment', 'AdvanceRecoverySchedule', 'PriceEscalation',
     'InterimPaymentCertificate', 'BillingMeasurement', 'RevenueRecognitionRun',

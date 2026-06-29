@@ -33,7 +33,8 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | G | G1 | WIP revised-estimate methods (%-complete / units / cost-to-finish) — see [wip/README.md](../wip/README.md) | ✅ Done |
 | G | G2 | WIP report (contract value, billed, revised estimate, % complete, over/under-billing) — see [wip/README.md](../wip/README.md) | ✅ Done |
 | H | H1 | `VariationOrder` + lines — revises contract value + BOQ via signatory | ✅ Done |
-| I | I1/I2 | Subcontract commitment + RA bills + hybrid AP adapter | 📋 Planned |
+| I | I1 | Subcontract packages, BOQ lines, work orders, material-to-SC (commitment spine) | ✅ Done |
+| I | I2 | `SubcontractorRABill` + RA bills + hybrid AP adapter | 📋 Planned |
 | J | J1/J2 | Site execution (reconciliation, equipment, DPR, productivity) | 📋 Planned |
 | K | K1 | Documentation & tracker reconciliation | 🚧 In progress |
 
@@ -372,3 +373,32 @@ Phase 3 budget revision off the revised BOQ/value is a follow-up (run `rolling-f
 **Verification:** `tests/project_management/planning_and_forecasting/test_variation_order.py` (4 tests
 green): approval revises contract value; omission reduces it; over-omission blocked (negative guard);
 `rate_change` line updates the BOQ rate + estimated cost and marks the line applied.
+
+---
+
+## I1 — Subcontract commitment spine
+
+**Feature slug:** `construction-contract` · **Base paths:** `/api/project-management/construction/subcontract-packages/...`, `.../work-orders/...`, `.../material-to-subcontractor/...`
+
+The commitment side of mixed self/subcontract execution. A package/work order is its **own
+commitment** — it does **not** reuse the PO/GRN goods pipeline (the hybrid AP rule); the RA bill
+(I2) posts the net payable into the existing AP layer.
+
+| Model (`models/construction_subcontract.py`, migration `0052`) | Purpose |
+|---|---|
+| `SubcontractPackage` | Scope package let to a `supplier_management.Supplier` (or self-executed): value, retention/advance terms, `is_back_to_back`, status `draft → awarded → active → completed → closed`. |
+| `SubcontractBOQLine` | Subcontractor rate vs client BOQ rate (margin). |
+| `WorkOrder` | Instruction to a subcontractor *or* an own `Team`: scope, schedule_task, value, status `draft → issued → in_progress → completed → closed`. |
+| `MaterialIssueToSubcontractor` | Our material issued to a SC (recoverable value charged back on the RA bill — §2A.4). |
+| `WorkMeasurement.work_order` (FK added) | Ties a measurement to the WO it is executed against. |
+
+**Lifecycle:** package `create-package` (+ BOQ lines) → `award-package` (records committed cost,
+status awarded). Work order `create-work-order` → `issue-work-order`. Material-to-SC `create-record`.
+All writes audited; `construction-contract` slug.
+
+**Committed-cost pitfall (G2):** the WIP report's `committed_costs` now adds awarded/active
+`SubcontractPackage.package_value` and issued standalone `WorkOrder.value` to the open-PO commitments.
+
+**Verification:** `tests/project_management/planning_and_forecasting/test_subcontract.py` (3 tests
+green): award records the commitment; award guards (subcontractor + positive value required); work
+order issue transition.
