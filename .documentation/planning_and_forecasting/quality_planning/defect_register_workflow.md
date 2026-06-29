@@ -113,3 +113,14 @@ dev.
 Changed the transition map, escalation rule, or scope targets? Update §2–§3 here and the parent
 [README](../README.md). Source of truth: `models/quality.py` (`Defect`),
 `engine_core/quality/defect_state.py`, `quality_feature/utils.py` (`DefectUtils`).
+
+---
+
+## Models & key fields
+
+`Defect` (`models/quality.py`) — `company`, `defect_ref` (auto `DEF-####`), `content_type`+`object_id` (optional GenericFK scope), `title`, `severity`, `defect_type`, `status`, `found_in`, `reported_by`, `assigned_to`, `found_date`, `due_date`, `resolved_date`, `rca`.
+
+## Utils & critical functions
+
+- **`DefectUtils`** — CRUD + `transition` (stamps/clears `resolved_date`); critical/blocker severities **auto-escalate** via `dispatch_notification` (category `escalation`). RCA attaches via the shared `risk/rca` endpoints (`RootCauseAnalysisUtils.TARGET_MODELS += defect`).
+- **`engine_core/quality/defect_state.py`** (pure) — `ALLOWED_TRANSITIONS` map + `validate_transition`; `RESOLVED_STATUSES`/`OPEN_STATUSES`. Lifecycle `open → assigned → … → verified → closed` (+`reopened`).
