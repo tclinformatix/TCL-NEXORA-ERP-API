@@ -80,3 +80,20 @@ Phase 10 overrun prediction.
   task for scheduled refresh with no code change.
 - Cashflow is computed in the budget's base currency; inflow amounts are taken at face value.
 - This completes Phase 3: authoring → approval/baseline → cost-loading/variance → cashflow/forecast.
+
+---
+
+## Models & key fields (`models/budget.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `CashflowPlan` | `budget`, `version`, `period` (week/month/quarter), `start/end_date`, `currency`, `pushed_to_forecast` | Time-phasing header; optionally pushed to `accounting.cash_forecasting`. |
+| `CashflowBucket` | `plan`, `bucket_date`, `inflow_amount`, `outflow_amount`, `net_amount`, `cumulative_amount`, `cost_type`, `source` (plan/milestone/payment_schedule) | Per-bucket inflow/outflow with running cumulative. |
+| `RollingForecast` | `budget`, `version`, `as_of_date`, `bac_base`, `actual_base`, `cpi`, `etc_base`, `eac_base`, `method`, `confidence` + **WIP inputs** `percent_complete`, `estimated_percent_complete`, `units_completed`, `units_budgeted`, `estimate_to_finish` | ETC/EAC re-forecast. `method` ∈ {evm_cpi, trend, manual, **percent_complete, units_complete, cost_to_finish**} — the last three are the Phase-11 WIP revised-estimate methods (G1) feeding the WIP report. |
+
+## Utils & critical functions (`budget_feature/utils.py`)
+
+- **`CashflowUtils.generate`** — time-phases each line's `planned_amount_base`+tax by its `schedule_task` dates (else plan start), nets inflows (payload + milestone triggers), runs a cumulative, replaces the prior plan for `(budget, version, period)`, and optionally `_push_to_cash_forecasting` (defensive).
+- **`RollingForecastUtils.recompute`** — BAC = baseline version `total_planned_cost`, actual = Σ `BudgetActualLink` for the version; routes EVM/trend/manual to `engine_core/budget/forecast.py::rolling_forecast` **or** the WIP methods to `engine_core/wip/methods.py::revised_estimate` (persisting the WIP inputs + resulting % complete).
+
+**Engines:** `engine_core/budget/cashflow.py` (`bucket_key`/`iter_buckets`/`time_phase_costs`) + `forecast.py` (`rolling_forecast`: EAC = BAC/CPI | trend | manual).
