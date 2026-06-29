@@ -30,7 +30,8 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | E | E2 | `InterimPaymentCertificate` + IPC posting (incl. client-withheld tax leg) + real `Receipt` creation | ✅ Done |
 | F | F1 | `WIPReliefDocument` + relief posting (Dr COGS / Cr WIP) + signatory | ✅ Done |
 | F | F2 | POC revenue recognition + automated WIP relief (unbilled/deferred) | ✅ Done |
-| G | G1/G2 | WIP calc methods + WIP report (over/under-billing) | 📋 Planned |
+| G | G1 | WIP revised-estimate methods (%-complete / units / cost-to-finish) — see [wip/README.md](../wip/README.md) | ✅ Done |
+| G | G2 | WIP report (contract value, billed, revised estimate, % complete, over/under-billing) | 📋 Planned |
 | H | H1 | Variation orders | 📋 Planned |
 | I | I1/I2 | Subcontract commitment + RA bills + hybrid AP adapter | 📋 Planned |
 | J | J1/J2 | Site execution (reconciliation, equipment, DPR, productivity) | 📋 Planned |

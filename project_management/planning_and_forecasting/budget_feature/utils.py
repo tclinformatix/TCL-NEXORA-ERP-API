@@ -34,6 +34,7 @@ from ..engine_core.budget.rollup import compute_line_amounts, rollup_lines
 from ..engine_core.budget.variance import compute_variance_rows
 from ..engine_core.budget.cashflow import time_phase_costs
 from ..engine_core.budget.forecast import rolling_forecast
+from ..engine_core.wip.methods import revised_estimate, WIP_METHODS
 from ..serializers.budget_serializer import (
     ProjectBudgetListSerializer, ProjectBudgetDetailSerializer, ProjectBudgetWriteSerializer,
     BudgetVersionListSerializer, BudgetVersionDetailSerializer, BudgetVersionWriteSerializer,
@@ -1053,18 +1054,41 @@ class RollingForecastUtils(_BaseBudgetUtils):
         actual = (BudgetActualLink.objects.filter(budget_line__version=version)
                   .aggregate(s=Sum('actual_amount_base'))['s'] or Decimal('0'))
         method = payload.get('method', 'evm_cpi')
-        try:
-            cpi = Decimal(str(payload.get('cpi', '1'))) or Decimal('1')
-        except (TypeError, ValueError):
-            cpi = Decimal('1')
-        etc_manual = payload.get('etc_manual')
         as_of = payload.get('as_of') or now().date()
 
-        result = rolling_forecast(bac, actual, cpi, method=method, etc_manual=etc_manual)
-        forecast = RollingForecast.objects.create(
-            budget=budget, version=version, as_of_date=as_of, bac_base=bac, actual_base=actual,
-            cpi=result['cpi'], etc_base=result['etc_base'], eac_base=result['eac_base'],
-            method=method, confidence=payload.get('confidence'))
+        if method in WIP_METHODS:
+            # WIP revised-estimate methods (G1): EAC from estimated %, units, or cost-to-finish.
+            try:
+                result = revised_estimate(
+                    method, actual=actual,
+                    estimated_percent_complete=payload.get('estimated_percent_complete'),
+                    units_completed=payload.get('units_completed'),
+                    units_budgeted=payload.get('units_budgeted'),
+                    estimate_to_finish=payload.get('estimate_to_finish'),
+                )
+            except ValueError as exc:
+                raise ValidationError(str(exc))
+            forecast = RollingForecast.objects.create(
+                budget=budget, version=version, as_of_date=as_of, bac_base=bac, actual_base=actual,
+                cpi=Decimal('1'), etc_base=result['etc_base'], eac_base=result['eac_base'],
+                method=method, confidence=payload.get('confidence'),
+                percent_complete=result['percent_complete'],
+                estimated_percent_complete=payload.get('estimated_percent_complete') or None,
+                units_completed=payload.get('units_completed') or None,
+                units_budgeted=payload.get('units_budgeted') or None,
+                estimate_to_finish=payload.get('estimate_to_finish') or None,
+            )
+        else:
+            try:
+                cpi = Decimal(str(payload.get('cpi', '1'))) or Decimal('1')
+            except (TypeError, ValueError):
+                cpi = Decimal('1')
+            etc_manual = payload.get('etc_manual')
+            result = rolling_forecast(bac, actual, cpi, method=method, etc_manual=etc_manual)
+            forecast = RollingForecast.objects.create(
+                budget=budget, version=version, as_of_date=as_of, bac_base=bac, actual_base=actual,
+                cpi=result['cpi'], etc_base=result['etc_base'], eac_base=result['eac_base'],
+                method=method, confidence=payload.get('confidence'))
         self._log('CREATE', forecast, operation="Rolling forecast recomputed",
                   additional_context={'event': 'rolling_forecast', 'method': method})
         return RollingForecastSerializer(forecast).data
