@@ -1,5 +1,7 @@
 # Reporting Engine — Providers: Financial · Resource (Phase 9 · Part 5)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `pf-reports` · **Builds on** [providers_executive_planning_progress_workflow.md](providers_executive_planning_progress_workflow.md)
 
 Part 5 adds the **Financial** and **Resource** provider modules. Each reshapes an

@@ -1,5 +1,7 @@
 # Quality Planning — Standards, Plans & Acceptance Gate
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 1), with hand-offs to
 `project_management` (Project), `snapshot` (Employee/Company), `inventory_management`

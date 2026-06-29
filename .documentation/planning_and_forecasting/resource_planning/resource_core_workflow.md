@@ -1,5 +1,7 @@
 # Resource Planning — Resource Core (Phase 2 · Part 1)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-18
 **Feature slugs:** `resource-planning` (resources, teams, rates) · `resource-skill` (skill catalogue)
 **Base path:** `/api/project-management/resource-planning/...`

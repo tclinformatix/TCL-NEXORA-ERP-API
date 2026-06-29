@@ -1,5 +1,7 @@
 # Risk Management — Matrix, Heatmap, Exposure & Schedule Impact (Phase 5 · Part 3)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-21
 **Feature slug:** `risk-management`
 **Base path:** `/api/project-management/risk/...`

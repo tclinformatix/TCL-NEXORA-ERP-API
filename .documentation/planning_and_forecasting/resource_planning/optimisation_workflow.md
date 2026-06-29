@@ -1,5 +1,7 @@
 # Resource Planning — Optimisation & Recommendations (Phase 2 · Part 4)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `resource-planning` (domain action `optimise`)
 **Base path:** `/api/project-management/resource-planning/recommendations/...`

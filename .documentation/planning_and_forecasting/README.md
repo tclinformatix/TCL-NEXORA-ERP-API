@@ -1,7 +1,9 @@
 # Planning & Forecasting — Module Documentation
 
-**Last reviewed:** 2026-06-21
-**App covered:** `project_management.planning_and_forecasting` (own Django app, label `planning_and_forecasting`), with hand-offs to `project_management` (Project/ProjectWorks), `snapshot` (Employee/Company/Location), `system_manager.signatory_layer` (approvals), `audit` (history), and `permission_manager` (HRM permissions).
+**Last reviewed:** 2026-06-29
+**Status:** **Phases 1–11 feature-complete** (ML remains a seam only — see §6). 131 models · ~95 ViewSets ·
+14 pure engine packages · migrations `0001–0056` · **542 tests green**.
+**App covered:** `project_management.planning_and_forecasting` (own Django app, label `planning_and_forecasting`), with hand-offs to `project_management` (Project/ProjectWorks/BOQ), `snapshot` (Employee/Company/Location), `system_manager.signatory_layer` (approvals), `audit` (history), `permission_manager` (HRM permissions), and — for Phase 11 — `accounting` (PostingEngine/receipt/payment), `procurement`, `inventory_management`, and `supplier_management`.
 
 > _As a planner I want to define the strategic structure (Portfolio → Program → Project),
 > agree and freeze a scope, build a calendar-aware Work Breakdown Structure with dependencies
@@ -97,6 +99,83 @@ flowchart TD
 4. **WBS & Scheduling** plans *when/how* — a calendar-aware task tree with dependencies and
    milestones — then **baselines** the schedule and reports **plan-vs-baseline variance**.
 
+### 2.1 The whole module — how the 11 phases connect
+
+Each phase builds on the ones before it: the plan (1–3) feeds the forecasting engines (4), which
+feed risk/stakeholder/quality governance (5–7), which roll up into dashboards & reports (8–9), which
+the AI engine (10) learns from, and which construction execution (11) both consumes and feeds.
+
+```mermaid
+flowchart TD
+    subgraph P1["① Core planning"]
+        DEF[Project Definition] --> SCOPE[Scope baseline]
+        CAL[Calendars] --> SCH[Schedule + WBS]
+        SCOPE --> SCH
+    end
+    subgraph P2["② Resource planning"]
+        RES[Resources/Teams/Skills] --> ALLOC[Assignments + capacity]
+        AVAIL[Availability ← HRM leave/attendance] --> ALLOC
+    end
+    subgraph P3["③ Budget planning"]
+        BUD[Budget versions + lines] --> VAR[Variance ← GL actuals]
+        BUD --> CF[Cashflow + RollingForecast EAC]
+    end
+    subgraph P4["④ Schedule forecast"]
+        CPM[CPM/PERT] --> EVM[EVM SPI/CPI]
+        EVM --> PRED[Completion prediction + Monte-Carlo]
+    end
+    SCH --> ALLOC
+    SCH --> CPM
+    BUD --> EVM
+    ALLOC --> BUD
+    subgraph Gov["⑤⑥⑦ Governance"]
+        RISK[Risk register + exposure]
+        STK[Stakeholders + comms + decisions]
+        QUAL[Quality plans + defects + NCR/CAPA]
+    end
+    P4 --> Gov
+    RISK -->|delay injection| P4
+    subgraph P89["⑧⑨ Dashboards & reports"]
+        DASH[DashboardKPISnapshot ← all facts]
+        RPT[77-report catalogue]
+    end
+    P1 --> DASH
+    P2 --> DASH
+    P3 --> DASH
+    P4 --> DASH
+    Gov --> DASH
+    DASH --> RPT
+    subgraph P10["⑩ AI forecast (seam for ML)"]
+        FS[FeatureVector ← dashboard facts] --> PREDAI[Predictions + early-warning Insights]
+    end
+    DASH --> FS
+    PREDAI -.->|advisory| DASH
+    subgraph P11["⑪ Construction execution + WIP"]
+        CON[Contract → measure → IPC/RA bill]
+        WIPB[WIP ledger → relief → POC revenue]
+        WREP[WIP report: over/under-billing]
+    end
+    SCH --> CON
+    BUD --> WIPB
+    CON --> WIPB --> WREP
+    P11 -->|cost actuals| VAR
+    P11 -->|physical %| CPM
+```
+
+**Two design invariants across all phases:** (1) the module **plans against** other modules and
+**reads actuals from** them — it only ever **writes its own tables** (the sole exception is Phase 11
+GL, which posts through `accounting.PostingEngine`, never into another module's tables directly).
+(2) People/Company/Location are referenced **only** through `snapshot` models; approvals always go
+through the **generic Signatory Engine**; every write is **audited**.
+
+### 2.2 Engines & background jobs
+
+| Concern | Where |
+|---|---|
+| Pure computation (no I/O) | `engine_core/{scheduling, evm, forecasting, simulation, budget, optimization, risk_scoring, stakeholder, quality, dashboard, construction, wip, ml}` |
+| Async / scheduled work | `planning_and_forecasting/tasks.py` (Celery): Monte-Carlo, nightly forecast refresh, dashboard refresh, report async/scheduled, AI feature-build/predict/evaluate, risk/quality reminders |
+| Cross-module reads | `sync_consumer` (HRM skills/leave/attendance/shifts), GL `JournalLine` (budget actuals), inventory QC (quality), receipt/payment (Phase 11) |
+
 ---
 
 ## 3. Feature documentation
@@ -147,6 +226,9 @@ flowchart TD
 | **Reporting Engine — Providers: Executive · Planning · Progress** | 14 data-service providers (portfolio/program/project health & snapshot, strategic alignment; WBS, dependency, milestone tracking, critical path, schedule analysis, baseline comparison; status RAG, task/milestone completion, S-curve, progress) — each a thin reshape over an existing fact (single source of truth) | [reporting/providers_executive_planning_progress_workflow.md](reporting/providers_executive_planning_progress_workflow.md) |
 | **Reporting Engine — Providers: Financial · Resource** | 9 data-service providers (cost breakdown, cash-flow projection, EVM, forecast cost; resource utilisation, over/under-allocation, capacity forecast, availability) over the Phase-3 budget facts + Phase-2 resource facts | [reporting/providers_financial_resource_workflow.md](reporting/providers_financial_resource_workflow.md) |
 | **Reporting Engine — Providers: Risk · Quality · Forecast · KPI + Full Catalogue** | Final 17 providers (issue log, risk heatmap, mitigation, escalations, RCA; QA/QC KPIs, defect trends, NCR/CAPA/audit, inspections; completion/delivery-probability/burn/budget forecast; portfolio/project KPI dashboards) + data migration `0035` seeding the full **77-report** catalogue (providerless rows inactive) + acceptance smoke test. **Phase 9 complete.** | [reporting/providers_risk_quality_forecast_kpi_workflow.md](reporting/providers_risk_quality_forecast_kpi_workflow.md) |
+| **AI Forecast Engine (Phase 10)** | Auto-collected feature store (`FeatureVector` ← Phase-8 facts), per-target/per-company model registry (statistical ↔ ML swap **seam**), 9 statistical `ForecastStrategy`s + explainability, advisory `Prediction`s, early-warning `Insight`s (rule-evaluated), accuracy/drift loop, and dashboard/report integration. **ML inference is a seam only — not implemented.** | [ai_forecast/README.md](ai_forecast/README.md) |
+| **Construction Contract & Site Execution (Phase 11)** | Client contracts + milestones, BOQ-quantity work measurement + physical EVM, contract finance (retention/advance/escalation), client billing (IPC → `Dr AR / Cr Revenue` + real receipt), variation orders, subcontract packages/work-orders + RA bills (hybrid AP → `Dr WIP / Cr AP` + real payment), and site execution (reconciliation, equipment, DPR, productivity). All GL via `PostingEngine`. | [construction/README.md](construction/README.md) |
+| **Work In Progress (WIP) — subledger, relief, POC, report** | Project-cost subledger (capitalize ← material issue / RA bill; relieve → COGS), explicit WIP relief, POC revenue recognition (unbilled/deferred), three revised-estimate methods, and the **WIP report** (contract value, billed, % complete, over/under-billing) reconciled to the P&L. | [wip/README.md](wip/README.md) |
 
 ---
 
@@ -169,9 +251,15 @@ flowchart TD
 | `quality-planning` | Quality standards/plans + acceptance gate; defects + state machine + RCA reuse; inspection/test plans + executions with inventory QC link + auto-defect; QA/QC checklists + scored runs; NCR/CAPA/audit findings + signatory (Phase 7, Parts 1–5) | view, create, update, delete, transition (defect), run (checklist), approve (NCR disposition/CAPA/finding), close (NCR) |
 | `pf-dashboard` | Dashboard cockpit — KPI snapshots + per-company RAG thresholds (Phase 8) | view, manage-definitions (thresholds/definitions), export, refresh |
 | `pf-reports` | Reporting engine — declarative registry, generic run (sync + async), snapshots, multi-format export, cron-scheduled delivery (Phase 9, Parts 1–3) | view, generate (run), export, schedule, manage-definitions. **Plus each report's own `required_permission` (`feature.action`) layered on top.** |
-| `pf-ai` | AI forecast engine — feature store (auto-collected), model registry (statistical↔ML swap), early-warning rules; predictions/insights/accuracy (Phase 10, Chunk 1 = config layer) | view, configure (feature sets / model registry / alert rules), run (feature build / prediction — later chunks) |
+| `pf-ai` | AI forecast engine — feature store (auto-collected), model registry (statistical↔ML swap), early-warning rules; predictions/insights/accuracy (Phase 10) | view, configure (feature sets / model registry / alert rules), run (feature build / prediction) |
+| `construction-contract` | Client contracts + milestones; subcontract packages, BOQ lines, work orders, material-to-SC (Phase 11) | view, create, update, delete (submit/award/issue via update) |
+| `construction-vo` | Variation orders + lines (Phase 11) | view, create, update, delete |
+| `construction-billing` | Contract finance (retention/advance/escalation); client IPCs; POC revenue recognition; subcontractor RA bills (Phase 11) | view, create, delete, certify (submit), post (receipt/pay) |
+| `construction-site` | Work measurement + physical EVM; material reconciliation; equipment logs; DPR + lines; productivity norms (Phase 11) | view, create, update, delete |
+| `wip` | WIP balances/ledger/analytics, WIP relief documents, and the WIP report (Phase 11) | view, create, delete (submit/reverse via create) |
 
-Company/location scoping is layered on top of every feature permission.
+Company/location scoping is layered on top of every feature permission. Phase 11 also posts GL only
+through `accounting.PostingEngine` and settles cash through `receipt_management`/`payment_management`.
 
 ---
 
@@ -185,9 +273,11 @@ Company/location scoping is layered on top of every feature permission.
 
 ---
 
-## 6. Not yet built
+## 6. Build status & what's not built
 
-Construction contract execution (Phase 11). **Phases 1–10 are feature-complete.**
+**Phases 1–11 are feature-complete** (migrations `0001–0056`; 542 tests green). The only deliberate
+non-build is **ML inference** — the AI engine ships statistical strategies + a swap seam, but no
+trained-model inference (see below). The detailed per-phase/part build log is in §8.
 
 > **AI ML status — NOT IMPLEMENTED YET (seam only):** actual ML dependencies,
 > trained/loaded model artifacts, and inference are **not** built. Only the
@@ -198,6 +288,82 @@ Construction contract execution (Phase 11). **Phases 1–10 are feature-complete
 > providers; the remaining 33 are seeded as **inactive** catalogue placeholders
 > (`report_feature/catalogue.PROVIDERLESS`). Each lights up later by registering a
 > provider in `report_registry._load_providers` and flipping its `is_active`.
+
+---
+
+## 7. Real-world worked example — one project through all 11 phases
+
+> **Project:** *Riverside Bridge* — a BD 10,000,000 item-rate bridge for client *Acme Infra*.
+> Earthworks is subcontracted to *BuildCo*; the rest is self-executed. This walks a single project
+> end-to-end so you can see how each phase hands off to the next.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Def as ① Definition/Scope
+    participant Sch as ①/④ Schedule/CPM
+    participant Res as ② Resources
+    participant Bud as ③ Budget
+    participant Gov as ⑤⑥⑦ Risk/Stakeholder/Quality
+    participant Dash as ⑧⑨ Dashboard/Report
+    participant AI as ⑩ AI
+    participant Con as ⑪ Construction/WIP
+    Def->>Sch: approved scope baseline → WBS tasks
+    Sch->>Res: tasks need crews/plant → assignments
+    Res->>Bud: assignment cost + BOQ → budget version (frozen)
+    Sch->>Sch: CPM critical path → EVM (SPI/CPI) → Monte-Carlo P80
+    Gov->>Sch: weather risk → DelayEvent (schedule impact)
+    Bud-->>Dash: variance, EAC
+    Sch-->>Dash: SPI, forecast finish
+    Gov-->>Dash: exposure, defects
+    Dash->>AI: feature vectors → overrun prediction + early-warning insight
+    Con->>Bud: WIP cost actuals (Dr WIP / Cr AP)
+    Con->>Sch: physical % (BOQ measurement) → TaskProgressLog
+    Con-->>Dash: WIP report over/under-billing
+```
+
+1. **① Define & scope.** Create the *Portfolio → Program → Project*, attach a `ProjectPlanningProfile`,
+   and align it to a `StrategicGoal`. Author a `ScopeBaseline` (deliverables + scope items) → submit →
+   signatory → **freeze** v1. A later `ScopeChangeRequest` would produce an approved baseline revision.
+2. **① Calendars + schedule.** Define the site `Calendar` (6-day week, holidays). Build the `ProjectSchedule`
+   and its calendar-aware **WBS** (`ScheduleTask` tree with FS/SS dependencies + `Milestone`s), then
+   **baseline** it (`TaskBaselineSnapshot`) so variance can be measured later.
+3. **② Resources.** Register crews + plant as `Resource`s (or import from HRM/assets), set time-bounded
+   cost `Rate`s, and create **assignments** against tasks. Availability subtracts HRM leave/holidays;
+   conflict detection flags double-bookings; the optimiser recommends the best-fit resource.
+4. **③ Budget.** Seed a `BudgetVersion` from the BOQ estimate + resource-assignment costs (multi-currency,
+   tax-aware), submit → signatory → **freeze** as the baseline. `sync-actuals` later pulls GL `JournalLine`
+   actuals + open-PO commitments into `BudgetVariance`; `CashflowPlan` time-phases it; `RollingForecast`
+   gives EAC.
+5. **④ Schedule forecast.** Run **CPM/PERT** (critical path, float), then **EVM** (SPI/CPI/EAC from the
+   Phase-3 budget + progress), completion prediction, and an async **Monte-Carlo** P10/P50/P80/P90 finish.
+6. **⑤⑥⑦ Governance.** Log a *monsoon* `Risk`; its schedule impact injects a `DelayEvent(delay_type='risk')`.
+   Stakeholders get a communication plan + decision log; quality plans set acceptance criteria, and a
+   failed inspection raises a `Defect`/`NCR`.
+7. **⑧⑨ Dashboards & reports.** Every fact above materialises into a `DashboardKPISnapshot` (RAG health),
+   rolled up to program/portfolio cockpits; the 77-report catalogue renders/export/schedules them.
+8. **⑩ AI.** `FeatureVector`s auto-collect from those dashboard facts; the overrun strategy predicts a
+   cost-overrun probability and raises an early-warning `Insight` — advisory only (never mutates the plan).
+9. **⑪ Construction execution + WIP.** This is where the contract is *delivered* and the money moves —
+   covered in full in the [construction worked example (§14)](construction/README.md#14-real-world-worked-example):
+   contract → BOQ measurement → subcontractor **RA bill** (`Dr WIP / Cr AP`) → client **IPC**
+   (`Dr AR / Cr Revenue` + real receipt) → **variation order** (revises contract value + BOQ) → **POC
+   revenue recognition** (relieve WIP to COGS + book unbilled/deferred) → the **WIP report** whose
+   over/under-billing reconciles to the GL. Construction cost actuals flow back into Phase-3 variance and
+   physical % flows back into Phase-4 EVM — closing the loop.
+
+**The thread that ties it together:** the plan (1–4) sets expectations; governance (5–7) manages
+deviations; dashboards/reports/AI (8–10) make everything observable and predictive; and construction
+execution (11) turns the plan into measured work, billed money, and recognised revenue — with the WIP
+report proving, in GL terms, that what was earned reconciles to what was billed and spent.
+
+---
+
+## 8. Detailed build log (per phase / part)
+
+*Historical record of how each phase and part was built and tested — useful for archaeology and for
+understanding the gotchas baked into each feature. The runtime behaviour is documented in the
+per-feature docs linked in §3.*
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -627,5 +793,38 @@ strategy_resolver · rules · seeding · scheduling · views) + engine_core/fore
 accuracy} + engine_core/ml/{__init__,adapter} (seam, NOT implemented) + report_feature/providers/ai.py + tasks.py
 Phase-10 block (build_features/predict/evaluate_rules/evaluate_accuracy + batch variants). Migrations 0036 (7 models)
 · 0037 (feature sets) · 0038 (model registry) · 0039 (AI report defs). 6 ai_forecast feature docs. Slug `pf-ai`
-(view + configure + run). 60 AI tests passing. **Next per SDD build order: Phase 11 (Construction Contract & Site
-Execution) — see PHASE_11 SDD.**
+(view + configure + run). 60 AI tests passing.
+
+> **Phase 11 (Construction Contract & Site Execution) is FEATURE-COMPLETE — migrations 0040–0056; 35 Phase-11
+> tests; full planning suite 542 green.** Built in groups A–K (each chunk committed separately). All construction
+> sub-features live under `project_management/planning_and_forecasting/` (NOT a new app):
+> - **A1** GL config `ConstructionAccountingConfig` (one per company; AR/revenue/retention/advance/AIT/unbilled/
+>   deferred/WIP/COGS/AP/material/VAT accounts + IPC/RA/rev-rec journals); additive enums `BudgetActualLink`
+>   (+`subcontract_ra`/`wip_relief`), `ProcurementTransactionLog` (+`SUBCONTRACT_RA_*`).
+> - **B1/B2** WIP subledger **relocated** inventory→planning (`WIPEntry`/`WIPBalance`/`WIPPostingService`);
+>   material-issue imports planning's `WIPPostingService` (sanctioned inward call); old inventory app deleted.
+> - **C1** `Contract`+`ContractMilestone` (signatory). **D1** `WorkMeasurement` + physical EVM (over-measurement
+>   guard, verify→`TaskProgressLog`).
+> - **E1** `RetentionLedger`/`AdvancePayment`/`AdvanceRecoverySchedule`/`PriceEscalation`. **E2**
+>   `InterimPaymentCertificate` — certify posts `Dr AR (+retention/advance/AIT) / Cr Revenue+VAT`
+>   (`IPCPostingService`); `post-receipt` creates a real `receipt_management.Receipt`.
+> - **F1** `WIPReliefDocument` — `Dr COGS / Cr WIP` (`WIPReliefPostingService`; balance guard; mirror-entry
+>   reversal). **F2** `RevenueRecognitionRun` (POC cost-to-cost/measured/manual) — books unbilled/deferred +
+>   auto WIP relief via the F1 path (single cost truth).
+> - **G1** `RollingForecast` WIP estimate methods (`percent_complete`/`units_complete`/`cost_to_finish`).
+>   **G2** WIP report (`GET /wip/wip-report`) — every field + over/under-billing reconciled to the F2 GL.
+> - **H1** `VariationOrder`(+lines) — approval revises `Contract.contract_value` + applies BOQ changes.
+> - **I1** `SubcontractPackage`/`SubcontractBOQLine`/`WorkOrder`/`MaterialIssueToSubcontractor` (+
+>   `WorkMeasurement.work_order`). **I2** `SubcontractorRABill` **hybrid AP adapter** — certify posts
+>   `Dr WIP / Cr AP (+ retention/advance/material/AIT/VAT)` (`RABillPostingService`); `pay` creates a real
+>   `payment_management.Payment`. (No PO/GRN/VendorBill/`PurchasePayableRecord` — the goods pipeline is **not**
+>   reused.)
+> - **J1/J2** `MaterialReconciliation` (wastage), `EquipmentLog` (utilisation), `DailyProgressReport`+`DPRLine`
+>   (weather → Phase-4 `DelayEvent`), `ProductivityNorm`.
+> - **K1** docs + reconciled `material_lifecycle_integration` trackers (B2/C1/C2 delivered here as F1/E2/F2) +
+>   accounting/procurement integration maps. **Verification pass (2026-06-29):** fixed `IPCUtils.create` to
+>   capture client-withheld `tax_amount`; all wiring/engine/posting/util checks clean.
+> Signatory content types wired: `contract`, `interimpaymentcertificate`, `wipreliefdocument`, `variationorder`,
+> `subcontractorrabill`. Full detail: [construction/README.md](construction/README.md) + [wip/README.md](wip/README.md).
+
+**PHASE 11 COMPLETE — the module is feature-complete across all 11 SDD phases.**

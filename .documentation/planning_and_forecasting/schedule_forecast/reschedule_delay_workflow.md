@@ -1,5 +1,7 @@
 # Schedule Forecast — Auto-reschedule & Delay Events
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · Phase 2 resources (`ResourceAssignment`/`ResourceAvailability`) · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-20 · Feature slug: `schedule-forecast`

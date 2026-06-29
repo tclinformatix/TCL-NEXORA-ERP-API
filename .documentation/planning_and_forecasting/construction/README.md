@@ -1,5 +1,7 @@
 # Construction Contract, Site Execution & WIP (Phase 11)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-29
 **Module path:** `project_management/planning_and_forecasting/` (construction sub-features + the relocated WIP subledger)
 **Base paths:** `/api/project-management/construction/...` and `/api/project-management/wip/...`

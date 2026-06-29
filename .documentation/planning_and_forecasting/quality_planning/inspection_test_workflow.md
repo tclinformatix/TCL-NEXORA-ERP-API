@@ -1,5 +1,7 @@
 # Quality Planning — Inspection & Test Plans + Execution (with inventory QC link)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 3), with hand-offs to
 `inventory_management.quality_control` (material QC — **linked, not duplicated**), `snapshot`,

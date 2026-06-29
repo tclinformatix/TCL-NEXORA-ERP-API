@@ -1,5 +1,7 @@
 # Dashboard Engine — Configurable Dashboards & Export
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-24
 **Apps:** `project_management.planning_and_forecasting` (Phase 8, Part 5); export hands off to Phase 9
 for PDF/XLSX.

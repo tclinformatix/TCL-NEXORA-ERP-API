@@ -1,5 +1,7 @@
 # Risk Management — Issues, Logs, RCA & Lessons (Phase 5 · Part 4)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-21
 **Feature slug:** `risk-management`
 **Base path:** `/api/project-management/risk/...`

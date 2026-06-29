@@ -1,5 +1,7 @@
 # Risk Management — Responses, Escalation & Acceptance Approval (Phase 5 · Part 2)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-21
 **Feature slug:** `risk-management` (domain actions `approve`, `escalate`)
 **Base path:** `/api/project-management/risk/...`

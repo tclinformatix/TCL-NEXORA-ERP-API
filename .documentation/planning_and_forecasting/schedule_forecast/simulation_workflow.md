@@ -1,5 +1,7 @@
 # Schedule Forecast — Monte-Carlo Simulation
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · Celery (`tasks.py`) · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-20 · Feature slug: `schedule-forecast`

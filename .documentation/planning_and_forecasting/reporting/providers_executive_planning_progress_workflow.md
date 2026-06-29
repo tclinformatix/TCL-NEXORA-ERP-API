@@ -1,5 +1,7 @@
 # Reporting Engine — Providers: Executive · Planning · Progress (Phase 9 · Part 4)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `pf-reports` · **Builds on** [reporting_framework_workflow.md](reporting_framework_workflow.md)
 
 Part 4 adds the first wave of **data-service providers** — the functions the

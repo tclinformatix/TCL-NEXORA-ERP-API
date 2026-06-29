@@ -1,5 +1,7 @@
 # Stakeholder Management — Meetings & Decision Log
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `stakeholder-management` · **Base paths:** `/api/project-management/stakeholders/meetings`,
 `.../meeting-attendees`, `.../meeting-action-items`, `.../decisions`
 **Models:** `Meeting`, `MeetingAttendee`, `MeetingActionItem`, `DecisionLog` (migration `0023`)

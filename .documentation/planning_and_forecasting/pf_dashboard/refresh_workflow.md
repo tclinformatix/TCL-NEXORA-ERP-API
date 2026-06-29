@@ -1,5 +1,7 @@
 # Dashboard Engine — Refresh (Scheduled · Manual · Event-driven)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-24
 **Apps:** `project_management.planning_and_forecasting` (Phase 8, Part 6), Celery; event seams in
 `budget_feature` + `project_schedule`.

@@ -1,5 +1,7 @@
 # AI Forecast Engine — Strategies, Explainability & ML Seam (Phase 10 · Chunk 3)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 Each prediction target has a **pure statistical strategy** behind a uniform
 `ForecastStrategy` interface. The interface is identical for statistical and ML
 strategies, so an ML model is a **drop-in replacement** selected per

@@ -1,5 +1,7 @@
 # Quality Planning — QA/QC Checklists (templates + execution)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 4), with hand-offs to
 `snapshot`, `audit`, `permission_manager`.

@@ -1,5 +1,7 @@
 # Schedule Forecast — Earned Value Management (EVM)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · Phase 3 budget (`ProjectBudget`/`BudgetVersion`/`BudgetLine`/`BudgetActualLink`) · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-20 · Feature slug: `schedule-forecast`

@@ -1,5 +1,7 @@
 # Reporting Engine — Scheduled Delivery (Phase 9 · Part 3)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `pf-reports` · **Builds on** [reporting_framework_workflow.md](reporting_framework_workflow.md) · [async_export_workflow.md](async_export_workflow.md)
 
 Part 3 turns reports into **recurring deliverables**. A `ReportSchedule` owns a

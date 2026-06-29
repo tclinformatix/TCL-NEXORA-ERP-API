@@ -1,5 +1,7 @@
 # Budget Planning — Authoring, Versioning & Rollup (Phase 3 · Part 1)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `budget-planning` (domain actions `revise`, plus `approve`/`freeze`/`sync-actuals` arriving in later parts)
 **Base path:** `/api/project-management/budget-planning/...`

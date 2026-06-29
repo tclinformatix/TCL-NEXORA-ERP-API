@@ -1,5 +1,7 @@
 # Resource Planning — Availability & Calendars (Phase 2 · Part 2)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-18
 **Feature slug:** `resource-planning`
 **Base path:** `/api/project-management/resource-planning/resources/{id}/...`

@@ -1,5 +1,7 @@
 # Budget Planning — Cost Loading, Actuals & Variance (Phase 3 · Part 3)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `budget-planning` (domain action `sync-actuals`; cost-loading via `update`)
 **Base path:** `/api/project-management/budget-planning/versions/...`

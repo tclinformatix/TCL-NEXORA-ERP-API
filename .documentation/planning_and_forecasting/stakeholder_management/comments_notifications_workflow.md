@@ -1,5 +1,7 @@
 # Stakeholder Management — Comments, Mentions & Notifications (generic backbone)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `stakeholder-management` · **Base paths:** `/api/project-management/pf/comments`,
 `/api/project-management/pf/mentions`, `/api/project-management/pf/notifications`
 **Models:** `Comment`, `Mention`, `Notification` (migration `0021`) · **Helper:** `stakeholder_feature/notify.py`

@@ -1,5 +1,7 @@
 # Stakeholder Management — Register & Influence/Interest Matrix
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `stakeholder-management` · **Base path:** `/api/project-management/stakeholders/register/...`
 **Models:** `Stakeholder` (migration `0020`) · **Engine:** `engine_core/stakeholder/matrix.py` (pure)
 **Built:** Phase 6 · Part 1

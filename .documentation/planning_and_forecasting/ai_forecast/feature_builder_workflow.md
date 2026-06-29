@@ -1,5 +1,7 @@
 # AI Forecast Engine — FeatureBuilder Workflow (Phase 10 · Chunk 2)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **The system collects features from the modules; the user never enters them.** The
 `FeatureBuilder` reads facts that Phases 1–9 have *already materialised* and writes a
 point-in-time, immutable `FeatureVector`. There is **no manual feature-entry surface**.

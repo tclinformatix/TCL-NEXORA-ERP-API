@@ -1,5 +1,7 @@
 # Quality Planning — Defect Register & State Machine
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 2), with hand-offs to
 `snapshot` (Employee/Company), `planning_and_forecasting.risk` (`RootCauseAnalysis` reuse),

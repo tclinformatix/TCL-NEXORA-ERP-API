@@ -1,5 +1,7 @@
 # WBS & Scheduling — Schedule Container, Task Tree, Dependencies, Baseline & Variance
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `project_management` (Project/ProjectWorks) · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-18 · Feature slugs: `planning-schedule` (container), `planning-wbs` (tasks/dependencies/milestones)

@@ -1,5 +1,7 @@
 # AI Forecast Engine — Insights, Alerts & Executive Summary (Phase 10 · Chunk 5)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 Predictions become human-facing, explainable **insights**. Configurable
 **early-warning rules** fire on fresh predictions and notify via HRM; an
 **executive summary** composes the current picture for a scope. Recommendations are

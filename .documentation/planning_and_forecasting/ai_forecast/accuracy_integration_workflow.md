@@ -1,5 +1,7 @@
 # AI Forecast Engine — Accuracy/Drift Loop & Integration (Phase 10 · Chunk 6)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 Closes the loop and wires AI into the rest of the platform. **PHASE 10 COMPLETE.**
 
 ## Accuracy / drift loop

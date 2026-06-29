@@ -1,5 +1,7 @@
 # Scope Management — Baselines, Deliverables, Scope Items & Change Requests
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `project_management` (Project) · `system_manager.signatory_layer` · `audit` · `snapshot`
 
 > **Last reviewed:** 2026-06-18 · Feature slug: `planning-scope`

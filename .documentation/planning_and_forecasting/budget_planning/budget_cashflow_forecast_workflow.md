@@ -1,5 +1,7 @@
 # Budget Planning — Cashflow & Rolling Forecast (Phase 3 · Part 4)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `budget-planning` (cashflow generate via `update`; forecast recompute via `sync-actuals`)
 **Base paths:** `/api/project-management/budget-planning/cashflow/...` · `.../rolling-forecast/...`

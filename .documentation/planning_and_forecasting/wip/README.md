@@ -1,5 +1,7 @@
 # Work In Progress (WIP) — subledger, relief, POC recognition & report
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-29
 **Module:** `project_management/planning_and_forecasting` · **Feature slug:** `wip`
 **Base path:** `/api/project-management/wip/...`

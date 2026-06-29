@@ -1,5 +1,7 @@
 # Risk Management — Taxonomy, Register & Scoring (Phase 5 · Part 1)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-21
 **Feature slug:** `risk-management` (domain actions `approve`/`escalate` arriving in Part 2)
 **Base path:** `/api/project-management/risk/...`

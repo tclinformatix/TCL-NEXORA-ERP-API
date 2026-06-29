@@ -1,5 +1,7 @@
 # Project Definition — Portfolio → Program → Project, Reference Data & Planning Profile
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `project_management` (Project) · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-18 · Feature slugs: `planning-portfolio`, `planning-program`, `planning-schedule` (reference data + profile)

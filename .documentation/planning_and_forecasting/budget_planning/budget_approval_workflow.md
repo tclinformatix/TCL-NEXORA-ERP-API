@@ -1,5 +1,7 @@
 # Budget Planning — Approval, Freeze & Revision (Phase 3 · Part 2)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `budget-planning` (domain actions `freeze`, `revise`; submit gated by `update`)
 **Base path:** `/api/project-management/budget-planning/versions/...`

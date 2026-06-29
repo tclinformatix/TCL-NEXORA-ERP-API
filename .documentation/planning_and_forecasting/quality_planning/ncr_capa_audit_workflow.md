@@ -1,5 +1,7 @@
 # Quality Planning — NCR · CAPA · Audit Findings (signatory-governed)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 5), with hand-offs to
 `system_manager.signatory_layer` (disposition/finding approval), `planning_and_forecasting.risk`

@@ -1,5 +1,7 @@
 # Resource Planning — Allocation, Capacity & Conflict (Phase 2 · Part 3)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `resource-planning`
 **Base paths:** `/api/project-management/resource-planning/assignments/...` and `.../capacity/...`

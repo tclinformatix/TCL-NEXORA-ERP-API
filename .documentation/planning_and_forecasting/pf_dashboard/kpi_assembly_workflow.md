@@ -1,5 +1,7 @@
 # Dashboard Engine — KPI Assembly & Project Snapshot
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-24
 **Apps:** `project_management.planning_and_forecasting` (Phase 8, Part 2), reading Phases 1-7
 materialised facts/query services; hand-offs to `audit`, `permission_manager`.

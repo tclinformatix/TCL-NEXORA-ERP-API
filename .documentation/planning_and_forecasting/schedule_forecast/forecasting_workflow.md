@@ -1,5 +1,7 @@
 # Schedule Forecast — Completion Prediction, Burn-down/up & Milestone Slip
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-20 · Feature slug: `schedule-forecast`

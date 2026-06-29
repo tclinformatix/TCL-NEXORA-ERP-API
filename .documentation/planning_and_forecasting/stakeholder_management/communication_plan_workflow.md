@@ -1,5 +1,7 @@
 # Stakeholder Management — Communication Plan & Scheduled Dispatch
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `stakeholder-management` · **Base paths:** `/api/project-management/stakeholders/communication-plans`,
 `/api/project-management/stakeholders/communication-activities`
 **Models:** `CommunicationPlan`, `CommunicationActivity` (migration `0022`) · **Engine:** `engine_core/stakeholder/communication.py`

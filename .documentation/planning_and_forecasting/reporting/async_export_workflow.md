@@ -1,5 +1,7 @@
 # Reporting Engine — Async Materialisation & Multi-Format Export (Phase 9 · Part 2)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `pf-reports` · **Builds on** [reporting_framework_workflow.md](reporting_framework_workflow.md)
 
 Part 2 makes the engine production-shaped: heavy reports run **asynchronously** on a

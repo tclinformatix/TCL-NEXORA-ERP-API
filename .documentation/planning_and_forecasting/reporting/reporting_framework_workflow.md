@@ -1,5 +1,7 @@
 # Reporting Engine — Declarative Framework & Registry (Phase 9 · Part 1)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `pf-reports` · **Base path:** `/api/project-management/reports/...`
 
 The reporting engine is a **declarative** suite: reports are *registered* (code →

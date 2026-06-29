@@ -1,5 +1,7 @@
 # Reporting Engine — Providers: Risk · Quality · Forecast · KPI + Full Catalogue (Phase 9 · Part 6)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `pf-reports` · **Completes Phase 9** · Builds on [reporting_framework_workflow.md](reporting_framework_workflow.md)
 
 Part 6 adds the final provider modules and **seeds the complete report catalogue**,

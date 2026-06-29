@@ -1,5 +1,7 @@
 # Quality Planning — KPIs, Celery & Cross-Phase Surfaces
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 6), reading
 `inventory_management.quality_control` (material QC by project, read-only), with hand-offs to

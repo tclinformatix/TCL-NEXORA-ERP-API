@@ -1,5 +1,7 @@
 # Stakeholder Management — Document Review, E-Signatures & Escalation
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `stakeholder-management` · **Base paths:** `/api/project-management/stakeholders/document-reviews`,
 `.../escalations`
 **Models:** `DocumentReview`, `DocumentSignature`, `StakeholderEscalation` (migration `0024`)

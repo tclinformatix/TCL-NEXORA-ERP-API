@@ -1,5 +1,7 @@
 # AI Forecast Engine — Feature Store & Config Workflow (Phase 10 · Chunk 1)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 The config layer governs the **swap point** of the whole AI engine: the feature-set
 definitions that drive auto-collection, the model registry that selects the active
 strategy per metric/company (statistical↔ML), and the early-warning rules. Behaviour

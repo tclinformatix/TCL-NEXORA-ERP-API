@@ -1,5 +1,7 @@
 # AI Forecast Engine (Phase 10)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 The differentiating intelligence layer. It **consumes the facts every prior engine
 already materialised** (Phases 1–9) into a decoupled **feature store**, runs a
 **strategy** per metric/company to produce **point-in-time, immutable, explainable**

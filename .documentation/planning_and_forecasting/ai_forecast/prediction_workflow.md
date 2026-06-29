@@ -1,5 +1,7 @@
 # AI Forecast Engine — Prediction Workflow (Phase 10 · Chunk 4)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 `PredictionUtils` turns a `(target, scope)` request into a persisted, immutable,
 explainable `Prediction`. Predictions are **advisory** (never mutate a plan) and
 **point-in-time**: a new run supersedes the prior active row so the forecast trend +
