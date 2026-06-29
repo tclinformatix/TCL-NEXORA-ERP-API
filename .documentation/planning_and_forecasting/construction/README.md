@@ -1,6 +1,6 @@
 # Construction Contract, Site Execution & WIP (Phase 11)
 
-**Last reviewed:** 2026-06-25
+**Last reviewed:** 2026-06-29
 **Module path:** `project_management/planning_and_forecasting/` (construction sub-features + relocated WIP)
 **Base path:** `/api/project-management/construction/...` and `/api/project-management/wip/...`
 
@@ -36,7 +36,7 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | I | I1 | Subcontract packages, BOQ lines, work orders, material-to-SC (commitment spine) | ✅ Done |
 | I | I2 | `SubcontractorRABill` + hybrid AP adapter (Dr WIP / Cr AP) + payment | ✅ Done |
 | J | J1/J2 | Site execution: material reconciliation, equipment logs, DPR + lines, productivity norms | ✅ Done |
-| K | K1 | Documentation & tracker reconciliation | 🚧 In progress |
+| K | K1 | Documentation & tracker reconciliation (SDD + material-lifecycle + integration maps) | ✅ Done |
 
 ---
 

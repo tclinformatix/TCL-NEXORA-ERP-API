@@ -179,3 +179,26 @@ The two most common cross-module resolutions:
 - Sister-concern / project / department COA entities don't yet resolve to live snapshots (only LOCATION).
 - No validation job that pre-flights "all module configs resolved for this company" before go-live
   (do it manually with §8 + the [onboarding verification](../company_onboarding/onboarding_setup.md#3-pre-go-live-verification)).
+
+---
+
+## 10. Planning & Forecasting — Construction (Phase 11)
+
+Construction billing/cost posts to GL through `PostingEngine` only, using
+`ConstructionAccountingConfig` (one per company). Full detail:
+[construction README](../../planning_and_forecasting/construction/README.md) ·
+[WIP README](../../planning_and_forecasting/wip/README.md).
+
+| Construction event | GL posting | Source |
+|---|---|---|
+| Material issue (project-tagged) | Dr WIP / Cr Inventory (capitalize) | `WIPPostingService` (B1) |
+| IPC certified (client bill) | Dr AR + Retention Recv + Advance + AIT Recv / Cr Revenue + VAT | `IPCPostingService` (E2) |
+| Client receipt | Dr Bank / Cr AR (real `receipt_management.Receipt`) | IPC `post-receipt` (E2) |
+| WIP relief | Dr COGS / Cr WIP | `WIPReliefPostingService` (F1) |
+| POC revenue recognition | Dr Unbilled Recv / Cr Revenue (under) · Dr Revenue / Cr Deferred Revenue (over) | `RevenueRecognitionPostingService` (F2) |
+| Subcontractor RA certified | Dr WIP/Subcontract + VAT / Cr AP + Retention Pay + Advance + Material recovery + AIT | `RABillPostingService` (I2) |
+| RA payment | real `accounting.payment_management.Payment` (Dr AP / Cr Bank) | RA `pay-ra-bill` (I2) |
+
+Config: add `ConstructionAccountingConfig` (AR/revenue/retention/advance/AIT-recv/unbilled/deferred/
+WIP/COGS/AP/material-recovery/retention-pay/advance-recovery/AIT-pay/VAT accounts + IPC/RA/rev-rec
+journals) before the first IPC/RA/WIP-relief/POC posting.

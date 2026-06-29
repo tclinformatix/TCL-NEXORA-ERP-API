@@ -141,3 +141,21 @@ Related cross-module docs:
 ### 🔧 Updating this doc
 This map is the single source of truth for cross-module wiring. When any boundary changes (a new GL
 leg, a status propagation, a new event), update §2/§3/§4 and refresh **Last reviewed**.
+
+---
+
+## Subcontractor RA bills (Planning & Forecasting Phase 11 — hybrid AP)
+
+Construction **subcontractor RA bills** are first-class Phase-11 documents (`SubcontractorRABill`)
+that post the net payable into the **existing AP layer** — they do **NOT** reuse the PO/GRN/GR-IR
+goods pipeline (a `WorkOrder`/package is its own commitment, not a PO).
+
+- On **certify** (`construction-billing`): post `Dr WIP/Subcontract / Cr AP (+ retention payable,
+  advance recovery, material recovery, AIT, VAT)` via `PostingEngine`; a `ProcurementTransactionLog`
+  row (`SUBCONTRACT_RA_POSTED`, goods FKs left null) records it in the procurement/AP transaction trail.
+- On **pay**: a real `accounting.payment_management.Payment` (VENDOR, allocated to the RA bill)
+  settles it (`SUBCONTRACT_RA_PAID`).
+- **No** `PurchasePayableRecord` / `PurchaseOrder` / `GoodsReceiptNote` / `VendorBill` records are
+  created. Recognised cost is the GL WIP debit (picked up by planning `sync_actuals`).
+
+See [construction README](../../planning_and_forecasting/construction/README.md) (I1/I2).
