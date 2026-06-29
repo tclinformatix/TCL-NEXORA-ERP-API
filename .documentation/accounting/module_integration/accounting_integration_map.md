@@ -199,6 +199,37 @@ Construction billing/cost posts to GL through `PostingEngine` only, using
 | Subcontractor RA certified | Dr WIP/Subcontract + VAT / Cr AP + Retention Pay + Advance + Material recovery + AIT | `RABillPostingService` (I2) |
 | RA payment | real `accounting.payment_management.Payment` (Dr AP / Cr Bank) | RA `pay-ra-bill` (I2) |
 
-Config: add `ConstructionAccountingConfig` (AR/revenue/retention/advance/AIT-recv/unbilled/deferred/
-WIP/COGS/AP/material-recovery/retention-pay/advance-recovery/AIT-pay/VAT accounts + IPC/RA/rev-rec
-journals) before the first IPC/RA/WIP-relief/POC posting.
+```mermaid
+flowchart LR
+    subgraph PF["Planning & Forecasting (Phase 11)"]
+        IPC["IPC certify"]
+        RCPT["IPC post-receipt"]
+        RELF["WIP relief / POC"]
+        RA["RA bill certify"]
+        PAYA["RA pay"]
+    end
+    subgraph ACC["accounting"]
+        PE["PostingEngine<br/>(only GL writer)"]
+        RM["receipt_management"]
+        PM["payment_management"]
+    end
+    IPC -->|"Dr AR / Cr Revenue (+ retention/advance/AIT/VAT)"| PE
+    RELF -->|"Dr COGS / Cr WIP · Dr Unbilled / Cr Revenue"| PE
+    RA -->|"Dr WIP / Cr AP (+ retention/advance/material/AIT/VAT)"| PE
+    RCPT -->|"Dr Bank / Cr AR"| RM --> PE
+    PAYA -->|"Dr AP / Cr Bank"| PM --> PE
+```
+
+**Posting principles.** (1) `ConstructionAccountingConfig` is the single per-company account/journal
+map — every posting service resolves accounts from it and raises a *named* `ValidationError` on a
+gap. (2) Entries are created `SUBMITTED` with a `doc_no` (final POSTED is a separate finalization
+step); reversals are explicit **mirror** entries (swap Dr/Cr), not `PostingEngine.reverse_entry`.
+(3) Client cash rides `receipt_management.Receipt`; subcontractor cash rides
+`payment_management.Payment` — Phase 11 never writes the bank/cash leg itself. (4) Recognised cost is
+the WIP→COGS GL, which Phase 3 `sync_actuals` reads (cost counted once).
+
+**Config prerequisite:** create `ConstructionAccountingConfig` (AR / revenue / retention-recv /
+advance-recv / AIT-recv / unbilled / deferred / WIP / COGS / AP / material-recovery / retention-pay /
+advance-recovery / AIT-pay / VAT accounts + IPC / RA / rev-rec journals) **before** the first
+IPC / RA / WIP-relief / POC posting. Full field table + a worked example:
+[construction README](../../planning_and_forecasting/construction/README.md).

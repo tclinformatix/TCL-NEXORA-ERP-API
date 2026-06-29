@@ -158,4 +158,25 @@ goods pipeline (a `WorkOrder`/package is its own commitment, not a PO).
 - **No** `PurchasePayableRecord` / `PurchaseOrder` / `GoodsReceiptNote` / `VendorBill` records are
   created. Recognised cost is the GL WIP debit (picked up by planning `sync_actuals`).
 
-See [construction README](../../planning_and_forecasting/construction/README.md) (I1/I2).
+```mermaid
+flowchart LR
+    WO["WorkOrder / SubcontractPackage<br/>(own commitment — NOT a PO)"] --> RA["SubcontractorRABill"]
+    RA -->|certify| GL["PostingEngine<br/>Dr WIP / Cr AP (+ legs)"]
+    RA -->|certify| TXN["ProcurementTransactionLog<br/>SUBCONTRACT_RA_POSTED (goods FKs null)"]
+    RA -->|pay| PAY["payment_management.Payment<br/>Dr AP / Cr Bank · SUBCONTRACT_RA_PAID"]
+    subgraph NotUsed["NOT created (hybrid rule)"]
+        PO["PurchaseOrder"]
+        GRN["GoodsReceiptNote"]
+        VB["VendorBill"]
+        PPR["PurchasePayableRecord"]
+    end
+    RA -. bypasses .-> NotUsed
+```
+
+**Why hybrid?** `PurchasePayableRecord` hard-requires a GRN + PO (the goods pipeline). A subcontract
+has neither — a `WorkOrder`/package *is* the commitment. So the RA bill posts the AP GL directly and
+settles with a real `Payment`, while still appearing in the procurement/AP transaction ledger via
+`ProcurementTransactionLog`. The vendor master (`supplier_management.Supplier`) is shared with goods
+procurement, and withholding (AIT) uses the same tax treatment.
+
+See [construction README §10](../../planning_and_forecasting/construction/README.md) (I1/I2).

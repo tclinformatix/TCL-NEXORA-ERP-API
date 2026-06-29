@@ -101,6 +101,7 @@ class IPCUtils(_BaseConstructionUtils):
         gross = sum((m.measured_value or _ZERO for m in measurements), _ZERO)
         escalation = Decimal(str(payload.get('escalation_amount') or 0))
         vat = Decimal(str(payload.get('vat_amount') or 0))
+        tax = Decimal(str(payload.get('tax_amount') or 0))  # client-withheld tax at source (AIT/TDS)
 
         prior = InterimPaymentCertificate.objects.filter(
             contract=contract, status__in=['certified', 'invoiced', 'received'],
@@ -123,7 +124,7 @@ class IPCUtils(_BaseConstructionUtils):
             )
 
         amounts = compute_ipc(gross, escalation=escalation, retention=retention,
-                              advance_recovery=advance_recovery, vat=vat)
+                              advance_recovery=advance_recovery, vat=vat, tax=tax)
 
         ipc = InterimPaymentCertificate.objects.create(
             company=contract.company, contract=contract,
@@ -135,6 +136,7 @@ class IPCUtils(_BaseConstructionUtils):
             retention_amount=amounts['retention_amount'],
             advance_recovery_amount=amounts['advance_recovery_amount'],
             vat_amount=amounts['vat_amount'],
+            tax_amount=amounts['tax_amount'],
             previous_cum_value=previous_cum_value,
             net_certified_amount=amounts['net_certified_amount'],
             status='draft', created_by=self._current_employee(),
