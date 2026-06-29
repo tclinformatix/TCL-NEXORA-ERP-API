@@ -143,7 +143,11 @@ class PODetailSerializer(POListSerializer):
         ]
 
     def get_can_raise_for_rfq(self,obj):
-        return True
+        if obj.status == PurchaseOrderStatusChoices.DRAFT:
+            if PurchaseOrder.objects.filter(pk=obj.pk).first().source_rfq:
+                return False
+            return True
+        return False
 
     def get_can_submit(self, obj):
         return obj.status == PurchaseOrderStatusChoices.DRAFT and bool(obj.supplier_id)
