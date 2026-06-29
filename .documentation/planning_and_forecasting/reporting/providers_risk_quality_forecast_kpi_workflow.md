@@ -56,3 +56,9 @@ All reshape existing facts; nothing recomputes a KPI.
 `test_report_catalogue_part6.py` (8): defect trends, NCR, delivery probability, KPI
 dashboard, empty issue-log; full-catalogue seeded (active == registered, ≥77 total,
 placeholder inactive); catalogue lists active only; all-providers smoke.
+
+---
+
+## Provider pattern
+
+Each provider is a pure data-service function registered in `report_registry._load_providers`, taking resolved scope/params (request-free via `providers/_common.py` helpers) and **reshaping an existing fact** — never recomputing it (single source of truth). Provider exceptions are caught by `ReportRunner` → snapshot `status='failed'` (HTTP 200, not 500). The full 77-report catalogue (44 active + 33 providerless placeholders) is seeded by data migration `0035`.

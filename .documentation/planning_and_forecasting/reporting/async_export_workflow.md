@@ -82,3 +82,9 @@ is the dispatch entry point (raises `ValueError` on an unknown format).
 `%PDF`), async queue→materialise (`captureOnCommitCallbacks` + `.delay`→`.apply`),
 the task directly, each export format + log/audit, disallowed-format and
 not-ready guards.
+
+---
+
+## Utils & critical functions
+
+A `heavy`-flagged provider or `params.async` makes `ReportRunner` create a `queued` `ReportSnapshot` and enqueue Celery `run_report_async` via `transaction.on_commit` (run returns **202**); light reports stay inline (200). `tasks.py::run_report_async` is request-free (providers must not require `request`). `ReportUtils.export_snapshot` renders a *done* snapshot (format must be in `output_formats`), writes a `ReportExportLog` + `DOWNLOAD` audit; `reports/{id}/export?export_format=` (perm `export`).

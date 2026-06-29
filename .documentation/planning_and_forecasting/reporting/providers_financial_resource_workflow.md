@@ -49,3 +49,9 @@ CPI 0.9 / VAC −111.111; forecast EAC 1111.111); resource summary (avg 72.5, 1 
 
 ## Deferred (TODO)
 - **Part 6** — `risk.py`/`quality.py`/`forecast.py`/`kpi.py` providers + data migration seeding the full ~70-report catalogue + acceptance reconciliation vs Phase-8 dashboards.
+
+---
+
+## Provider pattern
+
+Each provider is a pure data-service function registered in `report_registry._load_providers`, taking resolved scope/params (request-free via `providers/_common.py` helpers) and **reshaping an existing fact** — never recomputing it (single source of truth). Provider exceptions are caught by `ReportRunner` → snapshot `status='failed'` (HTTP 200, not 500). The full 77-report catalogue (44 active + 33 providerless placeholders) is seeded by data migration `0035`.

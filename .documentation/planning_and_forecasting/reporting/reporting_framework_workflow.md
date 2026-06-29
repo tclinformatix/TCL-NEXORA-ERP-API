@@ -135,3 +135,23 @@ filter the catalogue — a user only sees/runs reports for domains they can acce
 **PHASE 9 COMPLETE** — 44 reports with providers + 33 declared placeholders = 77 total
 across all 9 categories. Register new providers in `report_registry._load_providers`
 and flip the placeholder's `is_active` as each lands.
+
+---
+
+## Models & key fields (`models/report.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `ReportDefinition` | `code`, `title`, `category`, `params_schema` (JSON), `data_service` (provider code), `output_formats`, `required_permission`, `is_active`, `is_scheduleable` | The declarative registry row; seeded by `seeding.sync_report_definitions`. |
+| `ReportSnapshot` | `report_definition`, `params`, `scope_ref`, `company`, `generated_by/at`, `as_of_date`, `status` (queued/running/done/failed), `result_json`, `file_ref`, `row_count`, `duration_ms`, `error`, `triggered_by` | An audited, pollable materialised result. |
+| `ReportSchedule` | `report_definition`, `name`, `cron_expression`, `params`, `recipients`, `delivery_format`, `scope`, `company`, `is_active`, `last_run_at`, `next_run_at`, `periodic_task` | Cron schedule bridged to django_celery_beat. |
+| `ReportExportLog` | `report_snapshot`, `exported_by`, `format`, `exported_at`, `ip_address` | One row per export (DOWNLOAD audit). |
+
+## Utils & critical functions
+
+- **`report_feature/report_registry.py`** — `@register` maps a code → provider + metadata; `_load_providers` wires the provider modules.
+- **`runner.py::ReportRunner.run`** — enforces the layered `required_permission` + company scope, runs the provider sync (or queues async), and persists an audited (`GENERATE`) `ReportSnapshot`.
+- **`exporters.py`** — `to_json`/`to_csv`/`to_xlsx` (openpyxl)/`to_pdf` (reportlab).
+- **Providers** (`providers/*.py`) — 44 active data services, each a thin reshape over an existing fact (single source of truth — e.g. `project_health` reads the same `DashboardKPISnapshot` as the cockpit).
+
+> Async materialisation/export, scheduled delivery, and the provider catalogue are detailed in the sibling docs.

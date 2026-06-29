@@ -73,3 +73,9 @@ scheduled run reuses the snapshot `GENERATE` + delivery `ReportExportLog`.
 `PeriodicTask` + `CrontabSchedule`; invalid-cron + non-scheduleable guards; the beat
 task materialises a `schedule`-triggered snapshot + notifies (patched HRM) + stamps
 `last_run_at`; inactive skip; `run-now` enqueues (202).
+
+---
+
+## Utils & critical functions
+
+`report_feature/scheduling.py` (`parse_cron`, `sync_periodic_task`/`delete_periodic_task`) bridges a `ReportSchedule` to a django_celery_beat `CrontabSchedule`+`PeriodicTask` (`pf-report-schedule-{id}` → `tasks.run_scheduled_report`). `ReportScheduleUtils` CRUD syncs the beat task + `run_now`. `tasks.py::run_scheduled_report` creates a `triggered_by='schedule'` snapshot via the shared `_materialise_report_snapshot`, renders the delivery format (`ReportExportLog`), notifies recipients via `dispatch_notification`, and stamps `last_run_at`/`next_run_at`.

@@ -62,3 +62,9 @@ overall progress = 64.0, critical-path length = 300, baseline finish variance = 
 ## Deferred (TODO)
 - **Part 5** — `financial.py` + `resource.py` providers.
 - **Part 6** — `risk.py`/`quality.py`/`forecast.py`/`kpi.py` + full ~70-report seed migration + acceptance.
+
+---
+
+## Provider pattern
+
+Each provider is a pure data-service function registered in `report_registry._load_providers`, taking resolved scope/params (request-free via `providers/_common.py` helpers) and **reshaping an existing fact** — never recomputing it (single source of truth). Provider exceptions are caught by `ReportRunner` → snapshot `status='failed'` (HTTP 200, not 500). The full 77-report catalogue (44 active + 33 providerless placeholders) is seeded by data migration `0035`.
