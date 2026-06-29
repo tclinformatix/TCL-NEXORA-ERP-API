@@ -129,3 +129,100 @@ class WIPBalance(models.Model):
 
     def __str__(self):
         return f"WIPBalance {self.project_id}: {self.outstanding_base}"
+
+
+class WIPReliefDocument(models.Model):
+    """
+    An explicit, approvable cost transfer that relieves capitalized WIP to COGS
+    (``Dr COGS / Cr WIP``). Relief is triggered manually, at a milestone/completion,
+    or automatically by POC revenue recognition (F2 reuses this same document + the
+    one relief posting path). Each line targets a ``WIPBalance`` dimension
+    (cost_center, item_category) and may not exceed that balance's outstanding WIP.
+    """
+
+    STATUS_CHOICES = (
+        ('draft', 'Draft'),
+        ('submitted', 'Submitted'),
+        ('approved', 'Approved'),
+        ('reversed', 'Reversed'),
+        ('rejected', 'Rejected'),
+    )
+    TRIGGER_CHOICES = (
+        ('manual', 'Manual'),
+        ('milestone', 'Milestone'),
+        ('completion', 'Completion'),
+        ('poc', 'POC Revenue Recognition'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='wip_relief_documents')
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='wip_relief_documents')
+    contract = models.ForeignKey(
+        'planning_and_forecasting.Contract', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='wip_relief_documents',
+    )
+
+    relief_no = models.CharField(max_length=60, help_text="Sequential per company")
+    trigger = models.CharField(choices=TRIGGER_CHOICES, max_length=12, default='manual')
+    relief_date = models.DateField()
+    narration = models.TextField(blank=True, default="")
+    total_amount_base = models.DecimalField(max_digits=18, decimal_places=3, default=0,
+                                             help_text="Σ line amounts relieved (base currency)")
+
+    status = models.CharField(choices=STATUS_CHOICES, max_length=12, default='draft')
+    journal_entry = models.ForeignKey(
+        'accounting.JournalEntry', null=True, blank=True, on_delete=models.SET_NULL, related_name='wip_relief_documents'
+    )
+    # Set when relief originates from a POC run (F2), so the two never double-relieve.
+    source_content_type = models.ForeignKey(
+        'contenttypes.ContentType', null=True, blank=True, on_delete=models.SET_NULL, related_name='wip_relief_documents'
+    )
+    source_object_id = models.CharField(max_length=120, null=True, blank=True)
+
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.PROTECT, related_name='created_wip_reliefs'
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "WIP Relief Document"
+        verbose_name_plural = "WIP Relief Documents"
+        ordering = ['-relief_date', '-created_at']
+        indexes = [
+            models.Index(fields=['company', 'status']),
+            models.Index(fields=['project', 'status']),
+            models.Index(fields=['source_content_type', 'source_object_id']),
+        ]
+
+    def get_notification_id(self):
+        return self.pk
+
+    def __str__(self):
+        return f"WIP Relief {self.relief_no} | {self.total_amount_base} ({self.status})"
+
+
+class WIPReliefLine(models.Model):
+    """One relief amount against a (project, cost_center, item_category) WIP balance."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    document = models.ForeignKey(WIPReliefDocument, on_delete=models.CASCADE, related_name='lines')
+    cost_center = models.ForeignKey(
+        CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name='wip_relief_lines'
+    )
+    item_category = models.ForeignKey(
+        ItemCategory, null=True, blank=True, on_delete=models.PROTECT, related_name='wip_relief_lines'
+    )
+    amount_base = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "WIP Relief Line"
+        verbose_name_plural = "WIP Relief Lines"
+        ordering = ['created_at']
+        indexes = [models.Index(fields=['document'])]
+
+    def __str__(self):
+        return f"WIPReliefLine {self.amount_base} (doc {self.document_id})"

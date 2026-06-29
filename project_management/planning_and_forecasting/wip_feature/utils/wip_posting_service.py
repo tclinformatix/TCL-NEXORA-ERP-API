@@ -22,6 +22,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 
 from project_management.planning_and_forecasting.models.wip import (
     WIPEntry, WIPBalance, WIPEntryStatus,
@@ -92,6 +93,66 @@ class WIPPostingService:
             entry.status = WIPEntryStatus.REVERSED
             entry.save(update_fields=['status', 'updated_at'])
         logger.info('WIP capitalization reversed for issue %s', issue.issue_no)
+
+    # ── Relieve (WIP relief document / POC recognition) ───────────────────────
+
+    def relieve(self, doc, journal_entry=None, employee=None):
+        """
+        Record WIP relief for an approved `WIPReliefDocument`'s lines: one RELIEVE
+        `WIPEntry` per line + decrement the matching `WIPBalance`. Guards each line
+        against the balance's outstanding WIP (cannot relieve more than capitalized −
+        already-relieved). The GL leg (Dr COGS / Cr WIP) is posted by the relief
+        journal service and passed in here for linkage — this service never posts GL.
+        Returns the created RELIEVE entries.
+        """
+        ct = ContentType.objects.get_for_model(doc.__class__)
+        created = []
+        for line in doc.lines.select_related('cost_center', 'item_category').all():
+            amount = self._quantize(line.amount_base)
+            if amount <= _ZERO:
+                continue
+            balance = WIPBalance.objects.select_for_update().filter(
+                project_id=doc.project_id, cost_center_id=line.cost_center_id,
+                item_category_id=line.item_category_id,
+            ).first()
+            outstanding = balance.outstanding_base if balance else _ZERO
+            if amount > outstanding:
+                raise ValidationError(
+                    f"WIP relief {amount} exceeds outstanding WIP {outstanding} for "
+                    f"project {doc.project_id} / cost_center {line.cost_center_id} / "
+                    f"category {line.item_category_id}."
+                )
+            entry = WIPEntry.objects.create(
+                company_id=doc.company_id,
+                project_id=doc.project_id,
+                cost_center_id=line.cost_center_id,
+                item_category_id=line.item_category_id,
+                direction='RELIEVE',
+                amount_base=amount,
+                entry_date=doc.relief_date,
+                status=WIPEntryStatus.RELIEVED,
+                source_content_type=ct,
+                source_object_id=str(doc.pk),
+                journal_entry=journal_entry,
+                created_by=employee,
+            )
+            self._apply_balance_delta(balance, _ZERO, amount)
+            created.append(entry)
+        logger.info('WIP relieved for document %s: %s lines', doc.relief_no, len(created))
+        return created
+
+    def reverse_relief(self, doc, employee=None):
+        """Unwind a WIP relief document: flip its RELIEVE entries REVERSED + restore balances."""
+        ct = ContentType.objects.get_for_model(doc.__class__)
+        entries = WIPEntry.objects.select_for_update().filter(
+            source_content_type=ct, source_object_id=str(doc.pk),
+            direction='RELIEVE', status=WIPEntryStatus.RELIEVED,
+        )
+        for entry in entries:
+            self._bump_balance_obj(entry, relieved_delta=-(entry.amount_base or _ZERO))
+            entry.status = WIPEntryStatus.REVERSED
+            entry.save(update_fields=['status', 'updated_at'])
+        logger.info('WIP relief reversed for document %s', doc.relief_no)
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 

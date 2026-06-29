@@ -153,6 +153,8 @@ from .wip import (
     WIPEntry,
     WIPBalance,
     WIPEntryStatus,
+    WIPReliefDocument,
+    WIPReliefLine,
 )
 from .construction_contract import (
     Contract,
@@ -221,7 +223,7 @@ __all__ = [
     'Insight', 'PredictionAccuracy', 'AIAlertRule',
     # construction contract, site execution & WIP (Phase 11)
     'ConstructionAccountingConfig',
-    'WIPEntry', 'WIPBalance', 'WIPEntryStatus',
+    'WIPEntry', 'WIPBalance', 'WIPEntryStatus', 'WIPReliefDocument', 'WIPReliefLine',
     'Contract', 'ContractMilestone',
     'WorkMeasurement',
     'RetentionLedger', 'AdvancePayment', 'AdvanceRecoverySchedule', 'PriceEscalation',

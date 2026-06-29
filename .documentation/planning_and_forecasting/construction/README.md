@@ -28,7 +28,8 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | D | D1 | `WorkMeasurement` + physical EVM (BillingMeasurement deferred to E2/I2) | ✅ Done |
 | E | E1 | Contract finance models (retention/advance/escalation) | ✅ Done |
 | E | E2 | `InterimPaymentCertificate` + IPC posting (incl. client-withheld tax leg) + real `Receipt` creation | ✅ Done |
-| F | F1/F2 | WIP relief + POC revenue recognition (P&L linkage) | 📋 Planned |
+| F | F1 | `WIPReliefDocument` + relief posting (Dr COGS / Cr WIP) + signatory | ✅ Done |
+| F | F2 | POC revenue recognition + automated WIP relief (unbilled/deferred) | 📋 Planned |
 | G | G1/G2 | WIP calc methods + WIP report (over/under-billing) | 📋 Planned |
 | H | H1 | Variation orders | 📋 Planned |
 | I | I1/I2 | Subcontract commitment + RA bills + hybrid AP adapter | 📋 Planned |
@@ -246,3 +247,44 @@ contract `client_name`), `narration`, `ar_account` (default `ConstructionAccount
 legs, **client-withheld tax → balanced `Dr AIT receivable` leg**, retention-ledger + advance-recovery
 side effects, idempotent re-certification, **real-Receipt creation + posting (`Dr Bank / Cr AR`,
 allocated to the IPC)**, and double-receipt guard.
+
+---
+
+## F1 — WIP relief document (Dr COGS / Cr WIP)
+
+**Feature slug:** `wip` · **Base path:** `/api/project-management/wip/...`
+
+Capitalized WIP (from project-tagged material issues, B1) must eventually become cost of sales.
+F1 makes that an **explicit, approvable** cost transfer. F2's POC run reuses the **same** relief
+path — there is no parallel posting route.
+
+| Model (`models/wip.py`, migration `0048`) | Purpose |
+|---|---|
+| `WIPReliefDocument` | Header: `project`, optional `contract`, `trigger` (manual/milestone/completion/poc), `relief_date`, `total_amount_base`, status `draft → submitted → approved → reversed` (`rejected`), `journal_entry`, `source_*` (set when a POC run drives it). |
+| `WIPReliefLine` | One relief amount against a `(project, cost_center, item_category)` WIP-balance dimension. |
+
+**Subledger** `WIPPostingService.relieve(doc, journal_entry)` / `reverse_relief(doc)`: writes one
+`RELIEVE` `WIPEntry` per line and bumps `WIPBalance.relieved_base` under `select_for_update`,
+**guarding each line against the balance's outstanding WIP** (cannot relieve more than capitalized −
+already-relieved). The service never posts GL itself.
+
+**Posting** `WIPReliefPostingService` (via `PostingEngine`, GENERAL `revenue_recognition_journal`,
+accounts category-first then config fallback, cost-center tagged):
+
+```
+Dr  COGS / contract cost    (ItemCategory.cogs_account  → else config.cogs_account)
+    Cr  WIP control         (ItemCategory.wip_account    → else config.wip_control_account)
+```
+
+Reversal posts the **mirror** entry (`Dr WIP / Cr COGS`) — these entries stay `SUBMITTED` by house
+convention, so reversal is an explicit mirror rather than `PostingEngine.reverse_entry` (which
+requires `POSTED`); the reversal carries a distinct `external_id` (`REV-<id>`).
+
+**Lifecycle:** `create-relief` → draft (+ lines, total). `submit-relief` → signatory (content type
+`WIPReliefDocument`). Final approval → `WIPReliefUtils.post_relief_approval`: posts the GL entry,
+relieves the subledger, links the entry, status `approved`. `reverse-relief` posts the mirror entry,
+restores balances, flips entries `REVERSED`. Rejection → `post_relief_rejection`.
+
+**Verification:** `tests/project_management/planning_and_forecasting/test_wip_relief.py` (3 tests
+green): balanced `Dr COGS / Cr WIP` posting + balance drop + `RELIEVED` entry; over-relief guard
+(cannot exceed outstanding); reversal restores the balance and posts the mirror entry.

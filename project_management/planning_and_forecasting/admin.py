@@ -50,7 +50,7 @@ from .models import (
     FeatureSet, FeatureVector, ForecastModelRegistry, Prediction,
     Insight, PredictionAccuracy, AIAlertRule,
     # construction contract, site execution & WIP (Phase 11)
-    ConstructionAccountingConfig, WIPEntry, WIPBalance,
+    ConstructionAccountingConfig, WIPEntry, WIPBalance, WIPReliefDocument, WIPReliefLine,
     Contract, ContractMilestone, WorkMeasurement,
     RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
     InterimPaymentCertificate, BillingMeasurement,
@@ -1188,6 +1188,22 @@ class WIPBalanceAdmin(admin.ModelAdmin):
     search_fields = ('project__project_name', 'project__project_code')
     raw_id_fields = ('company', 'project', 'cost_center', 'item_category')
     readonly_fields = ('created_at', 'updated_at')
+
+
+class WIPReliefLineInline(admin.TabularInline):
+    model = WIPReliefLine
+    extra = 0
+    raw_id_fields = ('cost_center', 'item_category')
+
+
+@admin.register(WIPReliefDocument)
+class WIPReliefDocumentAdmin(admin.ModelAdmin):
+    list_display = ('relief_no', 'project', 'company', 'trigger', 'total_amount_base', 'status', 'relief_date')
+    list_filter = ('status', 'trigger')
+    search_fields = ('relief_no', 'project__project_name', 'project__project_code')
+    raw_id_fields = ('company', 'project', 'contract', 'journal_entry', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'approved_at')
+    inlines = [WIPReliefLineInline]
 
 
 class ContractMilestoneInline(admin.TabularInline):
