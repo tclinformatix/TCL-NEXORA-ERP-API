@@ -1,0 +1,38 @@
+"""Serializers for Phase 11 client billing (IPC) and billing measurements."""
+
+from rest_framework import serializers
+
+from ..models import InterimPaymentCertificate, BillingMeasurement
+
+
+class BillingMeasurementSerializer(serializers.ModelSerializer):
+    measurement_no = serializers.CharField(source='work_measurement.measurement_no', read_only=True, default=None)
+    boq_code = serializers.CharField(source='work_measurement.boq_line.code', read_only=True, default=None)
+
+    class Meta:
+        model = BillingMeasurement
+        fields = ['id', 'work_measurement', 'measurement_no', 'boq_code', 'ipc', 'billed_qty', 'billed_value']
+
+
+class IPCListSerializer(serializers.ModelSerializer):
+    contract_no = serializers.CharField(source='contract.contract_no', read_only=True, default=None)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    class Meta:
+        model = InterimPaymentCertificate
+        fields = [
+            'id', 'company', 'contract', 'contract_no', 'ipc_no', 'period_from', 'period_to',
+            'gross_work_value', 'net_certified_amount', 'status', 'status_display', 'created_at',
+        ]
+
+
+class IPCDetailSerializer(IPCListSerializer):
+    billing_measurements = BillingMeasurementSerializer(many=True, read_only=True)
+    journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+
+    class Meta(IPCListSerializer.Meta):
+        fields = IPCListSerializer.Meta.fields + [
+            'escalation_amount', 'retention_amount', 'advance_recovery_amount', 'tax_amount', 'vat_amount',
+            'previous_cum_value', 'receipt_ref', 'journal_entry', 'journal_doc_no',
+            'certified_by', 'certified_at', 'updated_at', 'billing_measurements',
+        ]

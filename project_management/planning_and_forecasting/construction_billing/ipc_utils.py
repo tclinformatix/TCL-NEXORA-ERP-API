@@ -1,0 +1,255 @@
+"""
+Phase 11 · Interim Payment Certificate service layer (client billing / AR).
+
+IPCUtils computes an IPC from selected verified `WorkMeasurement`s (gross + escalation
+− retention − advance recovery + vat → net), runs it through the signatory engine, and
+on certification posts `Dr AR / Cr Revenue` via `IPCPostingService`, marks measurements
+billed, and writes the retention ledger + advance recovery. Every write is audited.
+"""
+
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Sum
+from django.utils.timezone import now
+
+from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+from ..construction_common import _BaseConstructionUtils
+from ..common import build_object_history
+from ..models import (
+    Contract, WorkMeasurement, InterimPaymentCertificate, BillingMeasurement,
+    RetentionLedger, AdvancePayment, AdvanceRecoverySchedule,
+)
+from ..engine_core.construction.ipc import compute_ipc
+from ..engine_core.construction.retention import retention_for_bill, advance_recovery_for_bill
+from .ipc_posting_service import IPCPostingService
+from ..serializers.construction_billing_serializer import (
+    IPCListSerializer, IPCDetailSerializer,
+)
+
+import logging
+logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+EDITABLE_IPC_STATUSES = {'draft', 'rejected'}
+
+
+class IPCUtils(_BaseConstructionUtils):
+
+    @property
+    def erp_signatory_approval_utils(self):
+        return ERPSignatoryApprovalUtils(self.request)
+
+    # ---- queries ----
+    def _get_ipc(self, ipc_id):
+        ipc = (InterimPaymentCertificate.objects.select_related('contract', 'company')
+               .filter(pk=ipc_id, company__in=self.user_companies).first())
+        if not ipc:
+            raise InterimPaymentCertificate.DoesNotExist(f"IPC {ipc_id} not found or not accessible.")
+        return ipc
+
+    def _get_contract(self, contract_id):
+        contract = Contract.objects.filter(pk=contract_id, company__in=self.user_companies).first()
+        if not contract:
+            raise ValidationError("Contract not found or not accessible.")
+        return contract
+
+    def fetch(self):
+        company_id = self.request.query_params.get('company_id')
+        self._require_company(company_id)
+        qs = InterimPaymentCertificate.objects.select_related('contract').filter(company__id=company_id)
+        contract = self.request.query_params.get('contract')
+        status_ = self.request.query_params.get('status')
+        if contract:
+            qs = qs.filter(contract_id=contract)
+        if status_:
+            qs = qs.filter(status=status_)
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs.order_by('-created_at'), self.request)
+        return paginator.get_paginated_response(IPCListSerializer(page, many=True).data)
+
+    def detail(self, ipc_id):
+        return IPCDetailSerializer(self._get_ipc(ipc_id)).data
+
+    def _next_ipc_no(self, contract):
+        seq = InterimPaymentCertificate.objects.filter(contract=contract).count() + 1
+        return f"IPC-{str(seq).zfill(3)}"
+
+    # ---- create (compute the certificate) ----
+    @transaction.atomic
+    def create(self, payload):
+        contract = self._get_contract(payload.get('contract'))
+        measurement_ids = payload.get('measurements') or []
+        if not measurement_ids:
+            raise ValidationError("Select at least one verified measurement to bill.")
+
+        measurements = list(
+            WorkMeasurement.objects.filter(
+                pk__in=measurement_ids, project=contract.project, status='verified',
+            )
+        )
+        if len(measurements) != len(set(str(m) for m in measurement_ids)):
+            raise ValidationError("Some measurements are missing, not verified, or not on this contract's project.")
+
+        gross = sum((m.measured_value or _ZERO for m in measurements), _ZERO)
+        escalation = Decimal(str(payload.get('escalation_amount') or 0))
+        vat = Decimal(str(payload.get('vat_amount') or 0))
+
+        prior = InterimPaymentCertificate.objects.filter(
+            contract=contract, status__in=['certified', 'invoiced', 'received'],
+        )
+        previous_cum_value = prior.aggregate(s=Sum('gross_work_value'))['s'] or _ZERO
+        prior_retention = prior.aggregate(s=Sum('retention_amount'))['s'] or _ZERO
+
+        retention = retention_for_bill(
+            gross, contract.retention_pct,
+            prior_cumulative_retention=prior_retention,
+            contract_value=contract.contract_value, retention_cap_pct=contract.retention_cap_pct,
+        )
+
+        advance = (AdvancePayment.objects.filter(contract=contract, advance_type='mobilization')
+                   .exclude(status='recovered').order_by('created_at').first())
+        advance_recovery = _ZERO
+        if advance and contract.advance_recovery_pct:
+            advance_recovery = advance_recovery_for_bill(
+                gross, contract.advance_recovery_pct, outstanding_balance=advance.balance,
+            )
+
+        amounts = compute_ipc(gross, escalation=escalation, retention=retention,
+                              advance_recovery=advance_recovery, vat=vat)
+
+        ipc = InterimPaymentCertificate.objects.create(
+            company=contract.company, contract=contract,
+            ipc_no=self._next_ipc_no(contract),
+            period_from=payload.get('period_from') or None,
+            period_to=payload.get('period_to') or None,
+            gross_work_value=amounts['gross_work_value'],
+            escalation_amount=amounts['escalation_amount'],
+            retention_amount=amounts['retention_amount'],
+            advance_recovery_amount=amounts['advance_recovery_amount'],
+            vat_amount=amounts['vat_amount'],
+            previous_cum_value=previous_cum_value,
+            net_certified_amount=amounts['net_certified_amount'],
+            status='draft', created_by=self._current_employee(),
+        )
+        for m in measurements:
+            BillingMeasurement.objects.create(
+                work_measurement=m, ipc=ipc,
+                billed_qty=m.current_qty or _ZERO, billed_value=m.measured_value or _ZERO,
+            )
+        self._log('CREATE', ipc, operation="IPC created",
+                  additional_context={'event': 'ipc_created', 'ipc_no': ipc.ipc_no,
+                                      'gross': str(gross), 'net': str(amounts['net_certified_amount'])})
+        return IPCDetailSerializer(ipc).data
+
+    @transaction.atomic
+    def delete(self, ipc_id):
+        ipc = self._get_ipc(ipc_id)
+        if ipc.status not in EDITABLE_IPC_STATUSES:
+            raise ValidationError(f"Only draft/rejected IPCs can be deleted (status: {ipc.status}).")
+        self._log('DELETE', ipc, operation="IPC deleted", additional_context={'ipc_no': ipc.ipc_no})
+        ipc.delete()
+        return {'message': 'IPC deleted.'}
+
+    @transaction.atomic
+    def submit(self, ipc_id):
+        ipc = self._get_ipc(ipc_id)
+        if ipc.status not in EDITABLE_IPC_STATUSES:
+            raise ValidationError(f"Only draft/rejected IPCs can be submitted (status: {ipc.status}).")
+        content_type = SystemManager._get_content_type("InterimPaymentCertificate")
+        try:
+            engine = ERPSignatoryEngine.objects.get(company=ipc.company, task_content_type=content_type)
+        except ERPSignatoryEngine.DoesNotExist:
+            raise ValidationError("No signatory engine configured for IPC certification for this company.")
+        ipc.status = 'submitted'
+        ipc.save(update_fields=['status', 'updated_at'])
+        self.erp_signatory_approval_utils.create_approvals_for_task({
+            'signatory_engine_id': engine.pk,
+            'task_object_id': ipc.pk,
+            'model_name': 'InterimPaymentCertificate',
+        })
+        self._log('UPDATE', ipc, operation="IPC submitted for certification",
+                  additional_context={'event': 'ipc_submitted'})
+        return {'ipc_id': str(ipc.pk), 'status': ipc.status,
+                'approval_status': ERPSignatoryApproval.get_task_status(ipc)}
+
+    @transaction.atomic
+    def post_receipt(self, ipc_id, payload):
+        ipc = self._get_ipc(ipc_id)
+        if ipc.status not in {'certified', 'invoiced'}:
+            raise ValidationError("Only a certified/invoiced IPC can record a receipt.")
+        receipt_ref = payload.get('receipt_ref')
+        if not receipt_ref:
+            raise ValidationError("receipt_ref is required (reference into accounting.receipt_management).")
+        ipc.receipt_ref = receipt_ref
+        ipc.status = 'received'
+        ipc.save(update_fields=['receipt_ref', 'status', 'updated_at'])
+        self._log('UPDATE', ipc, operation="IPC client receipt recorded",
+                  additional_context={'event': 'ipc_receipt', 'receipt_ref': receipt_ref})
+        return IPCDetailSerializer(ipc).data
+
+    def get_history(self, ipc_id):
+        ipc = self._get_ipc(ipc_id)
+        return build_object_history(ipc, {
+            'ipc_id': str(ipc.pk), 'ipc_no': ipc.ipc_no,
+            'status': ipc.status, 'net_certified_amount': str(ipc.net_certified_amount),
+        })
+
+    # ---- signatory hooks ----
+    @staticmethod
+    @transaction.atomic
+    def post_ipc_approval(ipc_id):
+        """On final certification: post GL, mark measurements billed, write retention/advance."""
+        ipc = (InterimPaymentCertificate.objects.select_related('contract', 'company')
+               .filter(pk=ipc_id).first())
+        if not ipc or ipc.status == 'certified':
+            return
+        entry = IPCPostingService().post_ipc_journal(ipc)
+
+        ipc.journal_entry = entry
+        ipc.status = 'certified'
+        ipc.certified_at = now()
+        ipc.save(update_fields=['journal_entry', 'status', 'certified_at', 'updated_at'])
+
+        # Mark billed measurements.
+        WorkMeasurement.objects.filter(
+            billing_links__ipc=ipc
+        ).update(status='billed')
+
+        # Retention ledger.
+        if (ipc.retention_amount or _ZERO) > _ZERO:
+            RetentionLedger.objects.create(
+                contract=ipc.contract, bill_type='ipc', bill_ref=ipc.ipc_no,
+                held_amount=ipc.retention_amount, released_amount=_ZERO, balance=ipc.retention_amount,
+            )
+
+        # Advance recovery.
+        if (ipc.advance_recovery_amount or _ZERO) > _ZERO:
+            advance = (AdvancePayment.objects.filter(contract=ipc.contract, advance_type='mobilization')
+                       .exclude(status='recovered').order_by('created_at').first())
+            if advance:
+                AdvanceRecoverySchedule.objects.create(
+                    advance=advance, bill_type='ipc', bill_ref=ipc.ipc_no,
+                    recovery_amount=ipc.advance_recovery_amount, recovered_at=now().date(),
+                )
+                advance.balance = (advance.balance or _ZERO) - ipc.advance_recovery_amount
+                if advance.balance <= _ZERO:
+                    advance.balance = _ZERO
+                    advance.status = 'recovered'
+                else:
+                    advance.status = 'partially_recovered'
+                advance.save(update_fields=['balance', 'status', 'updated_at'])
+
+    @staticmethod
+    @transaction.atomic
+    def post_ipc_rejection(ipc_id):
+        ipc = InterimPaymentCertificate.objects.filter(pk=ipc_id).first()
+        if not ipc:
+            return
+        ipc.status = 'rejected'
+        ipc.save(update_fields=['status', 'updated_at'])

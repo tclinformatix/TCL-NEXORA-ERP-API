@@ -45,6 +45,7 @@ NONCONFORMANCE_REPORT          = 'nonconformancereport'
 AUDIT_FINDING                  = 'auditfinding'
 # Phase 11 — construction contract, billing
 CONTRACT                       = 'contract'
+INTERIM_PAYMENT_CERTIFICATE    = 'interimpaymentcertificate'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1071,6 +1072,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == CONTRACT:
             from project_management.planning_and_forecasting.construction_contract.utils import ContractUtils
             ContractUtils.post_contract_approval(task_object_id)
+        elif task_content_type.model == INTERIM_PAYMENT_CERTIFICATE:
+            from project_management.planning_and_forecasting.construction_billing.ipc_utils import IPCUtils
+            IPCUtils.post_ipc_approval(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1156,6 +1160,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == CONTRACT:
             from project_management.planning_and_forecasting.construction_contract.utils import ContractUtils
             ContractUtils.post_contract_rejection(task_object_id)
+        elif task_content_type.model == INTERIM_PAYMENT_CERTIFICATE:
+            from project_management.planning_and_forecasting.construction_billing.ipc_utils import IPCUtils
+            IPCUtils.post_ipc_rejection(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):

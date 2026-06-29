@@ -1,0 +1,113 @@
+"""
+Planning & Forecasting — Phase 11 client billing (Interim Payment Certificates).
+
+`InterimPaymentCertificate` (IPC) is the **receivable** side of construction delivery:
+it aggregates certified `WorkMeasurement` value for a period, applies escalation,
+retention, advance recovery and VAT, and on certification posts `Dr AR / Cr Revenue`
+(+ retention receivable / advance recovered / VAT) via `PostingEngine`. `BillingMeasurement`
+links the measurements consumed by a bill (client IPC here; subcontractor RA in I2) so the
+same measured quantity is never billed twice on the same side.
+"""
+
+import uuid
+
+from django.db import models
+
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+
+
+class InterimPaymentCertificate(models.Model):
+    """Client interim payment certificate (receivable)."""
+
+    STATUS_CHOICES = (
+        ('draft', 'Draft'),
+        ('submitted', 'Submitted'),
+        ('certified', 'Certified'),
+        ('invoiced', 'Invoiced'),
+        ('received', 'Received'),
+        ('rejected', 'Rejected'),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(CompanyModelSnapShot, on_delete=models.PROTECT, related_name='ipcs')
+    contract = models.ForeignKey(
+        'planning_and_forecasting.Contract', on_delete=models.PROTECT, related_name='ipcs',
+    )
+    ipc_no = models.CharField(max_length=60, help_text="Sequential per contract")
+    period_from = models.DateField(null=True, blank=True)
+    period_to = models.DateField(null=True, blank=True)
+
+    gross_work_value = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                           help_text="Σ measured value billed this certificate")
+    escalation_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    retention_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    advance_recovery_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    tax_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                     help_text="Client-withheld tax at source (reporting)")
+    vat_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+    previous_cum_value = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                             help_text="Cumulative certified value before this IPC")
+    net_certified_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0,
+                                               help_text="gross + escalation − retention − advance recovery + vat − tax")
+
+    status = models.CharField(choices=STATUS_CHOICES, max_length=12, default='draft')
+    receipt_ref = models.CharField(max_length=120, null=True, blank=True,
+                                   help_text="Reference into accounting.receipt_management.Receipt")
+    journal_entry = models.ForeignKey(
+        'accounting.JournalEntry', null=True, blank=True, on_delete=models.SET_NULL, related_name='construction_ipcs'
+    )
+
+    certified_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='certified_ipcs'
+    )
+    certified_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_ipcs'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Interim Payment Certificate"
+        verbose_name_plural = "Interim Payment Certificates"
+        ordering = ['-created_at']
+        unique_together = [['contract', 'ipc_no']]
+        indexes = [
+            models.Index(fields=['contract', 'ipc_no']),
+            models.Index(fields=['company', 'status']),
+        ]
+
+    def get_notification_id(self):
+        return self.pk
+
+    def __str__(self):
+        return f"IPC {self.ipc_no} | net {self.net_certified_amount} ({self.status})"
+
+
+class BillingMeasurement(models.Model):
+    """Links a `WorkMeasurement` to a bill (client IPC and/or subcontractor RA)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    work_measurement = models.ForeignKey(
+        'planning_and_forecasting.WorkMeasurement', on_delete=models.PROTECT, related_name='billing_links',
+    )
+    ipc = models.ForeignKey(
+        InterimPaymentCertificate, null=True, blank=True, on_delete=models.CASCADE, related_name='billing_measurements',
+    )
+    # ra_bill FK added in chunk I2 (SubcontractorRABill).
+    billed_qty = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    billed_value = models.DecimalField(max_digits=20, decimal_places=3, default=0)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Billing Measurement"
+        verbose_name_plural = "Billing Measurements"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['ipc']),
+            models.Index(fields=['work_measurement']),
+        ]
+
+    def __str__(self):
+        return f"BillingMeasurement {self.billed_value} (WM {self.work_measurement_id})"

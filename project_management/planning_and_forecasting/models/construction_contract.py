@@ -56,6 +56,10 @@ class Contract(models.Model):
         'accounting.Currency', null=True, blank=True, on_delete=models.PROTECT, related_name='contracts',
         help_text="Contract currency (defaults to company base)",
     )
+    cost_center = models.ForeignKey(
+        'cost_center.CostCenter', null=True, blank=True, on_delete=models.PROTECT, related_name='contracts',
+        help_text="Cost/profit center the IPC revenue & AR post against (GL analysis dimension)",
+    )
 
     # ── Contract finance terms ───────────────────────────────────────────────
     retention_pct = models.DecimalField(max_digits=6, decimal_places=3, default=0,

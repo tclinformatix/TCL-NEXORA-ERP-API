@@ -27,7 +27,7 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | C | C1 | `Contract` + `ContractMilestone` + signatory | ✅ Done |
 | D | D1 | `WorkMeasurement` + physical EVM (BillingMeasurement deferred to E2/I2) | ✅ Done |
 | E | E1 | Contract finance models (retention/advance/escalation) | ✅ Done |
-| E | E2 | `InterimPaymentCertificate` + IPC posting + receipt routing | 📋 Planned |
+| E | E2 | `InterimPaymentCertificate` + IPC posting + receipt routing | ✅ Done |
 | F | F1/F2 | WIP relief + POC revenue recognition (P&L linkage) | 📋 Planned |
 | G | G1/G2 | WIP calc methods + WIP report (over/under-billing) | 📋 Planned |
 | H | H1 | Variation orders | 📋 Planned |
@@ -193,3 +193,44 @@ outstanding; `retention_balance`).
 update / delete — outstanding-only edits); `construction/escalation/fetch-escalations` +
 `compute-escalation` (computes & persists, audited as `GENERATE`). All writes audited;
 `@require_hrm_permission('construction-billing', …)`.
+
+---
+
+## E2 — Interim Payment Certificate (client billing / AR)
+
+**Feature slug:** `construction-billing` · **Base path:** `/api/project-management/construction/ipc/...`
+
+| Model (`models/construction_billing.py`, migrations `0045`/`0046`) | Purpose |
+|---|---|
+| `InterimPaymentCertificate` | Client bill: gross / escalation / retention / advance recovery / vat / `net_certified_amount`; status `draft → submitted → certified → invoiced → received` (`rejected`). Holds the posted `journal_entry` + `receipt_ref`. |
+| `BillingMeasurement` | Links the `WorkMeasurement`s billed on the IPC (`ra_bill` FK added in I2). |
+| `Contract.cost_center` (`0046`) | Cost/profit center the IPC GL legs post against (required at certify). |
+
+**Engine** `engine_core/construction/ipc.py`: `compute_ipc` →
+`net = gross + escalation − retention − advance_recovery + vat − tax`.
+
+**Posting** `IPCPostingService.post_ipc_journal` (via `PostingEngine`, accounts from
+`ConstructionAccountingConfig`, lines cost-center tagged):
+
+```
+Dr  Accounts Receivable          net_certified_amount
+Dr  Retention Receivable         retention_amount
+Dr  Advance Received (liability)  advance_recovery_amount
+    Cr  Contract Revenue          gross + escalation
+    Cr  VAT payable               vat_amount
+```
+
+**Lifecycle:** `create-ipc` selects verified `WorkMeasurement`s → computes gross + retention
+(capped) + advance recovery (floored to outstanding) + escalation/vat → IPC draft + billing links.
+`submit-ipc` → signatory (content type `InterimPaymentCertificate`). Final approval →
+`IPCUtils.post_ipc_approval`: posts the GL entry, marks measurements `billed`, writes the
+`RetentionLedger`, and recovers the mobilization advance. `post-receipt` records the
+`receipt_management` reference (status → received). Rejection → `post_ipc_rejection`.
+
+**Verification:** `tests/project_management/planning_and_forecasting/test_construction_ipc.py`
+(4 tests green): `compute_ipc` math, balanced `Dr AR / Cr Revenue` posting with retention/advance
+legs, retention-ledger + advance-recovery side effects, and idempotent re-certification.
+
+> **Note (deferred):** client-withheld tax (`tax_amount`) is reported but not yet posted (kept 0 in
+> the posting path to preserve balance); full `receipt_management.Receipt` creation is a reference
+> link, not a re-post (per SDD). Both are follow-ups.

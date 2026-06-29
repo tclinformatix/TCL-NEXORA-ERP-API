@@ -53,6 +53,7 @@ from .models import (
     ConstructionAccountingConfig, WIPEntry, WIPBalance,
     Contract, ContractMilestone, WorkMeasurement,
     RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
+    InterimPaymentCertificate, BillingMeasurement,
 )
 
 
@@ -1201,7 +1202,7 @@ class ContractAdmin(admin.ModelAdmin):
                     'contract_value', 'status', 'created_at')
     list_filter = ('contract_type', 'status', 'has_escalation')
     search_fields = ('contract_no', 'title', 'client_name', 'project__project_code')
-    raw_id_fields = ('project', 'company', 'currency', 'approved_by', 'created_by')
+    raw_id_fields = ('project', 'company', 'currency', 'cost_center', 'approved_by', 'created_by')
     readonly_fields = ('created_at', 'updated_at', 'approved_at')
     inlines = [ContractMilestoneInline]
 
@@ -1251,4 +1252,27 @@ class AdvancePaymentAdmin(admin.ModelAdmin):
 class PriceEscalationAdmin(admin.ModelAdmin):
     list_display = ('contract', 'period_from', 'period_to', 'escalation_factor', 'escalation_amount')
     search_fields = ('contract__contract_no',)
-    raw_id_fields = ('contract', 'computed_by')
+    raw_id_fields = ('contract', 'computed_by', 'applied_to_ipc')
+
+
+class BillingMeasurementInline(admin.TabularInline):
+    model = BillingMeasurement
+    extra = 0
+    raw_id_fields = ('work_measurement',)
+
+
+@admin.register(InterimPaymentCertificate)
+class InterimPaymentCertificateAdmin(admin.ModelAdmin):
+    list_display = ('ipc_no', 'contract', 'gross_work_value', 'net_certified_amount', 'status', 'certified_at')
+    list_filter = ('status',)
+    search_fields = ('ipc_no', 'contract__contract_no')
+    raw_id_fields = ('company', 'contract', 'journal_entry', 'certified_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'certified_at')
+    inlines = [BillingMeasurementInline]
+
+
+@admin.register(BillingMeasurement)
+class BillingMeasurementAdmin(admin.ModelAdmin):
+    list_display = ('id', 'work_measurement', 'ipc', 'billed_qty', 'billed_value')
+    search_fields = ('work_measurement__measurement_no', 'ipc__ipc_no')
+    raw_id_fields = ('work_measurement', 'ipc')

@@ -140,6 +140,11 @@ class PriceEscalation(models.Model):
                                            help_text="Work value the factor is applied to")
     escalation_amount = models.DecimalField(max_digits=20, decimal_places=3, default=0,
                                             help_text="applicable_value × escalation_factor")
+    applied_to_ipc = models.ForeignKey(
+        'planning_and_forecasting.InterimPaymentCertificate', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='applied_escalations',
+        help_text="IPC this escalation was billed on (set when an IPC consumes it)",
+    )
 
     computed_by = models.ForeignKey(
         EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='computed_escalations'

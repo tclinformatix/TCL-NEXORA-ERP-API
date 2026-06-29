@@ -167,6 +167,10 @@ from .construction_finance import (
     AdvanceRecoverySchedule,
     PriceEscalation,
 )
+from .construction_billing import (
+    InterimPaymentCertificate,
+    BillingMeasurement,
+)
 
 __all__ = [
     # calendar
@@ -221,4 +225,5 @@ __all__ = [
     'Contract', 'ContractMilestone',
     'WorkMeasurement',
     'RetentionLedger', 'AdvancePayment', 'AdvanceRecoverySchedule', 'PriceEscalation',
+    'InterimPaymentCertificate', 'BillingMeasurement',
 ]

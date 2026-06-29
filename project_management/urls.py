@@ -72,6 +72,7 @@ from .planning_and_forecasting.construction_site.views import WorkMeasurementVie
 from .planning_and_forecasting.construction_billing.finance_views import (
     RetentionLedgerViewSet, AdvancePaymentViewSet, PriceEscalationViewSet,
 )
+from .planning_and_forecasting.construction_billing.ipc_views import InterimPaymentCertificateViewSet
 
 # Create a router
 router = DefaultRouter()
@@ -198,6 +199,7 @@ router.register(r'construction/measurements', WorkMeasurementViewSet, basename='
 router.register(r'construction/retention-ledger', RetentionLedgerViewSet, basename='construction-retention')
 router.register(r'construction/advances', AdvancePaymentViewSet, basename='construction-advance')
 router.register(r'construction/escalation', PriceEscalationViewSet, basename='construction-escalation')
+router.register(r'construction/ipc', InterimPaymentCertificateViewSet, basename='construction-ipc')
 
 app_name = 'project_management'
 

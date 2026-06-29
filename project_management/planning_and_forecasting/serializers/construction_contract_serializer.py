@@ -59,7 +59,7 @@ class ContractWriteSerializer(serializers.ModelSerializer):
         model = Contract
         fields = [
             'project', 'company', 'contract_no', 'title', 'client_name', 'client_ref',
-            'contract_type', 'contract_value', 'currency',
+            'contract_type', 'contract_value', 'currency', 'cost_center',
             'retention_pct', 'retention_cap_pct', 'mobilization_advance_pct', 'advance_recovery_pct',
             'has_escalation', 'escalation_formula', 'defect_liability_days',
             'start_date', 'completion_date',
