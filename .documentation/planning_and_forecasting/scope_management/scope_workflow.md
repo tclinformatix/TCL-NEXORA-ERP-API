@@ -121,3 +121,26 @@ Tested by `tests/project_management/planning_and_forecasting/test_scope_api.py` 
 including the signatory **post-resolution hooks** exercised directly — baseline approve/reject
 and the full **CR → new baseline revision** materialisation (add/modify/remove applied, old
 superseded, new current, version incremented).
+
+---
+
+## Models & key fields (`models/scope.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `ScopeBaseline` | `project`, `version_no`, `title`, `status`, `is_current`, `parent_version`, `frozen_at/by`, `approved_at/by` | Versioned, approvable scope. `is_current` marks the live revision; `parent_version` chains revisions. Status `draft → submitted → approved → frozen` (+`rejected`). Has `get_notification_id`/`get_approval_version` for the signatory engine. |
+| `Deliverable` | `scope_baseline`, `project`, `name`, `code`, `acceptance_criteria`, `deliverable_type`, `due_date`, `owner`, `status`, `sort_order` | A deliverable within a baseline; its acceptance is gated by Phase-7 acceptance criteria. |
+| `ScopeItem` | `scope_baseline`, `deliverable`, `parent_item`, `code`, `name`, `inclusion`, `project_work`, `estimated_effort_hours`, `sort_order` | Self-referential scope tree; `inclusion` = in/out of scope. |
+| `ScopeChangeRequest` | `project`, `scope_baseline`, `cr_number`, `change_type`, `impact_scope/schedule_days/cost`, `status`, `requested_by`, `decided_at/by`, `resulting_baseline` | A CR that, when approved, materialises a new baseline revision (`resulting_baseline`). Signatory-wired. |
+| `ScopeChangeLine` | `change_request`, `action` (add/remove/modify), `target_scope_item`, `proposed_payload` (JSON), `applied` | The granular changes a CR applies to the new revision. |
+
+## Utils & critical functions (`scope_feature/utils.py` → `ScopeUtils`)
+
+- **Baseline authoring:** `create_baseline` (auto v1 draft), `update_baseline`, `delete_baseline`, `create_deliverable` / `create_scope_item` (+ update/delete), all guarded by `_editable_baseline_or_raise` (only draft/rejected are editable).
+- **`submit_baseline(id)`** — draft → submitted → `create_approvals_for_task` on the generic signatory engine (content type `ScopeBaseline`).
+- **`freeze_baseline(id)`** — approved → frozen (immutable, single current).
+- **`post_baseline_approval` / `post_baseline_rejection`** *(static signatory hooks)* — flip status; rejection re-opens.
+- **Change requests:** `create_change_request` + `add_change_line`, `submit_change_request` → signatory; **`post_cr_approval`** deep-copies the current baseline into a new revision, applies the change lines (add/remove/modify), supersedes the old, and sets the new one current. `post_cr_rejection` reverts.
+- **`set_current(id)`** — switch the live revision.
+
+**Acceptance integration (Phase 7):** deliverable acceptance is blocked by `quality_feature/acceptance_guard.py::assert_acceptance_allowed` until mandatory `AcceptanceCriterion`s are met/waived.
