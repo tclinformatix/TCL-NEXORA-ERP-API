@@ -71,3 +71,9 @@ flowchart LR
 coverage lowers confidence; overrun rises as CPI drops; no-forecast → low confidence;
 unknown code raises; ML adapter is the not-implemented seam; resolver picks company
 override → global → built-in default.
+
+---
+
+## Engines & critical functions (pure)
+
+`engine_core/forecasting/forecast_strategy.py` — `ForecastStrategy.predict(features, context) -> ForecastOutput`; 9 target strategies (evm_completion, overrun_logistic, capacity_projection, leadtime_trend, cashflow_trend, exposure_trend, burn_ma, defect_ma, productivity_trend), each defensive; `get_forecast_strategy(code)` + `DEFAULT_STRATEGY_BY_TARGET`. `explainer.py` adds drivers + narrative + confidence + bounds; `scale_confidence` lowers confidence by the FeatureBuilder `_coverage`. **ML seam:** `engine_core/ml/adapter.py` — `get_forecast_strategy('ml:<name>')` returns an adapter whose `predict` raises `MLNotImplemented` (surfaced as 400).

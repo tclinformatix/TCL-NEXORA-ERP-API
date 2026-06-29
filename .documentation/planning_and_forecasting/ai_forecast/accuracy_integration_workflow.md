@@ -67,3 +67,9 @@ runs on statistical strategies; adopting ML later is a config-only swap
 record + registry metrics + idempotent + drift insight + label-driven; whole-engine
 sweep over all targets; strategy swap no-schema; AI report providers registered +
 runnable; accuracy endpoint.
+
+---
+
+## Utils, engines & integration
+
+`engine_core/forecasting/accuracy.py` (pure) — `compute_error` (date tolerance / Brier / % / categorical), `aggregate_metrics` {n, hit_rate, mae}, `is_drift` (>=5 samples and hit_rate < 0.5). `AccuracyUtils.record_for_prediction` → `PredictionAccuracy` + refresh registry `metrics` + drift → `Insight(anomaly)` deduped per registry/day. Celery `evaluate_accuracy_task`. **Reporting:** `report_feature/providers/ai.py` (`ai_predictions`/`ai_insights`, seeded by data migration `0039`). **Dashboard:** cockpits consume the existing `ai/insights` + `ai/executive-summary` endpoints (no Phase-8 code change).

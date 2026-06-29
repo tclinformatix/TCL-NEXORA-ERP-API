@@ -47,3 +47,9 @@ per target + open insights for a scope into an explainable text + structured row
 `tests/.../test_ai_insights.py` (10): pure rule evaluation (single/all/any/bad);
 rule fires insight + notification; dedup per scope/target/day; rule-not-met → none;
 list + acknowledge/dismiss lifecycle; executive summary (+requires scope).
+
+---
+
+## Utils & critical functions
+
+`ai_feature/rules.py::evaluate_condition` (pure; single `{metric,op,value}` or `{all|any:[...]}`). `InsightUtils.evaluate_rules(prediction)` creates an `Insight(early_warning)` for each active `AIAlertRule` whose condition holds (deduped per scope+target+day) + `_notify` via `dispatch_notification`; lifecycle `acknowledge`/`action`/`dismiss`; `executive_summary()` composes latest active predictions + open insights. Celery `evaluate_rules_task` is chained from `predict_task` on commit.

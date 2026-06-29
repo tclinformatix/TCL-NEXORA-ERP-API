@@ -62,3 +62,9 @@ ViewSet exposes `get-<x>-history` (per object) + `get-<x>-model-history`
 create-lands-inactive, activate enforces unique-active, activation audited as
 strategy change, company/global independence; AIAlertRule company-scoped CRUD +
 requires-company.
+
+---
+
+## Models & utils
+
+`FeatureSet`/`FeatureVector` + `ForecastModelRegistry`/`AIAlertRule` (`models/ai.py`). `FeatureSetUtils` (global codes) / `ForecastModelRegistryUtils` / `AIAlertRuleUtils` (company-scoped). Registry rows are created **inactive**; `activate` deactivates the prior active `(target, company)` row in one transaction (unique-active invariant) and audits an `UPDATE` "Forecast strategy changed".

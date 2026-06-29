@@ -99,3 +99,30 @@ Feature slug: **`pf-ai`** — `view` + domain `run` (feature build / prediction)
 
 **All six chunks complete.** Migrations 0036–0039. Slug `pf-ai` (view + configure + run).
 ML remains a seam only (not implemented) — adopting it later needs no schema/API change.
+
+---
+
+## Models & key fields (`models/ai.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `FeatureSet` | `code`, `name`, `target`, `scope_level`, `feature_schema` (JSON), `refresh_cron`, `is_active` | Declares which facts to collect for a target (auto-collected — never hand-entered). |
+| `FeatureVector` | `feature_set`, `scope_ref`, `as_of_date`, `features` (JSON, incl. `_coverage`), `label` | One collected row; idempotent upsert on `(feature_set, scope_ref, as_of_date)`. |
+| `ForecastModelRegistry` | `target`, `company`, `strategy_code`, `strategy_kind` (statistical/ml), `params`, `version`, `is_active`, `metrics` | Per-target/per-company strategy selection — the **statistical ↔ ML swap seam**. Single active row per `(target, company)`. |
+| `Prediction` | `target`, `scope_level`, `scope_ref`, `company`, `model_registry`, `predicted_value`, `confidence`, `lower/upper_bound`, `as_of_date`, `horizon_date`, `inputs_ref` (FeatureVector), `explanation` (JSON), `status` | Immutable, explainable, **advisory** prediction (supersedes the prior active row). |
+| `Insight` | `scope_*`, `insight_type`, `category`, `severity`, `title`, `narrative`, `drivers`, `recommended_actions`, `linked_prediction`, `status` | Early-warning / anomaly, rule-evaluated; deduped per scope+target+day. |
+| `PredictionAccuracy` | `target`, `model_registry`, `prediction`, `predicted_value`, `actual_value`, `error_metric` | Accuracy/drift loop. |
+| `AIAlertRule` | `company`, `name`, `target`, `condition` (JSON), `severity`, `recipients`, `channel`, `is_active` | Declarative early-warning rule. |
+
+## Utils, engines & critical functions
+
+- **`ai_feature/feature_builder.py::FeatureBuilder`** — reads the Phase-8 `DashboardKPISnapshot` bundle + schedule span + latest `BurnSeries.velocity`, resolves each `FeatureSet.feature_schema` source path into a `FeatureVector` (missing inputs → `_coverage`, never raises).
+- **`engine_core/forecasting/forecast_strategy.py`** (pure) — `ForecastStrategy` interface + 9 statistical strategies + `get_forecast_strategy(code)`; `explainer.py` (drivers + narrative + confidence + bounds + coverage); `accuracy.py` (`compute_error`/`aggregate_metrics`/`is_drift`). **ML seam:** `engine_core/ml/adapter.py::MLStrategyAdapter` implements the interface but `predict` raises `MLNotImplemented`.
+- **`ai_feature/strategy_resolver.py::StrategyResolver.resolve(target, company)`** — company override → global → built-in default.
+- **`PredictionUtils.run_prediction`** (request-free) — resolve strategy → collect `FeatureVector` → `strategy.predict` → supersede prior active → audit `GENERATE`.
+- **`InsightUtils.evaluate_rules(prediction)`** — active `AIAlertRule`s whose condition holds → `Insight(early_warning)` + `_notify`; `executive_summary()` composes latest predictions + open insights.
+- **`AccuracyUtils.record_for_prediction`** — `PredictionAccuracy` + drift → `Insight(anomaly)`.
+- **Celery (`tasks.py`):** `build_features_task`, `predict_task` (chains `evaluate_rules_task`), `evaluate_accuracy_task` + batch variants.
+- **Integration:** `report_feature/providers/ai.py` (`ai_predictions`/`ai_insights`); dashboards consume `ai/insights` + `ai/executive-summary`.
+
+> The six sub-docs in this folder detail each stage (feature store/config, builder, strategies/explainability, prediction, insights/alerts, accuracy/integration).

@@ -63,3 +63,9 @@ flowchart TD
 idempotent; build reconciles with dashboard facts; missing facts → coverage 0% (no
 raise); idempotent rebuild; `build_features_task`; rebuild endpoint requires
 `scope_ref` + enqueues async.
+
+---
+
+## Utils & critical functions
+
+`FeatureBuilder` (`ai_feature/feature_builder.py`) auto-collects: it reads the Phase-8 dashboard bundle (assembling one request-free via `DashboardUtils(None)` if absent), resolves each `FeatureSet.feature_schema` path (`dashboard.<section>.<key>` | `schedule_meta.*` | `burn.*`) into a `FeatureVector`, and records `_coverage` {present, missing, coverage_pct} on partial data. `rebuild` (perm `run`, async 202) **only triggers collection — it never accepts feature values**.

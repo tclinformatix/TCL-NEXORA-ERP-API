@@ -49,3 +49,9 @@ only queues and reads. `predict_task` chains `evaluate_rules_task` (Chunk 5) on 
 `tests/.../test_ai_predictions.py` (8): run persists explainable prediction; new run
 supersedes prior (one active); overrun uses cost features; ML strategy → not-implemented
 surfaced; `predict_task`; async endpoint 202; invalid target 400; list + detail.
+
+---
+
+## Utils & critical functions
+
+`PredictionUtils.run_prediction(target, scope_ref, scope_level, company, as_of)` = resolve strategy (`StrategyResolver`) → auto-collect `FeatureVector` (`FeatureBuilder`) → `strategy.predict` → **supersede** the prior active `Prediction` for `(target, scope_level, scope_ref)` → create the new active row (immutable, explainable) → audit `GENERATE`. Advisory only — never mutates plans. `queue(payload)` validates and enqueues `predict_task` on commit; `_BaseAIUtils` tolerates `request=None` for Celery.
