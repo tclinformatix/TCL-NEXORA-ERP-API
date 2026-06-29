@@ -58,8 +58,34 @@ estimated cost* (`actual_base ÷ eac_base`).
 **Verification:** `tests/project_management/planning_and_forecasting/test_wip_methods.py` (6 tests
 green): the three formulas + the input guards (out-of-range %, divide-by-zero units, unknown method).
 
-## G2 — WIP report
+## G2 — WIP report (`engine_core/wip/report.py` + `WIPReportUtils.wip_report`)
 
-*Planned* — full report (contract value, revenue received, original & revised estimate, billed to
-date, % complete, costs to date, committed costs, over/under-billing) reconciled to the F2 GL
-unbilled/deferred balances. See the construction README and `engine_core/wip/report.py` (to come).
+`GET /api/project-management/wip/wip-report?contract=<id>` (or `project_code=<code>`) returns the
+full contract-status / WIP report. The engine `build_wip_report` is pure; the util sources inputs
+from the DB and audits the read as `GENERATE` (the "run regularly" guidance).
+
+| Report field | Source |
+|---|---|
+| `total_contract_value` | `Contract.contract_value` (+ approved VO once H1 lands) |
+| `revenue_received_to_date` | Σ posted `client_receipt.amount` on the contract's IPCs (E2 receipts) |
+| `original_estimated_cost` | latest `RollingForecast.bac_base` (else baseline `BudgetVersion` total) |
+| `amount_billed_to_date` | Σ certified IPC revenue (gross + escalation); net certified in `meta` |
+| `revised_estimated_cost` | latest `RollingForecast.eac_base` (from a G1 method or EVM/CPI) |
+| `percent_complete` | total costs to date ÷ revised estimated cost (cost method) |
+| `total_costs_to_date` | Σ `WIPBalance.capitalized_base` for the project (incurred to date) |
+| `committed_costs` | open-PO commitments (`BudgetActualsUtils._open_commitment_base`); subcontract WOs once I1 lands |
+| `earned_revenue` | % complete × contract value |
+| `over_under_billed` | earned − billed (**signed**: + underbilled / − overbilled) |
+| `underbilled_unbilled_receivable` / `overbilled_deferred_revenue` | the split, by sign |
+| `estimated_gross_profit` / `gross_profit_to_date` | contract value − revised cost / earned − costs |
+| `wip_outstanding` / `wip_relieved` | subledger position for the project |
+| `gl_reconciliation` | last posted POC run's `unbilled_amount` / `deferred_amount` (ties the report to the F2 GL) |
+
+**Pitfalls covered:** committed costs included; input methods range-guarded (G1); overbilling shown as
+**deferred revenue** (a liability, not profit); over/under-billing ties to the F2 GL unbilled/deferred
+balances (P&L ↔ balance-sheet linkage); costs-to-date pulled fresh from the live WIP subledger;
+audited each run as `GENERATE`.
+
+**Verification:** `tests/project_management/planning_and_forecasting/test_wip_report.py` (3 tests
+green): field assembly + GL reconciliation surfacing; underbilled (earned 120k − billed 90k =
++30k unbilled, % and gross-profit correct); overbilled (billed 150k → −30k deferred).

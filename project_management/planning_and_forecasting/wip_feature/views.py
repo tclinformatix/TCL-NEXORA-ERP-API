@@ -100,6 +100,19 @@ class WIPViewSet(viewsets.ViewSet):
             return Response({'error': f'Error building WIP analytics: {flatten_error(e)}'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='wip-report', permission_classes=[IsAuthenticated])
+    def wip_report(self, request):
+        """Full construction WIP report for a contract/project (filter: contract or project_code)."""
+        try:
+            return Response(self.report_utils.wip_report(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error('WIP report failed', exc_info=True)
+            return Response({'error': f'Error building WIP report: {flatten_error(e)}'},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # ── WIP relief documents (Dr COGS / Cr WIP) ────────────────────────────────
 
     @require_hrm_permission(FEATURE, 'view')
