@@ -9,12 +9,16 @@ Verifies the client-billing posting path end-to-end on a real PostingEngine entr
 
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.test import TestCase
 
 from accounting.models import (
     Currency, Account, FiscalYear, FiscalPeriod, Journal, JournalLine, CompanyAccountingConfig,
 )
+from accounting.bank_management.models import Bank, BankAccount, TreasuryAccountingConfig
+from accounting.receipt_management.models import Receipt, ReceiptStatus
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from project_management.models import Project
 from cost_center.models import CostCenter
@@ -72,6 +76,8 @@ class TestIPCPosting(TestCase):
         cls.revenue = acct("7100", "Contract Revenue", "REVENUE", "CREDIT")
         cls.advance_recv = acct("2100", "Advance Received", "LIABILITY", "CREDIT")
         cls.vat = acct("2200", "VAT Payable", "LIABILITY", "CREDIT")
+        cls.ait_recv = acct("1300", "AIT/TDS Receivable", "ASSET", "DEBIT")
+        cls.bank_gl = acct("1000", "Bank", "ASSET", "DEBIT")
 
         cls.journal = Journal.objects.create(
             company=cls.company, name="Sales Journal", category="SALES", default_currency=cls.currency,
@@ -87,7 +93,7 @@ class TestIPCPosting(TestCase):
         ConstructionAccountingConfig.objects.create(
             company=cls.company, ar_account=cls.ar, revenue_account=cls.revenue,
             retention_receivable_account=cls.retention_recv, advance_received_account=cls.advance_recv,
-            vat_account=cls.vat, ipc_journal=cls.journal,
+            vat_account=cls.vat, ait_receivable_account=cls.ait_recv, ipc_journal=cls.journal,
         )
         cls.project = Project.objects.create(project_code="PRJ-IPC-01", project_name="IPC Project")
         cls.cost_center = CostCenter.objects.create(
@@ -98,6 +104,23 @@ class TestIPCPosting(TestCase):
             company=cls.company, project=cls.project, contract_no="CON-IPC-01", title="IPC Contract",
             contract_value=Decimal("1000000.000"), retention_pct=Decimal("5"),
             advance_recovery_pct=Decimal("10"), status="active", cost_center=cls.cost_center,
+            client_name="Acme Client Ltd",
+        )
+
+        # Treasury/bank fixtures for the real-Receipt collection path.
+        cls.bank_journal = Journal.objects.create(
+            company=cls.company, name="Bank Journal", category="BANK", default_currency=cls.currency,
+        )
+        cls.bank = Bank.objects.create(
+            company=cls.company, name="Test Bank", short_name="TB", created_by=cls.employee,
+        )
+        cls.bank_account = BankAccount.objects.create(
+            bank=cls.bank, company=cls.company, tagged_ledger_account=cls.bank_gl, currency=cls.currency,
+            branch_name="Main", account_number="0001234567", account_type="current_account",
+            address="1 Test St", city="Dhaka", zip_code="1207", created_by=cls.employee,
+        )
+        TreasuryAccountingConfig.objects.create(
+            company=cls.company, receipt_journal=cls.bank_journal, default_cost_center=cls.cost_center,
         )
 
     def _make_ipc(self):
@@ -154,3 +177,83 @@ class TestIPCPosting(TestCase):
         first_entry = InterimPaymentCertificate.objects.get(pk=ipc.pk).journal_entry_id
         IPCUtils.post_ipc_approval(ipc.pk)  # already certified → no second posting
         self.assertEqual(InterimPaymentCertificate.objects.get(pk=ipc.pk).journal_entry_id, first_entry)
+
+    def test_client_withheld_tax_posts_ait_receivable_and_balances(self):
+        """tax_amount is debited to AIT/TDS receivable so the entry self-balances net of withholding."""
+        ipc = InterimPaymentCertificate.objects.create(
+            company=self.company, contract=self.contract, ipc_no="IPC-TAX",
+            period_from=TODAY, period_to=TODAY,
+            gross_work_value=Decimal("100000.000"), escalation_amount=Decimal("0.000"),
+            retention_amount=Decimal("5000.000"), advance_recovery_amount=Decimal("0.000"),
+            tax_amount=Decimal("7000.000"), vat_amount=Decimal("0.000"),
+            # net = 100000 - 5000 - 7000 = 88000
+            net_certified_amount=Decimal("88000.000"), status="submitted",
+        )
+
+        IPCUtils.post_ipc_approval(ipc.pk)
+
+        ipc.refresh_from_db()
+        entry = ipc.journal_entry
+        lines = {jl.account_id: jl for jl in JournalLine.objects.filter(entry=entry)}
+        total_debit = sum((jl.debit for jl in lines.values()), Decimal("0"))
+        total_credit = sum((jl.credit for jl in lines.values()), Decimal("0"))
+        self.assertEqual(total_debit, total_credit)
+        self.assertEqual(lines[self.ar.pk].debit, Decimal("88000.000"))
+        self.assertEqual(lines[self.retention_recv.pk].debit, Decimal("5000.000"))
+        self.assertEqual(lines[self.ait_recv.pk].debit, Decimal("7000.000"))
+        self.assertEqual(lines[self.revenue.pk].credit, Decimal("100000.000"))
+
+    def _request(self):
+        user = SimpleNamespace(employee_id="IPCUSR01", is_authenticated=True,
+                               id=1, username="ipcuser")
+        return SimpleNamespace(user=user, META={}, query_params={}, data={})
+
+    def test_post_receipt_creates_and_posts_real_receipt(self):
+        """post_receipt builds, approves and posts a real Receipt (Dr Bank / Cr AR), linked to the IPC."""
+        ipc = self._make_ipc()
+        IPCUtils.post_ipc_approval(ipc.pk)  # certify first (net = 90000)
+
+        with patch(
+            'system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company',
+            return_value=(self.company, [self.company]),
+        ):
+            utils = IPCUtils(self._request())
+            result = utils.post_receipt(str(ipc.pk), {
+                'bank_account': str(self.bank_account.pk),
+                'receipt_date': TODAY.isoformat(),
+                'receipt_method': 'EFT',
+            })
+
+        ipc.refresh_from_db()
+        self.assertEqual(ipc.status, "received")
+        self.assertIsNotNone(ipc.client_receipt_id)
+        self.assertEqual(ipc.receipt_ref, ipc.client_receipt.receipt_no)
+
+        receipt = ipc.client_receipt
+        self.assertEqual(receipt.status, ReceiptStatus.POSTED)
+        self.assertEqual(receipt.amount, Decimal("90000.000"))
+        self.assertIsNotNone(receipt.journal_entry_id)
+
+        # Receipt GL: Dr Bank 90000 / Cr AR 90000.
+        rlines = {jl.account_id: jl for jl in JournalLine.objects.filter(entry=receipt.journal_entry)}
+        self.assertEqual(rlines[self.bank_gl.pk].debit, Decimal("90000.000"))
+        self.assertEqual(rlines[self.ar.pk].credit, Decimal("90000.000"))
+
+        # Allocated to this IPC.
+        alloc = receipt.allocations.first()
+        self.assertEqual(alloc.reference, ipc.ipc_no)
+        self.assertEqual(alloc.allocated_amount, Decimal("90000.000"))
+
+    def test_post_receipt_blocks_double_receipt(self):
+        ipc = self._make_ipc()
+        IPCUtils.post_ipc_approval(ipc.pk)
+        with patch(
+            'system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company',
+            return_value=(self.company, [self.company]),
+        ):
+            utils = IPCUtils(self._request())
+            payload = {'bank_account': str(self.bank_account.pk), 'receipt_date': TODAY.isoformat()}
+            utils.post_receipt(str(ipc.pk), payload)
+            from django.core.exceptions import ValidationError as DjVE
+            with self.assertRaises(DjVE):
+                utils.post_receipt(str(ipc.pk), payload)

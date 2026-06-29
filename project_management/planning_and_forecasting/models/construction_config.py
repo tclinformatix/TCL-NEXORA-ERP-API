@@ -56,6 +56,12 @@ class ConstructionAccountingConfig(models.Model):
         related_name='construction_advance_received_config',
         help_text='Mobilization Advance Received (LIABILITY) — client advance, recovered across IPCs.',
     )
+    ait_receivable_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='construction_ait_receivable_config',
+        help_text='Advance income tax / TDS withheld by the client on IPC certification — an ASSET '
+                  '(claimable against our tax liability). Debited so the IPC entry balances net of withholding.',
+    )
 
     # ── POC revenue recognition — over/under-billing (P&L linkage) ────────────
     unbilled_receivable_account = models.ForeignKey(

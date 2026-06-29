@@ -29,10 +29,13 @@ class IPCListSerializer(serializers.ModelSerializer):
 class IPCDetailSerializer(IPCListSerializer):
     billing_measurements = BillingMeasurementSerializer(many=True, read_only=True)
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+    receipt_no = serializers.CharField(source='client_receipt.receipt_no', read_only=True, default=None)
+    receipt_status = serializers.CharField(source='client_receipt.status', read_only=True, default=None)
 
     class Meta(IPCListSerializer.Meta):
         fields = IPCListSerializer.Meta.fields + [
             'escalation_amount', 'retention_amount', 'advance_recovery_amount', 'tax_amount', 'vat_amount',
-            'previous_cum_value', 'receipt_ref', 'journal_entry', 'journal_doc_no',
+            'previous_cum_value', 'receipt_ref', 'client_receipt', 'receipt_no', 'receipt_status',
+            'journal_entry', 'journal_doc_no',
             'certified_by', 'certified_at', 'updated_at', 'billing_measurements',
         ]

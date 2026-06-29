@@ -52,7 +52,12 @@ class InterimPaymentCertificate(models.Model):
 
     status = models.CharField(choices=STATUS_CHOICES, max_length=12, default='draft')
     receipt_ref = models.CharField(max_length=120, null=True, blank=True,
-                                   help_text="Reference into accounting.receipt_management.Receipt")
+                                   help_text="Human-readable receipt_no of the linked accounting.receipt_management.Receipt")
+    client_receipt = models.ForeignKey(
+        'receipt_management.Receipt', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='construction_ipcs',
+        help_text="The posted client collection (Dr Bank / Cr AR) recorded against this IPC.",
+    )
     journal_entry = models.ForeignKey(
         'accounting.JournalEntry', null=True, blank=True, on_delete=models.SET_NULL, related_name='construction_ipcs'
     )

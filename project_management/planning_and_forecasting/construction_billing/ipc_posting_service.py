@@ -6,10 +6,13 @@ Posts the client-billing GL entry when an Interim Payment Certificate is certifi
   Dr  Accounts Receivable            net_certified_amount
   Dr  Retention Receivable           retention_amount
   Dr  Advance Received (liability)   advance_recovery_amount
+  Dr  AIT / TDS Receivable           tax_amount        (client-withheld tax at source)
       Cr  Contract Revenue           gross_work_value + escalation_amount
       Cr  VAT payable                vat_amount
 
-(balanced when tax = 0; client-withheld tax handling is deferred — see engine_core.construction.ipc).
+The client pays AR net of the tax it withholds at source; that withholding is an asset we
+can claim, so it is debited to the AIT receivable. The entry is therefore self-balancing for
+any tax:  (net + retention + advance + tax) = (gross + escalation + vat).
 Accounts/journal come from `ConstructionAccountingConfig`. Stateless; call inside
 @transaction.atomic. Single GL source of truth = PostingEngine.
 """
@@ -54,6 +57,9 @@ class IPCPostingService:
         if (ipc.advance_recovery_amount or _ZERO) > _ZERO:
             lines_data.append(self._line(config.advance_received_account, 'advance_received_account',
                                          f'Advance recovered — IPC {ipc.ipc_no}', debit=ipc.advance_recovery_amount))
+        if (ipc.tax_amount or _ZERO) > _ZERO:
+            lines_data.append(self._line(config.ait_receivable_account, 'ait_receivable_account',
+                                         f'Tax withheld at source — IPC {ipc.ipc_no}', debit=ipc.tax_amount))
         if revenue_value != _ZERO:
             lines_data.append(self._line(config.revenue_account, 'revenue_account',
                                          f'Contract revenue — IPC {ipc.ipc_no}', credit=revenue_value))
@@ -66,7 +72,7 @@ class IPCPostingService:
         if total_debit != total_credit:
             raise ValidationError(
                 f"IPC {ipc.ipc_no} journal is unbalanced (Dr {total_debit} ≠ Cr {total_credit}). "
-                "Client-withheld tax is not posted in this version; set tax_amount = 0."
+                "Check the certificate amounts (gross/escalation/retention/advance/tax/vat)."
             )
 
         ct = ContentType.objects.get_for_model(ipc.__class__)

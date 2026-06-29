@@ -27,7 +27,7 @@ See the SDD: [`.claude/planning_and_forecasting/PHASE_11_construction_contract_a
 | C | C1 | `Contract` + `ContractMilestone` + signatory | ✅ Done |
 | D | D1 | `WorkMeasurement` + physical EVM (BillingMeasurement deferred to E2/I2) | ✅ Done |
 | E | E1 | Contract finance models (retention/advance/escalation) | ✅ Done |
-| E | E2 | `InterimPaymentCertificate` + IPC posting + receipt routing | ✅ Done |
+| E | E2 | `InterimPaymentCertificate` + IPC posting (incl. client-withheld tax leg) + real `Receipt` creation | ✅ Done |
 | F | F1/F2 | WIP relief + POC revenue recognition (P&L linkage) | 📋 Planned |
 | G | G1/G2 | WIP calc methods + WIP report (over/under-billing) | 📋 Planned |
 | H | H1 | Variation orders | 📋 Planned |
@@ -54,6 +54,7 @@ billing-specific accounts.
 | `revenue_account` | IPC / POC recognition | Cr Contract Revenue (INCOME) |
 | `retention_receivable_account` | IPC | client-withheld retention (ASSET), released per trigger |
 | `advance_received_account` | IPC | client mobilization advance (LIABILITY), recovered across IPCs |
+| `ait_receivable_account` | IPC certify | client-withheld tax at source / advance income tax (ASSET), claimable |
 | `unbilled_receivable_account` | POC recognition | recognised > billed → contract asset (ASSET) — underbilled |
 | `deferred_revenue_account` | POC recognition | billed > recognised → contract liability (LIABILITY) — overbilled |
 | `wip_control_account` | WIP capitalize/relief | WIP control (ASSET); fallback + subcontract WIP debit |
@@ -202,7 +203,7 @@ update / delete — outstanding-only edits); `construction/escalation/fetch-esca
 
 | Model (`models/construction_billing.py`, migrations `0045`/`0046`) | Purpose |
 |---|---|
-| `InterimPaymentCertificate` | Client bill: gross / escalation / retention / advance recovery / vat / `net_certified_amount`; status `draft → submitted → certified → invoiced → received` (`rejected`). Holds the posted `journal_entry` + `receipt_ref`. |
+| `InterimPaymentCertificate` | Client bill: gross / escalation / retention / advance recovery / **tax** / vat / `net_certified_amount`; status `draft → submitted → certified → invoiced → received` (`rejected`). Holds the posted `journal_entry`, the linked `client_receipt` FK (`receipt_management.Receipt`) + its `receipt_ref`. |
 | `BillingMeasurement` | Links the `WorkMeasurement`s billed on the IPC (`ra_bill` FK added in I2). |
 | `Contract.cost_center` (`0046`) | Cost/profit center the IPC GL legs post against (required at certify). |
 
@@ -216,21 +217,32 @@ update / delete — outstanding-only edits); `construction/escalation/fetch-esca
 Dr  Accounts Receivable          net_certified_amount
 Dr  Retention Receivable         retention_amount
 Dr  Advance Received (liability)  advance_recovery_amount
+Dr  AIT / TDS Receivable          tax_amount        (client-withheld tax at source)
     Cr  Contract Revenue          gross + escalation
     Cr  VAT payable               vat_amount
 ```
 
+The client pays AR net of the tax it withholds; that withholding is a claimable asset, so it is
+debited to `ait_receivable_account`. The entry self-balances for **any** tax:
+`(net + retention + advance + tax) = (gross + escalation + vat)`.
+
 **Lifecycle:** `create-ipc` selects verified `WorkMeasurement`s → computes gross + retention
-(capped) + advance recovery (floored to outstanding) + escalation/vat → IPC draft + billing links.
+(capped) + advance recovery (floored to outstanding) + escalation/vat/tax → IPC draft + billing links.
 `submit-ipc` → signatory (content type `InterimPaymentCertificate`). Final approval →
 `IPCUtils.post_ipc_approval`: posts the GL entry, marks measurements `billed`, writes the
-`RetentionLedger`, and recovers the mobilization advance. `post-receipt` records the
-`receipt_management` reference (status → received). Rejection → `post_ipc_rejection`.
+`RetentionLedger`, and recovers the mobilization advance. **`post-receipt` now creates, approves
+and posts a real `receipt_management.Receipt`** (Dr Bank / Cr AR, allocated to the IPC via
+`ReceiptService`), links it on `InterimPaymentCertificate.client_receipt`, and flips the IPC to
+`received`. It is idempotent — a second call is blocked once a receipt exists. Rejection →
+`post_ipc_rejection`.
+
+**`post-receipt` payload:** `bank_account` (required), `receipt_date` (required), optional
+`amount` (default `net_certified_amount`), `receipt_method` (default `EFT`), `currency`, `fx_rate`,
+`cost_center` (default contract cost center), `payer_subsidiary_entity`, `payer_name` (default
+contract `client_name`), `narration`, `ar_account` (default `ConstructionAccountingConfig.ar_account`).
 
 **Verification:** `tests/project_management/planning_and_forecasting/test_construction_ipc.py`
-(4 tests green): `compute_ipc` math, balanced `Dr AR / Cr Revenue` posting with retention/advance
-legs, retention-ledger + advance-recovery side effects, and idempotent re-certification.
-
-> **Note (deferred):** client-withheld tax (`tax_amount`) is reported but not yet posted (kept 0 in
-> the posting path to preserve balance); full `receipt_management.Receipt` creation is a reference
-> link, not a re-post (per SDD). Both are follow-ups.
+(7 tests green): `compute_ipc` math, balanced `Dr AR / Cr Revenue` posting with retention/advance
+legs, **client-withheld tax → balanced `Dr AIT receivable` leg**, retention-ledger + advance-recovery
+side effects, idempotent re-certification, **real-Receipt creation + posting (`Dr Bank / Cr AR`,
+allocated to the IPC)**, and double-receipt guard.

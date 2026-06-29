@@ -3,9 +3,10 @@ Interim Payment Certificate math — pure functions.
 
 net_certified = gross_work_value + escalation − retention − advance_recovery + vat − tax
 
-(`tax` = client-withheld tax at source, reported but not posted in E2; `vat` is added to
-what the client pays). Callers source retention/advance via `engine_core.construction.retention`
-and escalation via `engine_core.construction.escalation`, then persist the IPC. No I/O.
+(`tax` = client-withheld tax at source — deducted from what the client pays and posted as an
+AIT/TDS receivable asset by `IPCPostingService`; `vat` is added to what the client pays).
+Callers source retention/advance via `engine_core.construction.retention` and escalation via
+`engine_core.construction.escalation`, then persist the IPC. No I/O.
 """
 
 from decimal import Decimal

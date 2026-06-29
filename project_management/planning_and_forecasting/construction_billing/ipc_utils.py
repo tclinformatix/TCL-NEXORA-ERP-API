@@ -14,6 +14,8 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils.timezone import now
 
+from accounting.receipt_management.utils.receipt_service import ReceiptService
+
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
@@ -180,17 +182,70 @@ class IPCUtils(_BaseConstructionUtils):
 
     @transaction.atomic
     def post_receipt(self, ipc_id, payload):
+        """
+        Record the client's collection against a certified IPC by creating, approving and
+        posting a real ``accounting.receipt_management.Receipt`` (Dr Bank / Cr AR), allocated
+        to this IPC. The Receipt is the single source of truth for the cash leg; we only link
+        it back and flip the IPC to ``received``.
+        """
         ipc = self._get_ipc(ipc_id)
         if ipc.status not in {'certified', 'invoiced'}:
             raise ValidationError("Only a certified/invoiced IPC can record a receipt.")
-        receipt_ref = payload.get('receipt_ref')
-        if not receipt_ref:
-            raise ValidationError("receipt_ref is required (reference into accounting.receipt_management).")
-        ipc.receipt_ref = receipt_ref
+        if ipc.client_receipt_id:
+            raise ValidationError(f"IPC {ipc.ipc_no} already has a receipt ({ipc.receipt_ref}).")
+
+        bank_account = payload.get('bank_account')
+        if not bank_account:
+            raise ValidationError("bank_account is required to post the client receipt.")
+        receipt_date = payload.get('receipt_date')
+        if not receipt_date:
+            raise ValidationError("receipt_date is required.")
+
+        amount = Decimal(str(payload.get('amount') or ipc.net_certified_amount or 0))
+        if amount <= _ZERO:
+            raise ValidationError("Receipt amount must be greater than zero.")
+
+        config = self._construction_config(ipc.company)
+        ar_account_id = config.ar_account_id if config else None
+
+        ipc_ct = SystemManager._get_content_type("InterimPaymentCertificate")
+        receipt_payload = {
+            'receipt_type': 'CUSTOMER',
+            'bank_account': bank_account,
+            'ar_account': payload.get('ar_account') or ar_account_id,
+            'receipt_method': payload.get('receipt_method', 'EFT'),
+            'amount': amount,
+            'currency': payload.get('currency'),
+            'fx_rate': payload.get('fx_rate', '1'),
+            'receipt_date': receipt_date,
+            'cost_center': payload.get('cost_center') or ipc.contract.cost_center_id,
+            'payer_subsidiary_entity': payload.get('payer_subsidiary_entity'),
+            'payer_name': payload.get('payer_name') or getattr(ipc.contract, 'client_name', '') or '',
+            'narration': payload.get('narration') or f"Collection for IPC {ipc.ipc_no} ({ipc.contract.contract_no})",
+            'allocations': [{
+                'target_content_type': ipc_ct.pk,
+                'target_object_id': str(ipc.pk),
+                'reference': ipc.ipc_no,
+                'allocated_amount': amount,
+            }],
+        }
+
+        employee = self._current_employee()
+        service = ReceiptService()
+        receipt = service.create_receipt(receipt_payload, employee=employee)
+        service.submit(receipt, employee=employee)
+        # System-driven approval of an already-certified IPC's collection: approve as system
+        # (employee=None) so the single-operator API call is not blocked by maker-checker.
+        service.approve(receipt, employee=None)
+        service.post(receipt, employee=employee)
+
+        ipc.client_receipt = receipt
+        ipc.receipt_ref = receipt.receipt_no
         ipc.status = 'received'
-        ipc.save(update_fields=['receipt_ref', 'status', 'updated_at'])
-        self._log('UPDATE', ipc, operation="IPC client receipt recorded",
-                  additional_context={'event': 'ipc_receipt', 'receipt_ref': receipt_ref})
+        ipc.save(update_fields=['client_receipt', 'receipt_ref', 'status', 'updated_at'])
+        self._log('UPDATE', ipc, operation="IPC client receipt posted",
+                  additional_context={'event': 'ipc_receipt', 'receipt_no': receipt.receipt_no,
+                                       'receipt_id': str(receipt.pk), 'amount': str(amount)})
         return IPCDetailSerializer(ipc).data
 
     def get_history(self, ipc_id):
