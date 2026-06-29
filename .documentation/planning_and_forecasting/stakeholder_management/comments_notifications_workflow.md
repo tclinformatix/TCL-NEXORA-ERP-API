@@ -84,3 +84,19 @@ to a `ContentType`, preferring the planning app when ambiguous — or an explici
 - Comment writes are audited (`CRUDLog`); mentions/notifications are side effects of the audited
   comment write (and of the originating domain event in later parts).
 - `dispatch_notification` is the single notification seam reused by risk/comms/meetings/escalation.
+
+---
+
+## Models & key fields (`models/stakeholder.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `Comment` | `content_type`+`object_id` (GenericFK), `author`, `body`, `parent_comment` (threads), `is_edited` | Any planning entity can be the target. |
+| `Mention` | `comment`, `content_type`+`object_id`, `mentioned_employee`, `is_read` | @mention fan-out. |
+| `Notification` | `recipient_employee`, `title`, `body`, `category`, `content_type`+`object_id`, `link`, `channel`, `status`, `sent_at`, `read_at` | The ERP-side notification ledger. |
+
+## Utils & critical functions
+
+- **`CommentUtils`** — threaded comments + @mention fan-out (resolves a `ContentType` from `entity_type`).
+- **`MentionUtils`** — my unread + mark-read. **`NotificationUtils`** — my ledger + mark-read.
+- **`stakeholder_feature/notify.py::dispatch_notification(...)`** — the module-wide helper: writes the `Notification` ledger row **and** best-effort HRM `send-notification/` delivery. Reused by risk/quality/AI/communication dispatch.

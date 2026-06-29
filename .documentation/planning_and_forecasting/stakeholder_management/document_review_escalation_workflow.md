@@ -79,3 +79,18 @@ flowchart TD
   (`AuditLogMixin` already captures ip/user-agent on the log row too).
 - Escalation notifications go through the single `dispatch_notification` seam; every write is audited.
 - New domain permission verb `sign` (the only addition beyond the standard CRUD set).
+
+---
+
+## Models & key fields (`models/stakeholder.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `DocumentReview` | (abstract `_ScopedPlanningItem`) + `title`, `document_ref`, `version`, `review_type`, `status`, `due_date`, `initiated_by` | Per-document multi-signer review. |
+| `DocumentSignature` | `review`, `signer`, `signature_status`, `signed_at`, `signature_hash` (sha256 integrity), `ip_address`, `comments` | One row per required signer. |
+| `StakeholderEscalation` | (abstract `_ScopedPlanningItem`) + `raised_by`, `escalated_to`, `reason`, `severity`, `status`, `linked_decision`, `linked_meeting`, `resolution`, `resolved_at` | Escalation register. |
+
+## Utils & critical functions
+
+- **`DocumentReviewUtils`** — `request-signatures` (creates pending signer rows + notifies), `sign` (records an sha256 hash + ip; finalises to `signed` when all sign), `decline` (→ `rejected`). Domain verb `sign` — this is a per-document signer list, **not** the company signatory engine.
+- **`StakeholderEscalationUtils`** — create (notifies target) + `acknowledge`/`resolve` lifecycle.

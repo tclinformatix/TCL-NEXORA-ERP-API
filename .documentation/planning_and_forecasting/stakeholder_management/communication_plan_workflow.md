@@ -81,3 +81,18 @@ Audience stakeholders must belong to the plan's company.
 - Scheduling math is in the pure engine; the Celery task is the only place that does I/O.
 - Notifications go through the single `dispatch_notification` seam (shared with Part 2 and the rest of
   Phase 6), and every write is audited via `AuditLogMixin`.
+
+---
+
+## Models & key fields (`models/stakeholder.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `CommunicationPlan` | (abstract `_ScopedPlanningItem`) + `name`, `objective` | Scoped plan header. |
+| `CommunicationActivity` | `plan`, `title`, `audience` (M2M → Stakeholder), `channel`, `frequency`, `owner`, `format`, `next_due_date`, `status` | The recurring touchpoint. |
+
+## Utils & critical functions
+
+- **`CommunicationPlanUtils` / `CommunicationActivityUtils`** — CRUD for plans + activities.
+- **`engine_core/stakeholder/communication.py::next_due`** (pure) — daily/weekly/biweekly/monthly day-clamped roll; `None` for once/milestone.
+- **Celery `communication_activity_dispatch_task`** — due active activities → `dispatch_notification` to the internal audience, then advance `next_due_date` (or mark a once-off `done`).
