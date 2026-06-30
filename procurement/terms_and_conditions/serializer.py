@@ -12,6 +12,7 @@ class TermsandConditionsListSerializer(serializers.ModelSerializer):
 
 class TermsandConditionsDetailSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name', read_only=True)
+    company_id = serializers.CharField(source='company.id',read_only=True)
     for_supplier = serializers.SerializerMethodField()
     created_by_name = serializers.CharField(source='created_by.employee_full_name', read_only=True)
     updated_by_name = serializers.CharField(source='updated_by.employee_full_name', read_only=True)
@@ -19,7 +20,7 @@ class TermsandConditionsDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = TermsandConditions
         fields = [
-            'id', 'company_name', 'title', 'terms_and_conditions',
+            'id', 'company_name', 'company_id','title', 'terms_and_conditions',
             'for_supplier', 'is_active',
             'created_at', 'created_by_name',
             'updated_at', 'updated_by_name',
