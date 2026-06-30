@@ -165,7 +165,7 @@ class PODetailSerializer(POListSerializer):
     
     def get_requisition_detail(self, obj):
         if obj.po_creation_mode == 'from_raised_po':
-            if not obj.requisition_id:
+            if not obj.requisition.id:
                 return None
             req = obj.requisition.requisition_no
             return {
