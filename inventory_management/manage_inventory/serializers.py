@@ -31,7 +31,7 @@ class UnitOfMeasureCreateSerializer(serializers.ModelSerializer):
         company = attrs.get('company')
         # Normalise: trim the name, trim + uppercase the symbol
         name = (attrs.get('name') or '').strip()
-        symbol = (attrs.get('symbol') or '').strip().upper()
+        symbol = (attrs.get('symbol') or '').strip()
         attrs['name'] = name
         attrs['symbol'] = symbol
 
@@ -61,7 +61,7 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
         instance = self.instance
         company = instance.company
         name = (attrs.get('name', instance.name) or '').strip()
-        symbol = (attrs.get('symbol', instance.symbol) or '').strip().upper()
+        symbol = (attrs.get('symbol', instance.symbol) or '').strip()
         if 'name' in attrs:
             attrs['name'] = name
         if 'symbol' in attrs:
