@@ -69,6 +69,7 @@ from .planning_and_forecasting.construction_contract.views import (
     ContractViewSet, ContractMilestoneViewSet,
 )
 from .planning_and_forecasting.construction_contract.vo_views import VariationOrderViewSet
+from .planning_and_forecasting.construction_contract.lookup_views import ConstructionLookupViewSet
 from .planning_and_forecasting.construction_contract.subcontract_views import (
     SubcontractPackageViewSet, WorkOrderViewSet, MaterialIssueToSubcontractorViewSet,
 )
@@ -202,6 +203,7 @@ router.register(r'ai/insights', InsightViewSet, basename='pf-ai-insight')
 
 # Phase 11 — Construction Contract, Site Execution & WIP
 router.register(r'wip', WIPViewSet, basename='pf-wip')
+router.register(r'construction/lookups', ConstructionLookupViewSet, basename='construction-lookup')
 router.register(r'construction/contracts', ContractViewSet, basename='construction-contract')
 router.register(r'construction/contract-milestones', ContractMilestoneViewSet, basename='construction-contract-milestone')
 router.register(r'construction/variation-orders', VariationOrderViewSet, basename='construction-vo')
