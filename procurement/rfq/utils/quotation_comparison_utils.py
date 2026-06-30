@@ -711,6 +711,8 @@ class QuotationComparisonUtils:
             # If multiple suppliers (split award), assign the supplier who won the most lines,
             # or handle by creating separate POs for each supplier group.
             existing_po = PurchaseOrder.objects.select_for_update().get(pk=rfq.po_id)
+            existing_po.po_creation_mode = 'from_raised_po'
+            existing_po.save(update_fields=['po_creation_mode'])
 
             for supplier, supplier_awards in supplier_to_awards.items():
                 if len(supplier_to_awards) == 1:
@@ -825,6 +827,7 @@ class QuotationComparisonUtils:
                 "delivery_address": rfq.delivery_location or "",
                 "status": "DRAFT",
                 "created_by": employee,
+                "po_creation_mode":'from_raised_po'
             },
         )
         if not created:
