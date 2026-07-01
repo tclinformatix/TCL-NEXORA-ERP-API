@@ -4,7 +4,8 @@ from ..models import (
     AssetFieldRequirement,
     AssetCustodianHistory,
     AssetStatusHistory,
-    AssetAssignment
+    AssetAssignment,
+    AssetStatus
 )
 from ..serializers.asset_custodian_history_serializer import AssetCustodianHistoryDetailsSerializer
 from ..serializers.asset_status_history_serializer import AssetStatusHistoryDetailsSerializer
@@ -41,6 +42,8 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     asset_custodian_history = serializers.SerializerMethodField()
     asset_status_history = serializers.SerializerMethodField()
     asset_assignment_history = serializers.SerializerMethodField()
+
+    can_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -96,8 +99,15 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             "asset_custodian_history",
             "asset_status_history",
             "asset_assignment_history",
+
+            "can_edit"
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
+
+    def get_can_edit(self,obj):
+        if obj.status in [AssetStatus.DRAFT,AssetStatus.ACTIVE,AssetStatus.IDLE]:
+            return True
+        return False
 
     def get_field_requirements(self, obj):
         return AssetFieldRequirement.get_schema_for(obj.category, obj.sub_category)
