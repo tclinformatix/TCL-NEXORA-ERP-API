@@ -3,6 +3,7 @@ from accounting.models import Account
 from snapshot.models import CompanyModelSnapShot
 from supplier_management.models import Supplier
 import uuid
+from system_manager.utils.model_utils import ModelSettings
 
 
 class ValuationMethods(models.TextChoices):
@@ -97,7 +98,7 @@ class UoMConversion(models.Model):
     )
     # Used when conversion_type == FACTOR: qty_to = qty_from * factor
     factor = models.DecimalField(
-        max_digits=18, decimal_places=6, default=1,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=1,
         help_text='Linear factor: multiply a quantity in from_uom by this to get the quantity in to_uom.',
     )
     # Used when conversion_type == FORMULA. Forward maps `x` (+ optional item_* vars) → to_uom qty.
@@ -304,8 +305,8 @@ class Item(models.Model):
     is_producible = models.BooleanField(default=False)  # RMC/Asphalt FG items
     is_tool = models.BooleanField(default=False)        # returnable tools/equipment
 
-    min_stock_level = models.DecimalField(max_digits=16, decimal_places=3, default=0)
-    reorder_qty = models.DecimalField(max_digits=16, decimal_places=3, default=0)
+    min_stock_level = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+    reorder_qty = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
     is_batch_tracked = models.BooleanField(default=False)
     is_serial_tracked = models.BooleanField(default=False)
@@ -317,14 +318,14 @@ class Item(models.Model):
     brand = models.CharField(max_length=150, null=True, blank=True)
     manufacturer = models.CharField(max_length=200, null=True, blank=True)
 
-    weight = models.DecimalField(max_digits=16, decimal_places=3, null=True, blank=True)
+    weight = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
     weight_uom = models.ForeignKey(
         UnitOfMeasure, null=True, blank=True, on_delete=models.PROTECT,
         related_name='weight_uom_items',
     )
-    length = models.DecimalField(max_digits=16, decimal_places=3, null=True, blank=True)
-    width = models.DecimalField(max_digits=16, decimal_places=3, null=True, blank=True)
-    height = models.DecimalField(max_digits=16, decimal_places=3, null=True, blank=True)
+    length = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
+    width = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
+    height = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
 
     hs_code = models.CharField(max_length=30, null=True, blank=True, help_text='Harmonised System / customs tariff code')
     default_tax_code = models.ForeignKey(
@@ -392,7 +393,7 @@ class ItemSupplier(models.Model):
     )
 
     supplier_sku = models.CharField(max_length=100, null=True, blank=True)
-    last_purchase_price = models.DecimalField(max_digits=18, decimal_places=3, null=True, blank=True)
+    last_purchase_price = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True)
     lead_time_days = models.PositiveIntegerField(null=True, blank=True)
     is_preferred = models.BooleanField(default=False)
 
