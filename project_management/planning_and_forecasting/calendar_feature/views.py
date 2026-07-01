@@ -167,7 +167,7 @@ class CalendarViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get-calendar-holiday-history', permission_classes=[IsAuthenticated])
     def get_holiday_history(self, request, pk=None):
         try:
-            holiday = CalendarWorkday.objects.get(pk=pk)
+            holiday = CalendarHoliday.objects.get(pk=pk)
             history = get_object_audit_history(
                 obj=holiday,
                 identifier_fields=build_identifier_fields(holiday),

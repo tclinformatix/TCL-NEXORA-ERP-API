@@ -9,11 +9,11 @@ from django.db.models import ProtectedError
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
-from audit.utils import get_model_class_history
+from audit.utils import get_model_class_history,get_object_audit_history,build_identifier_fields
 
 from .utils import ResourceUtils, TeamUtils
 from ..availability_feature.utils import AvailabilityUtils
-from ..models import Resource, Team
+from ..models import Resource, Team,Skill, ResourceRate
 
 import logging
 logger = logging.getLogger(__name__)
@@ -169,6 +169,31 @@ class ResourceViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error building skill matrix. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error building skill matrix. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-skill-history', permission_classes=[IsAuthenticated])
+    def get_skill_history(self, request, pk=None):
+        try:
+            skill = Skill.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=skill,
+                identifier_fields=build_identifier_fields(skill),
+                label='Skill',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Skill.DoesNotExist:
+            return Response({'error': f'Skill not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Skill history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-skill-model-history', permission_classes=[IsAuthenticated])
+    def get_skill_model_history(self, request):
+        try:
+            return Response(get_model_class_history(Skill), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Skill model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # ---------------- rates (view gated behind view-rates) ----------------
     # @require_hrm_permission(FEATURE, 'view-rates')
@@ -220,6 +245,31 @@ class ResourceViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error deleting rate {rate_id}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting rate. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-rate-history', permission_classes=[IsAuthenticated])
+    def get_rate_history(self, request, pk=None):
+        try:
+            rate = ResourceRate.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=rate,
+                identifier_fields=build_identifier_fields(rate),
+                label='Resource Rate',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except ResourceRate.DoesNotExist:
+            return Response({'error': f'Resource Rate not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Resource Rate history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-rate-model-history', permission_classes=[IsAuthenticated])
+    def get_rate_model_history(self, request):
+        try:
+            return Response(get_model_class_history(ResourceRate), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Resource Rate model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # ---------------- availability ----------------
     # @require_hrm_permission(FEATURE, 'view')

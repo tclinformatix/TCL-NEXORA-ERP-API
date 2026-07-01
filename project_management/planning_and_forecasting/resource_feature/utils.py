@@ -8,7 +8,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-from ..models import Resource, Team, TeamMember, Skill, ResourceSkill, ResourceRate
+from ..models import Resource, Team, TeamMember, Skill, ResourceSkill, ResourceRate,ResourceShift
 from ..common import build_object_history, generate_unique_code
 from ..serializers.resource_serializer import (
     ResourceListSerializer, ResourceDetailSerializer, ResourceWriteSerializer,
@@ -70,6 +70,9 @@ class ResourceUtils(_BaseResourceUtils):
             information['resource_type'] = dict(Resource.RESOURCE_TYPE_CHOICES)
             information['resource_reference_source'] = dict(Resource.REFERENCE_SOURCE_CHOICES)
             information['status'] = dict(Resource.STATUS_CHOICES)
+            information['proficiency_choice'] = dict(ResourceSkill.PROFICIENCY_CHOICES)
+            information['resource_rate'] = dict(ResourceRate.RATE_TYPE_CHOICES)
+            information['cost_basis_choice'] = dict(ResourceRate.COST_BASIS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 company = CompanyModelSnapShot.objects.get(id=company_id)
@@ -77,8 +80,10 @@ class ResourceUtils(_BaseResourceUtils):
                                                 .values('employee_id','employee_full_name'))
                 information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id)
                                           .values('id','name','symbol'))
-                information['calendat'] = list(Calendar.objects.filter(company__id=company_id)
+                information['calendar'] = list(Calendar.objects.filter(company__id=company_id)
                                                .values('id','name'))
+                information['resource_shift'] = list(ResourceShift.objects.filter(resource__company__id=company_id)
+                                                     .values('id','resource__name','shift__calendar__name'))
             return information
         except Exception:
             raise
@@ -337,6 +342,8 @@ class TeamUtils(_BaseResourceUtils):
                 company = CompanyModelSnapShot.objects.get(id=company_id)
                 information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                                                 .values('employee_id','employee_full_name'))
+                information['resource'] = list(Resource.objects.filter(company__id=company_id)
+                                               .values('id','code','name'))
             return information
         except Exception:
             raise
