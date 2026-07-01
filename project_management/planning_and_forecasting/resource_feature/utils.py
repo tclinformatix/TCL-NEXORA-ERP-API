@@ -7,7 +7,7 @@ from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
-
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..models import Resource, Team, TeamMember, Skill, ResourceSkill, ResourceRate
 from ..common import build_object_history, generate_unique_code
 from ..serializers.resource_serializer import (
@@ -15,6 +15,8 @@ from ..serializers.resource_serializer import (
     TeamListSerializer, TeamDetailSerializer, TeamWriteSerializer, TeamMemberSerializer,
     ResourceSkillSerializer, ResourceRateSerializer,
 )
+from inventory_management.models import UnitOfMeasure
+from ..models.calendar import Calendar
 
 import logging
 logger = logging.getLogger(__name__)
@@ -60,6 +62,26 @@ class ResourceUtils(_BaseResourceUtils):
         if not obj:
             raise Resource.DoesNotExist(f"Resource {resource_id} not found.")
         return obj
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['resource_type'] = dict(Resource.RESOURCE_TYPE_CHOICES)
+            information['resource_reference_source'] = dict(Resource.REFERENCE_SOURCE_CHOICES)
+            information['status'] = dict(Resource.STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(id=company_id)
+                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                .values('employee_id','employee_full_name'))
+                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id)
+                                          .values('id','name','symbol'))
+                information['calendat'] = list(Calendar.objects.filter(company__id=company_id)
+                                               .values('id','name'))
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -305,6 +327,19 @@ class TeamUtils(_BaseResourceUtils):
         if not obj:
             raise Team.DoesNotExist(f"Team {team_id} not found.")
         return obj
+    
+    def utility_information(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(id=company_id)
+                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                .values('employee_id','employee_full_name'))
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
