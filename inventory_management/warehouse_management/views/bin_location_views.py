@@ -12,6 +12,7 @@ from authentication.permissions import IsAuthenticated
 from ..utils.bin_location_utils import BinLocationUtils
 from ..serializers import BinLocationDetailSerializer
 from ..models import BinLocation
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ class BinLocationViewSet(viewsets.ViewSet):
     def bin_location_utils(self):
         return BinLocationUtils(self.request)
 
+    @require_hrm_permission('bin-location', 'view') 
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
@@ -33,7 +35,8 @@ class BinLocationViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching bin location utility information: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+        
+    @require_hrm_permission('bin-location', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-bin-locations', permission_classes=[IsAuthenticated])
     def fetch_bin_locations(self, request):
         try:
@@ -46,6 +49,7 @@ class BinLocationViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bin-location', 'create')
     @action(detail=False, methods=['POST'], url_path='create-bin-location', permission_classes=[IsAuthenticated])
     def create_bin_location(self, request):
         try:
@@ -60,6 +64,7 @@ class BinLocationViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bin-location', 'update')
     @action(detail=True, methods=['PATCH'], url_path='update-bin-location', permission_classes=[IsAuthenticated])
     def update_bin_location(self, request, pk=None):
         try:
@@ -81,6 +86,7 @@ class BinLocationViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bin-location', 'view')
     @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
     def get_bin_location_detail(self, request, pk=None):
         try:
@@ -96,6 +102,7 @@ class BinLocationViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bin-location', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-bin-location', permission_classes=[IsAuthenticated])
     def delete_bin_location(self, request, pk=None):
         try:
@@ -118,6 +125,7 @@ class BinLocationViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bin-location', 'protected')
     @action(detail=True, methods=['PATCH'], url_path='toggle-status', permission_classes=[IsAuthenticated])
     def toggle_status(self, request, pk=None):
         try:
@@ -135,6 +143,7 @@ class BinLocationViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bin-location', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-bin-location-history', permission_classes=[IsAuthenticated])
     def get_bin_location_history(self, request, pk=None):
         try:
@@ -162,6 +171,7 @@ class BinLocationViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bin-location', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-bin-location-model-history', permission_classes=[IsAuthenticated])
     def get_bin_location_model_history(self, request):
         try:

@@ -677,6 +677,9 @@ class BOQBudgetingHeaderUtils:
             # if boq_budgeting_header_lineitems_count > 0:
             #     return False, f"Cannot delete BOQ Budgeting Header. {boq_budgeting_header_lineitems_count} boq budgeting header lineitem(s) are under this boq budgeting header."
             
+            if boq_budgeting_header.status == 'approved':
+                raise ValidationError("Budget Approved. Cannot be deleted")
+            
             SystemManager._check_user_company_permission(self.user_companies,boq_budgeting_header.boq_header_line.boq_header.project.project_type.company.pk)
             if boq_budgeting_header.status == 'deleted':
                 raise BOQBudgetingHeader.DoesNotExist

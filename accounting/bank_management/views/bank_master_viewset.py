@@ -107,17 +107,19 @@ class BankViewSet(viewsets.ViewSet):
     def update_bank(self, request, pk=None):
         try:
             bank = Bank.objects.get(pk=pk)
-            old_data = {f: str(getattr(bank, f, '')) for f in request.data.keys() if hasattr(bank, f)}
+            old_data = BankSerializer(bank).data
             ser = BankSerializer(bank, data=request.data, partial=True)
             ser.is_valid(raise_exception=True)
-            ser.save()
-            if old_data:
-                AuditLogMixin().log_action(
-                    request=request,
-                    action='UPDATE',
-                    instance=bank,
-                    changes={'before': old_data},
-                )
+            update_bank = ser.save()
+            new_data = BankSerializer(update_bank).data
+            audit_logger = AuditLogMixin()
+            changes = audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=update_bank,
+                changes=changes
+            )
             return Response(ser.data)
         except Bank.DoesNotExist:
             return Response({'error': 'Bank not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -332,17 +334,19 @@ class BankAccountViewSet(viewsets.ViewSet):
     def update_account(self, request, pk=None):
         try:
             acc = BankAccount.objects.get(pk=pk)
-            old_data = {f: str(getattr(acc, f, '')) for f in request.data.keys() if hasattr(acc, f)}
+            old_data = BankAccountDetailSerializer(acc).data
             ser = BankAccountDetailSerializer(acc, data=request.data, partial=True)
             ser.is_valid(raise_exception=True)
-            ser.save()
-            if old_data:
-                AuditLogMixin().log_action(
-                    request=request,
-                    action='UPDATE',
-                    instance=acc,
-                    changes={'before': old_data},
-                )
+            updated_acc =ser.save()
+            new_data = BankAccountDetailSerializer(updated_acc).data
+            audit_logger = AuditLogMixin()
+            changes = audit_logger._get_changes(new_data=new_data,old_data=old_data)
+            audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=updated_acc,
+                changes=changes
+            )
             return Response(ser.data)
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)

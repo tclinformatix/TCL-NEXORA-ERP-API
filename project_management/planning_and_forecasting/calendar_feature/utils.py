@@ -17,6 +17,7 @@ from ..serializers.calendar_serializer import (
     CalendarUpdateSerializer, CalendarWorkdaySerializer, CalendarHolidaySerializer,
     CalendarShiftSerializer, _compute_working_hours,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -33,6 +34,15 @@ class CalendarUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+    
+    def utility_information(self):
+        try:
+            information = {}
+            information['calender_type'] = dict(Calendar.CALENDAR_TYPE_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
     # ---------------- queries ----------------
     def _get_calendar(self, calendar_id):

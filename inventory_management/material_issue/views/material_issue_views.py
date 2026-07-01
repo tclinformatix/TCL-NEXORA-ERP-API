@@ -5,16 +5,18 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from inventory_management.stock_transfer.models import StockTransferLineItem
 from requisition_management.pagination import CustomPageNumberPagination
 
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from system_manager.error_flattener import flatten_error
 
-from inventory_management.material_issue.models import MaterialIssue
+from inventory_management.material_issue.models import MaterialIssue,MaterialIssueLineItem
 from inventory_management.material_issue.utils.material_issue_utils import MaterialIssueUtils
 from inventory_management.material_issue.serializers.material_issue_serializers import (
     MaterialIssueListSerializer, MaterialIssueDetailSerializer,
 )
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
+    @require_hrm_permission('material-issue', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -59,6 +62,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             logger.error('Material Issue utils failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('material-issue', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):
         try:
@@ -86,7 +90,8 @@ class MaterialIssueViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error('fetch material issues failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+    
+    @require_hrm_permission('material-issue', 'view')
     @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
     def fetch_lines(self, request,pk=None):
         try:
@@ -95,6 +100,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             logger.error('fetch material issue lines failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('material-issue', 'view')
     @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         issue, error = self.utils.get_issue(pk)
@@ -102,14 +108,17 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return Response({'data': MaterialIssueDetailSerializer(issue,context={'request':request}).data})
 
+    @require_hrm_permission('material-issue', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_issue(self, request):
         return self.utils.create_issue(request.data)
 
+    @require_hrm_permission('material-issue', 'create')
     @action(detail=False, methods=['POST'], url_path='create-from-requisition', permission_classes=[IsAuthenticated])
     def create_from_requisition(self, request):
         return self.utils.create_from_requisition(request.data)
 
+    @require_hrm_permission('material-issue', 'update')
     @action(detail=True, methods=['PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_issue(self, request, pk=None):
         issue, error = self.utils.get_issue(pk)
@@ -117,6 +126,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.update_issue(issue, request.data)
 
+    @require_hrm_permission('material-issue', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_issue(self, request, pk=None):
         issue, error = self.utils.get_issue(pk)
@@ -124,6 +134,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.delete_issue(issue)
 
+    @require_hrm_permission('material-issue', 'update')
     @action(detail=True, methods=['POST'], url_path='lines/add', permission_classes=[IsAuthenticated])
     def add_line(self, request, pk=None):
         issue, error = self.utils.get_issue(pk)
@@ -131,6 +142,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.add_line_item(issue, request.data)
 
+    @require_hrm_permission('material-issue', 'update')
     @action(detail=True, methods=['PATCH'], url_path=r'lines/(?P<line_id>[^/.]+)/update', permission_classes=[IsAuthenticated])
     def update_line(self, request, pk=None, line_id=None):
         issue, error = self.utils.get_issue(pk)
@@ -141,6 +153,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.update_line_item(issue, line, request.data)
 
+    @require_hrm_permission('material-issue', 'update')
     @action(detail=True, methods=['DELETE'], url_path=r'lines/(?P<line_id>[^/.]+)/delete', permission_classes=[IsAuthenticated])
     def delete_line(self, request, pk=None, line_id=None):
         issue, error = self.utils.get_issue(pk)
@@ -151,6 +164,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.delete_line_item(issue, line)
 
+    @require_hrm_permission('material-issue', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-approval', permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
         issue, error = self.utils.get_issue(pk)
@@ -158,6 +172,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.submit_for_approval(issue)
 
+    @require_hrm_permission('material-issue', 'protected')
     @action(detail=True, methods=['POST'], url_path='reject', permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
         issue, error = self.utils.get_issue(pk)
@@ -165,6 +180,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reject(issue, request.data)
 
+    @require_hrm_permission('material-issue', 'reverse')
     @action(detail=True, methods=['POST'], url_path='reverse', permission_classes=[IsAuthenticated])
     def reverse(self, request, pk=None):
         issue, error = self.utils.get_issue(pk)
@@ -172,6 +188,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reverse(issue, request.data)
 
+    @require_hrm_permission('material-issue', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
     def get_history(self, request, pk=None):
         try:
@@ -189,10 +206,38 @@ class MaterialIssueViewSet(viewsets.ViewSet):
             logger.error('Material Issue history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('material-issue', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:
             return Response(get_model_class_history(MaterialIssue), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Material Issue model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @require_hrm_permission('material-issue', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            material_issue_line_item = MaterialIssueLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=material_issue_line_item,
+                identifier_fields=build_identifier_fields(material_issue_line_item),
+                label='Material Issue Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except MaterialIssueLineItem.DoesNotExist:
+            return Response({'error': f'Material Issue Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Material Issue Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('material-issue', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(MaterialIssueLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Material Issue Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

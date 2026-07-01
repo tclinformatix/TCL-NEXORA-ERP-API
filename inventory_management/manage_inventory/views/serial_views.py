@@ -9,6 +9,7 @@ from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
 from ..utils.inventory_utils import InventoryUtils
 from ...models import SerialNumber
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 
 import logging
 
@@ -34,13 +35,24 @@ class SerialNumberViewSet(viewsets.ViewSet):
     @property
     def inventory_utils(self):
         return InventoryUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utils(self, request):
+        try:
+            data = self.inventory_utils.get_serial_utils()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching serial number utils", exc_info=True)
+            return Response(
+                {'error': f"Error fetching serial number utils: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
-    @action(detail=False, methods=['GET'], url_path='fetch-serials', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch_serials(self, request):
         """Fetch serial numbers for the user's company (optional ?item_id=, ?status=)"""
         try:
-            company = self.inventory_utils._get_company()
-            data = self.inventory_utils.get_serial_numbers(company)
+            data = self.inventory_utils.get_serial_numbers()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching serial numbers", exc_info=True)
@@ -49,8 +61,8 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('inventory', 'create')
-    @action(detail=False, methods=['POST'], url_path='create-serial', permission_classes=[IsAuthenticated])
+    # @require_hrm_permission('inventory', 'create')
+    @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_serial(self, request):
         """Create a new serial number"""
         try:
@@ -70,8 +82,8 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('inventory', 'update')
-    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-serial', permission_classes=[IsAuthenticated])
+    # @require_hrm_permission('inventory', 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_serial(self, request, pk):
         """Update a serial number"""
         try:
@@ -103,8 +115,8 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('inventory', 'delete')
-    @action(detail=True, methods=['DELETE'], url_path='delete-serial', permission_classes=[IsAuthenticated])
+    # @require_hrm_permission('inventory', 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_serial(self, request, pk):
         """Delete a serial number"""
         try:
@@ -136,3 +148,28 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting serial number: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            batch = SerialNumber.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=batch,
+                identifier_fields=build_identifier_fields(batch),
+                label='Serial Number',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except SerialNumber.DoesNotExist:
+            return Response({'error': f'Serial Number not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Serial Number history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        try:
+            return Response(get_model_class_history(SerialNumber), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Serial Number model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

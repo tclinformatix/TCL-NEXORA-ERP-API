@@ -11,10 +11,11 @@ from procurement.purchase_debit_note.utils.debit_note_request_utils import Debit
 from procurement.purchase_debit_note.serializers.debit_note_serializers import (
     DebitNoteListSerializer, DebitNoteDetailSerializer,
 )
-from procurement.purchase_debit_note.models import ProcurementDebitNote
+from procurement.purchase_debit_note.models import ProcurementDebitNote, ProcurementDebitNoteLineItem
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from django.db import DatabaseError
 from system_manager.error_flattener import flatten_error
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
     
+    @require_hrm_permission('debit-note', 'view')
     @action(detail=False, methods=['GET'], url_path='utils',permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -50,6 +52,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
         except Exception:
             return Response({'error':"Error while fetching utility information for debit note"},status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('debit-note', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch(self, request):
         try:
@@ -71,6 +74,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
             logger.error('debit note fetch failed: %s', e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('debit-note', 'view')
     @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         debit_note, error = self.utils.get_detail(pk)
@@ -78,6 +82,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return Response({'data': DebitNoteDetailSerializer(debit_note,context={'request':request}).data})
 
+    @require_hrm_permission('debit-note', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-approval',permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
         debit_note, error = self.utils.get_detail(pk)
@@ -85,6 +90,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.submit_for_approval(debit_note)
 
+    @require_hrm_permission('debit-note', 'protected')
     @action(detail=True, methods=['POST'], url_path='reject',permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
         debit_note, error = self.utils.get_detail(pk)
@@ -92,6 +98,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reject(debit_note, request.data)
     
+    @require_hrm_permission('debit-note', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-debit-note-history", permission_classes=[IsAuthenticated])
     def get_debit_note_history(self, request, pk=None):
         try:
@@ -125,6 +132,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('debit-note', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-debit-note-model-history", permission_classes=[IsAuthenticated])
     def get_debit_note_model_history(self, request):
         try:
@@ -144,3 +152,30 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @require_hrm_permission('debit-note', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            debit_note_line = ProcurementDebitNoteLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=debit_note_line,
+                identifier_fields=build_identifier_fields(debit_note_line),
+                label='Procurement Debit Note Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except ProcurementDebitNoteLineItem.DoesNotExist:
+            return Response({'error': f'Procurement Debit Note Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Procurement Debit Note Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('debit-note', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(ProcurementDebitNoteLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Procurement Debit Note Line Item model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

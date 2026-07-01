@@ -20,6 +20,8 @@ from django.db.models.functions import Coalesce
 from inventory_management.stock_management.models import (
     InventoryStockLedger, WarehouseStockBalance, StockStatus, StockMovementType,
 )
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from inventory_management.warehouse_management.models import Warehouse
 
 _ZERO = Decimal('0')
 
@@ -29,18 +31,35 @@ _CONSUMPTION_TYPES = [
     StockMovementType.ADJUSTMENT_OUT,
     StockMovementType.SALES_ISSUE,
 ]
-
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 class InventoryAnalyticsUtils:
 
     def __init__(self, request):
         self.request = request
+        self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _company_id(self, params):
         company_id = params.get('company_id')
         if not company_id:
             raise ValidationError('Company ID is required')
         return company_id
+    
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['stock_statuses'] = dict(StockStatus.choices)
+            information['comapanies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+            if company_id:
+                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+            return information
+        except Exception:
+            raise
 
     # ── 1. Valuation ────────────────────────────────────────────────────────────
 

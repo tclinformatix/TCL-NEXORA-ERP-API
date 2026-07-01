@@ -622,7 +622,7 @@ class RFQUtils:
 
 
     @transaction.atomic
-    def update_rfq(self, instance, payload):
+    def update_rfq(self, instance: RequestForQuotation, payload):
         """Update header fields of a DRAFT RFQ. Auto-creates SupplierQuotation for new suppliers."""
         employee = self._get_employee_snapshot()
 
@@ -661,11 +661,11 @@ class RFQUtils:
                 )
 
                 for supplier in new_suppliers:
-                    instance, updated = SupplierQuotation.objects.update_or_create(
+                    SupplierQuotation.objects.update_or_create(
                         rfq=instance,
-                        supplier=supplier
+                        supplier=supplier,
+                        defaults={'created_by': employee},
                     )
-                    instance.created_by = employee
                     TransactionLogUtils.log(
                         transaction_type=TransactionType.QUOTATION_CREATED,
                         description=f'Supplier quotation created for {supplier.supplier_name} on RFQ {instance.rfq_no}.',

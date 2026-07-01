@@ -31,7 +31,7 @@ class UnitOfMeasureCreateSerializer(serializers.ModelSerializer):
         company = attrs.get('company')
         # Normalise: trim the name, trim + uppercase the symbol
         name = (attrs.get('name') or '').strip()
-        symbol = (attrs.get('symbol') or '').strip().upper()
+        symbol = (attrs.get('symbol') or '').strip()
         attrs['name'] = name
         attrs['symbol'] = symbol
 
@@ -61,7 +61,7 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
         instance = self.instance
         company = instance.company
         name = (attrs.get('name', instance.name) or '').strip()
-        symbol = (attrs.get('symbol', instance.symbol) or '').strip().upper()
+        symbol = (attrs.get('symbol', instance.symbol) or '').strip()
         if 'name' in attrs:
             attrs['name'] = name
         if 'symbol' in attrs:
@@ -361,6 +361,7 @@ class ItemSubCategoryDetailSerializer(serializers.ModelSerializer):
 class ItemListSerializer(serializers.ModelSerializer):
     """Serializer for listing items with related data"""
     company_name = serializers.CharField(source='company.company_name', read_only=True)
+    category_id = serializers.CharField(source='sub_category.category.pk',read_only=True)
     category_name = serializers.CharField(source='sub_category.category.name', read_only=True)
     category_code = serializers.CharField(source='sub_category.category.code', read_only=True)
     sub_category_name = serializers.CharField(source='sub_category.name', read_only=True)
@@ -375,7 +376,7 @@ class ItemListSerializer(serializers.ModelSerializer):
         model = Item
         fields = [
             'id', 'sku', 'company', 'company_name', 'sub_category',
-            'category_name', 'category_code', 'sub_category_name', 'name',
+            'category_id','category_name', 'category_code', 'sub_category_name', 'name',
             'base_uom', 'base_uom_name','base_uom_symbol', 'purchase_uom','purchase_uom_name','purchase_uom_symbol',
             'sale_uom', 'sale_uom_name','sale_uom_symbol', 'is_stock_item', 'is_service',
             'is_producible', 'is_tool', 'min_stock_level', 'reorder_qty',

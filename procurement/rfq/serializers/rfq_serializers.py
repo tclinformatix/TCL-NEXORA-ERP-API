@@ -77,6 +77,10 @@ class RFQDetailSerializer(RFQListSerializer):
     selected_suppliers_info = serializers.SerializerMethodField()
     active_comparison_id = serializers.SerializerMethodField()
     submitted_quotation_count = serializers.SerializerMethodField()
+    requisition_no = serializers.SerializerMethodField()
+    requisition_pk = serializers.SerializerMethodField()
+    raised_requisition_for_po_code = serializers.SerializerMethodField()
+    raised_requisition_for_po_pk = serializers.SerializerMethodField()
     can_publish = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
 
@@ -86,8 +90,32 @@ class RFQDetailSerializer(RFQListSerializer):
             'selected_suppliers_info',
             'active_comparison_id',
             'submitted_quotation_count',
-            'can_publish','can_cancel'
+            'can_publish','can_cancel',
+            'raised_requisition_for_po_code',
+            'raised_requisition_for_po_pk',
+            'requisition_no',
+            'requisition_pk'
         ]
+
+    def get_requisition_no(self,obj):
+        if obj.raised_requisition_for_po.requisition_no:
+            return obj.raised_requisition_for_po.requisition_no.requisition_no
+        return None
+    
+    def get_requisition_pk(self,obj):
+        if obj.raised_requisition_for_po.requisition_no:
+            return  obj.raised_requisition_for_po.requisition_no.pk
+        return None
+
+    def get_raised_requisition_for_po_code(self, obj):
+        if obj.raised_requisition_for_po:
+            return obj.raised_requisition_for_po.raise_no
+        return None
+
+    def get_raised_requisition_for_po_pk(self, obj):
+        if obj.raised_requisition_for_po:
+            return str(obj.raised_requisition_for_po.pk)
+        return None
 
     def get_can_publish(self,obj):
         if obj.status == RFQStatus.DRAFT:

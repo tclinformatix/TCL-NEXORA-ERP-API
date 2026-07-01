@@ -106,6 +106,10 @@ class OpeningStock(models.Model):
 
     def clean(self):
         errors = {}
+        
+        if self.opening_date and self.opening_date > timezone.now().date():
+            errors['opening_date'] = 'Opening date cannot be in the future.'
+
         if self.status == OpeningStockStatus.APPROVED and not self.approved_by_id:
             errors['approved_by'] = 'Approved by must be set when approving.'
         if self.status == OpeningStockStatus.REJECTED:

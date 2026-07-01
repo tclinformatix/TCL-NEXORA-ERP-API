@@ -4,7 +4,8 @@ from ..models import (
     AssetFieldRequirement,
     AssetCustodianHistory,
     AssetStatusHistory,
-    AssetAssignment
+    AssetAssignment,
+    AssetStatus
 )
 from ..serializers.asset_custodian_history_serializer import AssetCustodianHistoryDetailsSerializer
 from ..serializers.asset_status_history_serializer import AssetStatusHistoryDetailsSerializer
@@ -16,6 +17,7 @@ class AssetListSerializer(serializers.ModelSerializer):
     sub_category_name = serializers.CharField(source="sub_category.name",read_only=True)
     current_location = serializers.CharField(source="current_location.location_name",read_only=True)
     custodian = serializers.CharField(source="custodian.employee_full_name", read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -24,7 +26,13 @@ class AssetListSerializer(serializers.ModelSerializer):
             "sub_category","sub_category_name",
             "status", "purchase_cost", "purchase_date",
             "current_location", "custodian",
+            "can_delete"
         ]
+
+    def get_can_delete(self,obj):
+        if obj.status in [AssetStatus.IDLE,AssetStatus.DISPOSED]:
+            return True
+        return False
 
 class AssetDetailsSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source="company.company_name", read_only=True)
@@ -41,6 +49,9 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     asset_custodian_history = serializers.SerializerMethodField()
     asset_status_history = serializers.SerializerMethodField()
     asset_assignment_history = serializers.SerializerMethodField()
+
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -96,8 +107,20 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             "asset_custodian_history",
             "asset_status_history",
             "asset_assignment_history",
+
+            "can_edit","can_delete"
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
+
+    def get_can_delete(self,obj):
+        if obj.status in [AssetStatus.IDLE,AssetStatus.DISPOSED]:
+            return True
+        return False
+
+    def get_can_edit(self,obj):
+        if obj.status in [AssetStatus.DRAFT,AssetStatus.ACTIVE,AssetStatus.IDLE]:
+            return True
+        return False
 
     def get_field_requirements(self, obj):
         return AssetFieldRequirement.get_schema_for(obj.category, obj.sub_category)

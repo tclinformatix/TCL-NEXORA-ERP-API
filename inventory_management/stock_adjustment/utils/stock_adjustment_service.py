@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 _ZERO = Decimal('0')
 
 NOTIFICATION_LINK_DICT = {
-    'Stock Adjustment': '/{id}?company_id={company_id}'
+    'Stock Adjustment': 'inventory-management/stock-adjustment/{id}?company_id={company_id}'
 }
 
 class StockAdjustmentService:

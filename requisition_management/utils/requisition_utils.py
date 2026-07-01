@@ -32,7 +32,7 @@ from cost_center.models import CostCenter
 from inventory_management.models import UnitOfMeasure
 
 NOTIFICATION_LINK_DICT = {
-    'Requisition': 'requisition-management/requisitions/{id}?company_id={company_id}'
+    'Requisition': 'requisition-management/requisition-details/{id}?company_id={company_id}'
 }
 
 import logging

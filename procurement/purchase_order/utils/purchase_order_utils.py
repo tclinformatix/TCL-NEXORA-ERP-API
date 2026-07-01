@@ -42,7 +42,7 @@ from procurement.terms_and_conditions.models import TermsandConditions
 from ..serializers.purchase_order_serializers import PODetailSerializer
 
 NOTIFICATION_LINK_DICT = {
-    'Purchase Order': 'procurement/purchase-orders/{id}?company_id={company_id}'
+    'Purchase Order': 'procurement-management/purchase-order/{id}?company_id={company_id}'
 }
 
 logger = logging.getLogger(__name__)

@@ -287,63 +287,88 @@ class RequisitionRaisedForPOUtils:
                     raise ValidationError(
                         f"The following line item IDs do not belong to this requisition: {missing}"
                     )
-                
-            existing_raise = (
+
+            requested_ids = {li.id for li in line_items}
+
+            # Collect ALL non-cancelled raises for this requisition to check conflicts
+            all_active_raises = list(
                 RequisitionRaisedForPO.objects
                 .select_for_update()
                 .filter(requisition_no=requisition)
                 .exclude(status='CANCELLED')
                 .prefetch_related('requisition_line_items')
-                .first()
             )
 
-            current_line_item_ids = {li.id for li in line_items}
-            
-            if existing_raise:
-                # RAISE ALREADY EXISTS — check for duplicates and UPDATE
-                already_raised_line_item_ids = set(
-                    existing_raise.requisition_line_items.values_list('id', flat=True)
+            already_raised_ids = set()
+            for r in all_active_raises:
+                already_raised_ids |= set(r.requisition_line_items.values_list('id', flat=True))
+
+            conflicting_ids = requested_ids & already_raised_ids
+            if conflicting_ids:
+                conflicting_line_nos = list(
+                    RequisitionLineItem.objects.filter(id__in=conflicting_ids)
+                    .values_list('line_no', flat=True)
                 )
-                
-                # Find duplicates
-                conflicting_ids = current_line_item_ids & already_raised_line_item_ids
-                
-                if conflicting_ids:
-                    conflicting_line_nos = RequisitionLineItem.objects.filter(
-                        id__in=conflicting_ids
-                    ).values_list('line_no', flat=True)
-                    raise ValidationError(
-                        f"The following line items are already in the existing raise: {sorted(conflicting_line_nos)}. "
-                        f"Each line item can only be added once."
-                    )
-                
-                # Get new line items to add (those not already in the raise)
-                new_line_items = [li for li in line_items if li.id not in already_raised_line_item_ids]
-                
-                if not new_line_items:
-                    raise ValidationError(
-                        "All selected line items are already in the existing raise for this requisition."
-                    )
-                
-                # ADD new line items to existing raise
-                existing_raise.requisition_line_items.add(*new_line_items)
-                
-                # Update remarks if provided
+                raise ValidationError(
+                    f"The following line items are already raised: {sorted(conflicting_line_nos)}. "
+                    f"Each line item can only be raised once."
+                )
+
+            # Find the best target raise to append to:
+            #   1. A PENDING raise — always addable.
+            #   2. An RFQ-status raise where all linked RFQs are still DRAFT — addable,
+            #      and the new lines will also be injected into those draft RFQs.
+            #   3. Otherwise (published RFQ / PO_CREATED / PO_APPROVED) — create a new raise.
+            from procurement.quotation.models import RequestForQuotation, RFQLineItem, RFQStatus
+            from django.db.models import Max
+
+            target_raise = None
+            target_has_draft_rfqs = False
+            for r in all_active_raises:
+                if r.status == 'PENDING':
+                    target_raise = r
+                    break
+                if r.status == 'RFQ':
+                    has_published = r.rfqs.filter(status=RFQStatus.PUBLISHED).exists()
+                    if not has_published:
+                        target_raise = r
+                        target_has_draft_rfqs = True
+                        break
+
+            employee = self._get_employee_snapshot()
+
+            if target_raise:
+                # ADD new line items to the target raise
+                target_raise.requisition_line_items.add(*line_items)
+
+                if target_has_draft_rfqs:
+                    # Inject the new lines into every DRAFT RFQ linked to this raise
+                    for rfq in target_raise.rfqs.filter(status=RFQStatus.DRAFT):
+                        max_line_no = rfq.rfq_line_items.aggregate(Max('line_no'))['line_no__max'] or 0
+                        for idx, req_line in enumerate(line_items, start=max_line_no + 1):
+                            from decimal import Decimal as _D, ROUND_HALF_UP as _RHU
+                            qty = _D(str(req_line.requisition_quantity)).quantize(_D('0.001'), rounding=_RHU)
+                            RFQLineItem.objects.create(
+                                rfq=rfq,
+                                line_no=idx,
+                                tagged_requisition_line=req_line,
+                                quantity=qty,
+                                description=getattr(req_line, 'specification', None) or '',
+                            )
+
                 if remarks:
-                    existing_raise.remarks = (
-                        f"{existing_raise.remarks or ''}\n{remarks}".strip()
+                    target_raise.remarks = (
+                        f"{target_raise.remarks or ''}\n{remarks}".strip()
                     )
-                    existing_raise.last_updated_by = self._get_employee_snapshot()
-                    existing_raise.save(update_fields=['remarks', 'last_updated_by', 'last_updated_at'])
-                
-                instance = existing_raise
+                    target_raise.last_updated_by = employee
+                    target_raise.save(update_fields=['remarks', 'last_updated_by', 'last_updated_at'])
+
+                instance = target_raise
                 action_type = 'UPDATE'
-                log_msg = f'Added {len(new_line_items)} line item(s) to existing raise'
+                log_msg = f'Added {len(line_items)} line item(s) to existing raise {target_raise.raise_no}'
 
             else:
-                # NO EXISTING RAISE — CREATE NEW ONE
-                employee = self._get_employee_snapshot()
-
+                # All existing raises are locked (published RFQ / PO created) — create a new one
                 instance = RequisitionRaisedForPO.objects.create(
                     requisition_no=requisition,
                     status='PENDING',
@@ -352,7 +377,7 @@ class RequisitionRaisedForPOUtils:
                 )
                 instance.requisition_line_items.set(line_items)
                 action_type = 'CREATE'
-                log_msg = f'Created new raise for {len(line_items)} line item(s)'
+                log_msg = f'Created new raise {instance.raise_no} for {len(line_items)} line item(s)'
 
             # Tag the parent requisition
             if not requisition.raised_for_purchase_order:

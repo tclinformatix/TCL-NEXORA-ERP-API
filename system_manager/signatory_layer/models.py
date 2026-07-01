@@ -15,10 +15,10 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'BOQ Budget Version':   'project-management/budget-management/budget-items/{id}?company_id={company_id}',
     'Asset Request':        'asset-management/all-asset-requests/{id}?company={company_id}',
     'Asset Return Request': 'asset-management/all-asset-return-requests/{id}?company={company_id}',
-    'Requisition':          'requisition-management/requisitions/{id}?company_id={company_id}',
+    'Requisition':          'requisition-management/requisition-details/{id}?company_id={company_id}',
     'Purchase Order':       'procurement-management/purchase-order/{id}?company_id={company_id}',
     'Goods Receipt Note':             'inventory-management/manage-meterials-received/{id}?company={company_id}',
-    'Supplier Quotation Comparison':  'procurement/rfq/comparative-statement/{id}?company_id={company_id}',
+    'Supplier Quotation Comparison':  'procurement-management/comparative-statement/{id}?company_id={company_id}',
     'Scope Baseline':       'project-management/planning/scope-baselines/{id}?company_id={company_id}',
     'Scope Change Request': 'project-management/planning/scope-change-requests/{id}?company_id={company_id}',
     'Budget Version':       'project-management/budget-planning/versions/{id}?company_id={company_id}',
@@ -30,8 +30,9 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Non-Conformance Report': 'project-management/quality-planning/ncrs/{id}?company_id={company_id}',
     'Audit Finding':        'project-management/quality-planning/audit-findings/{id}?company_id={company_id}',
     'Material Issue':       'inventory-management/material-issue/{id}?company_id={company_id}',
-    'Stock Transfer':       '/{id}?company_id={company_id}',
-    'Stock Adjustment':     '/{id}?company_id={company_id}',
+    'Stock Transfer':       'inventory-management/stock-transfer/{id}?company_id={company_id}',
+    'Stock Adjustment':     'inventory-management/stock-adjustment/{id}?company_id={company_id}',
+    'Opening Stock':        'inventory-management/opening-stock/{id}?company_id={company_id}',
     # Phase 11 — construction execution + WIP
     'Contract':             'project-management/construction/contracts/{id}?company_id={company_id}',
     'Variation Order':      'project-management/construction/variation-orders/{id}?company_id={company_id}',
@@ -694,6 +695,8 @@ class ERPSignatoryApproval(models.Model):
     @staticmethod
     def create_approvals_for_task(task, engine,context):
         try:
+            print("herer")
+            print(engine)
             content_type = ContentType.objects.get_for_model(task)
             approvals = []
             context = context or {}
@@ -749,8 +752,8 @@ class ERPSignatoryApproval(models.Model):
 
             ERPSignatoryApproval.notify_current_layer(task,title,description,model_name)
             return approvals
-        except Exception:
-            raise ValidationError("No signatory Engine found for this task")
+        except Exception as e:
+            raise ValidationError("Error creating approvals for task: " + str(e))
     
     @staticmethod
     def _is_last_layer_signatory(employee,content_type,task_pk):

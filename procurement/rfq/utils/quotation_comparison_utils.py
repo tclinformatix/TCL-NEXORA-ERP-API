@@ -26,7 +26,7 @@ from procurement.quotation.models import (
     RequestForQuotation, SupplierQuotation, SupplierQuotationStatus,
     SupplierQuotationComparison, ComparisonLineAward, QuotationComparisonStatus, RFQStatus
 )
-from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems
+from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems,PurchaseOrderStatusChoices
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
@@ -40,7 +40,7 @@ _ZERO = Decimal('0')
 
 
 NOTIFICATION_LINK_DICT = {
-    'Supplier Quotation Comparison': 'procurement/rfq/comparative-statement/{id}?company_id={company_id}',
+    'Supplier Quotation Comparison': 'procurement-management/comparative-statement/{id}?company_id={company_id}',
 }
 
 class QuotationComparisonUtils:
@@ -297,15 +297,16 @@ class QuotationComparisonUtils:
 
         # Check for existing active CS
         existing_active = SupplierQuotationComparison.objects.filter(
-            rfq=rfq, comparison_status__in=('DRAFT', 'PENDING_APPROVAL')
+            rfq=rfq, comparison_status__in=('DRAFT', 'PENDING_APPROVAL','APPROVED')
         ).exists()
         if existing_active:
-            return Response({
-                'error': (
-                    'An active Comparative Statement (DRAFT or PENDING_APPROVAL) already exists for this RFQ. '
-                    'Cancel or approve it before creating a new one.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
+            if not PurchaseOrder.objects.filter(source_rfq=rfq).order_by('-created_at').first().status == PurchaseOrderStatusChoices.REJECTED:
+                return Response({
+                    'error': (
+                        'An active Comparative Statement (DRAFT or PENDING_APPROVAL) already exists for this RFQ. '
+                        'Cancel or approve it before creating a new one.'
+                    )
+                }, status=STATUS.HTTP_400_BAD_REQUEST)
 
         if not employee:
             return Response({'error': 'Could not resolve employee snapshot.'}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -548,53 +549,52 @@ class QuotationComparisonUtils:
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
 
-        try:
-            old_status = instance.comparison_status
-            instance.comparison_status = QuotationComparisonStatus.PENDING_APPROVAL
-            instance.last_updated_by = employee
-            instance.save(update_fields=['comparison_status', 'last_updated_at', 'last_updated_by'])
+        
+        old_status = instance.comparison_status
+        instance.comparison_status = QuotationComparisonStatus.PENDING_APPROVAL
+        instance.last_updated_by = employee
+        instance.save(update_fields=['comparison_status', 'last_updated_at', 'last_updated_by'])
 
-            # Signatory Approval
-            content_type = ContentType.objects.get_for_model(instance)
-            model_name = capfirst(content_type.model_class()._meta.verbose_name)
-            title = f'Approval Required for {model_name}.'
-            description = f'{model_name} requires approval.'
+        # Signatory Approval
+        content_type = ContentType.objects.get_for_model(instance)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'Approval Required for {model_name}.'
+        description = f'{model_name} requires approval.'
 
-            has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(instance.pk),
+        ).exists()
+
+        if has_previous_approvals:
+            ERPSignatoryApproval.reset_all_approvals(instance)
+            ERPSignatoryApproval.notify_current_layer(instance, title, description, model_name)
+        else:
+            engine = ERPSignatoryEngine.objects.get(
                 task_content_type=content_type,
-                task_object_id=str(instance.pk),
-            ).exists()
-
-            if has_previous_approvals:
-                ERPSignatoryApproval.reset_all_approvals(instance)
-                ERPSignatoryApproval.notify_current_layer(instance, title, description, model_name)
-            else:
-                engine = ERPSignatoryEngine.objects.get(
-                    task_content_type=content_type,
-                    company__reference_id=instance.created_by.company_reference_id,
-                )
-                ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
-
-            AuditLogMixin().log_action(
-                request=self.request, action='UPDATE', instance=instance,
-                changes={'status': {'old': old_status, 'new': QuotationComparisonStatus.PENDING_APPROVAL}},
+                company__reference_id=instance.created_by.company_reference_id,
             )
-            TransactionLogUtils.log(
-                transaction_type=TransactionType.CS_SUBMITTED,
-                description=f'CS {instance.comparison_no} submitted for approval.',
-                request=self.request, rfq=instance.rfq, comparison=instance,
-                raised_for_po=instance.rfq.raised_requisition_for_po,
-                metadata={'comparison_no': instance.comparison_no},
-                performed_by=employee,
-            )
+            ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
 
-            return Response({
-                'message': f'CS {instance.comparison_no} submitted for approval.',
-                'data': {'id': str(instance.id), 'status': instance.comparison_status},
-            }, status=STATUS.HTTP_200_OK)
+        AuditLogMixin().log_action(
+            request=self.request, action='UPDATE', instance=instance,
+            changes={'status': {'old': old_status, 'new': QuotationComparisonStatus.PENDING_APPROVAL}},
+        )
+        TransactionLogUtils.log(
+            transaction_type=TransactionType.CS_SUBMITTED,
+            description=f'CS {instance.comparison_no} submitted for approval.',
+            request=self.request, rfq=instance.rfq, comparison=instance,
+            raised_for_po=instance.rfq.raised_requisition_for_po,
+            metadata={'comparison_no': instance.comparison_no},
+            performed_by=employee,
+        )
 
-        except Exception as e:
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        return Response({
+            'message': f'CS {instance.comparison_no} submitted for approval.',
+            'data': {'id': str(instance.id), 'status': instance.comparison_status},
+        }, status=STATUS.HTTP_200_OK)
+
+        
 
     # ── Approve (with multi-PO generation) ───────────────────────────────────────
 
@@ -705,12 +705,14 @@ class QuotationComparisonUtils:
 
         generated_pos = []
 
-        if rfq.po_id:
+        if rfq.po:
             # ── Flow 3: RFQ raised from existing PO ──
             # There should be exactly one PO (rfq.po); assign supplier and update line awards.
             # If multiple suppliers (split award), assign the supplier who won the most lines,
             # or handle by creating separate POs for each supplier group.
             existing_po = PurchaseOrder.objects.select_for_update().get(pk=rfq.po_id)
+            existing_po.po_creation_mode = 'from_raised_po'
+            existing_po.save(update_fields=['po_creation_mode'])
 
             for supplier, supplier_awards in supplier_to_awards.items():
                 if len(supplier_to_awards) == 1:
@@ -802,29 +804,48 @@ class QuotationComparisonUtils:
         return generated_pos
 
     @staticmethod
+    @transaction.atomic
     def _create_po_from_awards(raised_for_po, supplier, awards, rfq, employee, comparison, request=None):
         """Create a new PurchaseOrder (DRAFT) from a supplier's group of CS line awards."""
         from procurement.purchase_order.utils.purchase_order_utils import _resolve_default_currency
 
         purchase_currency, exchange_currency, _ = _resolve_default_currency(employee)
 
-        po = PurchaseOrder(
+        po, created = PurchaseOrder.objects.get_or_create(
             requisition=raised_for_po,
-            supplier=supplier,
             source_rfq=rfq,
-            purchaser=employee,
-            purchase_currency=purchase_currency,
-            exchange_currency=exchange_currency,
-            exchange_rate=Decimal('1.000000'),
-            expected_delivery_date=(
+            supplier=supplier,
+            defaults={
+                "purchaser": employee,
+                "purchase_currency": purchase_currency,
+                "exchange_currency": exchange_currency,
+                "exchange_rate": Decimal("1.000000"),
+                "expected_delivery_date": (
+                    rfq.item_required_delivery_date
+                    or (timezone.now().date() + timezone.timedelta(days=30))
+                ),
+                "delivery_address": rfq.delivery_location or "",
+                "status": "DRAFT",
+                "created_by": employee,
+                "po_creation_mode":'from_raised_po'
+            },
+        )
+        if not created:
+            # Update PO header
+            po.purchaser = employee
+            po.purchase_currency = purchase_currency
+            po.exchange_currency = exchange_currency
+            po.exchange_rate = Decimal("1.000000")
+            po.expected_delivery_date = (
                 rfq.item_required_delivery_date
                 or (timezone.now().date() + timezone.timedelta(days=30))
-            ),
-            delivery_address=rfq.delivery_location or '',
-            status='DRAFT',
-            created_by=employee,
-        )
-        po.save()  # generates po_no
+            )
+            po.delivery_address = rfq.delivery_location or ""
+            po.status = "DRAFT"
+            po.save()
+
+            # Remove existing PO lines
+            PurchaseOrderLineItems.objects.filter(purchase_order=po).delete()
 
         line_no = 1
         for award in awards:
@@ -864,10 +885,11 @@ class QuotationComparisonUtils:
         # Recalculate PO totals
         from procurement.purchase_order.utils.purchase_order_utils import recalculate_po_totals
         recalculate_po_totals(po)
-
+        
+        action = "created" if created else "updated"
         TransactionLogUtils.log(
             transaction_type=TransactionType.PO_CREATED_FROM_CS,
-            description=f'PO {po.po_no} created for supplier {supplier.supplier_name} from CS {comparison.comparison_no}.',
+            description=f'PO {po.po_no} {action} for supplier {supplier.supplier_name} from CS {comparison.comparison_no}.',
             request=request,
             rfq=rfq,
             comparison=comparison,

@@ -35,12 +35,24 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
+
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            data = self.inventory_utils.get_analytics_util()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching utils for item analytics", exc_info=True)
+            return Response(
+                {'error': f"Error fetching utils for item analytics: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
     @action(detail=False, methods=['GET'], url_path='analytics/low-stock', permission_classes=[IsAuthenticated])
     def low_stock_items(self, request):
         """Get items with low stock levels"""
         try:
-            company = self.inventory_utils._get_company()
-            data = self.inventory_utils.get_low_stock_items(company)
+            data = self.inventory_utils.get_low_stock_items()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching low stock items", exc_info=True)
@@ -53,8 +65,7 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
     def reorder_suggestions(self, request):
         """Get low-stock items with a positive suggested order quantity"""
         try:
-            company = self.inventory_utils._get_company()
-            data = self.inventory_utils.get_reorder_suggestions(company)
+            data = self.inventory_utils.get_reorder_suggestions()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching reorder suggestions", exc_info=True)
@@ -67,8 +78,7 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
     def category_summary(self, request):
         """Get summary statistics by category"""
         try:
-            company = self.inventory_utils._get_company()
-            data = self.inventory_utils.get_category_summary(company)
+            data = self.inventory_utils.get_category_summary()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching category summary", exc_info=True)
@@ -81,8 +91,7 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
     def item_type_distribution(self, request):
         """Get distribution of items by type"""
         try:
-            company = self.inventory_utils._get_company()
-            data = self.inventory_utils.get_item_type_distribution(company)
+            data = self.inventory_utils.get_item_type_distribution()
             return Response(data, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching item type distribution", exc_info=True)

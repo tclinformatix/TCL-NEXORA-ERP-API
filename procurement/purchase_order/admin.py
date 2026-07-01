@@ -375,6 +375,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
         'expected_delivery_date',
         'purchaser_display',
         'created_at',
+        'po_creation_mode'
     ]
     list_display_links = ['po_no']
     list_filter = ['status', 'purchase_currency', 'created_at', 'expected_delivery_date']
@@ -404,11 +405,12 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
         'last_updated_by',
         'approved_at',
         'approved_by',
+        'po_creation_mode'
     ]
 
     fieldsets = (
         ('Purchase Order', {
-            'fields': ('id', 'po_no', 'requisition', 'source_rfq', 'status'),
+            'fields': ('id', 'po_no', 'requisition', 'source_rfq', 'status','po_creation_mode'),
         }),
         ('Supplier & Terms', {
             'fields': ('supplier', 'terms_and_conditions', 'purchaser'),

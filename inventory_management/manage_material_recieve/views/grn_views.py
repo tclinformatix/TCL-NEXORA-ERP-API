@@ -15,6 +15,7 @@ from inventory_management.manage_material_recieve.serializers.grn_serializers im
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from django.db import DatabaseError
 from system_manager.error_flattener import flatten_error
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,8 @@ class GRNViewSet(viewsets.ViewSet):
             return grn.line_items.select_related('po_line_item__item').get(pk=line_id), None
         except GoodsReceiptNoteLineItem.DoesNotExist:
             return None, 'GRN line item not found.'
-        
+    
+    @require_hrm_permission('manage-meterials-received', 'view')
     @action(detail=False, methods=['GET'], url_path='utils',permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -81,6 +83,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_grns(self, request):
         """
@@ -112,9 +115,19 @@ class GRNViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error('fetch_grns failed: %s', e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @require_hrm_permission('manage-meterials-received', 'view')
+    @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
+    def fetch_lines(self, request,pk=None):
+        try:
+            return Response(self.utils.fetch_line_item(pk),status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('fetch GRN lines failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'view')
     @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         grn, error = self._get_grn(pk)
@@ -124,12 +137,14 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Create ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'create')
     @action(detail=False, methods=['POST'], url_path='create',permission_classes=[IsAuthenticated])
     def create_grn(self, request):
         return self.utils.create_grn(request.data)
 
     # ── Update ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'update')
     @action(detail=True, methods=['PATCH'], url_path='update',permission_classes=[IsAuthenticated])
     def update_grn(self, request, pk=None):
         grn, error = self._get_grn(pk)
@@ -138,7 +153,8 @@ class GRNViewSet(viewsets.ViewSet):
         return self.utils.update_grn(grn, request.data)
 
     # ── Delete ────────────────────────────────────────────────────────────────
-
+    
+    @require_hrm_permission('manage-meterials-received', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete',permission_classes=[IsAuthenticated])
     def delete_grn(self, request, pk=None):
         grn, error = self._get_grn(pk)
@@ -148,6 +164,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Line Item: Add ────────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'update')
     @action(detail=True, methods=['POST'], url_path='lines/add',permission_classes=[IsAuthenticated])
     def add_line(self, request, pk=None):
         grn, error = self._get_grn(pk)
@@ -157,6 +174,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Line Item: Update ─────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'update')
     @action(detail=True, methods=['PATCH'], url_path=r'lines/(?P<line_id>[^/.]+)/update',permission_classes=[IsAuthenticated])
     def update_line(self, request, pk=None, line_id=None):
         grn, error = self._get_grn(pk)
@@ -169,6 +187,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Line Item: Delete ─────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'update')
     @action(detail=True, methods=['DELETE'], url_path=r'lines/(?P<line_id>[^/.]+)/delete',permission_classes=[IsAuthenticated])
     def delete_line(self, request, pk=None, line_id=None):
         grn, error = self._get_grn(pk)
@@ -181,6 +200,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Lifecycle: Submit for Approval ────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-approval',permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
         """DRAFT → PENDING_APPROVAL (triggers signatory workflow)"""
@@ -191,6 +211,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Lifecycle: Reject ─────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'protected')
     @action(detail=True, methods=['POST'], url_path='reject',permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
         """Reject from DRAFT or PENDING_APPROVAL. Body: rejection_reason"""
@@ -201,6 +222,7 @@ class GRNViewSet(viewsets.ViewSet):
 
     # ── Lifecycle: Reverse ────────────────────────────────────────────────────
 
+    @require_hrm_permission('manage-meterials-received', 'reverse')
     @action(detail=True, methods=['POST'], url_path='reverse',permission_classes=[IsAuthenticated])
     def reverse(self, request, pk=None):
         """
@@ -212,6 +234,7 @@ class GRNViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reverse(grn, request.data)
     
+    @require_hrm_permission('manage-meterials-received', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-grn-history", permission_classes=[IsAuthenticated])
     def get_grn_history(self, request, pk=None):
         try:
@@ -245,7 +268,8 @@ class GRNViewSet(viewsets.ViewSet):
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+        
+    @require_hrm_permission('manage-meterials-received', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-grn-model-history", permission_classes=[IsAuthenticated])
     def get_grn_model_history(self, request):
         try:
@@ -265,3 +289,30 @@ class GRNViewSet(viewsets.ViewSet):
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @require_hrm_permission('manage-meterials-received', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
+    def get_line_history(self, request, pk=None):
+        try:
+            good_receipt_note_line_item = GoodsReceiptNoteLineItem.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=good_receipt_note_line_item,
+                identifier_fields=build_identifier_fields(good_receipt_note_line_item),
+                label='Goods Receipt Note Line Item',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except GoodsReceiptNoteLineItem.DoesNotExist:
+            return Response({'error': f'Goods Receipt Note Line Item not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Goods Receipt Note Line Item history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('manage-meterials-received', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
+    def get_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(GoodsReceiptNoteLineItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Goods Receipt Note Line Item model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
