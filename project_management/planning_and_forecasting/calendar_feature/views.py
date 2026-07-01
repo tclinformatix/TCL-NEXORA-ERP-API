@@ -10,10 +10,10 @@ from django.db import DatabaseError
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
-from audit.utils import get_model_class_history
+from audit.utils import get_model_class_history,get_object_audit_history,build_identifier_fields
 
 from .utils import CalendarUtils
-from ..models import Calendar
+from ..models import Calendar,CalendarHoliday,CalendarShift,CalendarWorkday
 
 import logging
 logger = logging.getLogger(__name__)
@@ -163,6 +163,32 @@ class CalendarViewSet(viewsets.ViewSet):
             message = flatten_error(e)
             logger.error(f"Error deleting holiday {holiday_id}. {message}", exc_info=True)
             return Response({'error': f"Error deleting holiday. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-calendar-holiday-history', permission_classes=[IsAuthenticated])
+    def get_holiday_history(self, request, pk=None):
+        try:
+            holiday = CalendarWorkday.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=holiday,
+                identifier_fields=build_identifier_fields(holiday),
+                label='Calendar Holiday',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except CalendarHoliday.DoesNotExist:
+            return Response({'error': f'Calendar Holiday not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Calendar Holiday history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-calendar-holiday-model-history', permission_classes=[IsAuthenticated])
+    def get_holiday_model_history(self, request):
+        try:
+            return Response(get_model_class_history(CalendarHoliday), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Calendar Holiday model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
     # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='create-shift', permission_classes=[IsAuthenticated])
@@ -191,6 +217,31 @@ class CalendarViewSet(viewsets.ViewSet):
             message = flatten_error(e)
             logger.error(f"Error deleting shift {shift_id}. {message}", exc_info=True)
             return Response({'error': f"Error deleting shift. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-calendar-shift-history', permission_classes=[IsAuthenticated])
+    def get_shift_history(self, request, pk=None):
+        try:
+            shift = CalendarShift.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=shift,
+                identifier_fields=build_identifier_fields(shift),
+                label='Calendar Shift',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except CalendarShift.DoesNotExist:
+            return Response({'error': f'Calendar Shift not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Calendar Shift history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='get-calendar-shift-model-history', permission_classes=[IsAuthenticated])
+    def get_shift_model_history(self, request):
+        try:
+            return Response(get_model_class_history(CalendarShift), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Calendar Shift model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='import-holidays', permission_classes=[IsAuthenticated])
