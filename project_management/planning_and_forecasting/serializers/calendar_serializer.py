@@ -102,7 +102,7 @@ class CalendarCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Calendar
         fields = [
-            'id', 'company', 'name', 'calendar_type', 'timezone',
+            'company', 'name', 'calendar_type', 'timezone',
             'is_default', 'description', 'created_by',
         ]
         read_only_fields = ['id']
