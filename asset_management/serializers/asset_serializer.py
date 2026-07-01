@@ -101,7 +101,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             "asset_status_history",
             "asset_assignment_history",
 
-            "can_edit",:"can_delete"
+            "can_edit","can_delete"
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
 
