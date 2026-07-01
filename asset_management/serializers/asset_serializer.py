@@ -17,6 +17,7 @@ class AssetListSerializer(serializers.ModelSerializer):
     sub_category_name = serializers.CharField(source="sub_category.name",read_only=True)
     current_location = serializers.CharField(source="current_location.location_name",read_only=True)
     custodian = serializers.CharField(source="custodian.employee_full_name", read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -25,7 +26,13 @@ class AssetListSerializer(serializers.ModelSerializer):
             "sub_category","sub_category_name",
             "status", "purchase_cost", "purchase_date",
             "current_location", "custodian",
+            "can_delete"
         ]
+
+    def get_can_delete(self,obj):
+        if obj.status in [AssetStatus.IDLE,AssetStatus.DISPOSED]:
+            return True
+        return False
 
 class AssetDetailsSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source="company.company_name", read_only=True)
