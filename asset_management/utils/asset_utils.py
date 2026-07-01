@@ -290,6 +290,9 @@ class AssetUtils:
                 raise ValidationError(f"Asset with id {pk} not found.")
             SystemManager._check_user_company_permission(self.user_companies,instance.company.id)
 
+            if Asset.status not in [AssetStatus.DRAFT, AssetStatus.ACTIVE,AssetStatus.IDLE]:
+                raise ValidationError("Asset must be in Draft, Active or Idle status to edit.")
+
             data = self.request.data.copy()
 
             # ── Prevent changing protected fields ─────────────────────────
