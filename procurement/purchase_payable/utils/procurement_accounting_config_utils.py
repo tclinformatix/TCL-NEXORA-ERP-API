@@ -46,7 +46,7 @@ class ProcurementAccountingConfigUtils:
                 company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
                 if company_accounting_config:
                     if company_accounting_config.coa_entity_type == 'SINGLE':
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
                     else:
                         information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
                 else:
