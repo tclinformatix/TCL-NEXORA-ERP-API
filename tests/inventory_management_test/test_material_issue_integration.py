@@ -58,7 +58,7 @@ class MaterialIssueIntegrationBase(MaterialIssueBase):
         )
         req_line = RequisitionLineItem(
             requisition=requisition, line_no=1, requisition_item=self.item,
-            requisition_quantity=Decimal(qty), unit=self.uom, unit_price=Decimal("500.0000"),
+            requisition_quantity=Decimal(qty), unit=self.uom, unit_price=Decimal("500.000"),
         )
         req_line.save()
         return requisition, req_line

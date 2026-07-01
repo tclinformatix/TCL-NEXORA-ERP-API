@@ -3,7 +3,9 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db import models
 from django.core.exceptions import ValidationError
 
-_FOUR = Decimal('0.0001')
+# Monetary/quantity fields on Requisition & RequisitionLineItem are stored at
+# ModelSettings.DECIMAL_PLACES (3 dp). Quantize to match, else full_clean() rejects the value.
+_QUANT = Decimal('0.001')
 
 from inventory_management.warehouse_management.models import Warehouse
 from inventory_management.models import Item,UnitOfMeasure
@@ -220,7 +222,7 @@ class Requisition(models.Model):
         raw = self.line_items.aggregate(
             total=Sum(F('requisition_quantity') * F('unit_price'))
         )['total'] or Decimal('0')
-        self.total_amount = Decimal(str(raw)).quantize(_FOUR, rounding=ROUND_HALF_UP)
+        self.total_amount = Decimal(str(raw)).quantize(_QUANT, rounding=ROUND_HALF_UP)
         # Use queryset update to avoid triggering full_clean() on the header
         Requisition.objects.filter(pk=self.pk).update(total_amount=self.total_amount)
         return self.total_amount
@@ -437,7 +439,7 @@ class RequisitionLineItem(models.Model):
         # Calculate line total — quantize to 4 d.p. so full_clean() accepts it
         self.line_total = (
             self.requisition_quantity * Decimal(self.unit_price)
-        ).quantize(_FOUR, rounding=ROUND_HALF_UP)
+        ).quantize(_QUANT, rounding=ROUND_HALF_UP)
         
         
         # Update order status

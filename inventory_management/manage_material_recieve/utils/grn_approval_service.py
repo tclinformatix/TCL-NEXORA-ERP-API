@@ -233,6 +233,10 @@ class GRNApprovalService:
         GoodsReceiptNote.objects.filter(pk=grn.pk).update(is_reversed=True)
         grn.is_reversed = True
 
+        # F. Roll back received quantities on the requisition lines (after is_reversed is set,
+        #    so the source-based recompute excludes this now-reversed GRN)
+        self._sync_requisition_fulfilment(grn)
+
         logger.info(
             'GRN %s reversed by %s. Reason: %s',
             grn.grn_no,
@@ -278,6 +282,10 @@ class GRNApprovalService:
             purchase_payable=payable,
             grn_value_base=grn_value_base,
         )
+        grn.status = GoodsReceiptNoteStatus.APPROVED
+
+        # F. Reflect received quantities onto the requisition lines (after GRN is APPROVED)
+        self._sync_requisition_fulfilment(grn)
 
         logger.info(
             'GRN %s approved. Value: %s | Journal: %s | Payable: %s',
@@ -403,6 +411,21 @@ class GRNApprovalService:
 
         if new_po_status != po.status:
             PurchaseOrder.objects.filter(pk=po.pk).update(status=new_po_status)
+
+    def _sync_requisition_fulfilment(self, grn):
+        """
+        Reflect received quantities onto the tagged requisition lines (received axis).
+
+        Recompute is source-based (sums approved, non-reversed GRN lines), so this MUST be
+        called only after the GRN's own status / is_reversed flags are finalized — otherwise
+        the triggering GRN would be miscounted.
+        """
+        from requisition_management.utils.fulfilment_sync import recompute_for_lines
+        recompute_for_lines(
+            grn.line_items.filter(
+                po_line_item__tagged_requisition_line__isnull=False
+            ).values_list('po_line_item__tagged_requisition_line_id', flat=True)
+        )
 
     def _revert_po_fulfillment(self, grn):
         """Decrement received_quantity on PO lines and revert PO status."""

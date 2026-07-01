@@ -321,6 +321,44 @@ class BudgetUtils:
             line_item.remaining_quantity_on_requisition_date = None
 
     @staticmethod
+    def get_line_item_current_budget_values(line_item):
+        """
+        Live ("on current date") budget figures for a requisition line item.
+
+        Distinct from the frozen snapshot fields on the line
+        (``total_committed_quantity_on_requisition_date`` /
+        ``remaining_quantity_on_requisition_date``) which are captured at creation time.
+        These are recomputed on every call from the current state of committed requisitions.
+
+        Returns a dict:
+            total_requisition_quantity_on_current_date    – live SUBMITTED + APPROVED committed
+                                                            quantity for this (project_work, item)
+            available_quantity_of_budget_on_current_date  – planned_quantity − live committed,
+                                                            or None when no budget line exists
+            budget_quantity                               – BOQ planned_quantity, or None
+        """
+        budget_line = BudgetUtils.get_budget_line_for_item(
+            line_item.project_work, line_item.requisition_item
+        )
+
+        total_committed = BudgetUtils.get_total_committed_quantity(
+            line_item.project_work, line_item.requisition_item
+        )
+
+        if budget_line:
+            budget_quantity = budget_line.planned_quantity or Decimal('0')
+            available = budget_quantity - total_committed
+        else:
+            budget_quantity = None
+            available = None
+
+        return {
+            'total_requisition_quantity_on_current_date': total_committed,
+            'available_quantity_of_budget_on_current_date': available,
+            'budget_quantity': budget_quantity,
+        }
+
+    @staticmethod
     def get_project_budget_overview(project_code):
         """
         Get overall budget overview for a project.

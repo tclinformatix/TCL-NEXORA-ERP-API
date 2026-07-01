@@ -889,6 +889,13 @@ class PurchaseOrderUtils:
             instance.last_updated_by = employee
             instance.save(update_fields=['status', 'last_updated_at', 'last_updated_by'])
 
+            # Cancelled PO no longer commits quantity — roll back the requisition lines' ordered qty.
+            from requisition_management.utils.fulfilment_sync import recompute_for_lines
+            recompute_for_lines(
+                instance.line_items.filter(tagged_requisition_line__isnull=False)
+                .values_list('tagged_requisition_line_id', flat=True)
+            )
+
             AuditLogMixin().log_action(
                 request=self.request,
                 action='UPDATE',
@@ -1115,6 +1122,13 @@ class PurchaseOrderUtils:
         po.approved_by = approver_employee
         po.save(update_fields=['status', 'approved_at', 'approved_by'])
 
+        # Reflect the now-committed order quantities onto the tagged requisition lines.
+        from requisition_management.utils.fulfilment_sync import recompute_for_lines
+        recompute_for_lines(
+            po.line_items.filter(tagged_requisition_line__isnull=False)
+            .values_list('tagged_requisition_line_id', flat=True)
+        )
+
         if po.requisition_id:
             raised_for_po = po.requisition
             all_done = not raised_for_po.purchase_orders.exclude(
@@ -1148,6 +1162,13 @@ class PurchaseOrderUtils:
         po = PurchaseOrder.objects.select_related('requisition', 'created_by').get(pk=task_object_id)
         po.status = PurchaseOrderStatusChoices.REJECTED
         po.save(update_fields=['status'])
+
+        # Line is no longer committed — roll back the requisition lines' ordered quantities.
+        from requisition_management.utils.fulfilment_sync import recompute_for_lines
+        recompute_for_lines(
+            po.line_items.filter(tagged_requisition_line__isnull=False)
+            .values_list('tagged_requisition_line_id', flat=True)
+        )
 
         TransactionLogUtils.log(
             transaction_type=TransactionType.PO_REJECTED,

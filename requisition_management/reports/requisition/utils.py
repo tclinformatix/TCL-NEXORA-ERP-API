@@ -2,6 +2,7 @@ from ...models import (Requisition,RequisitionLineItem)
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from .pdf_export_utils import RequisitionPDFExportUtil
 from .excel_export_utils import RequisitionExcelExportUtil
+from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from decimal import Decimal
 class ExportRequisitionUtils:
 
@@ -26,6 +27,8 @@ class ExportRequisitionUtils:
             grand_total_price = Decimal('0.00')
             grand_total_requisition_budget_quantity = Decimal('0.00')
             for idx,item in enumerate(requisition_line_items,start=1):
+                current_budget = BudgetUtils.get_line_item_current_budget_values(item)
+                available_on_current_date = current_budget['available_quantity_of_budget_on_current_date']
                 main_data.append({
                     f'{idx}':{
                         'S/L':idx,
@@ -35,9 +38,9 @@ class ExportRequisitionUtils:
                         'Remarks':item.requisition_remarks,
                         'Budget Quantity': item.boq_budgeting_line.planned_quantity if item.boq_budgeting_line else '',
                         'Requisition Budget Quantity': item.requisition_quantity,
-                        'Total Requisition Quantity\n(On Requisition Date)': '', # will be add later
+                        'Total Requisition Quantity\n(On Requisition Date)': item.total_committed_quantity_on_requisition_date,
                         'Remaining Quantity of Budget\n(On Requisition Date)': item.remaining_quantity_on_requisition_date,
-                        'Available Quantity of Budget\n(On Current Date)':'', # will be fetched
+                        'Available Quantity of Budget\n(On Current Date)': available_on_current_date if available_on_current_date is not None else '',
                         'Unit Price': item.unit_price,
                         'Total Price': item.line_total
                     }

@@ -121,15 +121,9 @@ class LineItemUtils:
             budget_info = budget_check.get('budget_info')
 
             # Live remaining = planned_quantity - current total committed (SUBMITTED + APPROVED)
-            remaining_on_budget = None
-            if budget_info and budget_info.get('planned_quantity') is not None:
-                total_committed_now = BudgetUtils.get_total_committed_quantity(
-                    line_item.project_work,
-                    line_item.requisition_item
-                )
-                remaining_on_budget = float(
-                    budget_info['planned_quantity'] - float(total_committed_now)
-                )
+            current_budget = BudgetUtils.get_line_item_current_budget_values(line_item)
+            available_now = current_budget['available_quantity_of_budget_on_current_date']
+            remaining_on_budget = float(available_now) if available_now is not None else None
 
             serializer = LineItemDetailSerializer(
                 line_item,
