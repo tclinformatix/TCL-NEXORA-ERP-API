@@ -198,6 +198,8 @@ class RollingForecastSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'budget', 'version', 'as_of_date', 'bac_base', 'actual_base', 'cpi',
             'etc_base', 'eac_base', 'method', 'confidence', 'created_at',
+            'percent_complete', 'estimated_percent_complete',
+            'units_completed', 'units_budgeted', 'estimate_to_finish',
         ]
         read_only_fields = fields
 

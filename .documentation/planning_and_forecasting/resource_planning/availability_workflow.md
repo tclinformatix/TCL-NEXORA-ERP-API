@@ -1,5 +1,7 @@
 # Resource Planning — Availability & Calendars (Phase 2 · Part 2)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-18
 **Feature slug:** `resource-planning`
 **Base path:** `/api/project-management/resource-planning/resources/{id}/...`
@@ -95,3 +97,21 @@ Permissions: `resource-planning` view (read) / update (refresh, assign-shift). C
 | Asset maintenance | `asset_management.AssetWorkOrder` (read) | `refresh_availability` | `ResourceAvailability(source='asset_maintenance')` |
 
 All HRM endpoints sit behind the existing `ServiceAuthentication` and return `SyncAuditLog`-logged pulls.
+
+---
+
+## Models & key fields (`models/resource_core.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `ResourceAvailability` | `resource`, `date`, `available_hours`, `reason` (working/leave/holiday/maintenance/shift_off/…), `source` (calendar/hrm_leave/hrm_attendance/asset_maintenance/manual), `reference_id` | One row per resource·date; unique `(resource, date)`. PROTECTED sources (manual/hrm_leave/hrm_attendance) survive a refresh. |
+| `ResourceShift` | `resource`, `shift` (→`CalendarShift`), `date`, `hrm_shift_ref` | Reconciled from HRM work schedules. |
+
+## Utils & critical functions (`availability_feature/utils.py` → `AvailabilityUtils`)
+
+- **`availability(resource_id, range)`** — materialised-or-computed availability over a window.
+- **`refresh_availability`** — rebuilds calendar-derived rows, **preserving** PROTECTED sources, and re-derives `asset_maintenance` windows from `AssetWorkOrder`.
+- **`forecast_availability`** — forward-looking availability for planning.
+- **`assign_shift` / `fetch_shifts`** — shift management.
+
+**Engine — `engine_core/optimization/availability.py` (pure):** `compute_availability(start, end, capacity_per_day, resolved, weekday_hours, exceptions)` — reuses `calendar_math`; falls back to the calendar when there are no leave/attendance facts. **HRM sync:** `sync_leave` (one row per leave day), `sync_attendance`, `sync_shifts` (reconciles `CalendarShift`+`ResourceShift`).

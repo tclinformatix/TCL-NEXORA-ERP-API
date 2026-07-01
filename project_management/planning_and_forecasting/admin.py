@@ -44,6 +44,18 @@ from .models import (
     NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
     # dashboard engine (Phase 8)
     DashboardKPISnapshot, KPIThresholdConfig, DashboardDefinition, DashboardWidget,
+    # reporting engine (Phase 9)
+    ReportDefinition, ReportSchedule, ReportSnapshot, ReportExportLog,
+    # AI forecast engine (Phase 10)
+    FeatureSet, FeatureVector, ForecastModelRegistry, Prediction,
+    Insight, PredictionAccuracy, AIAlertRule,
+    # construction contract, site execution & WIP (Phase 11)
+    ConstructionAccountingConfig, WIPEntry, WIPBalance, WIPReliefDocument, WIPReliefLine,
+    Contract, ContractMilestone, VariationOrder, VariationOrderLine, WorkMeasurement,
+    SubcontractPackage, SubcontractBOQLine, WorkOrder, MaterialIssueToSubcontractor,
+    RetentionLedger, AdvancePayment, AdvanceRecoverySchedule, PriceEscalation,
+    InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun, SubcontractorRABill,
+    MaterialReconciliation, EquipmentLog, DailyProgressReport, DPRLine, ProductivityNorm,
 )
 
 
@@ -1047,3 +1059,354 @@ class DashboardWidgetAdmin(admin.ModelAdmin):
     list_filter = ['viz_type']
     search_fields = ['title', 'widget_code']
     raw_id_fields = ['dashboard']
+
+
+# ============================================================ Reporting Engine (Phase 9)
+@admin.register(ReportDefinition)
+class ReportDefinitionAdmin(admin.ModelAdmin):
+    list_display = ['code', 'title', 'category', 'is_active', 'is_scheduleable', 'data_service']
+    list_filter = ['category', 'is_active', 'is_scheduleable']
+    search_fields = ['code', 'title', 'description']
+    raw_id_fields = ['created_by']
+
+
+@admin.register(ReportSchedule)
+class ReportScheduleAdmin(admin.ModelAdmin):
+    list_display = ['name', 'report_definition', 'cron_expression', 'scope', 'company',
+                    'is_active', 'last_run_at', 'next_run_at']
+    list_filter = ['scope', 'delivery_format', 'is_active']
+    search_fields = ['name', 'cron_expression']
+    raw_id_fields = ['report_definition', 'company', 'periodic_task', 'created_by']
+
+
+@admin.register(ReportSnapshot)
+class ReportSnapshotAdmin(admin.ModelAdmin):
+    list_display = ['report_definition', 'scope_ref', 'status', 'as_of_date', 'row_count',
+                    'generated_by', 'generated_at']
+    list_filter = ['status', 'triggered_by', 'as_of_date']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['report_definition', 'company', 'generated_by']
+    date_hierarchy = 'generated_at'
+
+
+@admin.register(ReportExportLog)
+class ReportExportLogAdmin(admin.ModelAdmin):
+    list_display = ['report_snapshot', 'format', 'exported_by', 'exported_at', 'ip_address']
+    list_filter = ['format', 'exported_at']
+    raw_id_fields = ['report_snapshot', 'exported_by']
+
+
+# ============================================================ AI Forecast Engine (Phase 10)
+@admin.register(FeatureSet)
+class FeatureSetAdmin(admin.ModelAdmin):
+    list_display = ['code', 'name', 'target', 'scope_level', 'is_active', 'refresh_cron']
+    list_filter = ['target', 'scope_level', 'is_active']
+    search_fields = ['code', 'name']
+    raw_id_fields = ['created_by']
+
+
+@admin.register(FeatureVector)
+class FeatureVectorAdmin(admin.ModelAdmin):
+    list_display = ['feature_set', 'scope_ref', 'as_of_date', 'computed_at']
+    list_filter = ['as_of_date']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['feature_set']
+    date_hierarchy = 'as_of_date'
+
+
+@admin.register(ForecastModelRegistry)
+class ForecastModelRegistryAdmin(admin.ModelAdmin):
+    list_display = ['target', 'company', 'strategy_code', 'strategy_kind', 'version',
+                    'is_active', 'activated_at']
+    list_filter = ['target', 'strategy_kind', 'is_active']
+    search_fields = ['strategy_code']
+    raw_id_fields = ['company', 'activated_by']
+
+
+@admin.register(Prediction)
+class PredictionAdmin(admin.ModelAdmin):
+    list_display = ['target', 'scope_level', 'scope_ref', 'confidence', 'as_of_date',
+                    'status', 'created_at']
+    list_filter = ['target', 'scope_level', 'status', 'as_of_date']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['company', 'model_registry', 'inputs_ref']
+    date_hierarchy = 'as_of_date'
+
+
+@admin.register(Insight)
+class InsightAdmin(admin.ModelAdmin):
+    list_display = ['title', 'insight_type', 'category', 'severity', 'scope_ref',
+                    'status', 'created_at']
+    list_filter = ['insight_type', 'category', 'severity', 'status']
+    search_fields = ['title', 'scope_ref']
+    raw_id_fields = ['company', 'linked_prediction', 'generated_by', 'handled_by', 'content_type']
+
+
+@admin.register(PredictionAccuracy)
+class PredictionAccuracyAdmin(admin.ModelAdmin):
+    list_display = ['target', 'scope_ref', 'model_registry', 'evaluated_at']
+    list_filter = ['target', 'evaluated_at']
+    search_fields = ['scope_ref']
+    raw_id_fields = ['model_registry', 'prediction']
+
+
+@admin.register(AIAlertRule)
+class AIAlertRuleAdmin(admin.ModelAdmin):
+    list_display = ['name', 'target', 'company', 'severity', 'channel', 'is_active']
+    list_filter = ['target', 'severity', 'channel', 'is_active']
+    search_fields = ['name']
+    raw_id_fields = ['company', 'created_by']
+
+
+# ============================================================ Construction (Phase 11)
+@admin.register(ConstructionAccountingConfig)
+class ConstructionAccountingConfigAdmin(admin.ModelAdmin):
+    list_display = ['company', 'ar_account', 'revenue_account', 'wip_control_account', 'updated_at']
+    search_fields = ['company__company_name']
+    raw_id_fields = [
+        'company', 'ar_account', 'revenue_account', 'retention_receivable_account',
+        'advance_received_account', 'unbilled_receivable_account', 'deferred_revenue_account',
+        'wip_control_account', 'cogs_account', 'retention_payable_account',
+        'advance_recovery_account', 'ait_payable_account', 'vat_account',
+        'ipc_journal', 'ra_bill_journal', 'revenue_recognition_journal',
+    ]
+
+
+@admin.register(WIPEntry)
+class WIPEntryAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'cost_center', 'item_category', 'direction',
+                    'amount_base', 'status', 'entry_date')
+    list_filter = ('direction', 'status', 'entry_date')
+    search_fields = ('project__project_name', 'project__project_code', 'source_object_id')
+    raw_id_fields = ('company', 'project', 'cost_center', 'item_category',
+                     'source_content_type', 'journal_entry', 'created_by')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(WIPBalance)
+class WIPBalanceAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'cost_center', 'item_category',
+                    'capitalized_base', 'relieved_base', 'outstanding_base')
+    search_fields = ('project__project_name', 'project__project_code')
+    raw_id_fields = ('company', 'project', 'cost_center', 'item_category')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+class WIPReliefLineInline(admin.TabularInline):
+    model = WIPReliefLine
+    extra = 0
+    raw_id_fields = ('cost_center', 'item_category')
+
+
+@admin.register(WIPReliefDocument)
+class WIPReliefDocumentAdmin(admin.ModelAdmin):
+    list_display = ('relief_no', 'project', 'company', 'trigger', 'total_amount_base', 'status', 'relief_date')
+    list_filter = ('status', 'trigger')
+    search_fields = ('relief_no', 'project__project_name', 'project__project_code')
+    raw_id_fields = ('company', 'project', 'contract', 'journal_entry', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'approved_at')
+    inlines = [WIPReliefLineInline]
+
+
+class SubcontractBOQLineInline(admin.TabularInline):
+    model = SubcontractBOQLine
+    extra = 0
+    raw_id_fields = ('boq_line', 'unit')
+
+
+@admin.register(SubcontractPackage)
+class SubcontractPackageAdmin(admin.ModelAdmin):
+    list_display = ('package_no', 'project', 'company', 'execution_mode', 'subcontractor',
+                    'package_value', 'status', 'created_at')
+    list_filter = ('status', 'execution_mode', 'is_back_to_back')
+    search_fields = ('package_no', 'title')
+    raw_id_fields = ('company', 'project', 'subcontractor', 'currency', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'awarded_at')
+    inlines = [SubcontractBOQLineInline]
+
+
+@admin.register(WorkOrder)
+class WorkOrderAdmin(admin.ModelAdmin):
+    list_display = ('wo_no', 'project', 'company', 'issued_to_type', 'package', 'value', 'status', 'created_at')
+    list_filter = ('status', 'issued_to_type')
+    search_fields = ('wo_no', 'scope_description')
+    raw_id_fields = ('company', 'project', 'package', 'subcontractor', 'team', 'schedule_task',
+                     'issued_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(MaterialIssueToSubcontractor)
+class MaterialIssueToSubcontractorAdmin(admin.ModelAdmin):
+    list_display = ('id', 'package', 'work_order', 'subcontractor', 'issue_value', 'recovered_value', 'issue_date')
+    search_fields = ('material_issue_ref', 'item_ref')
+    raw_id_fields = ('company', 'package', 'work_order', 'subcontractor')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+class VariationOrderLineInline(admin.TabularInline):
+    model = VariationOrderLine
+    extra = 0
+    raw_id_fields = ('boq_line',)
+
+
+@admin.register(VariationOrder)
+class VariationOrderAdmin(admin.ModelAdmin):
+    list_display = ('vo_no', 'contract', 'company', 'vo_type', 'contract_value_impact', 'status', 'created_at')
+    list_filter = ('status', 'vo_type')
+    search_fields = ('vo_no', 'title', 'contract__contract_no')
+    raw_id_fields = ('company', 'contract', 'project', 'scope_change_request',
+                     'requested_by', 'decided_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'decided_at', 'revised_contract_value')
+    inlines = [VariationOrderLineInline]
+
+
+class ContractMilestoneInline(admin.TabularInline):
+    model = ContractMilestone
+    extra = 0
+    raw_id_fields = ('milestone',)
+
+
+@admin.register(Contract)
+class ContractAdmin(admin.ModelAdmin):
+    list_display = ('contract_no', 'title', 'project', 'company', 'contract_type',
+                    'contract_value', 'status', 'created_at')
+    list_filter = ('contract_type', 'status', 'has_escalation')
+    search_fields = ('contract_no', 'title', 'client_name', 'project__project_code')
+    raw_id_fields = ('project', 'company', 'currency', 'cost_center', 'approved_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'approved_at')
+    inlines = [ContractMilestoneInline]
+
+
+@admin.register(ContractMilestone)
+class ContractMilestoneAdmin(admin.ModelAdmin):
+    list_display = ('name', 'contract', 'trigger', 'milestone_value', 'target_date', 'status')
+    list_filter = ('trigger', 'status')
+    search_fields = ('name', 'contract__contract_no')
+    raw_id_fields = ('contract', 'milestone')
+
+
+@admin.register(WorkMeasurement)
+class WorkMeasurementAdmin(admin.ModelAdmin):
+    list_display = ('measurement_no', 'project', 'boq_line', 'current_qty', 'cumulative_qty',
+                    'measured_value', 'status', 'is_joint_measurement')
+    list_filter = ('status', 'is_joint_measurement')
+    search_fields = ('measurement_no', 'project__project_code', 'boq_line__code')
+    raw_id_fields = ('company', 'project', 'boq_line', 'schedule_task',
+                     'measured_by', 'verified_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'verified_at')
+
+
+@admin.register(RetentionLedger)
+class RetentionLedgerAdmin(admin.ModelAdmin):
+    list_display = ('contract', 'bill_type', 'bill_ref', 'held_amount', 'released_amount', 'balance')
+    list_filter = ('bill_type', 'release_trigger')
+    search_fields = ('bill_ref', 'contract__contract_no')
+    raw_id_fields = ('contract',)
+
+
+class AdvanceRecoveryInline(admin.TabularInline):
+    model = AdvanceRecoverySchedule
+    extra = 0
+
+
+@admin.register(AdvancePayment)
+class AdvancePaymentAdmin(admin.ModelAdmin):
+    list_display = ('contract', 'advance_type', 'advance_amount', 'balance', 'status', 'paid_date')
+    list_filter = ('advance_type', 'status')
+    search_fields = ('contract__contract_no',)
+    raw_id_fields = ('contract', 'created_by')
+    inlines = [AdvanceRecoveryInline]
+
+
+@admin.register(PriceEscalation)
+class PriceEscalationAdmin(admin.ModelAdmin):
+    list_display = ('contract', 'period_from', 'period_to', 'escalation_factor', 'escalation_amount')
+    search_fields = ('contract__contract_no',)
+    raw_id_fields = ('contract', 'computed_by', 'applied_to_ipc')
+
+
+class BillingMeasurementInline(admin.TabularInline):
+    model = BillingMeasurement
+    extra = 0
+    raw_id_fields = ('work_measurement',)
+
+
+@admin.register(InterimPaymentCertificate)
+class InterimPaymentCertificateAdmin(admin.ModelAdmin):
+    list_display = ('ipc_no', 'contract', 'gross_work_value', 'net_certified_amount', 'status', 'certified_at')
+    list_filter = ('status',)
+    search_fields = ('ipc_no', 'contract__contract_no')
+    raw_id_fields = ('company', 'contract', 'journal_entry', 'certified_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'certified_at')
+    inlines = [BillingMeasurementInline]
+
+
+@admin.register(BillingMeasurement)
+class BillingMeasurementAdmin(admin.ModelAdmin):
+    list_display = ('id', 'work_measurement', 'ipc', 'billed_qty', 'billed_value')
+    search_fields = ('work_measurement__measurement_no', 'ipc__ipc_no')
+    raw_id_fields = ('work_measurement', 'ipc')
+
+
+@admin.register(SubcontractorRABill)
+class SubcontractorRABillAdmin(admin.ModelAdmin):
+    list_display = ('ra_no', 'package', 'company', 'subcontractor', 'gross_work_value',
+                    'net_payable_amount', 'status', 'created_at')
+    list_filter = ('status',)
+    search_fields = ('ra_no', 'package__package_no')
+    raw_id_fields = ('company', 'package', 'work_order', 'subcontractor', 'payment', 'journal_entry',
+                     'certified_by', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'certified_at', 'ap_payable_ref', 'payment_ref')
+
+
+@admin.register(RevenueRecognitionRun)
+class RevenueRecognitionRunAdmin(admin.ModelAdmin):
+    list_display = ('run_no', 'contract', 'company', 'method', 'percent_complete',
+                    'period_revenue', 'period_cost', 'status', 'as_of_date')
+    list_filter = ('status', 'method')
+    search_fields = ('run_no', 'contract__contract_no')
+    raw_id_fields = ('company', 'contract', 'project', 'journal_entry', 'wip_relief', 'created_by')
+    readonly_fields = ('created_at', 'updated_at', 'posted_at')
+
+
+@admin.register(MaterialReconciliation)
+class MaterialReconciliationAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'company', 'item_ref', 'issued_qty', 'consumed_qty',
+                    'wastage_qty', 'wastage_pct', 'created_at')
+    search_fields = ('item_ref',)
+    raw_id_fields = ('company', 'project', 'boq_line', 'reconciled_by')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(EquipmentLog)
+class EquipmentLogAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'company', 'resource', 'log_date', 'working_hours',
+                    'idle_hours', 'breakdown_hours')
+    list_filter = ('log_date',)
+    raw_id_fields = ('company', 'project', 'resource')
+    readonly_fields = ('created_at', 'updated_at')
+
+
+class DPRLineInline(admin.TabularInline):
+    model = DPRLine
+    extra = 0
+    raw_id_fields = ('boq_line',)
+
+
+@admin.register(DailyProgressReport)
+class DailyProgressReportAdmin(admin.ModelAdmin):
+    list_display = ('id', 'project', 'company', 'report_date', 'location_ref', 'weather',
+                    'weather_lost_hours', 'status')
+    list_filter = ('status', 'weather')
+    raw_id_fields = ('company', 'project', 'prepared_by')
+    readonly_fields = ('created_at', 'updated_at', 'delay_event_ref')
+    inlines = [DPRLineInline]
+
+
+@admin.register(ProductivityNorm)
+class ProductivityNormAdmin(admin.ModelAdmin):
+    list_display = ('id', 'company', 'crew_definition', 'expected_output_per_day', 'unit', 'is_active')
+    list_filter = ('is_active',)
+    search_fields = ('crew_definition',)
+    raw_id_fields = ('company', 'work_breakdown', 'boq_line', 'unit')
+    readonly_fields = ('created_at', 'updated_at')

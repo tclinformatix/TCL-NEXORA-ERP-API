@@ -1,5 +1,7 @@
 # Risk Management — Responses, Escalation & Acceptance Approval (Phase 5 · Part 2)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-21
 **Feature slug:** `risk-management` (domain actions `approve`, `escalate`)
 **Base path:** `/api/project-management/risk/...`
@@ -110,3 +112,19 @@ Audit: response create/update/delete → `CREATE/UPDATE/DELETE`; submit-acceptan
 - Matrix/heatmap/exposure analytics + schedule (`DelayEvent`) / cost-impact injection (Part 3).
 - Issues (occur→issue), assumptions/constraints/dependencies, RCA, lessons-learned, Celery review
   reminders (Part 4) — the `RiskEscalation.issue` FK lands with the Issue model in Part 4.
+
+---
+
+## Models & key fields (`models/risk.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `RiskResponse` | `risk`, `response_kind` (mitigation/contingency/fallback), `action_description`, `owner`, `due_date`, `status` (execution), `approval_status` (not_submitted/submitted/approved/rejected), `cost_estimate`, `effectiveness`, `trigger_condition`, `approved_at` | Execution status and approval status are **separate**; signatory contract via `get_notification_id`/`get_approval_version`. |
+| `RiskEscalation` | `risk`, `issue`, `escalated_from/to`, `reason`, `level_before/after`, `escalated_at`, `acknowledged_at`, `resolution` | Escalation trail; `issue` FK links a spawned Phase-5 Issue. |
+
+## Utils & critical functions
+
+- **`RiskResponseUtils`** — CRUD + `submit` (sign-off → engine `model_name='RiskResponse'`, sets `approval_status='submitted'`) + static `post_response_approval`/`post_response_rejection`.
+- **`RiskUtils.submit_acceptance`** — requires `response_strategy='accept'` + `acceptance_justification`; routes the **Risk row** through the signatory engine. `escalate` writes a `RiskEscalation` + best-effort HRM notify. Hooks `post_risk_acceptance_approval`/`_rejection`.
+
+**Signatory wiring:** constants `risk`/`riskresponse` + approval/rejection dispatcher branches + `NOTIFICATION_APPROVAL_LINK_DICT['Risk']`/`['Risk Response']`.

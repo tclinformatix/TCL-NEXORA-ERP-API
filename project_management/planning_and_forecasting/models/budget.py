@@ -358,6 +358,8 @@ class BudgetActualLink(models.Model):
         ('grn', 'Goods Receipt Note'),
         ('material_issue', 'Material Issue'),
         ('payroll', 'Payroll'),
+        ('subcontract_ra', 'Subcontractor RA Bill'),  # Phase 11 — certified RA bill actual
+        ('wip_relief', 'WIP Relief'),                 # Phase 11 — WIP→COGS relief / POC recognition
     )
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -492,6 +494,10 @@ class RollingForecast(models.Model):
         ('evm_cpi', 'EVM (BAC / CPI)'),
         ('manual', 'Manual'),
         ('trend', 'Trend'),
+        # WIP revised-estimate methods (Phase 11, G1)
+        ('percent_complete', 'WIP: Percentage-complete'),
+        ('units_complete', 'WIP: Units-complete'),
+        ('cost_to_finish', 'WIP: Cost-to-finish'),
     )
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -502,9 +508,21 @@ class RollingForecast(models.Model):
     actual_base = models.DecimalField(max_digits=20, decimal_places=3, default=0, help_text="Actual cost to date")
     cpi = models.DecimalField(max_digits=9, decimal_places=4, default=1, help_text="Cost Performance Index (EV/AC)")
     etc_base = models.DecimalField(max_digits=20, decimal_places=3, default=0, help_text="Estimate to complete")
-    eac_base = models.DecimalField(max_digits=20, decimal_places=3, default=0, help_text="Estimate at completion")
-    method = models.CharField(choices=METHOD_CHOICES, max_length=10, default='evm_cpi')
+    eac_base = models.DecimalField(max_digits=20, decimal_places=3, default=0, help_text="Estimate at completion (revised estimated cost)")
+    method = models.CharField(choices=METHOD_CHOICES, max_length=20, default='evm_cpi')
     confidence = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+
+    # WIP revised-estimate inputs (Phase 11, G1) — used only by the WIP methods above.
+    percent_complete = models.DecimalField(max_digits=9, decimal_places=3, null=True, blank=True,
+                                           help_text="Resulting % complete for WIP methods (0–100)")
+    estimated_percent_complete = models.DecimalField(max_digits=9, decimal_places=3, null=True, blank=True,
+                                                     help_text="Input for the percentage-complete method (0–100)")
+    units_completed = models.DecimalField(max_digits=18, decimal_places=3, null=True, blank=True,
+                                          help_text="Input for the units-complete method (Σ WorkMeasurement cum qty)")
+    units_budgeted = models.DecimalField(max_digits=18, decimal_places=3, null=True, blank=True,
+                                         help_text="Input for the units-complete method (Σ BOQ qty)")
+    estimate_to_finish = models.DecimalField(max_digits=20, decimal_places=3, null=True, blank=True,
+                                             help_text="Input for the cost-to-finish method (ETC)")
 
     created_by = models.ForeignKey(
         EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_rolling_forecasts'

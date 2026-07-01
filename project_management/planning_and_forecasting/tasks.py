@@ -11,7 +11,8 @@ import logging
 from datetime import date
 
 from celery import shared_task
-from django.utils.timezone import now
+from django.db import transaction
+from django.utils.timezone import now, localdate
 
 logger = logging.getLogger(__name__)
 
@@ -328,7 +329,7 @@ def quality_kpi_snapshot_task(self, company_id=None, as_of=None):
     from .engine_core.quality.kpis import compute_quality_kpis
     from .quality_feature.utils import QualityKPIUtils
 
-    today = date.fromisoformat(as_of) if as_of else now().date()
+    today = date.fromisoformat(as_of) if as_of else localdate()
     companies = (CompanyModelSnapShot.objects.filter(pk=company_id) if company_id
                  else CompanyModelSnapShot.objects.all())
 
@@ -356,7 +357,7 @@ def quality_overdue_reminder_task(self, as_of=None):
     from .engine_core.quality import defect_state
     from .stakeholder_feature.notify import dispatch_notification
 
-    today = date.fromisoformat(as_of) if as_of else now().date()
+    today = date.fromisoformat(as_of) if as_of else localdate()
     capa_flagged = capa_notified = defect_notified = 0
 
     overdue_capa = (CorrectivePreventiveAction.objects
@@ -469,3 +470,254 @@ def dashboard_full_refresh_task(self, company_id=None, as_of=None):
     logger.info("dashboard_full_refresh_task: %s projects, %s programs, %s portfolios @ %s",
                 projects, programs, portfolios, today)
     return {'projects': projects, 'programs': programs, 'portfolios': portfolios, 'as_of': str(today)}
+
+
+# ───────────────────────── Phase 9 — Reporting ─────────────────────────
+def _materialise_report_snapshot(snap):
+    """
+    Run a snapshot's provider request-free and write done/failed onto it. Shared by
+    the async run + the scheduled run. Company scope comes from the snapshot;
+    ``request`` is None — providers must not require it. Returns the snapshot.
+    """
+    import time
+    from .report_feature import report_registry
+
+    snap.status = 'running'
+    snap.save(update_fields=['status'])
+    started = time.monotonic()
+    spec = report_registry.get_spec(snap.report_definition.code)
+    try:
+        if spec is None or spec.provider is None:
+            raise ValueError(f"No provider registered for '{snap.report_definition.code}'.")
+        user_companies = [snap.company] if snap.company_id else []
+        payload = spec.provider(snap.params or {}, user_companies, None) or {}
+        snap.result_json = payload
+        snap.row_count = len(payload.get('rows') or [])
+        snap.status = 'done'
+        snap.error = None
+    except Exception as e:
+        logger.error(f"ReportSnapshot {snap.pk} failed: {e}", exc_info=True)
+        snap.status = 'failed'
+        snap.error = str(e)[:2000]
+    snap.duration_ms = int((time.monotonic() - started) * 1000)
+    snap.save()
+    return snap
+
+
+@shared_task(bind=True, max_retries=1)
+def run_report_async(self, snapshot_id):
+    """
+    Materialise a queued ``ReportSnapshot`` on a worker (heavy reports). Sets
+    running → done/failed; the client polls get-snapshot.
+    """
+    from .models import ReportSnapshot
+
+    snap = (ReportSnapshot.objects.select_related('report_definition', 'company')
+            .filter(pk=snapshot_id).first())
+    if not snap:
+        logger.warning(f"ReportSnapshot {snapshot_id} not found.")
+        return None
+    if snap.status not in ('queued', 'failed'):
+        return {'skipped': f"snapshot {snapshot_id} status={snap.status}"}
+
+    _materialise_report_snapshot(snap)
+    return {'snapshot_id': str(snap.id), 'status': snap.status, 'row_count': snap.row_count}
+
+
+@shared_task(bind=True)
+def run_scheduled_report(self, schedule_id):
+    """
+    Beat entry point for a ``ReportSchedule``: materialise a snapshot
+    (``triggered_by='schedule'``), render the schedule's ``delivery_format`` (logged
+    as an export), and notify the recipient employees (best-effort HRM). Stamps
+    ``last_run_at``/``next_run_at``. Skips inactive schedules.
+    """
+    from django.utils.timezone import now, localdate
+    from snapshot.models import EmployeeModelSnapshot
+    from .models import ReportSchedule, ReportSnapshot, ReportExportLog
+    from .report_feature import exporters, scheduling
+    from .stakeholder_feature.notify import dispatch_notification
+
+    schedule = (ReportSchedule.objects.select_related('report_definition', 'company', 'created_by')
+                .filter(pk=schedule_id).first())
+    if not schedule:
+        logger.warning(f"ReportSchedule {schedule_id} not found.")
+        return None
+    if not schedule.is_active:
+        return {'skipped': f"schedule {schedule_id} inactive"}
+
+    snap = ReportSnapshot.objects.create(
+        report_definition=schedule.report_definition, params=schedule.params or {},
+        scope_ref=(schedule.params or {}).get('scope_ref') or (schedule.params or {}).get('scope'),
+        company=schedule.company, generated_by=schedule.created_by,
+        as_of_date=localdate(), status='queued', triggered_by='schedule')
+    _materialise_report_snapshot(snap)
+
+    delivered = 0
+    if snap.status == 'done':
+        fmt = schedule.delivery_format
+        try:
+            exporters.export(snap.result_json or {}, fmt)  # render to validate the format is producible
+            ReportExportLog.objects.create(report_snapshot=snap, exported_by=schedule.created_by,
+                                            format=fmt)
+        except Exception as e:  # pragma: no cover - rendering is best-effort for delivery
+            logger.warning(f"Scheduled render failed for {schedule_id} ({fmt}): {e}")
+        link = f"project-management/reports/{snap.id}/get-snapshot?export_format={fmt}"
+        for ref in (schedule.recipients or []):
+            employee = EmployeeModelSnapshot.objects.filter(employee_id=ref).first()
+            if not employee:
+                continue  # email-only recipients are out of scope for the in-app/HRM channel
+            dispatch_notification(
+                recipient_employee=employee,
+                title=f"Report ready: {schedule.report_definition.title}",
+                body=f"Scheduled report '{schedule.name}' ({fmt.upper()}) generated on {snap.as_of_date}.",
+                category='system', link=link, content_object=snap)
+            delivered += 1
+
+    schedule.last_run_at = now()
+    schedule.next_run_at = scheduling.next_run_estimate(schedule)
+    schedule.save(update_fields=['last_run_at', 'next_run_at', 'updated_at'])
+    return {'schedule_id': str(schedule.id), 'snapshot_id': str(snap.id),
+            'status': snap.status, 'delivered': delivered}
+
+
+# ───────────────────────── Phase 10 — AI Forecast Engine ─────────────────────────
+@shared_task(bind=True, max_retries=1)
+def build_features_task(self, feature_set_code, scope_ref, as_of=None):
+    """
+    Auto-collect a ``FeatureVector`` for one feature set + scope from already-
+    materialised module facts (request-free; the user never enters feature data).
+    Idempotent on ``(feature_set, scope_ref, as_of_date)``.
+    """
+    from .models import FeatureSet
+    from .ai_feature.feature_builder import FeatureBuilder
+
+    feature_set = FeatureSet.objects.filter(code=feature_set_code).first()
+    if not feature_set:
+        logger.warning(f"FeatureSet '{feature_set_code}' not found.")
+        return {'skipped': f"feature_set {feature_set_code} not found"}
+    if not feature_set.is_active:
+        return {'skipped': f"feature_set {feature_set_code} inactive"}
+
+    on = date.fromisoformat(as_of) if as_of else now().date()
+    try:
+        vector = FeatureBuilder(feature_set).build(scope_ref, as_of=on)
+    except Exception as e:  # pragma: no cover - defensive: never crash the worker
+        logger.error(f"build_features_task failed for {feature_set_code}:{scope_ref}: {e}",
+                     exc_info=True)
+        return {'failed': f"{feature_set_code}:{scope_ref}", 'error': str(e)[:500]}
+    coverage = (vector.features or {}).get('_coverage', {})
+    return {'feature_vector_id': str(vector.id), 'feature_set': feature_set_code,
+            'scope_ref': scope_ref, 'as_of': str(on),
+            'coverage_pct': coverage.get('coverage_pct')}
+
+
+@shared_task(bind=True)
+def build_features_for_active_sets_task(self, scope_refs=None, as_of=None):
+    """
+    Scheduled batch feature build: for every active ``FeatureSet`` rebuild the given
+    scopes (``scope_refs`` list). Wire to ``django_celery_beat`` at the desired
+    cadence; scope discovery per company is layered on in a later chunk.
+    """
+    from .models import FeatureSet
+
+    on = date.fromisoformat(as_of) if as_of else now().date()
+    built = 0
+    for fs in FeatureSet.objects.filter(is_active=True).iterator(chunk_size=100):
+        for scope_ref in (scope_refs or []):
+            build_features_task.apply(args=[fs.code, scope_ref, on.isoformat()])
+            built += 1
+    return {'feature_builds': built, 'as_of': str(on)}
+
+
+@shared_task(bind=True, max_retries=1)
+def predict_task(self, target, scope_ref, scope_level='project', company_id=None, as_of=None):
+    """
+    Produce + persist one ``Prediction`` (request-free). Resolves the active strategy,
+    auto-collects the feature vector, runs the strategy, and supersedes the prior
+    active prediction. Evaluates alert rules afterwards (Chunk 5 wires the eval).
+    """
+    from snapshot.models import CompanyModelSnapShot
+    from .ai_feature.prediction_utils import PredictionUtils
+
+    on = date.fromisoformat(as_of) if as_of else now().date()
+    company = CompanyModelSnapShot.objects.filter(pk=company_id).first() if company_id else None
+    try:
+        prediction = PredictionUtils(None).run_prediction(
+            target, scope_ref, scope_level=scope_level, company=company, as_of=on)
+    except Exception as e:  # pragma: no cover - defensive: never crash the worker
+        logger.error(f"predict_task failed for {target}:{scope_ref}: {e}", exc_info=True)
+        return {'failed': f"{target}:{scope_ref}", 'error': str(e)[:500]}
+
+    # Chunk 5 hook: evaluate alert rules against the fresh prediction.
+    try:
+        from .tasks import evaluate_rules_task  # self-import; present from Chunk 5
+        transaction.on_commit(lambda: evaluate_rules_task.delay(str(prediction.id)))
+    except (ImportError, AttributeError):  # pragma: no cover - Chunk 5 not present yet
+        pass
+
+    return {'prediction_id': str(prediction.id), 'target': target, 'scope_ref': scope_ref,
+            'confidence': str(prediction.confidence), 'as_of': str(on)}
+
+
+@shared_task(bind=True)
+def evaluate_rules_task(self, prediction_id):
+    """
+    Evaluate active AIAlertRules against a fresh prediction → early-warning Insights +
+    HRM notifications (deduped per scope/target/day). Request-free; never raises.
+    """
+    from .models import Prediction
+    from .ai_feature.insight_utils import InsightUtils
+
+    prediction = (Prediction.objects.select_related('company', 'model_registry')
+                  .filter(pk=prediction_id).first())
+    if not prediction:
+        logger.warning(f"Prediction {prediction_id} not found for rule eval.")
+        return {'skipped': f"prediction {prediction_id} not found"}
+    created = InsightUtils(None).evaluate_rules(prediction)
+    return {'prediction_id': str(prediction_id), 'insights_created': len(created)}
+
+
+@shared_task(bind=True)
+def evaluate_accuracy_task(self, as_of=None):
+    """
+    Backtest predictions whose feeding FeatureVector now carries a ``label`` (actual)
+    and have no accuracy row yet → persist PredictionAccuracy + refresh registry
+    metrics + drift check. Request-free; best-effort. Wire to django_celery_beat.
+    """
+    from .models import Prediction, PredictionAccuracy
+    from .ai_feature.accuracy_utils import AccuracyUtils
+
+    utils = AccuracyUtils(None)
+    evaluated = 0
+    pending = (Prediction.objects
+               .filter(inputs_ref__label__isnull=False)
+               .exclude(accuracy_records__isnull=False)
+               .select_related('inputs_ref', 'model_registry')
+               .iterator(chunk_size=200))
+    for prediction in pending:
+        try:
+            if utils.record_for_prediction(prediction):
+                evaluated += 1
+        except Exception as e:  # pragma: no cover - defensive
+            logger.warning(f"Accuracy eval failed for prediction {prediction.pk}: {e}")
+    return {'evaluated': evaluated}
+
+
+@shared_task(bind=True)
+def batch_predict_task(self, scope_refs=None, scope_level='project', company_id=None, as_of=None):
+    """
+    Scheduled batch prediction: run every target for the given scopes. Wire to
+    ``django_celery_beat``. Targets come from the active global ForecastModelRegistry.
+    """
+    from .models import ForecastModelRegistry
+
+    on = date.fromisoformat(as_of) if as_of else now().date()
+    targets = list(ForecastModelRegistry.objects.filter(is_active=True)
+                   .values_list('target', flat=True).distinct())
+    runs = 0
+    for scope_ref in (scope_refs or []):
+        for target in targets:
+            predict_task.apply(args=[target, scope_ref, scope_level, company_id, on.isoformat()])
+            runs += 1
+    return {'prediction_runs': runs, 'targets': len(targets), 'as_of': str(on)}

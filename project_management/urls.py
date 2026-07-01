@@ -57,6 +57,32 @@ from .planning_and_forecasting.dashboard_feature.views import (
     KPIThresholdConfigViewSet, DashboardViewSet as PFDashboardViewSet,
     DashboardDefinitionViewSet,
 )
+from .planning_and_forecasting.report_feature.views import (
+    ReportViewSet, ReportDefinitionViewSet, ReportScheduleViewSet,
+)
+from .planning_and_forecasting.ai_feature.views import (
+    FeatureSetViewSet, ForecastModelRegistryViewSet, AIAlertRuleViewSet,
+    PredictionViewSet, InsightViewSet,
+)
+from .planning_and_forecasting.wip_feature.views import WIPViewSet
+from .planning_and_forecasting.construction_contract.views import (
+    ContractViewSet, ContractMilestoneViewSet,
+)
+from .planning_and_forecasting.construction_contract.vo_views import VariationOrderViewSet
+from .planning_and_forecasting.construction_contract.lookup_views import ConstructionLookupViewSet
+from .planning_and_forecasting.construction_contract.subcontract_views import (
+    SubcontractPackageViewSet, WorkOrderViewSet, MaterialIssueToSubcontractorViewSet,
+)
+from .planning_and_forecasting.construction_site.views import WorkMeasurementViewSet
+from .planning_and_forecasting.construction_site.site_exec_views import (
+    MaterialReconciliationViewSet, EquipmentLogViewSet, DailyProgressReportViewSet, ProductivityNormViewSet,
+)
+from .planning_and_forecasting.construction_billing.finance_views import (
+    RetentionLedgerViewSet, AdvancePaymentViewSet, PriceEscalationViewSet,
+)
+from .planning_and_forecasting.construction_billing.ipc_views import InterimPaymentCertificateViewSet
+from .planning_and_forecasting.construction_billing.revenue_recognition_views import RevenueRecognitionViewSet
+from .planning_and_forecasting.construction_billing.ra_bill_views import SubcontractorRABillViewSet
 
 # Create a router
 router = DefaultRouter()
@@ -162,6 +188,39 @@ router.register(r'quality/kpis', QualityKPIViewSet, basename='quality-kpi')
 router.register(r'dashboard/thresholds', KPIThresholdConfigViewSet, basename='pf-dashboard-threshold')
 router.register(r'dashboard/cockpit', PFDashboardViewSet, basename='pf-dashboard')
 router.register(r'dashboard/definitions', DashboardDefinitionViewSet, basename='pf-dashboard-definition')
+
+# Phase 9 — Reporting Engine
+router.register(r'reports', ReportViewSet, basename='pf-report')
+router.register(r'reports/definitions', ReportDefinitionViewSet, basename='pf-report-definition')
+router.register(r'reports/schedules', ReportScheduleViewSet, basename='pf-report-schedule')
+
+# Phase 10 — AI Forecast Engine
+router.register(r'ai/feature-sets', FeatureSetViewSet, basename='pf-ai-feature-set')
+router.register(r'ai/model-registry', ForecastModelRegistryViewSet, basename='pf-ai-model-registry')
+router.register(r'ai/alert-rules', AIAlertRuleViewSet, basename='pf-ai-alert-rule')
+router.register(r'ai/predictions', PredictionViewSet, basename='pf-ai-prediction')
+router.register(r'ai/insights', InsightViewSet, basename='pf-ai-insight')
+
+# Phase 11 — Construction Contract, Site Execution & WIP
+router.register(r'wip', WIPViewSet, basename='pf-wip')
+router.register(r'construction/lookups', ConstructionLookupViewSet, basename='construction-lookup')
+router.register(r'construction/contracts', ContractViewSet, basename='construction-contract')
+router.register(r'construction/contract-milestones', ContractMilestoneViewSet, basename='construction-contract-milestone')
+router.register(r'construction/variation-orders', VariationOrderViewSet, basename='construction-vo')
+router.register(r'construction/subcontract-packages', SubcontractPackageViewSet, basename='construction-subcontract-package')
+router.register(r'construction/work-orders', WorkOrderViewSet, basename='construction-work-order')
+router.register(r'construction/material-to-subcontractor', MaterialIssueToSubcontractorViewSet, basename='construction-material-to-sc')
+router.register(r'construction/measurements', WorkMeasurementViewSet, basename='construction-measurement')
+router.register(r'construction/retention-ledger', RetentionLedgerViewSet, basename='construction-retention')
+router.register(r'construction/advances', AdvancePaymentViewSet, basename='construction-advance')
+router.register(r'construction/escalation', PriceEscalationViewSet, basename='construction-escalation')
+router.register(r'construction/ipc', InterimPaymentCertificateViewSet, basename='construction-ipc')
+router.register(r'construction/revenue-recognition', RevenueRecognitionViewSet, basename='construction-revrec')
+router.register(r'construction/ra-bills', SubcontractorRABillViewSet, basename='construction-ra-bill')
+router.register(r'construction/material-reconciliation', MaterialReconciliationViewSet, basename='construction-material-reconciliation')
+router.register(r'construction/equipment-logs', EquipmentLogViewSet, basename='construction-equipment-log')
+router.register(r'construction/daily-progress-reports', DailyProgressReportViewSet, basename='construction-dpr')
+router.register(r'construction/productivity-norms', ProductivityNormViewSet, basename='construction-productivity-norm')
 
 app_name = 'project_management'
 

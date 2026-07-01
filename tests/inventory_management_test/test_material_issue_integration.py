@@ -23,7 +23,7 @@ from inventory_management.material_issue.models import (
     MaterialIssue, MaterialIssueLineItem, MaterialIssueStatus,
 )
 from inventory_management.material_issue.utils.material_issue_service import MaterialIssueService
-from inventory_management.work_in_progress.models import WIPEntry, WIPBalance, WIPEntryStatus
+from project_management.planning_and_forecasting.models.wip import WIPEntry, WIPBalance, WIPEntryStatus
 
 from project_management.models import Project
 from project_management.budgeting_and_estimation.models import (

@@ -43,6 +43,12 @@ RISK_RESPONSE                  = 'riskresponse'
 DECISION_LOG                   = 'decisionlog'
 NONCONFORMANCE_REPORT          = 'nonconformancereport'
 AUDIT_FINDING                  = 'auditfinding'
+# Phase 11 — construction contract, billing
+CONTRACT                       = 'contract'
+INTERIM_PAYMENT_CERTIFICATE    = 'interimpaymentcertificate'
+WIP_RELIEF_DOCUMENT            = 'wipreliefdocument'
+VARIATION_ORDER                = 'variationorder'
+SUBCONTRACTOR_RA_BILL          = 'subcontractorrabill'
 
 class ERPSignatoryApprovalUtils:
     """Utils for ERP Signatory Approval"""
@@ -1066,6 +1072,21 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == AUDIT_FINDING:
             from project_management.planning_and_forecasting.quality_feature.utils import AuditFindingUtils
             AuditFindingUtils.post_finding_approval(task_object_id)
+        elif task_content_type.model == CONTRACT:
+            from project_management.planning_and_forecasting.construction_contract.utils import ContractUtils
+            ContractUtils.post_contract_approval(task_object_id)
+        elif task_content_type.model == INTERIM_PAYMENT_CERTIFICATE:
+            from project_management.planning_and_forecasting.construction_billing.ipc_utils import IPCUtils
+            IPCUtils.post_ipc_approval(task_object_id)
+        elif task_content_type.model == WIP_RELIEF_DOCUMENT:
+            from project_management.planning_and_forecasting.wip_feature.utils.wip_relief_utils import WIPReliefUtils
+            WIPReliefUtils.post_relief_approval(task_object_id)
+        elif task_content_type.model == VARIATION_ORDER:
+            from project_management.planning_and_forecasting.construction_contract.vo_utils import VariationOrderUtils
+            VariationOrderUtils.post_vo_approval(task_object_id)
+        elif task_content_type.model == SUBCONTRACTOR_RA_BILL:
+            from project_management.planning_and_forecasting.construction_billing.ra_bill_utils import RABillUtils
+            RABillUtils.post_ra_approval(task_object_id)
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
@@ -1148,6 +1169,21 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == AUDIT_FINDING:
             from project_management.planning_and_forecasting.quality_feature.utils import AuditFindingUtils
             AuditFindingUtils.post_finding_rejection(task_object_id)
+        elif task_content_type.model == CONTRACT:
+            from project_management.planning_and_forecasting.construction_contract.utils import ContractUtils
+            ContractUtils.post_contract_rejection(task_object_id)
+        elif task_content_type.model == INTERIM_PAYMENT_CERTIFICATE:
+            from project_management.planning_and_forecasting.construction_billing.ipc_utils import IPCUtils
+            IPCUtils.post_ipc_rejection(task_object_id)
+        elif task_content_type.model == WIP_RELIEF_DOCUMENT:
+            from project_management.planning_and_forecasting.wip_feature.utils.wip_relief_utils import WIPReliefUtils
+            WIPReliefUtils.post_relief_rejection(task_object_id)
+        elif task_content_type.model == VARIATION_ORDER:
+            from project_management.planning_and_forecasting.construction_contract.vo_utils import VariationOrderUtils
+            VariationOrderUtils.post_vo_rejection(task_object_id)
+        elif task_content_type.model == SUBCONTRACTOR_RA_BILL:
+            from project_management.planning_and_forecasting.construction_billing.ra_bill_utils import RABillUtils
+            RABillUtils.post_ra_rejection(task_object_id)
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):

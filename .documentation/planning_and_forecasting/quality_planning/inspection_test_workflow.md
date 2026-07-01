@@ -1,5 +1,7 @@
 # Quality Planning — Inspection & Test Plans + Execution (with inventory QC link)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 3), with hand-offs to
 `inventory_management.quality_control` (material QC — **linked, not duplicated**), `snapshot`,
@@ -90,3 +92,18 @@ resolution (mocked `QCInspection`). Migration `0027` — generated, not applied 
 Changed the fail-results set, the QC-link resolver, or scope inheritance? Update §2–§3 and the parent
 [README](../README.md). Source of truth: `models/quality.py`, `quality_feature/utils.py`
 (`InspectionPlanUtils`/`TestPlanUtils`/`InspectionUtils`).
+
+---
+
+## Models & key fields (`models/quality.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `InspectionPlan` / `InspectionItem` | plan(`quality_plan`, GenericFK scope, `inspection_type`, `frequency`, `standard`, `owner`) · item(`description`, `acceptance_criterion`, `method`, `sequence`, `mandatory`) | Inspection template. |
+| `TestPlan` / `TestCase` | plan(`test_type`, `environment`, `owner`) · case(`code` auto `TC-###`, `steps`, `expected_result`, `acceptance_criterion`, `priority`) | Test template. |
+| `Inspection` | `inspection_plan`, GenericFK scope, `inspector`, `inspection_date`, `result`, `score`, `linked_qc_ref`, `remarks` | Executed record; `linked_qc_ref` is a loose CharField → inventory `QCInspection` UUID (no FK). |
+
+## Utils & critical functions
+
+- **`InspectionPlanUtils` / `TestPlanUtils`** — template CRUD (+ add/update/delete item|case).
+- **`InspectionUtils`** — execute; `_resolve_qc` defensively resolves `linked_qc_ref` → `linked_qc` in the response; a `rejected`/`rework` result auto-creates a `Defect` (`found_in='inspection'`) — configurable via `auto_defect` (default ON).

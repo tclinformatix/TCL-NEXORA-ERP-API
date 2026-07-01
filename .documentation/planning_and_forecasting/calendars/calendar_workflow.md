@@ -1,5 +1,7 @@
 # Calendars — Working-Time & Calendar-Aware Date Math
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-18 · Feature slug: `planning-calendar`
@@ -106,3 +108,24 @@ function tests) and `test_calendar_api.py` (8 API tests: CRUD, single-default en
 bulk workdays + `working_hours` derivation, holiday-aware `working-days` resolution, history).
 Holiday import is covered by `test_template_and_holiday_import.py` (explicit payload,
 idempotent re-import, and a mocked HRM fetch).
+
+---
+
+## Models & key fields (`models/calendar.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `Calendar` | `company`, `name`, `calendar_type`, `timezone`, `is_default`, `description` | A named working-time calendar. `is_default` is enforced single-per-company (`_enforce_single_default`). All schedule/WBS date math resolves against a calendar. |
+| `CalendarWorkday` | `calendar`, `weekday` (0–6), `is_working`, `work_start`, `work_end`, `break_minutes`, `working_hours` | The weekly template — one row per weekday. `working_hours` is derived from start/end − breaks and is what capacity/effort math reads. |
+| `CalendarHoliday` | `calendar`, `date`, `name`, `is_working_override`, `recurring` | Non-working exceptions; `is_working_override=True` turns a normally-off day on. `recurring` repeats annually (month/day). |
+| `CalendarShift` | `calendar`, `shift_name`, `start_time`, `end_time`, `hours` | Named shift patterns reused by Phase-2 `ResourceShift`. |
+
+## Utils & critical functions (`calendar_feature/utils.py` → `CalendarUtils`)
+
+- **`create_calendar` / `update_calendar` / `delete_calendar`** — CRUD; `_enforce_single_default` clears any other default when one is set.
+- **`set_workdays(calendar_id, payload)`** — replaces the 7-row weekly template in one call; recomputes `working_hours`.
+- **`create_holiday` / `import_holidays`** — `import_holidays` is **idempotent**: it accepts an explicit `holidays` list **or** pulls them from HRM (`HRMServiceClient().get('sync_provider/holidays/?company_id=…')`) and upserts by `(calendar, date)`.
+- **`get_working_days(payload)`** — the read surface over the engine: working days between two dates for a calendar.
+- **`create_shift` / `delete_shift`** — shift-pattern management.
+
+**Engine — `engine_core/scheduling/calendar_math.py` (pure):** `add_working_days(start, n, resolved)`, `working_days_between(a, b, resolved)`, `next_working_day(d, resolved)` — the building blocks every schedule/WBS/availability date computation reuses. `resolved` is a `{weekday: working?}` + holiday set assembled from the calendar so the engine stays I/O-free.

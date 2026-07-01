@@ -1,5 +1,7 @@
 # Budget Planning — Approval, Freeze & Revision (Phase 3 · Part 2)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `budget-planning` (domain actions `freeze`, `revise`; submit gated by `update`)
 **Base path:** `/api/project-management/budget-planning/versions/...`
@@ -88,3 +90,14 @@ post-resolution hooks above — not through a budget-specific endpoint.
 - Rejection never destroys history: the rejected version is retained and a fresh draft revision
   is opened for the next round (consistent with the BOQ budget pattern).
 - No schema change in this part — only the version state machine + dispatcher wiring.
+
+---
+
+## Utils & critical functions (`budget_feature/utils.py` → `BudgetVersionUtils`)
+
+- **`submit(version_id)`** — draft → submitted; requires lines; resolves the company `ERPSignatoryEngine` for the `BudgetVersion` content type and `create_approvals_for_task`.
+- **`freeze(version_id)`** — approved → frozen, sets `is_baseline` (single per budget), stamps `frozen_at/by`, flips the budget draft → active, and **emits a dashboard refresh event**.
+- **`post_budget_approval(version_id)`** *(static signatory hook)* — approved + `approved_at`.
+- **`post_budget_rejection(version_id)`** *(static hook)* — rejected; drops `is_current`; deep-clones the lines into a new `revised` draft (parent-linked, `is_current`) and rolls it up — unless a newer draft already exists.
+
+**Signatory wiring:** constant `BUDGET_VERSION='budgetversion'` + approval/rejection branches in `system_manager/signatory_layer/erp_signatory_approval/utils.py`; `NOTIFICATION_APPROVAL_LINK_DICT['Budget Version']`.

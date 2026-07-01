@@ -1,5 +1,7 @@
 # Dashboard Engine — Configurable Dashboards & Export
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-24
 **Apps:** `project_management.planning_and_forecasting` (Phase 8, Part 5); export hands off to Phase 9
 for PDF/XLSX.
@@ -49,3 +51,9 @@ export json/csv + DOWNLOAD, pdf → 400 (Phase 9 pointer).
 Changed a viz type, the export format set, or the Phase 9 hand-off? Update §1–§2 here and the parent
 [README](../README.md). Source of truth: `models/dashboard.py`, `dashboard_feature/utils.py`,
 `dashboard_feature/views.py`.
+
+---
+
+## Models & utils
+
+`DashboardDefinition`/`DashboardWidget` (`models/dashboard.py`) hold configurable layouts (audited; `is_system` rows protected). `dashboard/cockpit/export?export_format=json|csv` writes an audited `DOWNLOAD` (PDF/XLSX delegated to Phase 9). The param is `export_format` (the DRF-reserved `format` is avoided).

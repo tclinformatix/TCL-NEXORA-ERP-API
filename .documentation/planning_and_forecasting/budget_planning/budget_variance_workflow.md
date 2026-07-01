@@ -1,5 +1,7 @@
 # Budget Planning — Cost Loading, Actuals & Variance (Phase 3 · Part 3)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `budget-planning` (domain action `sync-actuals`; cost-loading via `update`)
 **Base path:** `/api/project-management/budget-planning/versions/...`
@@ -100,3 +102,21 @@ per-type rows and the TOTAL. Feeds Phase 4 EVM and Phase 10 overrun prediction.
   (`APPROVED`/`SENT_TO_VENDOR`/`PARTIALLY_RECEIVED`/`PARTIALLY_BILLED`).
 - Recoverable VAT stays excluded from planned cost; non-recoverable tax is included (consistent
   with Part 1's rollup).
+
+---
+
+## Models & key fields (`models/budget.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `BudgetActualLink` | `budget_line`, `actual_source` (gl_journal/vendor_bill/payment/grn/payroll/**subcontract_ra**/**wip_relief**), `actual_reference_id`, `actual_amount_base`, `actual_date` | Idempotent link from a budget line to a posted actual; unique `(budget_line, source, reference)`. The Phase-11 enum values let construction cost roll into variance. |
+| `BudgetVariance` | `version`, `cost_type` (null = TOTAL row), `cost_center`, `as_of_date`, `planned_base`, `committed_base`, `actual_base`, `variance_base`, `variance_pct` | Materialised per cost_type + a TOTAL row carrying commitment. |
+
+## Utils & critical functions (`budget_feature/utils.py` → `BudgetActualsUtils`)
+
+- **`load_from_boq(payload)`** — seeds `source='boq'` lines from a `BOQBudgetVersion` (deletes prior boq lines, rebuilds in base currency); the BOQ→cost-type mapping (`build_boq_budget_line_data`) is unit-testable.
+- **`load_resource_costs(payload)`** — groups `ResourceAssignment.planned_cost` over the linked schedule by task×cost_type into `source='resource_load'` lines (idempotent).
+- **`sync_actuals(payload)`** — per line with a GL account, matches posted `JournalLine`s by account (+cost_center if set), `debit − credit` → `BudgetActualLink` (update_or_create); computes committed from open POs (PO→requisition→project, defensive); materialises `BudgetVariance` for the as-of date. **This is how Phase-11 WIP/RA cost lands in variance.**
+- **`variance` / `fetch_actual_links`** — read surfaces.
+
+**Engine — `engine_core/budget/variance.py` (pure):** `variance_figures` (variance = planned − (committed + actual)) + `compute_variance_rows`.

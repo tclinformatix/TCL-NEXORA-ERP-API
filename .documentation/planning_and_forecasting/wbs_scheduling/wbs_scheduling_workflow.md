@@ -1,5 +1,7 @@
 # WBS & Scheduling — Schedule Container, Task Tree, Dependencies, Baseline & Variance
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `project_management` (Project/ProjectWorks) · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-18 · Feature slugs: `planning-schedule` (container), `planning-wbs` (tasks/dependencies/milestones)
@@ -123,3 +125,27 @@ Tested by:
 - The schedule's project/program structure → [Project Definition](../project_definition/project_definition_workflow.md)
 - *What* is being scheduled (scope) → [Scope Management](../scope_management/scope_workflow.md)
 - CPM/PERT, float and SPI will populate the `early/late/float` fields in Phase 4 (not yet built).
+
+---
+
+## Models & key fields (`models/schedule_core.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `ProjectSchedule` | `project`, `title`, `version`, `status`, `planning_start_date`, `planning_end_date`, `program`, `calendar`, `baseline_type`, `is_locked`, `parent_revision`, `frozen_at/by`, `baseline_at/by` | The schedule container; `calendar` drives all date math; `is_locked` blocks edits after baseline. |
+| `ScheduleTask` | `schedule`, `project_work`, `parent_task`, `sort_order`, `wbs_code`, `task_name`, `planned_start/end`, `actual_start/end`, `planned_duration_days`, `progress_percentage`, `status`, `task_type`, `calendar`, `constraint_type/date`, `baseline_*`, `weight`, `budget_at_completion`, `early/late_start/finish`, `total/free_float_days`, `responsible`, `is_milestone`, `is_critical_path` | The WBS node (summary/work-package/activity/milestone). CPM (Phase 4) writes back `early/late/float` + `is_critical_path`; `weight`/`budget_at_completion` feed EVM. `task_name` is the name field (NOT `title`). |
+| `TaskDependency` | `predecessor`, `successor`, `dependency_type` (FS/SS/FF/SF), `lag_days` | Cycle-checked on create. |
+| `ResourceAssignment` | `task`, `resource`, `employee`, `role`, `allocation_percentage`, `assigned_from/to`, `planned/actual_hours`, `planned_units`, `rate_snapshot`, `currency`, `planned/actual_cost`, `booking_type` (soft/hard), `status` | Phase-2 generalised this to a `Resource`; carries cost resolved from rates. |
+| `Milestone` | `schedule`, `task`, `name`, `milestone_type`, `status`, `target_date`, `actual_date`, `is_contractual`, `requires_sign_off`, `penalty_clause`, `approved_by/at` | Sign-off gated by Phase-7 acceptance criteria when `requires_sign_off`. |
+| `TaskProgressLog` | `task`, `log_date`, `progress_percentage`, `remarks`, `logged_by` | Progress history; Phase-11 work measurement writes physical % here. |
+| `ForecastSnapshot` | `schedule`, `snapshot_date`, `planned/earned_value`, `actual_cost`, `spi`, `cpi`, `eac`, `etc`, `schedule_variance_days`, `cost_variance`, `vac`, `tcpi`, `velocity`, `method`, `confidence`, `forecasted_end_date` | Dated EVM snapshot (Phase 4) — the dashboard/AI read it. |
+| `TaskBaselineSnapshot` | `schedule`, `task`, `baseline_type`, `baseline_start/end/duration/progress/cost`, `captured_at` | Frozen baseline per task. |
+| `PlanVariance` | `schedule`, `task`, `as_of_date`, `start/finish/duration_variance_days`, `progress_variance`, `cost_variance` | Plan-vs-baseline variance rows. |
+
+## Utils & critical functions
+
+**`project_schedule/utils.py` → `ProjectScheduleUtils`:** `create_schedule`, `update_schedule`, `create_revision` (deep-clone), `baseline_schedule` (freeze → `TaskBaselineSnapshot` + emits a dashboard refresh event), `get_variance` (materialise `PlanVariance`), `get_gantt`, `instantiate_template` (materialise a `PlanningTemplateItem` tree into calendar-aware `ScheduleTask`s).
+
+**`wbs_feature/utils.py` → `WBSTaskUtils`:** `create_task` (`_compute_planned_end` is calendar-aware and computed **before** save because `planned_end` is NOT NULL; auto WBS code + `sort_order`), `update_task`, `reorder_tasks`, `_recompute_structure` (WBS codes + summary roll-up), `create_dependency` (cycle-checked), `log_progress` (writes `TaskProgressLog`), `create_milestone` + `sign_off_milestone` (acceptance-gated). `_assert_editable` blocks edits on a locked/baselined schedule.
+
+**Engines:** `engine_core/scheduling/wbs.py` (`compute_wbs_codes`, `rollup_summary`, `detect_dependency_cycle`) + `baseline.py` (`capture`, `compute_task_variance`).

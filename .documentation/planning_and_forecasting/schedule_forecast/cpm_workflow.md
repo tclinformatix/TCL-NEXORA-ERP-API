@@ -1,5 +1,7 @@
 # Schedule Forecast — CPM / PERT, Critical Path & Float
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-20 · Feature slug: `schedule-forecast`
@@ -109,3 +111,33 @@ flowchart TD
 - **Part 3 — Completion prediction, burn-down/up/velocity, milestone slip prediction.**
 - **Part 4 — Auto-reschedule (keep-logic + resource-constrained) + DelayEvent.**
 - **Part 5 — Monte-Carlo simulation (async)** — reuses `TaskEstimate`.
+
+---
+
+## Models & key fields (`models/forecast.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `ScheduleAnalysis` | `schedule`, `as_of_date`, `method`, `project_finish_date`, `critical_path_length_days`, `total_float_min/max`, `spi`, `overall_progress`, `status`, `computed_at`, `duration_ms` | The analysis header; unique `(schedule, as_of_date)`, idempotent re-run. |
+| `TaskScheduleResult` | `analysis`, `task`, `early/late_start/finish`, `total/free_float_days`, `is_critical`, `pert_expected_duration`, `pert_variance`, `schedule_variance_days`, `predicted_finish` | Per-task CPM/PERT result; the source for write-back onto `ScheduleTask`. |
+| `TaskEstimate` | `task`, `optimistic_days`, `most_likely_days`, `pessimistic_days` | 3-point side table feeding PERT + Monte-Carlo. |
+
+## Utils & critical functions (`forecast_feature/utils.py` → `ScheduleForecastUtils`)
+
+- **`recalculate()`** — builds DTOs from **leaf** tasks only (summaries are roll-up-driven), runs CPM, upserts the `ScheduleAnalysis`, rebuilds `TaskScheduleResult`, and `bulk_update`s `early/late/float` + `is_critical_path` back onto `ScheduleTask` (audited `GENERATE`).
+- **`get_critical_path` / `get_float_analysis` / `get_analysis(?as_of=)`** — read surfaces.
+
+**Engine — `engine_core/scheduling/cpm.py` (pure):** `compute_cpm(TaskInput[], DependencyInput[])` — calendar-aware forward/backward passes (reuses `calendar_math`), FS/SS/FF/SF + lag, Primavera constraints (snet/mso/fnet/…), `total_float = LS − ES`, `is_critical = float ≤ 0` (multiple critical paths), PERT `expected = (o+4m+p)/6`, `variance = ((p−o)/6)²`.
+
+> The other Phase-4 features (EVM, prediction/burn, reschedule/delays, Monte-Carlo) live in the sibling docs in this folder and share `ScheduleForecastUtils` + the `engine_core/{evm,forecasting,simulation}` engines summarised below.
+
+### Phase-4 model & engine map (other sub-docs)
+
+| Feature | Models | Engine |
+|---|---|---|
+| EVM | `ForecastSnapshot` (schedule_core) | `engine_core/evm/metrics.py` (`evm_indices`, `planned_value`, `earned_schedule_days`) |
+| Prediction & burn | `BurnSeries`, `MilestonePrediction` | `engine_core/forecasting/{strategies,burn}.py` (`CompletionStrategy` interface = Phase-10 ML hook) |
+| Reschedule & delays | `DelayEvent` | `engine_core/scheduling/reschedule.py` (keep-logic + resource-constrained levelling) |
+| Monte-Carlo | `SimulationRun` | `engine_core/simulation/montecarlo.py` (PERT-beta/triangular × CPM → P10/P50/P80/P90 + criticality) |
+
+**Key util methods:** `compute_evm(?as_of=&persist=)`, `get_completion_prediction(?method=)`, `generate_burn(?type=&period=)`, `predict_milestones`, `auto_reschedule(?mode=&apply=)`, `create_delay_event`, `queue_simulation` (async via `transaction.on_commit` → `run_simulation_task`) + `get_simulation`.

@@ -1,5 +1,7 @@
 # Dashboard Engine — KPI Assembly & Project Snapshot
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-24
 **Apps:** `project_management.planning_and_forecasting` (Phase 8, Part 2), reading Phases 1-7
 materialised facts/query services; hand-offs to `audit`, `permission_manager`.
@@ -76,3 +78,9 @@ health derivation, cache-first vs refresh, scope_ref required. Migration `0031` 
 ### 🔧 Updating this doc
 Changed a section's source fact or a bundle key? Update §1–§2 here and the parent [README](../README.md).
 Source of truth: `engine_core/dashboard/assemble.py`, `dashboard_feature/utils.py` (`DashboardUtils`).
+
+---
+
+## Utils & critical functions
+
+`DashboardUtils.assemble_project` (materialised-facts-first: `ForecastSnapshot`/`ScheduleAnalysis`, `BudgetVersion`/`BudgetVariance`/`RollingForecast`, `CashflowPlan`, `ResourceUtilisationFact`, risk `total_exposure`, `QualityKPISnapshot`) → rag'd `DashboardKPISnapshot`. Reads are cache-first `{data, computed_at, is_stale}`. Pure engine `engine_core/dashboard/assemble.py::build_kpi_bundle` defines the canonical bundle shape.

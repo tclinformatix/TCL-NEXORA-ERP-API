@@ -87,7 +87,7 @@ journal-lines table.
 - **Subsidiary ledger** statements (per supplier/customer) come from
   [`ledger/subsidiary/…`](../subsidiary_ledger/subsidiary_ledger_workflow.md) and must tie to the
   control account's movement here.
-- **Bank book / positions** live in the [Bank & Treasury reporting doc](../../bank_treasury/reporting/reporting.md).
+- **Bank book / positions** live in the [Bank & Treasury reporting doc](../bank_treasury/reporting/reporting.md).
 
 ---
 

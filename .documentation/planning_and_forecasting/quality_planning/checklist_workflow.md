@@ -1,5 +1,7 @@
 # Quality Planning — QA/QC Checklists (templates + execution)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 4), with hand-offs to
 `snapshot`, `audit`, `permission_manager`.
@@ -85,3 +87,17 @@ dev.
 Changed the scoring rule or the fail→defect behaviour? Update §2–§3 and the parent
 [README](../README.md). Source of truth: `engine_core/quality/checklist_score.py`,
 `quality_feature/utils.py` (`ChecklistUtils`).
+
+---
+
+## Models & key fields (`models/quality.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `Checklist` / `ChecklistItem` | checklist(`name`, `checklist_kind`, `category`, `is_template`) · item(`text`, `response_type`, `expected`, `weight`, `sequence`, `mandatory`) | Reusable QA/QC template. |
+| `ChecklistRun` / `ChecklistResult` | run(`checklist`, GenericFK scope, `run_by`, `run_at`, `result`, `score`) · result(`item`, `response`, `passed`, `comment`, `evidence_ref`) | Executed run + per-item results. |
+
+## Utils & critical functions
+
+- **`ChecklistUtils`** — template CRUD + items + `run` (validates answers, scores, persists run+results, audits `GENERATE`, auto-raises a `Defect` `found_in='review'` on a `fail` — configurable via `auto_defect`).
+- **`engine_core/quality/checklist_score.py::score_run`** (pure) — weighted %; `fail` if any mandatory item failed, `conditional` if only optional failed, else `pass`.

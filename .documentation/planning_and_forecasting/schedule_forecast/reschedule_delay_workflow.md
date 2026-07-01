@@ -1,5 +1,7 @@
 # Schedule Forecast — Auto-reschedule & Delay Events
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · Phase 2 resources (`ResourceAssignment`/`ResourceAvailability`) · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-20 · Feature slug: `schedule-forecast`
@@ -92,3 +94,16 @@ header `UPDATE`s; `DelayEvent` CRUD audited (`CREATE`/`UPDATE`/`DELETE`).
 - **Part 5:** Monte-Carlo simulation (async) — the final Phase 4 part.
 - Vendor-delay auto-ingest from procurement/supplier performance is a future enhancement (delays
   are recorded manually / via `source_reference` for now).
+
+---
+
+## Models & key fields
+
+`DelayEvent` (`models/forecast.py`) — `schedule`, `task`, `delay_type` (weather/vendor/resource/approval/scope/risk/other), `source_reference`, `start_date`, `expected_days`, `actual_days`, `impact_on_critical`, `status` (projected/active/resolved), `description`. Risk (Phase 5) and DPR weather (Phase 11) both inject rows here keyed on `source_reference`.
+
+## Utils & critical functions (`ScheduleForecastUtils`)
+
+- **`auto_reschedule(?mode=&apply=)`** — `keep_logic` reflows forward from dependencies + data date + constraints (pins completed actuals; in-progress keeps actual_start + remaining = ceil(dur×(1−progress))); `resource_constrained` greedily defers each task until its hard resources' window is free (within Phase-2 availability). `apply=false` returns a diff; `apply=true` mutates `ScheduleTask` dates (+ recompute duration), audits per task, and re-runs `recalculate`. Blocked when `schedule.is_locked`.
+- **`create_delay_event` / `update_delay_event` / `delete_delay_event` / `fetch_delay_events`** — register CRUD; `create` sets `impact_on_critical` from the task's `is_critical` in the latest analysis.
+
+**Engine — `engine_core/scheduling/reschedule.py` (pure):** `reschedule(RescheduleTask[], RescheduleDependency[], mode, ...)` — forward-only; defines its own `DependencyInput` (imported as `RescheduleDependency` to avoid clashing with CPM's).

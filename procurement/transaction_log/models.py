@@ -32,6 +32,10 @@ class TransactionType(models.TextChoices):
     BILL_POSTED             = 'BILL_POSTED',           'Vendor Bill Posted to AP'
     BILL_REJECTED           = 'BILL_REJECTED',         'Vendor Bill Rejected'
     BILL_REVERSED           = 'BILL_REVERSED',         'Vendor Bill Reversed'
+    # ── Phase 11 — subcontractor RA bills on existing AP rails (hybrid) ──────────
+    SUBCONTRACT_RA_POSTED   = 'SUBCONTRACT_RA_POSTED', 'Subcontractor RA Bill Posted to AP'
+    SUBCONTRACT_RA_PAID     = 'SUBCONTRACT_RA_PAID',   'Subcontractor RA Bill Paid'
+    SUBCONTRACT_RA_REVERSED = 'SUBCONTRACT_RA_REVERSED', 'Subcontractor RA Bill Reversed'
 
 
 class ProcurementTransactionLog(models.Model):

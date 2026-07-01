@@ -41,7 +41,7 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Goods Receipt Note | [inventory_management/good_reciept_note/GRN_workflow.md](inventory_management/good_reciept_note/GRN_workflow.md) | ✅ current (receive-to-quarantine) |
 | ↳ QC Inspection + Debit Note | [inventory_management/quality_control/qc_and_debit_note_workflow.md](inventory_management/quality_control/qc_and_debit_note_workflow.md) | ✅ current |
 | ↳ Roadmap & cross-module integration (what's next) | [inventory_management/roadmap/inventory_roadmap_and_integration.md](inventory_management/roadmap/inventory_roadmap_and_integration.md) | 🗺️ planning |
-| **Planning & Forecasting** (Portfolio→Program→Project, scope, WBS, scheduling, calendars, resources, budgets, forecasting, risk, stakeholders, quality, dashboards) | [planning_and_forecasting/README.md](planning_and_forecasting/README.md) | ✅ Phases 1–8 complete |
+| **Planning & Forecasting** (Portfolio→Program→Project, scope, WBS, scheduling, calendars, resources, budgets, forecasting, risk, stakeholders, quality, dashboards, reporting, AI forecast, **construction & WIP**) | [planning_and_forecasting/README.md](planning_and_forecasting/README.md) | ✅ **Phases 1–11 complete** |
 | ↳ Calendars (working-time + calendar-aware date math) | [planning_and_forecasting/calendars/calendar_workflow.md](planning_and_forecasting/calendars/calendar_workflow.md) | ✅ current |
 | ↳ Project Definition (Portfolio→Program→Project, reference data, planning profile) | [planning_and_forecasting/project_definition/project_definition_workflow.md](planning_and_forecasting/project_definition/project_definition_workflow.md) | ✅ current |
 | ↳ Scope Management (baselines, deliverables, scope items, change requests) | [planning_and_forecasting/scope_management/scope_workflow.md](planning_and_forecasting/scope_management/scope_workflow.md) | ✅ current |
@@ -80,21 +80,35 @@ workflow (with flowcharts), every status transition, all validations, and the AP
 | ↳ Dashboard Engine — Domain Cockpits & Drill-down (financial/risk-quality/resource/forecast + widget registry) | [planning_and_forecasting/pf_dashboard/cockpits_drilldown_workflow.md](planning_and_forecasting/pf_dashboard/cockpits_drilldown_workflow.md) | ✅ current |
 | ↳ Dashboard Engine — Configurable Dashboards & Export (DashboardDefinition/Widget, json/csv export) | [planning_and_forecasting/pf_dashboard/definitions_export_workflow.md](planning_and_forecasting/pf_dashboard/definitions_export_workflow.md) | ✅ current |
 | ↳ Dashboard Engine — Refresh (scheduled/manual/event-driven Celery refresh) | [planning_and_forecasting/pf_dashboard/refresh_workflow.md](planning_and_forecasting/pf_dashboard/refresh_workflow.md) | ✅ current |
+| ↳ Reporting Engine — Declarative Framework & Registry (ReportDefinition registry, ReportRunner, ReportSnapshot, json/csv export) | [planning_and_forecasting/reporting/reporting_framework_workflow.md](planning_and_forecasting/reporting/reporting_framework_workflow.md) | ✅ current |
+| ↳ Reporting Engine — Async Materialisation & Multi-Format Export (Celery run_report_async, xlsx/pdf, export log) | [planning_and_forecasting/reporting/async_export_workflow.md](planning_and_forecasting/reporting/async_export_workflow.md) | ✅ current |
+| ↳ Reporting Engine — Scheduled Delivery (ReportSchedule cron → django_celery_beat, run_scheduled_report, notify) | [planning_and_forecasting/reporting/scheduling_delivery_workflow.md](planning_and_forecasting/reporting/scheduling_delivery_workflow.md) | ✅ current |
+| ↳ Reporting Engine — Providers: Executive/Planning/Progress (14 fact-reshape report providers) | [planning_and_forecasting/reporting/providers_executive_planning_progress_workflow.md](planning_and_forecasting/reporting/providers_executive_planning_progress_workflow.md) | ✅ current |
+| ↳ Reporting Engine — Providers: Financial/Resource (9 budget/resource report providers) | [planning_and_forecasting/reporting/providers_financial_resource_workflow.md](planning_and_forecasting/reporting/providers_financial_resource_workflow.md) | ✅ current |
+| ↳ Reporting Engine — Providers: Risk/Quality/Forecast/KPI + full 77-report catalogue (Phase 9 complete) | [planning_and_forecasting/reporting/providers_risk_quality_forecast_kpi_workflow.md](planning_and_forecasting/reporting/providers_risk_quality_forecast_kpi_workflow.md) | ✅ current |
+| ↳ AI Forecast Engine — Feature Store & Config (feature sets, model-registry swap, alert rules; ML = seam only) | [planning_and_forecasting/ai_forecast/feature_store_config_workflow.md](planning_and_forecasting/ai_forecast/feature_store_config_workflow.md) | 🛠️ Phase 10 Chunk 1 |
+| ↳ AI Forecast Engine — FeatureBuilder (auto-collects module facts into the feature store; no manual entry) | [planning_and_forecasting/ai_forecast/feature_builder_workflow.md](planning_and_forecasting/ai_forecast/feature_builder_workflow.md) | 🛠️ Phase 10 Chunk 2 |
+| ↳ AI Forecast Engine — Strategies, Explainability & ML Seam (9 statistical strategies; ML = not implemented yet) | [planning_and_forecasting/ai_forecast/strategies_explainability_workflow.md](planning_and_forecasting/ai_forecast/strategies_explainability_workflow.md) | 🛠️ Phase 10 Chunk 3 |
+| ↳ AI Forecast Engine — Prediction Workflow (resolve→collect→predict→supersede; immutable, explainable, advisory) | [planning_and_forecasting/ai_forecast/prediction_workflow.md](planning_and_forecasting/ai_forecast/prediction_workflow.md) | 🛠️ Phase 10 Chunk 4 |
+| ↳ AI Forecast Engine — Insights, Alerts & Executive Summary (early-warning rules, HRM notify, summary) | [planning_and_forecasting/ai_forecast/insights_alerts_workflow.md](planning_and_forecasting/ai_forecast/insights_alerts_workflow.md) | ✅ Phase 10 Chunk 5 |
+| ↳ AI Forecast Engine — Accuracy/Drift Loop & Integration (PredictionAccuracy, drift insight, report providers, acceptance) | [planning_and_forecasting/ai_forecast/accuracy_integration_workflow.md](planning_and_forecasting/ai_forecast/accuracy_integration_workflow.md) | ✅ Phase 10 complete |
+| ↳ **Construction Contract & Site Execution** (contracts, BOQ measurement, IPC billing, variation orders, subcontract RA bills, site execution; GL via PostingEngine) | [planning_and_forecasting/construction/README.md](planning_and_forecasting/construction/README.md) | ✅ Phase 11 complete |
+| ↳ **Work In Progress (WIP)** (project-cost subledger, WIP relief, POC revenue recognition, revised-estimate methods, WIP report) | [planning_and_forecasting/wip/README.md](planning_and_forecasting/wip/README.md) | ✅ Phase 11 complete |
 | **Asset Management** (depreciation) | [asset-management/asset_depreciation_module.md](asset-management/asset_depreciation_module.md) | ✅ |
-| **Bank & Treasury** (accounts, payments, receipts, cheques, reconciliation) | [bank_treasury/README.md](bank_treasury/README.md) | ✅ current (Phase 1 + cheques) |
-| ↳ Bank Transaction engine | [bank_treasury/bank_transactions/bank_transaction_engine.md](bank_treasury/bank_transactions/bank_transaction_engine.md) | ✅ current |
-| ↳ Payments (AP-integrated, maker-checker) | [bank_treasury/payments/payment_workflow.md](bank_treasury/payments/payment_workflow.md) | ✅ current |
-| ↳ Receipts (customer / advance / deposit) | [bank_treasury/receipts/receipt_workflow.md](bank_treasury/receipts/receipt_workflow.md) | ✅ current |
-| ↳ Cheque management (two-stage clearing) | [bank_treasury/cheque_management/cheque_two_stage_workflow.md](bank_treasury/cheque_management/cheque_two_stage_workflow.md) | ✅ current |
-| ↳ Bank reconciliation (import + match + close) | [bank_treasury/bank_reconciliation/reconciliation_workflow.md](bank_treasury/bank_reconciliation/reconciliation_workflow.md) | ✅ current |
-| ↳ Electronic banking (EFT files + settlement) | [bank_treasury/electronic_banking/electronic_banking_workflow.md](bank_treasury/electronic_banking/electronic_banking_workflow.md) | ✅ current |
-| ↳ Cash management (positions, restricted cash) | [bank_treasury/cash_management/cash_management_workflow.md](bank_treasury/cash_management/cash_management_workflow.md) | ✅ current |
-| ↳ Treasury management (FD/TBILL/bond/MM) | [bank_treasury/treasury_management/treasury_workflow.md](bank_treasury/treasury_management/treasury_workflow.md) | ✅ current |
-| ↳ Loan management (schedule, accrual, repay) | [bank_treasury/loan_management/loan_workflow.md](bank_treasury/loan_management/loan_workflow.md) | ✅ current |
-| ↳ Trade finance (LC + Bank Guarantee) | [bank_treasury/trade_finance/lc_bg_workflow.md](bank_treasury/trade_finance/lc_bg_workflow.md) | ✅ current |
-| ↳ Cash forecasting | [bank_treasury/cash_forecasting/cash_forecasting_workflow.md](bank_treasury/cash_forecasting/cash_forecasting_workflow.md) | ✅ current |
-| ↳ FX revaluation | [bank_treasury/fx_management/fx_revaluation_workflow.md](bank_treasury/fx_management/fx_revaluation_workflow.md) | ✅ current |
-| ↳ Bank & Treasury reporting | [bank_treasury/reporting/reporting.md](bank_treasury/reporting/reporting.md) | ✅ current |
+| **Bank & Treasury** (accounts, payments, receipts, cheques, reconciliation) | [bank_treasury/README.md](accounting/bank_treasury/README.md) | ✅ current (Phase 1 + cheques) |
+| ↳ Bank Transaction engine | [bank_treasury/bank_transactions/bank_transaction_engine.md](accounting/bank_treasury/bank_transactions/bank_transaction_engine.md) | ✅ current |
+| ↳ Payments (AP-integrated, maker-checker) | [bank_treasury/payments/payment_workflow.md](accounting/bank_treasury/payments/payment_workflow.md) | ✅ current |
+| ↳ Receipts (customer / advance / deposit) | [bank_treasury/receipts/receipt_workflow.md](accounting/bank_treasury/receipts/receipt_workflow.md) | ✅ current |
+| ↳ Cheque management (two-stage clearing) | [bank_treasury/cheque_management/cheque_two_stage_workflow.md](accounting/bank_treasury/cheque_management/cheque_two_stage_workflow.md) | ✅ current |
+| ↳ Bank reconciliation (import + match + close) | [bank_treasury/bank_reconciliation/reconciliation_workflow.md](accounting/bank_treasury/bank_reconciliation/reconciliation_workflow.md) | ✅ current |
+| ↳ Electronic banking (EFT files + settlement) | [bank_treasury/electronic_banking/electronic_banking_workflow.md](accounting/bank_treasury/electronic_banking/electronic_banking_workflow.md) | ✅ current |
+| ↳ Cash management (positions, restricted cash) | [bank_treasury/cash_management/cash_management_workflow.md](accounting/bank_treasury/cash_management/cash_management_workflow.md) | ✅ current |
+| ↳ Treasury management (FD/TBILL/bond/MM) | [bank_treasury/treasury_management/treasury_workflow.md](accounting/bank_treasury/treasury_management/treasury_workflow.md) | ✅ current |
+| ↳ Loan management (schedule, accrual, repay) | [bank_treasury/loan_management/loan_workflow.md](accounting/bank_treasury/loan_management/loan_workflow.md) | ✅ current |
+| ↳ Trade finance (LC + Bank Guarantee) | [bank_treasury/trade_finance/lc_bg_workflow.md](accounting/bank_treasury/trade_finance/lc_bg_workflow.md) | ✅ current |
+| ↳ Cash forecasting | [bank_treasury/cash_forecasting/cash_forecasting_workflow.md](accounting/bank_treasury/cash_forecasting/cash_forecasting_workflow.md) | ✅ current |
+| ↳ FX revaluation | [bank_treasury/fx_management/fx_revaluation_workflow.md](accounting/bank_treasury/fx_management/fx_revaluation_workflow.md) | ✅ current |
+| ↳ Bank & Treasury reporting | [bank_treasury/reporting/reporting.md](accounting/bank_treasury/reporting/reporting.md) | ✅ current |
 | **Signatory Layer** (approval engine) | [system_manager/signatory_layer/models/documentation_signatory_models.md](system_manager/signatory_layer/models/documentation_signatory_models.md) | ✅ |
 
 ---

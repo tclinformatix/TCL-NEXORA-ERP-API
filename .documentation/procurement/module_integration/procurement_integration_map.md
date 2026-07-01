@@ -141,3 +141,42 @@ Related cross-module docs:
 ### 🔧 Updating this doc
 This map is the single source of truth for cross-module wiring. When any boundary changes (a new GL
 leg, a status propagation, a new event), update §2/§3/§4 and refresh **Last reviewed**.
+
+---
+
+## Subcontractor RA bills (Planning & Forecasting Phase 11 — hybrid AP)
+
+Construction **subcontractor RA bills** are first-class Phase-11 documents (`SubcontractorRABill`)
+that post the net payable into the **existing AP layer** — they do **NOT** reuse the PO/GRN/GR-IR
+goods pipeline (a `WorkOrder`/package is its own commitment, not a PO).
+
+- On **certify** (`construction-billing`): post `Dr WIP/Subcontract / Cr AP (+ retention payable,
+  advance recovery, material recovery, AIT, VAT)` via `PostingEngine`; a `ProcurementTransactionLog`
+  row (`SUBCONTRACT_RA_POSTED`, goods FKs left null) records it in the procurement/AP transaction trail.
+- On **pay**: a real `accounting.payment_management.Payment` (VENDOR, allocated to the RA bill)
+  settles it (`SUBCONTRACT_RA_PAID`).
+- **No** `PurchasePayableRecord` / `PurchaseOrder` / `GoodsReceiptNote` / `VendorBill` records are
+  created. Recognised cost is the GL WIP debit (picked up by planning `sync_actuals`).
+
+```mermaid
+flowchart LR
+    WO["WorkOrder / SubcontractPackage<br/>(own commitment — NOT a PO)"] --> RA["SubcontractorRABill"]
+    RA -->|certify| GL["PostingEngine<br/>Dr WIP / Cr AP (+ legs)"]
+    RA -->|certify| TXN["ProcurementTransactionLog<br/>SUBCONTRACT_RA_POSTED (goods FKs null)"]
+    RA -->|pay| PAY["payment_management.Payment<br/>Dr AP / Cr Bank · SUBCONTRACT_RA_PAID"]
+    subgraph NotUsed["NOT created (hybrid rule)"]
+        PO["PurchaseOrder"]
+        GRN["GoodsReceiptNote"]
+        VB["VendorBill"]
+        PPR["PurchasePayableRecord"]
+    end
+    RA -. bypasses .-> NotUsed
+```
+
+**Why hybrid?** `PurchasePayableRecord` hard-requires a GRN + PO (the goods pipeline). A subcontract
+has neither — a `WorkOrder`/package *is* the commitment. So the RA bill posts the AP GL directly and
+settles with a real `Payment`, while still appearing in the procurement/AP transaction ledger via
+`ProcurementTransactionLog`. The vendor master (`supplier_management.Supplier`) is shared with goods
+procurement, and withholding (AIT) uses the same tax treatment.
+
+See [construction README §10](../../planning_and_forecasting/construction/README.md) (I1/I2).

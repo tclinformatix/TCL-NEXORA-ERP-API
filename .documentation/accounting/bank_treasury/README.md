@@ -78,7 +78,7 @@ Nothing posts until these exist for the operating **company**:
 > ```bash
 > python manage.py seed_bank_treasury_demo
 > ```
-> It prints a JSON block of IDs for the [Apidog collection](../../apidog/README.md).
+> It prints a JSON block of IDs for the Apidog collection (external API-doc tool).
 
 ---
 

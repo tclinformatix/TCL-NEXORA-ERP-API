@@ -1,5 +1,7 @@
 # Quality Planning — Standards, Plans & Acceptance Gate
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 1), with hand-offs to
 `project_management` (Project), `snapshot` (Employee/Company), `inventory_management`
@@ -140,3 +142,21 @@ Changed the gate logic, a criterion status, or the Phase-1 hook points? Update �
 parent [README](../README.md) feature table + slug table + build-status note. Source of truth:
 `models/quality.py`, `engine_core/quality/acceptance.py`, `quality_feature/*`,
 `quality_feature/acceptance_guard.py`.
+
+---
+
+## Models & key fields (`models/quality.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `QualityStandard` | `company`, `name`, `code`, `standard_body`, `reference_no`, `is_active` | Per-company standards master (auto `QSTD-####`). |
+| `QualityPlan` | (abstract `_ScopedPlanningItem`) + `title`, `objective`, `standards` (M2M), `quality_policy`, `status` | Project/program quality plan. |
+| `AcceptanceCriterion` | `quality_plan`, `content_type`+`object_id` (GenericFK → Deliverable/ScopeItem/ScheduleTask/Milestone), `criterion`, `metric`, `target_value`, `tolerance`, `unit`, `method`, `mandatory`, `status`, `verified_by/at` | The gate; `verify`/`waive` actions. |
+
+## Utils & critical functions
+
+- **`QualityStandardUtils` / `QualityPlanUtils` / `AcceptanceCriterionUtils`** — CRUD; criterion `verify`/`waive`.
+- **`engine_core/quality/acceptance.py::acceptance_gate`** (pure) — all mandatory criteria must be `met`/`waived`.
+- **`quality_feature/acceptance_guard.py::assert_acceptance_allowed`** (request-free) — gates **Phase-1** deliverable acceptance (`scope_feature`) and milestone sign-off (`wbs_feature`); no criteria ⇒ allowed.
+
+> The defect register, inspection/test, checklists, NCR/CAPA/audit, and KPIs are detailed in the sibling docs; their models + utils + pure engines (`defect_state.py`, `checklist_score.py`, `kpis.py`) are referenced there.

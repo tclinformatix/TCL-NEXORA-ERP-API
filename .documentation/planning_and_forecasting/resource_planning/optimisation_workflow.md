@@ -1,5 +1,7 @@
 # Resource Planning — Optimisation & Recommendations (Phase 2 · Part 4)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `resource-planning` (domain action `optimise`)
 **Base path:** `/api/project-management/resource-planning/recommendations/...`
@@ -91,3 +93,17 @@ Permissions: `resource-planning` view; **`optimise`** to generate; update to acc
   touches `accepted`/`dismissed` history.
 - The Strategy registry (`get_strategy`) is the Phase 10 hook: register an ML strategy and switch
   per metric/company with no migration.
+
+---
+
+## Models & key fields
+
+`ResourceRecommendation` (`models/resource_core.py`) — `task`, `required_skill`, `recommended_resource`, `score` (6,4), `rationale` (JSON), `recommendation_type` (assign/reallocate/level/hire/outsource), `status` (suggested/accepted/dismissed), `generated_by` (heuristic/ml).
+
+## Utils & critical functions (`optimisation_feature/utils.py` → `RecommendationUtils`)
+
+- **`generate`** — builds candidates from the company's resources filtered by the required skill (free hrs = availability − hard demand; cost via `resolve_rate`), ranks them, and replaces prior `suggested` rows for the same task/skill. Gated by the `optimise` domain.
+- **`accept`** — reuses `AllocationUtils.create` to materialise a **soft** assignment and marks the recommendation accepted.
+- **`dismiss` / `fetch`** — lifecycle + list.
+
+**Engines (`engine_core/optimization/`):** `recommend.py` — `recommend_resources(candidates, weights, strategy)` behind a **`RecommendationStrategy`** interface (`HeuristicStrategy` default = weighted blend availability .40 / skill .30 / cost .20 / location .10; `get_strategy()` registry is the **Phase-10 ML hook**). `leveling.py` — `level_resources(load_by_resource)` flags overloaded vs slack days.

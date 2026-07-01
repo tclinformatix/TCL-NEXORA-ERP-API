@@ -1,5 +1,7 @@
 # Dashboard Engine — RAG Thresholds & Health (Foundation)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-24
 **Apps:** `project_management.planning_and_forecasting` (Phase 8, Part 1), with hand-offs to
 `audit`, `permission_manager`.
@@ -87,3 +89,28 @@ default displacement, `build_thresholds_map`). Migration `0031` — generated, n
 Changed a threshold's semantics, the domain→metric map, or the default fallbacks? Update §2 here and
 the parent [README](../README.md). Source of truth: `engine_core/dashboard/health.py`,
 `dashboard_feature/utils.py`, `models/dashboard.py`.
+
+---
+
+## Models & key fields (`models/dashboard.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `DashboardKPISnapshot` | `scope_level` (project/program/portfolio), `scope_ref`, `company`, `as_of_date`, `kpis` (JSON bundle), `health`, `health_breakdown` (JSON), `source_versions` (JSON), `computed_at` | The central cockpit read-model; unique `(scope_level, scope_ref, as_of_date)`. Every fact across Phases 1–7/10/11 lands here. |
+| `KPIThresholdConfig` | `company`, `metric_code`, `green_max`, `amber_max`, `direction`, `applies_to`, `is_default` | Per-company RAG thresholds; unique `(company, metric_code, applies_to)`. |
+| `DashboardDefinition` / `DashboardWidget` | definition(`name`, `audience`, `is_system`, `owner`, `layout`) · widget(`widget_code`, `title`, `viz_type`, `config`, `position`, `required_permission`) | Configurable layouts (Part 5). |
+
+## Utils & critical functions
+
+- **`KPIThresholdConfigUtils`** — CRUD + `build_thresholds_map`.
+- **`engine_core/dashboard/health.py`** (pure) — `rag_for_metric` + `compute_health` (worst-of, with zero-config `DEFAULT_THRESHOLDS`).
+
+### Phase-8 sub-doc map
+
+| Sub-doc | Models/engine | Key util |
+|---|---|---|
+| KPI assembly | `engine_core/dashboard/assemble.py::build_kpi_bundle` | `DashboardUtils.assemble_project` (materialised-facts-first → rag'd snapshot; cache-first reads) |
+| Roll-up | `engine_core/dashboard/rollup.py` | `assemble_program`/`assemble_portfolio` + `portfolio-health` grid |
+| Cockpits & drill-down | `WIDGET_REGISTRY` | domain cockpits (financial/risk-quality/resource-load/forecast) + widget dispatcher |
+| Definitions & export | `DashboardDefinition`/`DashboardWidget` | CRUD (audited, system-protected) + `export?export_format=json|csv` (audited `DOWNLOAD`) |
+| Refresh | — | `dashboard_feature/refresh.py::enqueue_refresh` (ancestor-aware, on_commit) + Celery `refresh_dashboard_snapshot_task`/`dashboard_full_refresh_task`; event hooks from budget approval + baseline freeze |

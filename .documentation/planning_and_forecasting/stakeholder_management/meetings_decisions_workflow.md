@@ -1,5 +1,7 @@
 # Stakeholder Management — Meetings & Decision Log
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `stakeholder-management` · **Base paths:** `/api/project-management/stakeholders/meetings`,
 `.../meeting-attendees`, `.../meeting-action-items`, `.../decisions`
 **Models:** `Meeting`, `MeetingAttendee`, `MeetingActionItem`, `DecisionLog` (migration `0023`)
@@ -83,3 +85,20 @@ An attendee must reference an employee or a stakeholder; the audience/owner snap
 - Decision approval uses the **generic Signatory Engine** (no bespoke approval tables); the post-hooks
   flip the decision status and the engine keeps its own decision trail.
 - Action-item reminders go through the single `dispatch_notification` seam; every write is audited.
+
+---
+
+## Models & key fields (`models/stakeholder.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `Meeting` | (abstract `_ScopedPlanningItem`) + `title`, `meeting_type`, `scheduled_at`, `duration_min`, `location`, `link`, `organizer`, `agenda`, `minutes`, `status` | Scoped meeting. |
+| `MeetingAttendee` | `meeting`, `stakeholder`/`employee`, `attendance`, `role` | Attendee list. |
+| `MeetingActionItem` | `meeting`, `description`, `owner`, `due_date`, `status`, `linked_risk`, `linked_issue` | Action items linkable to Phase-5 risks/issues. |
+| `DecisionLog` | (abstract `_ScopedPlanningItem`) + `decision_ref` (auto `DEC-####`), `title`, `rationale`, `decision_type`, `options_considered`, `decided_by`, `decision_date`, `status`, `linked_meeting`, `superseded_by` | Signatory-approved decision register with supersession. |
+
+## Utils & critical functions
+
+- **`MeetingUtils` / `MeetingAttendeeUtils` / `MeetingActionItemUtils`** — CRUD; action items link risks/issues.
+- **`DecisionLogUtils`** — `submit` → signatory (content type `decisionlog`), `supersede`, + static `post_decision_approval`/`post_decision_rejection`. `NOTIFICATION_APPROVAL_LINK_DICT['Decision Log']`.
+- **Celery `meeting_action_item_reminder_task`** — overdue action-item reminders.

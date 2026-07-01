@@ -32,7 +32,13 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Material Issue':       'inventory-management/material-issue/{id}?company_id={company_id}',
     'Stock Transfer':       'inventory-management/stock-transfer/{id}?company_id={company_id}',
     'Stock Adjustment':     'inventory-management/stock-adjustment/{id}?company_id={company_id}',
-    'Opening Stock':        'inventory-management/opening-stock/{id}?company_id={company_id}',
+    'Opening Stock':        'inventory-management/opening-stock/{id}?company_id={company_id}',,
+    # Phase 11 — construction execution + WIP
+    'Contract':             'project-management/construction/contracts/{id}?company_id={company_id}',
+    'Variation Order':      'project-management/construction/variation-orders/{id}?company_id={company_id}',
+    'Interim Payment Certificate': 'project-management/construction/ipc/{id}?company_id={company_id}',
+    'Subcontractor RA Bill':       'project-management/construction/ra-bills/{id}?company_id={company_id}',
+    'WIP Relief Document':         'project-management/construction/wip/{id}?company_id={company_id}',
 }
 
 class ERPSignatoryEngine(models.Model):

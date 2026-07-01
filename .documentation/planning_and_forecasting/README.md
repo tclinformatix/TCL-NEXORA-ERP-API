@@ -1,7 +1,9 @@
 # Planning & Forecasting — Module Documentation
 
-**Last reviewed:** 2026-06-21
-**App covered:** `project_management.planning_and_forecasting` (own Django app, label `planning_and_forecasting`), with hand-offs to `project_management` (Project/ProjectWorks), `snapshot` (Employee/Company/Location), `system_manager.signatory_layer` (approvals), `audit` (history), and `permission_manager` (HRM permissions).
+**Last reviewed:** 2026-06-29
+**Status:** **Phases 1–11 feature-complete** (ML remains a seam only — see §6). 131 models · ~95 ViewSets ·
+14 pure engine packages · migrations `0001–0056` · **542 tests green**.
+**App covered:** `project_management.planning_and_forecasting` (own Django app, label `planning_and_forecasting`), with hand-offs to `project_management` (Project/ProjectWorks/BOQ), `snapshot` (Employee/Company/Location), `system_manager.signatory_layer` (approvals), `audit` (history), `permission_manager` (HRM permissions), and — for Phase 11 — `accounting` (PostingEngine/receipt/payment), `procurement`, `inventory_management`, and `supplier_management`.
 
 > _As a planner I want to define the strategic structure (Portfolio → Program → Project),
 > agree and freeze a scope, build a calendar-aware Work Breakdown Structure with dependencies
@@ -97,6 +99,83 @@ flowchart TD
 4. **WBS & Scheduling** plans *when/how* — a calendar-aware task tree with dependencies and
    milestones — then **baselines** the schedule and reports **plan-vs-baseline variance**.
 
+### 2.1 The whole module — how the 11 phases connect
+
+Each phase builds on the ones before it: the plan (1–3) feeds the forecasting engines (4), which
+feed risk/stakeholder/quality governance (5–7), which roll up into dashboards & reports (8–9), which
+the AI engine (10) learns from, and which construction execution (11) both consumes and feeds.
+
+```mermaid
+flowchart TD
+    subgraph P1["① Core planning"]
+        DEF[Project Definition] --> SCOPE[Scope baseline]
+        CAL[Calendars] --> SCH[Schedule + WBS]
+        SCOPE --> SCH
+    end
+    subgraph P2["② Resource planning"]
+        RES[Resources/Teams/Skills] --> ALLOC[Assignments + capacity]
+        AVAIL[Availability ← HRM leave/attendance] --> ALLOC
+    end
+    subgraph P3["③ Budget planning"]
+        BUD[Budget versions + lines] --> VAR[Variance ← GL actuals]
+        BUD --> CF[Cashflow + RollingForecast EAC]
+    end
+    subgraph P4["④ Schedule forecast"]
+        CPM[CPM/PERT] --> EVM[EVM SPI/CPI]
+        EVM --> PRED[Completion prediction + Monte-Carlo]
+    end
+    SCH --> ALLOC
+    SCH --> CPM
+    BUD --> EVM
+    ALLOC --> BUD
+    subgraph Gov["⑤⑥⑦ Governance"]
+        RISK[Risk register + exposure]
+        STK[Stakeholders + comms + decisions]
+        QUAL[Quality plans + defects + NCR/CAPA]
+    end
+    P4 --> Gov
+    RISK -->|delay injection| P4
+    subgraph P89["⑧⑨ Dashboards & reports"]
+        DASH[DashboardKPISnapshot ← all facts]
+        RPT[77-report catalogue]
+    end
+    P1 --> DASH
+    P2 --> DASH
+    P3 --> DASH
+    P4 --> DASH
+    Gov --> DASH
+    DASH --> RPT
+    subgraph P10["⑩ AI forecast (seam for ML)"]
+        FS[FeatureVector ← dashboard facts] --> PREDAI[Predictions + early-warning Insights]
+    end
+    DASH --> FS
+    PREDAI -.->|advisory| DASH
+    subgraph P11["⑪ Construction execution + WIP"]
+        CON[Contract → measure → IPC/RA bill]
+        WIPB[WIP ledger → relief → POC revenue]
+        WREP[WIP report: over/under-billing]
+    end
+    SCH --> CON
+    BUD --> WIPB
+    CON --> WIPB --> WREP
+    P11 -->|cost actuals| VAR
+    P11 -->|physical %| CPM
+```
+
+**Two design invariants across all phases:** (1) the module **plans against** other modules and
+**reads actuals from** them — it only ever **writes its own tables** (the sole exception is Phase 11
+GL, which posts through `accounting.PostingEngine`, never into another module's tables directly).
+(2) People/Company/Location are referenced **only** through `snapshot` models; approvals always go
+through the **generic Signatory Engine**; every write is **audited**.
+
+### 2.2 Engines & background jobs
+
+| Concern | Where |
+|---|---|
+| Pure computation (no I/O) | `engine_core/{scheduling, evm, forecasting, simulation, budget, optimization, risk_scoring, stakeholder, quality, dashboard, construction, wip, ml}` |
+| Async / scheduled work | `planning_and_forecasting/tasks.py` (Celery): Monte-Carlo, nightly forecast refresh, dashboard refresh, report async/scheduled, AI feature-build/predict/evaluate, risk/quality reminders |
+| Cross-module reads | `sync_consumer` (HRM skills/leave/attendance/shifts), GL `JournalLine` (budget actuals), inventory QC (quality), receipt/payment (Phase 11) |
+
 ---
 
 ## 3. Feature documentation
@@ -141,6 +220,15 @@ flowchart TD
 | **Dashboard Engine — Domain Cockpits & Drill-down** | Per-domain cockpits (financial/risk-quality/resource-load/forecast) over the shared filter contract + a `WIDGET_REGISTRY` widget dispatcher (1:1 query-service slices) | [pf_dashboard/cockpits_drilldown_workflow.md](pf_dashboard/cockpits_drilldown_workflow.md) |
 | **Dashboard Engine — Configurable Dashboards & Export** | `DashboardDefinition`/`DashboardWidget` configurable layouts (audited; system-protected) + cockpit export (JSON/CSV audited `DOWNLOAD`; PDF/XLSX deferred to Phase 9) | [pf_dashboard/definitions_export_workflow.md](pf_dashboard/definitions_export_workflow.md) |
 | **Dashboard Engine — Refresh (Scheduled · Manual · Event)** | `enqueue_refresh` ancestor-aware helper + Celery `refresh_dashboard_snapshot_task`/`dashboard_full_refresh_task` + manual refresh endpoint + freshness tagging; event hooks from budget approval & baseline freeze | [pf_dashboard/refresh_workflow.md](pf_dashboard/refresh_workflow.md) |
+| **Reporting Engine — Declarative Framework & Registry** | Declarative report registry (`ReportDefinition`) + provider contract + `ReportRunner` (permission/scope-enforced sync run → audited pollable `ReportSnapshot`); generic `reports/{catalogue,schema,run,snapshots}` + registry CRUD; JSON/CSV exporters. Reports reuse Phase-8 facts (single source of truth) | [reporting/reporting_framework_workflow.md](reporting/reporting_framework_workflow.md) |
+| **Reporting Engine — Async Materialisation & Multi-Format Export** | Heavy/`async` reports queue to Celery `run_report_async` (request-free; 202 → poll), and any done snapshot exports to JSON/CSV/XLSX (openpyxl)/PDF (reportlab) via `reports/{id}/export?export_format=` with `ReportExportLog` + DOWNLOAD audit | [reporting/async_export_workflow.md](reporting/async_export_workflow.md) |
+| **Reporting Engine — Scheduled Delivery** | `ReportSchedule` cron CRUD that syncs a `django_celery_beat` `CrontabSchedule`+`PeriodicTask`; the `run_scheduled_report` beat task materialises a `schedule`-triggered snapshot, renders the delivery format (`ReportExportLog`), and notifies recipient employees; `run-now` trigger | [reporting/scheduling_delivery_workflow.md](reporting/scheduling_delivery_workflow.md) |
+| **Reporting Engine — Providers: Executive · Planning · Progress** | 14 data-service providers (portfolio/program/project health & snapshot, strategic alignment; WBS, dependency, milestone tracking, critical path, schedule analysis, baseline comparison; status RAG, task/milestone completion, S-curve, progress) — each a thin reshape over an existing fact (single source of truth) | [reporting/providers_executive_planning_progress_workflow.md](reporting/providers_executive_planning_progress_workflow.md) |
+| **Reporting Engine — Providers: Financial · Resource** | 9 data-service providers (cost breakdown, cash-flow projection, EVM, forecast cost; resource utilisation, over/under-allocation, capacity forecast, availability) over the Phase-3 budget facts + Phase-2 resource facts | [reporting/providers_financial_resource_workflow.md](reporting/providers_financial_resource_workflow.md) |
+| **Reporting Engine — Providers: Risk · Quality · Forecast · KPI + Full Catalogue** | Final 17 providers (issue log, risk heatmap, mitigation, escalations, RCA; QA/QC KPIs, defect trends, NCR/CAPA/audit, inspections; completion/delivery-probability/burn/budget forecast; portfolio/project KPI dashboards) + data migration `0035` seeding the full **77-report** catalogue (providerless rows inactive) + acceptance smoke test. **Phase 9 complete.** | [reporting/providers_risk_quality_forecast_kpi_workflow.md](reporting/providers_risk_quality_forecast_kpi_workflow.md) |
+| **AI Forecast Engine (Phase 10)** | Auto-collected feature store (`FeatureVector` ← Phase-8 facts), per-target/per-company model registry (statistical ↔ ML swap **seam**), 9 statistical `ForecastStrategy`s + explainability, advisory `Prediction`s, early-warning `Insight`s (rule-evaluated), accuracy/drift loop, and dashboard/report integration. **ML inference is a seam only — not implemented.** | [ai_forecast/README.md](ai_forecast/README.md) |
+| **Construction Contract & Site Execution (Phase 11)** | Client contracts + milestones, BOQ-quantity work measurement + physical EVM, contract finance (retention/advance/escalation), client billing (IPC → `Dr AR / Cr Revenue` + real receipt), variation orders, subcontract packages/work-orders + RA bills (hybrid AP → `Dr WIP / Cr AP` + real payment), and site execution (reconciliation, equipment, DPR, productivity). All GL via `PostingEngine`. | [construction/README.md](construction/README.md) |
+| **Work In Progress (WIP) — subledger, relief, POC, report** | Project-cost subledger (capitalize ← material issue / RA bill; relieve → COGS), explicit WIP relief, POC revenue recognition (unbilled/deferred), three revised-estimate methods, and the **WIP report** (contract value, billed, % complete, over/under-billing) reconciled to the P&L. | [wip/README.md](wip/README.md) |
 
 ---
 
@@ -162,8 +250,16 @@ flowchart TD
 | `stakeholder-management` | Stakeholder register + influence/interest matrix; generic comments/mentions/notifications; communication plans & activities; meetings + attendees + action items; decision log (signatory approval); document review + e-signatures; escalations (Phase 6) | view, create, update, delete, sign (document signatures; decision approval via signatory) |
 | `quality-planning` | Quality standards/plans + acceptance gate; defects + state machine + RCA reuse; inspection/test plans + executions with inventory QC link + auto-defect; QA/QC checklists + scored runs; NCR/CAPA/audit findings + signatory (Phase 7, Parts 1–5) | view, create, update, delete, transition (defect), run (checklist), approve (NCR disposition/CAPA/finding), close (NCR) |
 | `pf-dashboard` | Dashboard cockpit — KPI snapshots + per-company RAG thresholds (Phase 8) | view, manage-definitions (thresholds/definitions), export, refresh |
+| `pf-reports` | Reporting engine — declarative registry, generic run (sync + async), snapshots, multi-format export, cron-scheduled delivery (Phase 9, Parts 1–3) | view, generate (run), export, schedule, manage-definitions. **Plus each report's own `required_permission` (`feature.action`) layered on top.** |
+| `pf-ai` | AI forecast engine — feature store (auto-collected), model registry (statistical↔ML swap), early-warning rules; predictions/insights/accuracy (Phase 10) | view, configure (feature sets / model registry / alert rules), run (feature build / prediction) |
+| `construction-contract` | Client contracts + milestones; subcontract packages, BOQ lines, work orders, material-to-SC (Phase 11) | view, create, update, delete (submit/award/issue via update) |
+| `construction-vo` | Variation orders + lines (Phase 11) | view, create, update, delete |
+| `construction-billing` | Contract finance (retention/advance/escalation); client IPCs; POC revenue recognition; subcontractor RA bills (Phase 11) | view, create, delete, certify (submit), post (receipt/pay) |
+| `construction-site` | Work measurement + physical EVM; material reconciliation; equipment logs; DPR + lines; productivity norms (Phase 11) | view, create, update, delete |
+| `wip` | WIP balances/ledger/analytics, WIP relief documents, and the WIP report (Phase 11) | view, create, delete (submit/reverse via create) |
 
-Company/location scoping is layered on top of every feature permission.
+Company/location scoping is layered on top of every feature permission. Phase 11 also posts GL only
+through `accounting.PostingEngine` and settles cash through `receipt_management`/`payment_management`.
 
 ---
 
@@ -177,10 +273,97 @@ Company/location scoping is layered on top of every feature permission.
 
 ---
 
-## 6. Not yet built
+## 6. Build status & what's not built
 
-Reporting (Phase 9), AI forecast (Phase 10), and construction contract execution
-(Phase 11). **Phases 1–8 are feature-complete.**
+**Phases 1–11 are feature-complete** (migrations `0001–0056`; 542 tests green). The only deliberate
+non-build is **ML inference** — the AI engine ships statistical strategies + a swap seam, but no
+trained-model inference (see below). The detailed per-phase/part build log is in §8.
+
+> **AI ML status — NOT IMPLEMENTED YET (seam only):** actual ML dependencies,
+> trained/loaded model artifacts, and inference are **not** built. Only the
+> statistical strategies + the swap seam (`ForecastModelRegistry`/`StrategyResolver`/
+> `MLStrategyAdapter`) exist; adopting ML later needs no schema/API change.
+
+> **Reporting Engine (Phase 9) note:** 44 of the 77 declared reports have working
+> providers; the remaining 33 are seeded as **inactive** catalogue placeholders
+> (`report_feature/catalogue.PROVIDERLESS`). Each lights up later by registering a
+> provider in `report_registry._load_providers` and flipping its `is_active`.
+
+---
+
+## 7. Real-world worked example — one project through all 11 phases
+
+> **Project:** *Riverside Bridge* — a BD 10,000,000 item-rate bridge for client *Acme Infra*.
+> Earthworks is subcontracted to *BuildCo*; the rest is self-executed. This walks a single project
+> end-to-end so you can see how each phase hands off to the next.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Def as ① Definition/Scope
+    participant Sch as ①/④ Schedule/CPM
+    participant Res as ② Resources
+    participant Bud as ③ Budget
+    participant Gov as ⑤⑥⑦ Risk/Stakeholder/Quality
+    participant Dash as ⑧⑨ Dashboard/Report
+    participant AI as ⑩ AI
+    participant Con as ⑪ Construction/WIP
+    Def->>Sch: approved scope baseline → WBS tasks
+    Sch->>Res: tasks need crews/plant → assignments
+    Res->>Bud: assignment cost + BOQ → budget version (frozen)
+    Sch->>Sch: CPM critical path → EVM (SPI/CPI) → Monte-Carlo P80
+    Gov->>Sch: weather risk → DelayEvent (schedule impact)
+    Bud-->>Dash: variance, EAC
+    Sch-->>Dash: SPI, forecast finish
+    Gov-->>Dash: exposure, defects
+    Dash->>AI: feature vectors → overrun prediction + early-warning insight
+    Con->>Bud: WIP cost actuals (Dr WIP / Cr AP)
+    Con->>Sch: physical % (BOQ measurement) → TaskProgressLog
+    Con-->>Dash: WIP report over/under-billing
+```
+
+1. **① Define & scope.** Create the *Portfolio → Program → Project*, attach a `ProjectPlanningProfile`,
+   and align it to a `StrategicGoal`. Author a `ScopeBaseline` (deliverables + scope items) → submit →
+   signatory → **freeze** v1. A later `ScopeChangeRequest` would produce an approved baseline revision.
+2. **① Calendars + schedule.** Define the site `Calendar` (6-day week, holidays). Build the `ProjectSchedule`
+   and its calendar-aware **WBS** (`ScheduleTask` tree with FS/SS dependencies + `Milestone`s), then
+   **baseline** it (`TaskBaselineSnapshot`) so variance can be measured later.
+3. **② Resources.** Register crews + plant as `Resource`s (or import from HRM/assets), set time-bounded
+   cost `Rate`s, and create **assignments** against tasks. Availability subtracts HRM leave/holidays;
+   conflict detection flags double-bookings; the optimiser recommends the best-fit resource.
+4. **③ Budget.** Seed a `BudgetVersion` from the BOQ estimate + resource-assignment costs (multi-currency,
+   tax-aware), submit → signatory → **freeze** as the baseline. `sync-actuals` later pulls GL `JournalLine`
+   actuals + open-PO commitments into `BudgetVariance`; `CashflowPlan` time-phases it; `RollingForecast`
+   gives EAC.
+5. **④ Schedule forecast.** Run **CPM/PERT** (critical path, float), then **EVM** (SPI/CPI/EAC from the
+   Phase-3 budget + progress), completion prediction, and an async **Monte-Carlo** P10/P50/P80/P90 finish.
+6. **⑤⑥⑦ Governance.** Log a *monsoon* `Risk`; its schedule impact injects a `DelayEvent(delay_type='risk')`.
+   Stakeholders get a communication plan + decision log; quality plans set acceptance criteria, and a
+   failed inspection raises a `Defect`/`NCR`.
+7. **⑧⑨ Dashboards & reports.** Every fact above materialises into a `DashboardKPISnapshot` (RAG health),
+   rolled up to program/portfolio cockpits; the 77-report catalogue renders/export/schedules them.
+8. **⑩ AI.** `FeatureVector`s auto-collect from those dashboard facts; the overrun strategy predicts a
+   cost-overrun probability and raises an early-warning `Insight` — advisory only (never mutates the plan).
+9. **⑪ Construction execution + WIP.** This is where the contract is *delivered* and the money moves —
+   covered in full in the [construction worked example (§14)](construction/README.md#14-real-world-worked-example):
+   contract → BOQ measurement → subcontractor **RA bill** (`Dr WIP / Cr AP`) → client **IPC**
+   (`Dr AR / Cr Revenue` + real receipt) → **variation order** (revises contract value + BOQ) → **POC
+   revenue recognition** (relieve WIP to COGS + book unbilled/deferred) → the **WIP report** whose
+   over/under-billing reconciles to the GL. Construction cost actuals flow back into Phase-3 variance and
+   physical % flows back into Phase-4 EVM — closing the loop.
+
+**The thread that ties it together:** the plan (1–4) sets expectations; governance (5–7) manages
+deviations; dashboards/reports/AI (8–10) make everything observable and predictive; and construction
+execution (11) turns the plan into measured work, billed money, and recognised revenue — with the WIP
+report proving, in GL terms, that what was earned reconciles to what was billed and spent.
+
+---
+
+## 8. Detailed build log (per phase / part)
+
+*Historical record of how each phase and part was built and tested — useful for archaeology and for
+understanding the gotchas baked into each feature. The runtime behaviour is documented in the
+per-feature docs linked in §3.*
 
 > **Phase 1 is feature-complete:** Calendars (incl. HRM holiday import), Project Definition
 > (incl. reusable planning templates), Scope Management, and WBS & Scheduling (incl. template
@@ -426,3 +609,222 @@ Reporting (Phase 9), AI forecast (Phase 10), and construction contract execution
 >   from `BudgetVersionUtils.post_budget_approval` and `ProjectScheduleUtils.baseline_schedule`.
 >
 > Slug `pf-dashboard` (view + domain `manage-definitions`, `export`, `refresh`).
+>
+> **Phase 9 · Part 1 built:** Reporting Engine — declarative framework & registry — 4 models
+> (`ReportDefinition`/`ReportSchedule`/`ReportSnapshot`/`ReportExportLog`; migration `0034`).
+> Code registry `report_feature/report_registry.py` (`@register` code→provider + metadata) +
+> `seeding.py::sync_report_definitions` (upsert `ReportDefinition` from specs; reused by the
+> Part-6 seed migration). `report_feature/runner.py::ReportRunner.run` enforces the layered
+> `required_permission` + company scope, runs the provider sync, and persists an audited
+> (`GENERATE`) pollable `ReportSnapshot`. `exporters.py` (`to_json`/`to_csv`; xlsx/pdf → Part 2).
+> 3 representative providers in `providers/demo.py` (`project_health` reads the same
+> `DashboardKPISnapshot` as the cockpit — single source of truth; `risk_register`;
+> `budget_vs_actual`). Endpoints `reports/{catalogue,{code}/schema,run,snapshots,{id}/get-snapshot}`
+> + `reports/definitions/*` CRUD. Slug `pf-reports` (view + `generate`, `manage-definitions`).
+> 1 feature doc under reporting/. Tests `test_report_framework.py` (15 passing).
+> Migration `0034` generated, NOT applied to dev.
+>
+> **Phase 9 · Part 2 built:** Reporting Engine — async materialisation & multi-format export. No
+> new models. `ReportRunner` gained an async path: a `heavy`-flagged provider or `params.async`
+> creates a `queued` `ReportSnapshot` and enqueues Celery `run_report_async` via
+> `transaction.on_commit` (`run` returns **202**); light reports stay inline (200). `tasks.py::
+> run_report_async` is request-free (user_companies=[snapshot.company], request=None — **providers
+> must not require request**), sets running→done/failed, idempotent. `exporters.py` gained
+> `to_xlsx` (openpyxl; Report+Summary sheets) + `to_pdf` (reportlab landscape table) returning
+> `bytes` + `BINARY_FORMATS`/`CONTENT_TYPES`. `ReportUtils.export_snapshot` renders a *done*
+> snapshot (format must be in `output_formats`), writes a `ReportExportLog` + `DOWNLOAD` audit,
+> returns a render descriptor; `reports/{id}/export?export_format=` (perm `export`; NOT `format`).
+> 2nd feature doc reporting/async_export_workflow.md. Tests `test_report_async_export.py` (11).
+>
+> **Phase 9 · Part 3 built:** Reporting Engine — scheduled delivery. No new models (uses
+> `ReportSchedule` + its `periodic_task` FK from `0034`). `report_feature/scheduling.py`
+> (`parse_cron` 5-field, `sync_periodic_task`/`delete_periodic_task` bridge to django_celery_beat
+> `CrontabSchedule`+`PeriodicTask` named `pf-report-schedule-{id}` → task `…tasks.run_scheduled_report`,
+> `enabled=is_active`; `next_run_estimate`). `ReportScheduleUtils` (CRUD syncing the beat task on
+> create/update/delete + `run_now`; requires `is_scheduleable`). `tasks.py::run_scheduled_report`
+> (skip inactive → create `triggered_by='schedule'` snapshot → shared `_materialise_report_snapshot`
+> [refactored out of `run_report_async`] → render delivery_format [ReportExportLog] → `dispatch_notification`
+> to recipient employees [email-only skipped] → stamp last_run_at/next_run_at). `ReportScheduleViewSet`
+> `reports/schedules/*` (basename pf-report-schedule; perm `schedule` for writes + run-now). New perm verb
+> `schedule`. 3rd feature doc reporting/scheduling_delivery_workflow.md. Tests `test_report_scheduling.py` (9).
+> **Gotchas:** `_BaseReportUtils` needed a `_resolve_company` (only had `_require_company`); test the beat
+> task via `.apply(args=[id]).get()` + patch `sync_consumer.utils.HRMServiceClient`; run-now via
+> `captureOnCommitCallbacks` + patched `.delay`.
+>
+> **Phase 9 · Part 4 built:** Reporting Engine — Executive/Planning/Progress providers (14). No new
+> models. `report_feature/providers/_common.py` (request-free scope helpers: resolve_project [company-
+> scoped], primary_schedule/require_schedule, latest_analysis, latest_dashboard_snapshot, dec/isodate/
+> empty). `providers/executive.py` (portfolio_health, program_summary, project_snapshot, strategic_alignment),
+> `providers/planning.py` (wbs_report, dependency_report, milestone_tracking, critical_path_report,
+> schedule_analysis_report, baseline_comparison), `providers/progress.py` (project_status_rag, task_completion,
+> milestone_completion, s_curve, progress_report) — all reshape existing facts (DashboardKPISnapshot,
+> ScheduleTask/TaskDependency/Milestone, ScheduleAnalysis/TaskScheduleResult, BurnSeries,
+> ProjectStrategicAlignment); registered via `_load_providers` (executive, planning, progress). 18 specs
+> registered total. **Gotcha: ScheduleTask name field is `task_name` (NOT `title` — `title` is on
+> ProjectSchedule).** 4th feature doc reporting/providers_executive_planning_progress_workflow.md. Tests
+> test_report_providers_planning.py (14).
+>
+> **Phase 9 · Part 5 built:** Reporting Engine — Financial/Resource providers (9). No new models.
+> `providers/financial.py` (cost_breakdown [BudgetLine grouped by cost_type], cash_flow_projection
+> [CashflowBucket], evm_report [latest ForecastSnapshot: PV/EV/AC, SPI/CPI, EAC/ETC/VAC, CV, TCPI],
+> forecast_cost [latest RollingForecast: bac/actual/cpi/etc/eac]; budget_vs_actual already in demo.py)
+> + `providers/resource.py` (resource_utilisation [latest ResourceUtilisationFact per Resource.company +
+> avg/over/bench], over_allocation/under_utilisation [pct thresholds 100/50], capacity_forecast
+> [CapacityBucket available vs demand], availability_report [ResourceAvailability window]). Registered in
+> _load_providers (financial, resource). **27 specs total.** 5th feature doc
+> reporting/providers_financial_resource_workflow.md. Tests test_report_providers_finance_resource.py (9).
+> **Gotchas:** Resource has unique(company, code) — pass `code` in test fixtures (no auto-gen on .create);
+> CapacityPlan has no `name` (fields scope/period/start_date/end_date); BudgetLine needs currency FK +
+> cost_nature (reuse test_budget_cashflow fixture pattern with an accounting.Currency).
+>
+> **Phase 9 · Part 6 built (REPORTING ENGINE FEATURE-COMPLETE):** Risk/Quality/Forecast/KPI providers (17) +
+> full catalogue. `providers/risk.py` (issue_log, risk_heatmap [reuses engine_core.risk_scoring.analytics.
+> build_heatmap], mitigation_status, escalated_risks, root_cause_analysis), `providers/quality.py`
+> (quality_kpi_dashboard [QualityKPISnapshot], defect_trends, ncr_report, capa_report, audit_findings,
+> inspection_results), `providers/forecast.py` (completion_forecast, delivery_probability [SimulationRun
+> P10/P50/P80/P90], burn_rate_forecast, budget_forecast), `providers/kpi.py` (portfolio_kpi_dashboard,
+> project_kpi_dashboard). All registered in _load_providers → **44 provider specs**. `report_feature/catalogue.py`
+> (`PROVIDERLESS` 33 declared placeholders + `seed_full_catalogue(model)` = sync active + upsert placeholders
+> is_active=False; `catalogue_size`=77). **Data migration `0035_seed_report_catalogue`** (RunPython
+> seed/unseed; reverse deletes snapshot-free rows). 6th feature doc reporting/providers_risk_quality_forecast_kpi_workflow.md
+> + both READMEs (Phase 9 marked complete; 6 reporting feature docs). Tests test_report_catalogue_part6.py (8)
+> incl. **acceptance smoke test running EVERY registered provider with schema-derived params asserting no 500**.
+> **Gotchas:** provider exceptions are caught by ReportRunner → snapshot status='failed' (200, NOT 500), so the
+> smoke test asserts status_code != 500; RootCauseAnalysis HAS a company FK + corrective_action field. Migrations
+> 0034 (models) + 0035 (catalogue seed) generated, NOT applied to dev.
+
+**PHASE 9 COMPLETE.** report_feature/ (models report.py · report_registry · seeding · catalogue · runner ·
+exporters · scheduling · providers/{demo,executive,planning,progress,financial,resource,risk,quality,forecast,kpi}
++ _common · utils · views) + tasks.py (run_report_async, run_scheduled_report, _materialise_report_snapshot).
+Migrations 0034–0035. 6 reporting feature docs. Slug `pf-reports` (view + generate/export/schedule/manage-definitions).
+77-report catalogue (44 active providers). **Next per SDD build order: Phase 10 (AI Forecast Engine) — see PHASE_10 SDD.**
+
+> **Phase 10 · Chunk 1 built:** AI Forecast Engine — models + config layer. 7 new models in
+> `models/ai.py` (migration **0036**): FeatureSet, FeatureVector, ForecastModelRegistry, Prediction,
+> Insight, PredictionAccuracy, AIAlertRule. `ai_feature/` (utils.py `_BaseAIUtils` + FeatureSetUtils
+> [global codes] / ForecastModelRegistryUtils / AIAlertRuleUtils [company-scoped] + views.py 3 ViewSets).
+> Registry rows are created **inactive**; `activate` deactivates the prior active `(target, company)`
+> row in one transaction (unique-active invariant) and emits the audited governance event
+> `UPDATE` op="Forecast strategy changed". URLs `ai/{feature-sets,model-registry,alert-rules}`
+> (basenames `pf-ai-feature-set`/`-model-registry`/`-alert-rule`). Slug `pf-ai` (view + `configure`;
+> `run` reserved for later chunks). serializers/ai_serializer.py + admin (7 models). 2 feature docs
+> under ai_forecast/. Tests `test_ai_config.py` (10 passing). Migration 0036 generated, NOT applied to dev.
+> **ML = seam-only (not implemented yet);** data is auto-collected (no manual entry).
+> **Next: Chunk 2 (FeatureBuilder auto-collection + build_features Celery task + rebuild endpoint).**
+
+> **Phase 10 · Chunk 2 built:** FeatureBuilder — auto data collection (no manual entry). New
+> `ai_feature/feature_builder.py::FeatureBuilder` reads the Phase-8 `DashboardKPISnapshot` bundle
+> (schedule/cost/cash/resource/risk/quality; assembles one request-free via `DashboardUtils(None)` if
+> absent) + schedule span + latest `BurnSeries.velocity`, resolves each `FeatureSet.feature_schema`
+> source path (`dashboard.<section>.<key>` | `schedule_meta.*` | `burn.*`) into a `FeatureVector`
+> (idempotent upsert on feature_set+scope_ref+as_of_date). Missing inputs → `features['_coverage']`
+> {present,missing,coverage_pct} (graceful degradation, never raises). `ai_feature/seeding.py`
+> (`FEATURE_SCHEMAS` per 9 targets + `sync_feature_sets(model=)`) + **data migration 0037** (9 default
+> project-scope feature sets, idempotent). Celery `build_features_task`/`build_features_for_active_sets_task`
+> (tasks.py Phase-10 block). `rebuild` action on FeatureSetViewSet (POST, async 202, perm `run`; only
+> triggers collection — never accepts feature values). Feature doc ai_forecast/feature_builder_workflow.md
+> (+Mermaid). Tests test_ai_feature_builder.py (8). Migrations 0036–0037 generated, NOT applied to dev.
+> **Next: Chunk 3 (ForecastStrategy interface + 9 statistical strategies + explainer + ML seam + resolver).**
+
+> **Phase 10 · Chunk 3 built:** ForecastStrategy interface + 9 statistical strategies + explainer + ML
+> seam + resolver. New `engine_core/forecasting/forecast_strategy.py` (pure): `ForecastStrategy` interface
+> (`predict(features, context)->ForecastOutput`), 9 target strategies — evm_completion, overrun_logistic,
+> capacity_projection, leadtime_trend, cashflow_trend, exposure_trend, burn_ma, defect_ma, productivity_trend
+> — each defensive (missing inputs never raise) + `get_forecast_strategy(code)` registry +
+> `DEFAULT_STRATEGY_BY_TARGET`. `engine_core/forecasting/explainer.py` (mandatory SDD §5): drivers +
+> plain-language narrative + confidence + bounds + coverage; `scale_confidence` lowers confidence by the
+> FeatureBuilder `_coverage`. **ML seam (NOT IMPLEMENTED):** `engine_core/ml/{__init__,adapter}.py` —
+> `MLStrategyAdapter` implements the interface but `predict` raises `MLNotImplemented`;
+> `get_forecast_strategy('ml:<name>')` returns it. `ai_feature/strategy_resolver.py::StrategyResolver.resolve(
+> target, company)` reads ForecastModelRegistry (company override → global → built-in default).
+> `seeding.sync_model_registry(model=)` + **data migration 0038** (one active global statistical row per
+> target). Feature doc strategies_explainability_workflow.md (+Mermaid). Tests test_ai_strategies.py (12,
+> mostly SimpleTestCase). Migrations 0036–0038 generated, NOT applied to dev. **Next: Chunk 4 (PredictionUtils
+> + predict Celery tasks + prediction APIs).**
+
+> **Phase 10 · Chunk 4 built:** Prediction generation service + APIs. New `ai_feature/prediction_utils.py::
+> PredictionUtils` (constructible request-free): `run_prediction(target,scope_ref,scope_level,company,as_of)` =
+> resolve strategy (StrategyResolver) → auto-collect FeatureVector (FeatureBuilder) → strategy.predict →
+> **supersede prior active Prediction** for (target,scope_level,scope_ref) → create new active row (inputs_ref=
+> vector, model_registry=resolved row, horizon_date from predicted date, explanation) → audit GENERATE
+> "Prediction run". Advisory only (never mutates plans); `ml:<name>` strategy → `MLNotImplemented` surfaced as
+> 400. `queue(payload)` validates target/scope, on_commit `predict_task.delay`. `_BaseAIUtils` now tolerates
+> `request=None` (Celery). Celery (tasks.py): `predict_task` (request-free; chains `evaluate_rules_task` on_commit
+> via guarded self-import — Chunk 5) + `batch_predict_task`. `PredictionViewSet` (`ai/predictions` basename
+> pf-ai-prediction): predictions (trend list ?target=&scope=&scope_level=&status=&as_of=), get-prediction
+> (detail+explanation), predict (POST async **202**, perm `run`), 2 history endpoints. Feature doc
+> prediction_workflow.md (+Mermaid). Tests test_ai_predictions.py (8). Migrations unchanged (0036–0038). **Next:
+> Chunk 5 (Insights + AIAlertRule evaluation + early warnings + executive summary).**
+
+> **Phase 10 · Chunk 5 built:** Insights + early-warning rules + executive summary. New `ai_feature/rules.py`
+> (pure `evaluate_condition(condition, values)` — single `{metric,op,value}` or `{all|any:[...]}`; defensive,
+> never raises). New `ai_feature/insight_utils.py::InsightUtils` (request-free): `evaluate_rules(prediction)` →
+> for each active AIAlertRule (company+target) whose condition holds, create `Insight(early_warning)` (drivers +
+> narrative from prediction.explanation, severity from rule, per-target recommended_actions, linked_prediction)
+> **deduped per scope+target+day** (filter linked_prediction__target + created_at__date) + `_notify` via
+> `dispatch_notification` to recipients; lifecycle `acknowledge/action/dismiss` (stamp handled_by/at, audit UPDATE);
+> `executive_summary()` composes latest active prediction per target + open insights for a scope. Celery
+> `evaluate_rules_task(prediction_id)` (chained from predict_task on_commit). `InsightViewSet` (`ai/insights`
+> basename pf-ai-insight): insights, get-insight, acknowledge/action/dismiss, executive-summary, history. Feature
+> doc insights_alerts_workflow.md (+Mermaid). Tests test_ai_insights.py (10). **Gotchas:** patch
+> `sync_consumer.utils.HRMServiceClient` (dispatch imports lazily); TARGET_CATEGORY maps target→insight category;
+> dedup uses linked_prediction__target so re-running with a new prediction same day is suppressed. Migrations
+> unchanged (0036–0038). **Next: Chunk 6 (accuracy/drift loop + dashboard/report integration + beat + acceptance).**
+
+> **Phase 10 · Chunk 6 built (AI FORECAST ENGINE FEATURE-COMPLETE):** accuracy/drift loop + integration +
+> acceptance. New `engine_core/forecasting/accuracy.py` (PURE): `compute_error(target,predicted,actual)` (date
+> tolerance / Brier prob / % numeric / categorical equality), `aggregate_metrics` {n,hit_rate,mae}, `is_drift`
+> (≥5 samples & hit_rate<0.5). `ai_feature/accuracy_utils.py::AccuracyUtils.record_for_prediction(prediction,
+> actual?)` (idempotent; actual from arg or prediction.inputs_ref.label) → PredictionAccuracy + refresh
+> registry.metrics + drift → Insight(anomaly) "Model drift" deduped per registry/day. Celery
+> `evaluate_accuracy_task` (scans predictions with FeatureVector label + no accuracy row). `accuracy` action on
+> PredictionViewSet (`ai/predictions/accuracy?target=&model=`). **Reporting integration:**
+> `report_feature/providers/ai.py` (`ai_predictions` + `ai_insights`, registered in _load_providers) + data
+> migration **0039** (sync_report_definitions active). **Dashboard integration:** cockpits consume via existing
+> `ai/insights` + `ai/executive-summary` endpoints (no Phase-8 code change). `ai_feature/scheduling.py`
+> (DEFAULT_AI_BEAT_SCHEDULE, wire at deploy). Feature doc accuracy_integration_workflow.md + both READMEs. Tests
+> test_ai_acceptance.py (12) incl. whole-engine sweep over all 9 targets + strategy-swap-no-schema + accuracy/drift.
+> **Gotchas:** migration 0037 pre-seeds feature sets so config-create test must use a non-seeded code; the Phase-9
+> catalogue smoke test now also runs ai_predictions/ai_insights (must not 500 — they return empty payloads on no
+> data). Migrations 0036–0039 generated, NOT applied to dev. **PHASE 10 COMPLETE — ML remains seam-only (not built).**
+
+**PHASE 10 COMPLETE.** ai_feature/ (utils · prediction_utils · insight_utils · accuracy_utils · feature_builder ·
+strategy_resolver · rules · seeding · scheduling · views) + engine_core/forecasting/{forecast_strategy,explainer,
+accuracy} + engine_core/ml/{__init__,adapter} (seam, NOT implemented) + report_feature/providers/ai.py + tasks.py
+Phase-10 block (build_features/predict/evaluate_rules/evaluate_accuracy + batch variants). Migrations 0036 (7 models)
+· 0037 (feature sets) · 0038 (model registry) · 0039 (AI report defs). 6 ai_forecast feature docs. Slug `pf-ai`
+(view + configure + run). 60 AI tests passing.
+
+> **Phase 11 (Construction Contract & Site Execution) is FEATURE-COMPLETE — migrations 0040–0056; 35 Phase-11
+> tests; full planning suite 542 green.** Built in groups A–K (each chunk committed separately). All construction
+> sub-features live under `project_management/planning_and_forecasting/` (NOT a new app):
+> - **A1** GL config `ConstructionAccountingConfig` (one per company; AR/revenue/retention/advance/AIT/unbilled/
+>   deferred/WIP/COGS/AP/material/VAT accounts + IPC/RA/rev-rec journals); additive enums `BudgetActualLink`
+>   (+`subcontract_ra`/`wip_relief`), `ProcurementTransactionLog` (+`SUBCONTRACT_RA_*`).
+> - **B1/B2** WIP subledger **relocated** inventory→planning (`WIPEntry`/`WIPBalance`/`WIPPostingService`);
+>   material-issue imports planning's `WIPPostingService` (sanctioned inward call); old inventory app deleted.
+> - **C1** `Contract`+`ContractMilestone` (signatory). **D1** `WorkMeasurement` + physical EVM (over-measurement
+>   guard, verify→`TaskProgressLog`).
+> - **E1** `RetentionLedger`/`AdvancePayment`/`AdvanceRecoverySchedule`/`PriceEscalation`. **E2**
+>   `InterimPaymentCertificate` — certify posts `Dr AR (+retention/advance/AIT) / Cr Revenue+VAT`
+>   (`IPCPostingService`); `post-receipt` creates a real `receipt_management.Receipt`.
+> - **F1** `WIPReliefDocument` — `Dr COGS / Cr WIP` (`WIPReliefPostingService`; balance guard; mirror-entry
+>   reversal). **F2** `RevenueRecognitionRun` (POC cost-to-cost/measured/manual) — books unbilled/deferred +
+>   auto WIP relief via the F1 path (single cost truth).
+> - **G1** `RollingForecast` WIP estimate methods (`percent_complete`/`units_complete`/`cost_to_finish`).
+>   **G2** WIP report (`GET /wip/wip-report`) — every field + over/under-billing reconciled to the F2 GL.
+> - **H1** `VariationOrder`(+lines) — approval revises `Contract.contract_value` + applies BOQ changes.
+> - **I1** `SubcontractPackage`/`SubcontractBOQLine`/`WorkOrder`/`MaterialIssueToSubcontractor` (+
+>   `WorkMeasurement.work_order`). **I2** `SubcontractorRABill` **hybrid AP adapter** — certify posts
+>   `Dr WIP / Cr AP (+ retention/advance/material/AIT/VAT)` (`RABillPostingService`); `pay` creates a real
+>   `payment_management.Payment`. (No PO/GRN/VendorBill/`PurchasePayableRecord` — the goods pipeline is **not**
+>   reused.)
+> - **J1/J2** `MaterialReconciliation` (wastage), `EquipmentLog` (utilisation), `DailyProgressReport`+`DPRLine`
+>   (weather → Phase-4 `DelayEvent`), `ProductivityNorm`.
+> - **K1** docs + reconciled `material_lifecycle_integration` trackers (B2/C1/C2 delivered here as F1/E2/F2) +
+>   accounting/procurement integration maps. **Verification pass (2026-06-29):** fixed `IPCUtils.create` to
+>   capture client-withheld `tax_amount`; all wiring/engine/posting/util checks clean.
+> Signatory content types wired: `contract`, `interimpaymentcertificate`, `wipreliefdocument`, `variationorder`,
+> `subcontractorrabill`. Full detail: [construction/README.md](construction/README.md) + [wip/README.md](wip/README.md).
+
+**PHASE 11 COMPLETE — the module is feature-complete across all 11 SDD phases.**

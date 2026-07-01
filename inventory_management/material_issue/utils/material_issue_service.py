@@ -65,7 +65,7 @@ class MaterialIssueService:
         self._journal_service = MaterialIssueJournalPostingService()
         self._requisition_service = MaterialIssueRequisitionService()
         self._budget_service = MaterialIssueBudgetService()
-        from inventory_management.work_in_progress.utils.wip_posting_service import (
+        from project_management.planning_and_forecasting.wip_feature.utils.wip_posting_service import (
             WIPPostingService,
         )
         self._wip_service = WIPPostingService()

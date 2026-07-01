@@ -1,5 +1,7 @@
 # Project Definition — Portfolio → Program → Project, Reference Data & Planning Profile
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `project_management` (Project) · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-18 · Feature slugs: `planning-portfolio`, `planning-program`, `planning-schedule` (reference data + profile)
@@ -98,3 +100,28 @@ Tested by `tests/project_management/planning_and_forecasting/test_project_defini
 per project" rule, delete guards, reference-data auto-codes, planning-profile upsert, and goal
 align/unalign. Template authoring + instantiation is covered by
 `test_template_and_holiday_import.py`.
+
+---
+
+## Models & key fields (`models/definition.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `Portfolio` | `company`, `name`, `code`, `owner`, `status`, `start_date`, `end_date` | Top of the strategic hierarchy. |
+| `Program` | `portfolio`, `company`, `name`, `code`, `manager`, `status`, `strategic_intent` | Groups projects under a portfolio. |
+| `ProgramProject` | `program`, `project`, `sort_order` | Attach/detach join — a project can sit in a program without duplicating the `Project`. |
+| `BusinessUnit` | `company`, `name`, `code`, `head`, `is_active` | Reference data. |
+| `ProjectCategory` | `company`, `name`, `code`, `parent_category`, `is_active` | Self-referential category tree. |
+| `StrategicGoal` | `company`, `portfolio`, `title`, `target_metric`, `target_value`, `unit`, `target_date`, `status` | Measurable goal a project can be aligned to. |
+| `ProjectStrategicAlignment` | `project`, `strategic_goal`, `contribution_weight`, `notes` | Many-to-many alignment with a weight (feeds dashboard strategic-alignment KPI). |
+| `ProjectPlanningProfile` | `project` (1:1), `program`, `category`, `business_unit`, `department_ref_id`, `priority`, `planned_start`, `planned_end`, `health` | The per-project planning header — one row per project; `health` is the RAG the dashboard rolls up. |
+| `PlanningTemplate` | `company`, `name`, `template_type`, `category`, `is_active` | Reusable WBS/checklist template. |
+| `PlanningTemplateItem` | `template`, `parent_item`, `item_type`, `name`, `wbs_code`, `default_duration_days`, `default_offset_days`, `sort_order`, `default_role` | Template item tree instantiated into `ScheduleTask`s by the schedule feature. |
+
+## Utils & critical functions (`project_definition/utils.py`)
+
+- **CRUD** for portfolio/program/business-unit/category/strategic-goal/template (`create`/`update`/`delete`/`fetch`/`detail`/`history`), all company-scoped + audited.
+- **`attach_project` / `detach_project`** — manage `ProgramProject` membership (audited as program updates).
+- **`align_goal` / `unalign_goal`** — create/remove a `ProjectStrategicAlignment` with `contribution_weight`.
+- **`set_planning_profile` / `get_planning_profile` / `get_health`** — manage the 1:1 `ProjectPlanningProfile`; `get_health` exposes the project's RAG for dashboards.
+- **`add_item` / `delete_item`** — author the `PlanningTemplateItem` tree (consumed by `ProjectScheduleUtils.instantiate_template`).

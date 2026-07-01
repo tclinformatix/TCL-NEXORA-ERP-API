@@ -130,6 +130,66 @@ from .dashboard import (
     DashboardDefinition,
     DashboardWidget,
 )
+from .report import (
+    ReportDefinition,
+    ReportSchedule,
+    ReportSnapshot,
+    ReportExportLog,
+)
+from .ai import (
+    FeatureSet,
+    FeatureVector,
+    ForecastModelRegistry,
+    Prediction,
+    Insight,
+    PredictionAccuracy,
+    AIAlertRule,
+)
+# Phase 11 — Construction Contract, Site Execution & WIP
+from .construction_config import (
+    ConstructionAccountingConfig,
+)
+from .wip import (
+    WIPEntry,
+    WIPBalance,
+    WIPEntryStatus,
+    WIPReliefDocument,
+    WIPReliefLine,
+)
+from .construction_contract import (
+    Contract,
+    ContractMilestone,
+    VariationOrder,
+    VariationOrderLine,
+)
+from .construction_subcontract import (
+    SubcontractPackage,
+    SubcontractBOQLine,
+    WorkOrder,
+    MaterialIssueToSubcontractor,
+)
+from .construction_site import (
+    WorkMeasurement,
+)
+from .construction_site_exec import (
+    MaterialReconciliation,
+    EquipmentLog,
+    DailyProgressReport,
+    DPRLine,
+    ProductivityNorm,
+)
+from .construction_finance import (
+    RetentionLedger,
+    AdvancePayment,
+    AdvanceRecoverySchedule,
+    PriceEscalation,
+)
+from .construction_billing import (
+    InterimPaymentCertificate,
+    BillingMeasurement,
+    RevenueRecognitionRun,
+    SubcontractorRABill,
+)
 
 __all__ = [
     # calendar
@@ -173,4 +233,18 @@ __all__ = [
     # dashboard engine (Phase 8)
     'DashboardKPISnapshot', 'KPIThresholdConfig',
     'DashboardDefinition', 'DashboardWidget',
+    # reporting engine (Phase 9)
+    'ReportDefinition', 'ReportSchedule', 'ReportSnapshot', 'ReportExportLog',
+    # AI forecast engine (Phase 10)
+    'FeatureSet', 'FeatureVector', 'ForecastModelRegistry', 'Prediction',
+    'Insight', 'PredictionAccuracy', 'AIAlertRule',
+    # construction contract, site execution & WIP (Phase 11)
+    'ConstructionAccountingConfig',
+    'WIPEntry', 'WIPBalance', 'WIPEntryStatus', 'WIPReliefDocument', 'WIPReliefLine',
+    'Contract', 'ContractMilestone', 'VariationOrder', 'VariationOrderLine',
+    'SubcontractPackage', 'SubcontractBOQLine', 'WorkOrder', 'MaterialIssueToSubcontractor',
+    'WorkMeasurement',
+    'MaterialReconciliation', 'EquipmentLog', 'DailyProgressReport', 'DPRLine', 'ProductivityNorm',
+    'RetentionLedger', 'AdvancePayment', 'AdvanceRecoverySchedule', 'PriceEscalation',
+    'InterimPaymentCertificate', 'BillingMeasurement', 'RevenueRecognitionRun', 'SubcontractorRABill',
 ]

@@ -1,5 +1,7 @@
 # Quality Planning — NCR · CAPA · Audit Findings (signatory-governed)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 5), with hand-offs to
 `system_manager.signatory_layer` (disposition/finding approval), `planning_and_forecasting.risk`
@@ -108,3 +110,19 @@ Changed the NCR lifecycle, the signatory routing, or the close rule? Update §2�
 dispatcher constants/branches, and the parent [README](../README.md). Source of truth:
 `models/quality.py`, `quality_feature/utils.py` (`NCRUtils`/`CAPAUtils`/`AuditFindingUtils`),
 `system_manager/signatory_layer/erp_signatory_approval/utils.py`.
+
+---
+
+## Models & key fields (`models/quality.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `NonConformanceReport` | `ncr_ref`, GenericFK scope, `standard`, `severity`, `disposition`, `status`, `raised_by`, `rca`, `linked_defect`, `cost_of_nonconformance`, `closed_by/at` | Signatory-gated disposition + RCA-required closure for major+. |
+| `CorrectivePreventiveAction` | `capa_ref`, `action_kind`, source GenericFK, `description`, `root_cause_ref`, `owner`, `due_date`, `status`, `effectiveness_check`, `effectiveness_result`, `verified_by/at` | CAPA with effectiveness verification. |
+| `AuditFinding` | `finding_ref`, GenericFK scope, `audit_title`, `finding`, `finding_type`, `standard`, `status`, `owner`, `linked_capa` | Signatory-routed. |
+
+## Utils & critical functions
+
+- **`NCRUtils`** — `submit-disposition` (perm `approve`) → signatory → hook flips to capa_pending/disposition_approved; `close` (perm `close`) requires an RCA for major+.
+- **`CAPAUtils`** — CRUD + `verify-effectiveness`. **`AuditFindingUtils`** — `submit` → signatory.
+- **Signatory wiring:** constants `nonconformancereport`/`auditfinding` + approval/rejection branches; `RootCauseAnalysisUtils.TARGET_MODELS += ncr/auditfinding`.

@@ -1,5 +1,7 @@
 # Stakeholder Management — Register & Influence/Interest Matrix
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Feature slug:** `stakeholder-management` · **Base path:** `/api/project-management/stakeholders/register/...`
 **Models:** `Stakeholder` (migration `0020`) · **Engine:** `engine_core/stakeholder/matrix.py` (pure)
 **Built:** Phase 6 · Part 1
@@ -96,3 +98,29 @@ flowchart TD
 - Every write emits a `CRUDLog` via `AuditLogMixin`; two history endpoints per the audit standard.
 - The quadrant maths live in the pure engine, not in the view/util, so the same numbers feed
   dashboards and reports (Phases 8/9).
+
+---
+
+## Models & key fields (`models/stakeholder.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `Stakeholder` | `company`, `level` + scope FKs, `stakeholder_kind` (internal/external), `employee` (internal) or `external_name/org/email/phone`, `role`, `influence`, `interest`, `quadrant` (derived), `engagement_current`, `engagement_desired`, `sentiment` | `quadrant` is derived from influence×interest; `display_name` property resolves internal vs external. |
+
+## Utils & critical functions (`stakeholder_feature/utils.py` → `StakeholderUtils`)
+
+- **`create`/`update`** — `_apply_quadrant` derives the engagement quadrant on create and re-derives when influence/interest change.
+- **`interest_matrix`** — company-scoped 2×2 quadrant grid + engagement-gap summary.
+
+**Engine — `engine_core/stakeholder/matrix.py` (pure):** `derive_quadrant(influence, interest)` (only 'high' counts as the high half → manage_closely / keep_satisfied / keep_informed / monitor), `engagement_gap(current, desired)` (signed rank diff), `build_interest_matrix(stakeholders)` (counts + ids per quadrant + average gap).
+
+> The other Phase-6 features (comments/mentions/notifications, communication plan, meetings/decisions, document review/escalation) are in the sibling docs; their models + utils are mapped below.
+
+### Phase-6 model & util map (other sub-docs)
+
+| Area | Models | Key utils / engine |
+|---|---|---|
+| Comments/mentions/notifications | `Comment`/`Mention`/`Notification` (GenericFK) | `CommentUtils`/`MentionUtils`/`NotificationUtils`; `notify.py::dispatch_notification` (ledger + best-effort HRM delivery, reused module-wide) |
+| Communication plan | `CommunicationPlan` (abstract `_ScopedPlanningItem`), `CommunicationActivity` (audience M2M, channel, frequency, `next_due_date`) | `CommunicationPlanUtils`/`CommunicationActivityUtils`; `engine_core/stakeholder/communication.py::next_due`; Celery `communication_activity_dispatch_task` |
+| Meetings & decisions | `Meeting`/`MeetingAttendee`/`MeetingActionItem`, `DecisionLog` (auto `DEC-####`, signatory-approved, `superseded_by`) | `MeetingUtils`/…/`DecisionLogUtils` (`submit`/`supersede` + `post_decision_approval`/`_rejection`); Celery `meeting_action_item_reminder_task` |
+| Document review & escalation | `DocumentReview`/`DocumentSignature` (per-signer sha256 hash + ip), `StakeholderEscalation` | `DocumentReviewUtils` (`request-signatures`/`sign`/`decline`), `StakeholderEscalationUtils` (`acknowledge`/`resolve`) |

@@ -1,5 +1,7 @@
 # Schedule Forecast — Completion Prediction, Burn-down/up & Milestone Slip
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 ## Touches: `project_management.planning_and_forecasting` · `snapshot` · `audit`
 
 > **Last reviewed:** 2026-06-20 · Feature slug: `schedule-forecast`
@@ -97,3 +99,20 @@ predictions before any analysis → 404 (run `recalculate` first). **Audit:** `b
 
 - **Part 4:** auto-reschedule (keep-logic + resource-constrained) + DelayEvent.
 - **Part 5:** Monte-Carlo simulation (async).
+
+---
+
+## Models & key fields (`models/forecast.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `BurnSeries` | `schedule`, `series_type` (burn_down/burn_up/s_curve), `as_of_date`, `planned_value`, `actual_value`, `scope_total`, `remaining`, `velocity` | One row per point; unique `(schedule, series_type, as_of_date)`. Value unit = duration-weighted progress. |
+| `MilestonePrediction` | `analysis`, `milestone`, `target_date`, `predicted_date`, `slip_days` (+late), `confidence`, `risk_level` (low/medium/high) | Predicted slip per milestone; unique `(analysis, milestone)`. |
+
+## Utils & critical functions (`ScheduleForecastUtils`)
+
+- **`get_completion_prediction(?method=)`** — builds a `PredictionContext` (overall progress, SPI + SV-days from `compute_evm` persist=False, progress points from `TaskProgressLog`) and runs the chosen strategy.
+- **`generate_burn(?type=&period=)`** — weekly buckets start→as_of (planned = PV duration-units, actual = earned from log history); replaces `BurnSeries` rows.
+- **`predict_milestones`** — latest analysis `predicted_finish` → slip vs target → replaces `MilestonePrediction` rows.
+
+**Engine — `engine_core/forecasting/` (pure):** `strategies.py` exposes a **`CompletionStrategy`** interface (SpiExtrapolation / EarnedSchedule / VelocityTrend / LinearRegression / Composite default) + `get_strategy(name)` registry = the **Phase-10 ML hook**; `burn.py` shapes series + velocity. Each strategy returns `None` on insufficient data.

@@ -1,5 +1,7 @@
 # Budget Planning — Authoring, Versioning & Rollup (Phase 3 · Part 1)
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-19
 **Feature slug:** `budget-planning` (domain actions `revise`, plus `approve`/`freeze`/`sync-actuals` arriving in later parts)
 **Base path:** `/api/project-management/budget-planning/...`
@@ -105,3 +107,24 @@ Permissions: `budget-planning` view/create/update/delete; **`revise`** for creat
   reject→new-draft case, so Part 2 only wires the dispatcher + submit/freeze actions.
 - Every write emits a `CRUDLog` via `AuditLogMixin`; budget & version expose per-object and
   whole-model history endpoints.
+
+---
+
+## Models & key fields (`models/budget.py`)
+
+| Model | Key fields | Notes |
+|---|---|---|
+| `ProjectBudget` | `project`, `company`, `title`, `code`, `base_currency`, `budget_class`, `status`, `linked_schedule` | The per-project budget container; `linked_schedule` ties it to a `ProjectSchedule` for EVM/resource-cost loading. |
+| `BudgetVersion` | `budget`, `version_no`, `version_type`, `status`, `is_baseline`, `is_current`, `total_planned_cost`, `contingency_amount`, `parent_version`, `frozen_at/by`, `approved_at/by` | Versioned + approvable; `is_baseline` is the single frozen baseline EVM/variance read. `get_notification_id`/`get_approval_version` for the signatory engine. |
+| `BudgetCategory` | `company`, `name`, `code`, `cost_nature`, `parent`, `default_gl_account`, `is_active` | Self-referential category tree with a default GL account. |
+| `BudgetLine` | `version`, `category`, `cost_nature`, `cost_type`, `source` (manual/boq/resource_load), `schedule_task`, `scope_item`, `cost_center`, `profit_center`, `gl_account`, `boq_budget_line`, `quantity`, `unit`, `unit_rate`, `currency`, `fx_rate`, `planned_amount`, `planned_amount_base`, `tax_code`, `tax_amount`, `vat_amount` | The costed line. **Hard FKs** to accounting/finance masters. `source` makes BOQ/resource loads idempotent. Base amount = qty×rate×fx + non-recoverable tax. |
+| `BudgetCostCenterAllocation` | `version`, `cost_center`, `profit_center`, `department_ref`, `allocation_pct`, `amount_base` | Cost/profit-center split; `set_allocations` validates Σ = 100 ± 0.01. |
+
+## Utils & critical functions (`budget_feature/utils.py`)
+
+- **`BudgetUtils`** — budget CRUD; `create` auto-makes v1 draft.
+- **`BudgetVersionUtils`** — `create_revision` (deep-clone lines), `rollup` (recompute `total_planned_cost`), `set_allocations`/`fetch_allocations`; approval verbs in the approval doc.
+- **`BudgetLineUtils`** — line CRUD + `bulk_upsert`; `_apply_amounts` computes base amount + tax via the rollup engine (lines writable only while the version is draft).
+- **`BudgetCategoryUtils`** — category tree CRUD + `seed_defaults`.
+
+**Engine — `engine_core/budget/rollup.py` (pure):** `compute_line_amounts` (recoverable VAT excluded from cost; non-recoverable tax added) + `rollup_lines` (by cost_type/nature; total = Σbase + non-rec tax + contingency). **FX snapshot:** explicit override → latest `accounting.FxRate` → 1 (same currency).

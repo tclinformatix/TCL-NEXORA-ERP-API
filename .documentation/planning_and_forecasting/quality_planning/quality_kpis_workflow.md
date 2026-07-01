@@ -1,5 +1,7 @@
 # Quality Planning — KPIs, Celery & Cross-Phase Surfaces
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-23
 **Apps:** `project_management.planning_and_forecasting` (Phase 7, Part 6), reading
 `inventory_management.quality_control` (material QC by project, read-only), with hand-offs to
@@ -96,3 +98,15 @@ material QC mocked, blended pass-rate), CoNC read-only surface, and the overdue-
 Changed a KPI formula, the material rollup path, or a Celery cadence? Update §2–§3 here and the parent
 [README](../README.md). Source of truth: `engine_core/quality/kpis.py`, `quality_feature/utils.py`
 (`QualityKPIUtils`), `tasks.py`.
+
+---
+
+## Models & key fields
+
+`QualityKPISnapshot` (`models/quality.py`) — `company`, `project`, `as_of_date`, `open_defects`, `critical_defects`, `ncr_count`, `defect_density`, `ncr_closure_rate`, `capa_closure_rate`, `first_pass_yield`, `rework_pct`, `inspection_pass_rate`, `cost_of_nonconformance`, `computed_at`.
+
+## Utils & critical functions
+
+- **`QualityKPIUtils`** — `compute` gathers company/as-of counts + **material QC by project** (inventory `QCInspection` via grn→PO→requisition→project, best-effort) → blended `inspection_pass_rate`; persists a snapshot. `cost-of-nonconformance` is a read-only surface for Phase 3 (no budget writes).
+- **`engine_core/quality/kpis.py::compute_quality_kpis`** (pure) — divide-guarded ratios.
+- **Celery (`tasks.py`):** `quality_kpi_snapshot_task`, `quality_overdue_reminder_task` (overdue CAPAs → 'overdue' + notify; overdue defects → notify).

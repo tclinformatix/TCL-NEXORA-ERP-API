@@ -1,5 +1,7 @@
 # Dashboard Engine — Program & Portfolio Roll-up
 
+> 📍 **Navigation:** [↑ Planning & Forecasting module index](../README.md)
+
 **Last reviewed:** 2026-06-24
 **Apps:** `project_management.planning_and_forecasting` (Phase 8, Part 3).
 
@@ -55,3 +57,9 @@ snapshots, portfolio grid + `project_count_by_health`, list-all portfolios.
 ### 🔧 Updating this doc
 Changed an aggregation rule or the program→project linkage? Update §1–§2 here and the parent
 [README](../README.md). Source of truth: `engine_core/dashboard/rollup.py`, `dashboard_feature/utils.py`.
+
+---
+
+## Utils & critical functions
+
+`DashboardUtils.assemble_program` / `assemble_portfolio` walk `ProgramProject` + planning profiles and call the pure `engine_core/dashboard/rollup.py::rollup` (avg ratios / sum counts+money / merge top_risks + risk_trend). The `portfolio-health` grid exposes `project_count_by_health`, on-time/on-budget/strategic-alignment.
