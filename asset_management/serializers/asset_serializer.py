@@ -44,6 +44,7 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
     asset_assignment_history = serializers.SerializerMethodField()
 
     can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = Asset
@@ -100,9 +101,14 @@ class AssetDetailsSerializer(serializers.ModelSerializer):
             "asset_status_history",
             "asset_assignment_history",
 
-            "can_edit"
+            "can_edit",:"can_delete"
         ]
         read_only_fields = ["id", "asset_code", "company", "created_at", "updated_at"]
+
+    def get_can_delete(self,obj):
+        if obj.status in [AssetStatus.IDLE,AssetStatus.DISPOSED]:
+            return True
+        return False
 
     def get_can_edit(self,obj):
         if obj.status in [AssetStatus.DRAFT,AssetStatus.ACTIVE,AssetStatus.IDLE]:

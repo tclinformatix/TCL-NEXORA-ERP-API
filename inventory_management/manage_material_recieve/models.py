@@ -7,6 +7,7 @@ from django.utils import timezone
 from snapshot.models import EmployeeModelSnapshot
 from accounting.models import Currency
 from procurement.purchase_order.models import PurchaseOrder
+from system_manager.utils.model_utils import ModelSettings
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -80,7 +81,7 @@ class GoodsReceiptNote(models.Model):
         related_name='grn_transport_currency'
     )
     transport_cost_exchange_rate = models.DecimalField(
-        max_digits=18, decimal_places=6, default=1,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=1,
         help_text="Exchange rate from transport cost currency to base currency"
     )
 
@@ -94,19 +95,19 @@ class GoodsReceiptNote(models.Model):
 
     # Header totals — rolled up automatically from line items
     total_transport_cost = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="Sum of transport_cost across all lines (in transport_cost_currency)"
     )
     total_transport_cost_base = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="total_transport_cost × exchange rate (in base currency)"
     )
     total_load_unload_cost = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="Sum of load_unload_cost across all lines (in transport_cost_currency)"
     )
     total_load_unload_cost_base = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="total_load_unload_cost × exchange rate (in base currency)"
     )
 
@@ -154,7 +155,7 @@ class GoodsReceiptNote(models.Model):
 
     # Total inventory value posted to GL at time of approval (base currency, landed cost basis)
     grn_value_base = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text='Total inventory value posted to GL in base currency (IAS 2 landed cost)',
     )
 
@@ -333,7 +334,7 @@ class GoodsReceiptNoteLineItem(models.Model):
 
     # Quantity physically received in this delivery
     received_quantity = models.DecimalField(
-        max_digits=18, decimal_places=3, null=False, blank=False, default=0
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=False, blank=False, default=0
     )
 
     # Optional put-away bin within the GRN's warehouse (NULL = warehouse-level default).
@@ -351,11 +352,11 @@ class GoodsReceiptNoteLineItem(models.Model):
 
     # Inspection outcome — populated when GRN moves to INSPECTED
     accepted_quantity = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="Quantity accepted after inspection (accepted + rejected ≤ received)"
     )
     rejected_quantity = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="Quantity rejected after inspection"
     )
     rejection_reason = models.TextField(
@@ -365,11 +366,11 @@ class GoodsReceiptNoteLineItem(models.Model):
 
     # Landed costs for this line — denominated in GRN header's transport_cost_currency
     transport_cost = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="Freight / transport cost allocated to this line"
     )
     load_unload_cost = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="Loading / unloading cost allocated to this line"
     )
 
