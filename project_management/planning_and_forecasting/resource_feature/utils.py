@@ -78,6 +78,8 @@ class ResourceUtils(_BaseResourceUtils):
                 company = CompanyModelSnapShot.objects.get(id=company_id)
                 information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                                                 .values('employee_id','employee_full_name'))
+                information['department'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                .values('employee_department_id','employee_department_name').distinct())
                 information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id)
                                           .values('id','name','symbol'))
                 information['calendar'] = list(Calendar.objects.filter(company__id=company_id)
