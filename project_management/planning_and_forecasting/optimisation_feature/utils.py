@@ -15,6 +15,7 @@ from ..allocation_feature.utils import AllocationUtils
 from ..serializers.resource_serializer import ResourceRecommendationSerializer
 from ..engine_core.optimization.capacity import resolve_rate
 from ..engine_core.optimization.recommend import CandidateDTO, recommend_resources
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -35,6 +36,20 @@ class RecommendationUtils(_BaseResourceUtils):
     @property
     def _allocation(self):
         return AllocationUtils(self.request)
+    
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['status'] = dict(ResourceRecommendation.STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['schedule_task'] = list(ScheduleTask.objects.filter(
+                    schedule__project__project_type__company__id=company_id
+                ).values('id','schedule__title'))
+            return information
+        except Exception:
+            raise
 
     def _get(self, rec_id):
         rec = (ResourceRecommendation.objects
