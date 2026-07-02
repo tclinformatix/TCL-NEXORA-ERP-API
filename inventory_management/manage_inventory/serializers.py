@@ -397,10 +397,37 @@ class ItemDetailSerializer(serializers.ModelSerializer):
     sale_uom_detail = serializers.SerializerMethodField()
     suppliers = serializers.SerializerMethodField()
     preferred_supplier = serializers.SerializerMethodField()
+    inventory_account = serializers.SerializerMethodField()
+    cogs_account = serializers.SerializerMethodField()
+    adjustment_account = serializers.SerializerMethodField()
 
     class Meta:
         model = Item
         fields = '__all__'
+
+    def get_inventory_account(self,obj):
+        if obj.sub_category.category.inventory_account:
+            return {
+                'account_name':obj.sub_category.category.inventory_account.name,
+                'account_code':obj.sub_category.category.inventory_account.code
+            }
+        return None
+    
+    def get_cogs_account(self,obj):
+        if obj.sub_category.category.cogs_account:
+            return {
+                'account_name':obj.sub_category.category.cogs_account.name,
+                'account_code':obj.sub_category.category.cogs_account.code
+            }
+        return None
+    
+    def get_adjustment_account(self,obj):
+        if obj.sub_category.category.adjustment_account:
+            return {
+                'account_name':obj.sub_category.category.adjustment_account.name,
+                'account_code':obj.sub_category.category.adjustment_account.code
+            }
+        return None
 
     def get_suppliers(self, obj):
         return ItemSupplierListSerializer(obj.suppliers.all(), many=True).data
