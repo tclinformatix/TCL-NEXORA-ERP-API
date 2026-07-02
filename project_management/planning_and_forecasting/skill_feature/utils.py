@@ -9,6 +9,7 @@ from ..models import Skill
 from ..common import build_object_history, generate_unique_code
 from ..serializers.resource_serializer import SkillSerializer
 from ..resource_feature.utils import _BaseResourceUtils
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -23,6 +24,14 @@ class SkillUtils(_BaseResourceUtils):
         if not obj:
             raise Skill.DoesNotExist(f"Skill {skill_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
