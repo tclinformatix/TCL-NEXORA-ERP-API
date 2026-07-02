@@ -41,7 +41,7 @@ class PortfolioViewSet(viewsets.ViewSet):
     def utils(self):
         return PortfolioUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-portfolios', permission_classes=[IsAuthenticated])
     def fetch_portfolios(self, request):
         try:
@@ -52,7 +52,7 @@ class PortfolioViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching portfolios. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching portfolios. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-portfolio', permission_classes=[IsAuthenticated])
     def get_portfolio(self, request, pk=None):
         try:
@@ -63,7 +63,7 @@ class PortfolioViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching portfolio {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching portfolio. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-portfolio', permission_classes=[IsAuthenticated])
     def create_portfolio(self, request):
         try:
@@ -74,7 +74,7 @@ class PortfolioViewSet(viewsets.ViewSet):
             logger.error(f"Error creating portfolio. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error creating portfolio. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-portfolio', permission_classes=[IsAuthenticated])
     def update_portfolio(self, request, pk=None):
         try:
@@ -87,7 +87,7 @@ class PortfolioViewSet(viewsets.ViewSet):
             logger.error(f"Error updating portfolio {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error updating portfolio. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-portfolio', permission_classes=[IsAuthenticated])
     def delete_portfolio(self, request, pk=None):
         try:
@@ -102,7 +102,7 @@ class PortfolioViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting portfolio {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting portfolio. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-health', permission_classes=[IsAuthenticated])
     def get_health(self, request, pk=None):
         try:
@@ -113,7 +113,7 @@ class PortfolioViewSet(viewsets.ViewSet):
             logger.error(f"Error computing portfolio health {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error computing portfolio health. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-portfolio-history', permission_classes=[IsAuthenticated])
     def get_portfolio_history(self, request, pk=None):
         try:
@@ -124,7 +124,7 @@ class PortfolioViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching portfolio history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching portfolio history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-portfolio-model-history', permission_classes=[IsAuthenticated])
     def get_portfolio_model_history(self, request):
         try:
@@ -142,7 +142,7 @@ class ProgramViewSet(viewsets.ViewSet):
     def utils(self):
         return ProgramUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-programs', permission_classes=[IsAuthenticated])
     def fetch_programs(self, request):
         try:
@@ -153,7 +153,7 @@ class ProgramViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching programs. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching programs. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-program', permission_classes=[IsAuthenticated])
     def get_program(self, request, pk=None):
         try:
@@ -164,7 +164,7 @@ class ProgramViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching program {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching program. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-program', permission_classes=[IsAuthenticated])
     def create_program(self, request):
         try:
@@ -175,7 +175,7 @@ class ProgramViewSet(viewsets.ViewSet):
             logger.error(f"Error creating program. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error creating program. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-program', permission_classes=[IsAuthenticated])
     def update_program(self, request, pk=None):
         try:
@@ -188,7 +188,7 @@ class ProgramViewSet(viewsets.ViewSet):
             logger.error(f"Error updating program {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error updating program. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-program', permission_classes=[IsAuthenticated])
     def delete_program(self, request, pk=None):
         try:
@@ -203,7 +203,7 @@ class ProgramViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting program {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting program. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='attach-project', permission_classes=[IsAuthenticated])
     def attach_project(self, request, pk=None):
         try:
@@ -220,7 +220,7 @@ class ProgramViewSet(viewsets.ViewSet):
             logger.error(f"Error attaching project to program {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error attaching project. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='detach-project', permission_classes=[IsAuthenticated])
     def detach_project(self, request, pk=None):
         try:
@@ -236,7 +236,7 @@ class ProgramViewSet(viewsets.ViewSet):
             logger.error(f"Error detaching project from program {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error detaching project. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-program-history', permission_classes=[IsAuthenticated])
     def get_program_history(self, request, pk=None):
         try:
@@ -247,7 +247,7 @@ class ProgramViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching program history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching program history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-program-model-history', permission_classes=[IsAuthenticated])
     def get_program_model_history(self, request):
         try:
@@ -325,27 +325,27 @@ class BusinessUnitViewSet(_ReferenceDataViewSet):
     model = BusinessUnit
     singular = 'Business unit'
 
-    @require_hrm_permission('planning-schedule', 'view')
+    # @require_hrm_permission('planning-schedule', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-business-units', permission_classes=[IsAuthenticated])
     def fetch_business_units(self, request):
         return self._list(request)
 
-    @require_hrm_permission('planning-schedule', 'view')
+    # @require_hrm_permission('planning-schedule', 'view')
     @action(detail=True, methods=['GET'], url_path='get-business-unit', permission_classes=[IsAuthenticated])
     def get_business_unit(self, request, pk=None):
         return self._detail(request, pk)
 
-    @require_hrm_permission('planning-schedule', 'create')
+    # @require_hrm_permission('planning-schedule', 'create')
     @action(detail=False, methods=['POST'], url_path='create-business-unit', permission_classes=[IsAuthenticated])
     def create_business_unit(self, request):
         return self._create(request)
 
-    @require_hrm_permission('planning-schedule', 'update')
+    # @require_hrm_permission('planning-schedule', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-business-unit', permission_classes=[IsAuthenticated])
     def update_business_unit(self, request, pk=None):
         return self._update(request, pk)
 
-    @require_hrm_permission('planning-schedule', 'delete')
+    # @require_hrm_permission('planning-schedule', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-business-unit', permission_classes=[IsAuthenticated])
     def delete_business_unit(self, request, pk=None):
         return self._delete(request, pk)
@@ -356,27 +356,27 @@ class ProjectCategoryViewSet(_ReferenceDataViewSet):
     model = ProjectCategory
     singular = 'Project category'
 
-    @require_hrm_permission('planning-schedule', 'view')
+    # @require_hrm_permission('planning-schedule', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-categories', permission_classes=[IsAuthenticated])
     def fetch_categories(self, request):
         return self._list(request)
 
-    @require_hrm_permission('planning-schedule', 'view')
+    # @require_hrm_permission('planning-schedule', 'view')
     @action(detail=True, methods=['GET'], url_path='get-category', permission_classes=[IsAuthenticated])
     def get_category(self, request, pk=None):
         return self._detail(request, pk)
 
-    @require_hrm_permission('planning-schedule', 'create')
+    # @require_hrm_permission('planning-schedule', 'create')
     @action(detail=False, methods=['POST'], url_path='create-category', permission_classes=[IsAuthenticated])
     def create_category(self, request):
         return self._create(request)
 
-    @require_hrm_permission('planning-schedule', 'update')
+    # @require_hrm_permission('planning-schedule', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-category', permission_classes=[IsAuthenticated])
     def update_category(self, request, pk=None):
         return self._update(request, pk)
 
-    @require_hrm_permission('planning-schedule', 'delete')
+    # @require_hrm_permission('planning-schedule', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-category', permission_classes=[IsAuthenticated])
     def delete_category(self, request, pk=None):
         return self._delete(request, pk)
@@ -387,27 +387,27 @@ class StrategicGoalViewSet(_ReferenceDataViewSet):
     model = StrategicGoal
     singular = 'Strategic goal'
 
-    @require_hrm_permission('planning-schedule', 'view')
+    # @require_hrm_permission('planning-schedule', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-strategic-goals', permission_classes=[IsAuthenticated])
     def fetch_strategic_goals(self, request):
         return self._list(request)
 
-    @require_hrm_permission('planning-schedule', 'view')
+    # @require_hrm_permission('planning-schedule', 'view')
     @action(detail=True, methods=['GET'], url_path='get-strategic-goal', permission_classes=[IsAuthenticated])
     def get_strategic_goal(self, request, pk=None):
         return self._detail(request, pk)
 
-    @require_hrm_permission('planning-schedule', 'create')
+    # @require_hrm_permission('planning-schedule', 'create')
     @action(detail=False, methods=['POST'], url_path='create-strategic-goal', permission_classes=[IsAuthenticated])
     def create_strategic_goal(self, request):
         return self._create(request)
 
-    @require_hrm_permission('planning-schedule', 'update')
+    # @require_hrm_permission('planning-schedule', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-strategic-goal', permission_classes=[IsAuthenticated])
     def update_strategic_goal(self, request, pk=None):
         return self._update(request, pk)
 
-    @require_hrm_permission('planning-schedule', 'delete')
+    # @require_hrm_permission('planning-schedule', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-strategic-goal', permission_classes=[IsAuthenticated])
     def delete_strategic_goal(self, request, pk=None):
         return self._delete(request, pk)
@@ -421,7 +421,7 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
     def utils(self):
         return PlanningTemplateUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-templates', permission_classes=[IsAuthenticated])
     def fetch_templates(self, request):
         try:
@@ -432,7 +432,7 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching templates. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-template', permission_classes=[IsAuthenticated])
     def get_template(self, request, pk=None):
         try:
@@ -443,7 +443,7 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching template {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching template. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-template', permission_classes=[IsAuthenticated])
     def create_template(self, request):
         try:
@@ -454,7 +454,7 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
             logger.error(f"Error creating template. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-template', permission_classes=[IsAuthenticated])
     def update_template(self, request, pk=None):
         try:
@@ -467,7 +467,7 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
             logger.error(f"Error updating template {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-template', permission_classes=[IsAuthenticated])
     def delete_template(self, request, pk=None):
         try:
@@ -482,7 +482,7 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting template {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting template. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='add-item', permission_classes=[IsAuthenticated])
     def add_item(self, request, pk=None):
         try:
@@ -495,7 +495,7 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
             logger.error(f"Error adding template item to {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error adding template item. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['DELETE'], url_path='delete-item/(?P<item_id>[^/.]+)', permission_classes=[IsAuthenticated])
     def delete_item(self, request, pk=None, item_id=None):
         try:
@@ -516,8 +516,32 @@ class PlanningProfileViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return PlanningProfileUtils(self.request)
+    
+    @action(detail=True, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utility_information(), status=STATUS.HTTP_200_OK)
+        except ProjectPlanningProfile.DoesNotExist as e:
+            return Response({'error': str(e)}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=True, methods=['GET'], url_path='get-projects', permission_classes=[IsAuthenticated])
+    def get_projects(self, request):
+        try:
+            return Response(self.utils.get_projects(), status=STATUS.HTTP_200_OK)
+        except ProjectPlanningProfile.DoesNotExist as e:
+            return Response({'error': str(e)}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching projects. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching projects. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-planning-profile', permission_classes=[IsAuthenticated])
     def get_planning_profile(self, request, pk=None):
         try:
@@ -530,7 +554,7 @@ class PlanningProfileViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching planning profile {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching planning profile. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='set-planning-profile', permission_classes=[IsAuthenticated])
     def set_planning_profile(self, request, pk=None):
         try:
@@ -541,7 +565,7 @@ class PlanningProfileViewSet(viewsets.ViewSet):
             logger.error(f"Error setting planning profile {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error setting planning profile. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='align-goal', permission_classes=[IsAuthenticated])
     def align_goal(self, request, pk=None):
         try:
@@ -552,7 +576,7 @@ class PlanningProfileViewSet(viewsets.ViewSet):
             logger.error(f"Error aligning goal for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error aligning goal. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='unalign-goal/(?P<goal_id>[^/.]+)', permission_classes=[IsAuthenticated])
     def unalign_goal(self, request, pk=None, goal_id=None):
         try:

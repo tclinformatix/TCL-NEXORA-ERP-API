@@ -22,6 +22,7 @@ from ..serializers.definition_serializer import (
     PlanningTemplateListSerializer, PlanningTemplateDetailSerializer,
     PlanningTemplateWriteSerializer, PlanningTemplateItemSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -411,6 +412,14 @@ class PlanningTemplateUtils(_BasePlanningUtils):
 
 class PlanningProfileUtils(_BasePlanningUtils):
 
+    def utility_information(self):
+        try:
+            information = {}
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
+
     def _get_project(self, project_code):
         try:
             project = Project.objects.select_related('project_type__company').get(project_code=project_code)
@@ -440,6 +449,25 @@ class PlanningProfileUtils(_BasePlanningUtils):
         if not profile:
             raise ProjectPlanningProfile.DoesNotExist("No planning profile set for this project.")
         return ProjectPlanningProfileSerializer(profile).data
+    
+    def get_projects(self):
+        try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            search = self.request.query_params.get('search')
+            qs = Project.objects.filter(project_type__company__id=company_id)
+            if search:
+                qs = qs.filter(
+                    Q(project_code__icontains=search)|
+                    Q(project_name__icontains=search)
+                )
+            paginator = Pagination()
+            page = paginator.paginate_queryset(qs, self.request)
+            return paginator.get_paginated_response(PortfolioListSerializer(page, many=True).data)
+            
+        except Exception:
+            raise
 
     @transaction.atomic
     def align_goal(self, project_code, payload):
