@@ -17,6 +17,9 @@ from inventory_management.warehouse_management.models import Warehouse
 from inventory_management.models import Item
 from inventory_management.manage_material_recieve.models import GoodsReceiptNote
 from permission_manager.decorators import require_hrm_permission
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+from system_manager.error_flattener import flatten_error
+from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +72,7 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
             qs = WarehouseStockBalance.objects.select_related(
                 'item__sub_category__category', 'warehouse', 'company',
             ).filter(company__id=company_id)
-
+            search = request.query_params.get('search')
             if request.query_params.get('item'):
                 qs = qs.filter(item_id=request.query_params['item'])
             if request.query_params.get('warehouse'):
@@ -78,6 +81,11 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
                 qs = qs.filter(stock_status=request.query_params['stock_status'])
             if request.query_params.get('has_stock', '').lower() == 'true':
                 qs = qs.filter(quantity__gt=0)
+            if search:
+                qs = qs.filter(
+                    Q(item__name__icontains=search)|
+                    Q(item__ski__icontains=search)
+                )
 
             page = self.paginator.paginate_queryset(qs, request)
             if page is not None:
@@ -88,6 +96,34 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error('fetch_balances failed: %s', e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @require_hrm_permission('warehouse-stock-balance', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-warehouse-stock-balance-history', permission_classes=[IsAuthenticated])
+    def get_warehouse_stock_balance_history(self, request, pk=None):
+        try:
+            warehouse_stock_balance = WarehouseStockBalance.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=warehouse_stock_balance,
+                identifier_fields=build_identifier_fields(warehouse_stock_balance),
+                label='Warehouse Stock Balance',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except WarehouseStockBalance.DoesNotExist:
+            return Response({'error': f'Warehouse Stock Balance not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Warehouse Stock Balance history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('warehouse-stock-balance', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-warehouse-stock-balance-model-history', permission_classes=[IsAuthenticated])
+    def get_warehouse_stock_balance_model_history(self, request):
+        try:
+            return Response(get_model_class_history(WarehouseStockBalance), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Physical Count Line Item model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 
 class InventoryStockLedgerViewSet(viewsets.ViewSet):
