@@ -405,7 +405,7 @@ class TeamUtils(_BaseResourceUtils):
                 information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                                                 .values('employee_id','employee_full_name'))
                 information['department'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                .values('mployee_department_id','mployee_department_name').distinct())
+                                                .values('employee_department_id','employee_department_name').distinct())
                 information['resource'] = list(Resource.objects.filter(company__id=company_id)
                                                .values('id','code','name'))
             return information
