@@ -80,7 +80,7 @@ class Resource(models.Model):
         Calendar, null=True, blank=True, on_delete=models.SET_NULL,
         related_name='resources', help_text="Availability template",
     )
-    home_location_ref = models.CharField(max_length=10, null=True, blank=True, help_text="LocationModelSnapshot ref")
+    home_location_ref = models.CharField(max_length=100, null=True, blank=True, help_text="LocationModelSnapshot ref")
     department_ref = models.CharField(max_length=10, null=True, blank=True,
                                       help_text="From employee snapshot or org")
     status = models.CharField(choices=STATUS_CHOICES, max_length=15, default='active')
