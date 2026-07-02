@@ -23,6 +23,7 @@ from ..engine_core.optimization.availability import compute_availability
 from ..engine_core.optimization.capacity import (
     compute_capacity, compute_utilisation, resolve_rate, detect_conflicts, daterange,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -41,6 +42,17 @@ def _parse(value, default):
 
 class AllocationUtils(_BaseResourceUtils):
     """Assignments, capacity, utilisation, conflicts."""
+
+    def utility_information(self):
+        try:
+            information = {}
+            information['resource_severity'] = dict(ResourceConflict.SEVERITY_CHOICES)
+            information['resource_conflict_type'] = dict(ResourceConflict.CONFLICT_TYPE_CHOICES)
+            information['resource_conflict_status'] = dict(ResourceConflict.STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
     # ---------------- access ----------------
     def _get_resource(self, resource_id):
