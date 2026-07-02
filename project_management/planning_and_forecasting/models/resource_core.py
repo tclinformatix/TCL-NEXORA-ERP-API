@@ -193,6 +193,20 @@ class ResourceSkill(models.Model):
         ('expert', 'Expert'),
     )
 
+    PROFICIENCY_SCORE_CHOICES = (
+        (1, 'Beginner'),
+        (2, 'Intermediate'),
+        (3, 'Advanced'),
+        (4, 'Expert'),
+    )
+
+    PROFICIENCY_SCORE_MAP = {
+        'beginner': 1,
+        'intermediate': 2,
+        'advanced': 3,
+        'expert': 4,
+    }
+
     SOURCE_CHOICES = (
         ('hrm', 'HRM'),
         ('manual', 'Manual'),
@@ -202,7 +216,10 @@ class ResourceSkill(models.Model):
     resource = models.ForeignKey(Resource, on_delete=models.CASCADE, related_name='skills')
     skill = models.ForeignKey(Skill, on_delete=models.PROTECT, related_name='resource_skills')
     proficiency = models.CharField(choices=PROFICIENCY_CHOICES, max_length=15, default='intermediate')
-    proficiency_score = models.SmallIntegerField(default=3, help_text="1–5 scale")
+    proficiency_score = models.SmallIntegerField(
+        choices=PROFICIENCY_SCORE_CHOICES, default=2,
+        help_text="Derived from proficiency",
+    )
     certified = models.BooleanField(default=False)
     certified_until = models.DateField(null=True, blank=True)
     source = models.CharField(choices=SOURCE_CHOICES, max_length=10, default='manual')

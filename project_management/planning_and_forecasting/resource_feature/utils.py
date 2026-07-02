@@ -68,6 +68,7 @@ class ResourceUtils(_BaseResourceUtils):
             information = {}
             company_id = self.request.query_params.get('company_id')
             information['proficiency_choice'] = dict(ResourceSkill.PROFICIENCY_CHOICES)
+            information['proficiency_score_map'] = ResourceSkill.PROFICIENCY_SCORE_MAP
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['resource'] = list(Resource.objects.filter(company__id=company_id)
@@ -281,11 +282,12 @@ class ResourceUtils(_BaseResourceUtils):
         data = dict(payload)
         data['resource'] = resource.id
         data['skill'] = skill.id
+        proficiency = data.get('proficiency', 'intermediate')
         instance, created = ResourceSkill.objects.update_or_create(
             resource=resource, skill=skill,
             defaults={
-                'proficiency': data.get('proficiency', 'intermediate'),
-                'proficiency_score': data.get('proficiency_score', 3),
+                'proficiency': proficiency,
+                'proficiency_score': ResourceSkill.PROFICIENCY_SCORE_MAP.get(proficiency, 2),
                 'certified': data.get('certified', False),
                 'certified_until': data.get('certified_until'),
                 'source': data.get('source', 'manual'),
@@ -305,6 +307,10 @@ class ResourceUtils(_BaseResourceUtils):
         serializer = ResourceSkillSerializer(rs, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
+        if 'proficiency' in payload:
+            instance.proficiency_score = ResourceSkill.PROFICIENCY_SCORE_MAP.get(
+                instance.proficiency, instance.proficiency_score)
+            instance.save(update_fields=['proficiency_score'])
         self._log('UPDATE', instance, changes=self._changes(previous, ResourceSkillSerializer(instance).data))
         return ResourceSkillSerializer(instance).data
 

@@ -142,7 +142,7 @@ class ResourceSkillSerializer(serializers.ModelSerializer):
             'proficiency', 'proficiency_score', 'certified', 'certified_until',
             'source', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'proficiency_score', 'created_at', 'updated_at']
 
 
 # ----------------- ResourceRate -----------------
