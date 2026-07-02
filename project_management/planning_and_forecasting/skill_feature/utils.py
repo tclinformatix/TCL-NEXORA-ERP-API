@@ -38,11 +38,8 @@ class SkillUtils(_BaseResourceUtils):
         self._require_company(company_id)
         qs = Skill.objects.select_related('company').filter(company__id=company_id)
         search = self.request.query_params.get('search')
-        category = self.request.query_params.get('category')
         if search:
             qs = qs.filter(Q(name__icontains=search.strip()) | Q(code__icontains=search.strip()))
-        if category:
-            qs = qs.filter(category=category)
         qs = qs.order_by('name')
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
