@@ -47,6 +47,10 @@ class AllocationUtils(_BaseResourceUtils):
         try:
             information = {}
             information['resource_severity'] = dict(ResourceConflict.SEVERITY_CHOICES)
+            information['scopes'] = {'resource':'Resource',
+                                     'team': 'Team',
+                                     'department':'Deparment',
+                                     'company':'Company'}
             information['resource_conflict_type'] = dict(ResourceConflict.CONFLICT_TYPE_CHOICES)
             information['resource_conflict_status'] = dict(ResourceConflict.STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
@@ -273,6 +277,13 @@ class AllocationUtils(_BaseResourceUtils):
 
     # ---------------- scope resolution for capacity/heatmap ----------------
     def _scope_resources(self, scope, scope_ref, company_id):
+        """Resolve `scope`/`ref` query params into a list of Resource objects.
+
+        scope='resource'    -> ref = Resource.id
+        scope='team'        -> ref = Team.id (must belong to an accessible company)
+        scope='department'  -> ref = Resource.department_ref value; company_id required
+        scope='company'     -> ref unused; company_id required
+        """
         if scope == 'resource':
             return [self._get_resource(scope_ref)]
         if scope == 'team':
