@@ -517,7 +517,7 @@ class PlanningProfileViewSet(viewsets.ViewSet):
     def utils(self):
         return PlanningProfileUtils(self.request)
     
-    @action(detail=True, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
             return Response(self.utils.utility_information(), status=STATUS.HTTP_200_OK)
@@ -529,7 +529,7 @@ class PlanningProfileViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching utils. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    @action(detail=True, methods=['GET'], url_path='get-projects', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch-projects', permission_classes=[IsAuthenticated])
     def get_projects(self, request):
         try:
             return Response(self.utils.get_projects(), status=STATUS.HTTP_200_OK)

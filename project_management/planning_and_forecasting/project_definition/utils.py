@@ -23,6 +23,7 @@ from ..serializers.definition_serializer import (
     PlanningTemplateWriteSerializer, PlanningTemplateItemSerializer,
 )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from project_management.serializers.project_serializers import ProjectListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -464,7 +465,7 @@ class PlanningProfileUtils(_BasePlanningUtils):
                 )
             paginator = Pagination()
             page = paginator.paginate_queryset(qs, self.request)
-            return paginator.get_paginated_response(PortfolioListSerializer(page, many=True).data)
+            return paginator.get_paginated_response(ProjectListSerializer(page, many=True).data)
             
         except Exception:
             raise
