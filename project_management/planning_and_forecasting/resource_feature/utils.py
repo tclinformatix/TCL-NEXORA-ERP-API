@@ -8,7 +8,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-from ..models import Resource, Team, TeamMember, Skill, ResourceSkill, ResourceRate,ResourceShift
+from ..models import Resource, Team, TeamMember, Skill, ResourceSkill, ResourceRate,ResourceShift,ResourceAvailability
 from ..common import build_object_history, generate_unique_code
 from ..serializers.resource_serializer import (
     ResourceListSerializer, ResourceDetailSerializer, ResourceWriteSerializer,
@@ -63,6 +63,48 @@ class ResourceUtils(_BaseResourceUtils):
             raise Resource.DoesNotExist(f"Resource {resource_id} not found.")
         return obj
     
+    def resource_skill_utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['proficiency_choice'] = dict(ResourceSkill.PROFICIENCY_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['resource'] = list(Resource.objects.filter(company__id=company_id)
+                                               .values('id','code','name'))
+                information['skill'] = list(Skill.objects.filter(company__id=company_id)
+                                            .values('id','code','name'))
+            return information
+        except Exception:
+            raise
+
+    def resource_rates_utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['resource_rate'] = dict(ResourceRate.RATE_TYPE_CHOICES)
+            information['cost_basis_choice'] = dict(ResourceRate.COST_BASIS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['resource'] = list(Resource.objects.filter(company__id=company_id)
+                                               .values('id','code','name'))
+            return information
+        except Exception:
+            raise
+
+    def resource_availability_utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['reason_choice'] = dict(ResourceAvailability.REASON_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['resource'] = list(Resource.objects.filter(company__id=company_id)
+                                               .values('id','code','name'))
+            return information
+        except Exception:
+            raise
+    
     def utility_information(self):
         try:
             information = {}
@@ -70,9 +112,6 @@ class ResourceUtils(_BaseResourceUtils):
             information['resource_type'] = dict(Resource.RESOURCE_TYPE_CHOICES)
             information['resource_reference_source'] = dict(Resource.REFERENCE_SOURCE_CHOICES)
             information['status'] = dict(Resource.STATUS_CHOICES)
-            information['proficiency_choice'] = dict(ResourceSkill.PROFICIENCY_CHOICES)
-            information['resource_rate'] = dict(ResourceRate.RATE_TYPE_CHOICES)
-            information['cost_basis_choice'] = dict(ResourceRate.COST_BASIS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 company = CompanyModelSnapShot.objects.get(id=company_id)
@@ -254,6 +293,19 @@ class ResourceUtils(_BaseResourceUtils):
         )
         self._log('CREATE' if created else 'UPDATE', instance,
                   operation=f"Skill {'added' if created else 'updated'}: {skill.name}")
+        return ResourceSkillSerializer(instance).data
+
+    @transaction.atomic
+    def update_skill(self, resource_id, resource_skill_id, payload):
+        resource = self._get(resource_id)
+        rs = ResourceSkill.objects.filter(pk=resource_skill_id, resource=resource).first()
+        if not rs:
+            raise ValidationError("Resource skill not found.")
+        previous = ResourceSkillSerializer(rs).data
+        serializer = ResourceSkillSerializer(rs, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, ResourceSkillSerializer(instance).data))
         return ResourceSkillSerializer(instance).data
 
     @transaction.atomic

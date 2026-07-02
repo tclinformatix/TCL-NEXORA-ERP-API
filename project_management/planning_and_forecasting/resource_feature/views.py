@@ -48,6 +48,36 @@ class ResourceViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching utils. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False, methods=['GET'], url_path='resource-skills/utils', permission_classes=[IsAuthenticated])
+    def utility_skill_information(self, request):
+        try:
+            return Response(self.utils.resource_skill_utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching resource skill utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error fetching resource skill utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False, methods=['GET'], url_path='resource-rates/utils', permission_classes=[IsAuthenticated])
+    def utility_rates_information(self, request):
+        try:
+            return Response(self.utils.resource_rates_utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching resource rates utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error fetching resource rates utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False, methods=['GET'], url_path='resource-availability/utils', permission_classes=[IsAuthenticated])
+    def utility_availability_information(self, request):
+        try:
+            return Response(self.utils.resource_availability_utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching resource availability utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error fetching resource availability utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-resources', permission_classes=[IsAuthenticated])
@@ -145,6 +175,19 @@ class ResourceViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error adding skill to resource {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error adding skill. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-skill/(?P<rs_id>[^/.]+)', permission_classes=[IsAuthenticated])
+    def update_skill(self, request, pk=None, rs_id=None):
+        try:
+            return Response(self.utils.update_skill(pk, rs_id, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except Resource.DoesNotExist:
+            return Response({'error': f"Resource not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating skill {rs_id}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error updating skill. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['DELETE'], url_path='remove-skill/(?P<rs_id>[^/.]+)', permission_classes=[IsAuthenticated])
