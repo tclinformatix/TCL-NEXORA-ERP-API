@@ -24,6 +24,7 @@ from ..engine_core.optimization.capacity import (
     compute_capacity, compute_utilisation, resolve_rate, detect_conflicts, daterange,
 )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
 
 import logging
 logger = logging.getLogger(__name__)
@@ -46,14 +47,24 @@ class AllocationUtils(_BaseResourceUtils):
     def utility_information(self):
         try:
             information = {}
+            company_id = self.request.query_params.get('company_id')
+            scope_type = self.request.query_params.get('scope_type')
             information['resource_severity'] = dict(ResourceConflict.SEVERITY_CHOICES)
-            information['scopes'] = {'resource':'Resource',
+            information['scope_type'] = {'resource':'Resource',
                                      'team': 'Team',
                                      'department':'Deparment',
                                      'company':'Company'}
             information['resource_conflict_type'] = dict(ResourceConflict.CONFLICT_TYPE_CHOICES)
             information['resource_conflict_status'] = dict(ResourceConflict.STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                if scope_type:
+                    if scope_type == 'resource':
+                        information['resources'] = list(Resource.objects.filter(company__id=company_id).values('id','code','name'))
+                    if scope_type == 'department':
+                        company = CompanyModelSnapShot.objects.get(id=company_id)
+                        information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                          .values('employee_department_id','employee_department_name').distinct())
             return information
         except Exception:
             raise
@@ -286,17 +297,15 @@ class AllocationUtils(_BaseResourceUtils):
         """
         if scope == 'resource':
             return [self._get_resource(scope_ref)]
-        if scope == 'team':
+        elif scope == 'team':
             team = Team.objects.filter(pk=scope_ref, company__id__in=[c.id for c in self.user_companies]).first()
             if not team:
                 raise ValidationError("Team not found.")
             return [m.resource for m in team.members.select_related('resource')]
-        if scope == 'department':
+        elif scope == 'department':
             return list(Resource.objects.filter(company__id=company_id, department_ref=scope_ref))
-        if scope == 'company':
-            self._require_company(company_id)
+        else:
             return list(Resource.objects.filter(company__id=company_id))
-        raise ValidationError("scope must be resource, team, department or company.")
 
     # ---------------- capacity ----------------
     @transaction.atomic
