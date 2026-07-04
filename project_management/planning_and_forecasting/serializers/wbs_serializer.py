@@ -92,7 +92,15 @@ class TaskProgressLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = TaskProgressLog
         fields = ['id', 'task', 'log_date', 'progress_percentage', 'remarks', 'logged_by', 'logged_by_name', 'created_at']
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'logged_by', 'created_at']
+
+    def create(self, validated_data):
+        request = self.context.get('request')
+        emp_id = getattr(getattr(request, 'user', None), 'employee_id', None)
+        if emp_id:
+            from snapshot.models import EmployeeModelSnapshot
+            validated_data['logged_by'] = EmployeeModelSnapshot.objects.filter(employee_id=emp_id).first()
+        return super().create(validated_data)
 
 
 class PlanVarianceSerializer(serializers.ModelSerializer):

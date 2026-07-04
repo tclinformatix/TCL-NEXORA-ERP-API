@@ -236,7 +236,7 @@ class WBSUtils:
         data['task'] = task.id
         if 'log_date' not in data:
             data['log_date'] = now().date()
-        serializer = TaskProgressLogSerializer(data=data)
+        serializer = TaskProgressLogSerializer(data=data,context={'request': self.request})
         serializer.is_valid(raise_exception=True)
         log = serializer.save()
 
@@ -255,7 +255,7 @@ class WBSUtils:
         self._recompute_structure(task.schedule)
         self._log('UPDATE', task, operation="Progress logged",
                   additional_context={'event': 'progress_logged', 'progress': float(log.progress_percentage)})
-        return TaskProgressLogSerializer(log).data
+        return TaskProgressLogSerializer(log, context={'request': self.request}).data
 
     # ---------------- dependencies ----------------
     @transaction.atomic

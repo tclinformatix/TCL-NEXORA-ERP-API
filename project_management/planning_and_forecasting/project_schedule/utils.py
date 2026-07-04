@@ -65,8 +65,12 @@ class ProjectScheduleUtils:
             information = {}
             company_id = self.request.query_params.get('company_id')
             information['status'] = dict(ProjectSchedule.SCHEDULE_STATUS_CHOICES)
+            information['dependency_type'] = dict(TaskDependency.DEPENDENCY_TYPE_CHOICES)
+            information['milestone_type'] = dict(Milestone.MILESTONE_TYPE_CHOICES)
+            information['task_type_choice'] = dict(ScheduleTask.TASK_TYPE_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_company).data
             if company_id:
+                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__project__project_type__company__id=company_id).values('id','task_name'))
                 information['calendars'] = list(Calendar.objects.filter(company__id=company_id).values('id','name'))
                 information['programs'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
             return information
@@ -233,7 +237,7 @@ class ProjectScheduleUtils:
         tasks = list(schedule.tasks.select_related('calendar', 'responsible').all().order_by('sort_order'))
         deps = TaskDependency.objects.filter(predecessor__schedule=schedule)
         milestones = schedule.milestones.all()
-        return {
+        return {    
             'schedule': ProjectScheduleDetailSerializer(schedule).data,
             'tasks': ScheduleTaskSerializer(tasks, many=True).data,
             'dependencies': TaskDependencySerializer(deps, many=True).data,

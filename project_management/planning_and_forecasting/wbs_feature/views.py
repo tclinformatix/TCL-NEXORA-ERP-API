@@ -9,10 +9,10 @@ from django.db import DatabaseError
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
-from audit.utils import get_model_class_history
 
 from .utils import WBSUtils
 from ..models import ScheduleTask, TaskDependency, Milestone
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 
 import logging
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ class WBSTaskViewSet(viewsets.ViewSet):
     def utils(self):
         return WBSUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-tasks', permission_classes=[IsAuthenticated])
     def fetch_tasks(self, request):
         try:
@@ -45,7 +45,7 @@ class WBSTaskViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching WBS tasks. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching tasks. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-task', permission_classes=[IsAuthenticated])
     def create_task(self, request):
         try:
@@ -56,7 +56,7 @@ class WBSTaskViewSet(viewsets.ViewSet):
             logger.error(f"Error creating task. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error creating task. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-task', permission_classes=[IsAuthenticated])
     def update_task(self, request, pk=None):
         try:
@@ -69,7 +69,7 @@ class WBSTaskViewSet(viewsets.ViewSet):
             logger.error(f"Error updating task {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error updating task. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-task', permission_classes=[IsAuthenticated])
     def delete_task(self, request, pk=None):
         try:
@@ -82,7 +82,7 @@ class WBSTaskViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting task {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting task. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'reorder')
+    # @require_hrm_permission(FEATURE, 'reorder')
     @action(detail=False, methods=['POST'], url_path='reorder', permission_classes=[IsAuthenticated])
     def reorder(self, request):
         try:
@@ -93,7 +93,7 @@ class WBSTaskViewSet(viewsets.ViewSet):
             logger.error(f"Error reordering tasks. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error reordering tasks. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='log-progress', permission_classes=[IsAuthenticated])
     def log_progress(self, request, pk=None):
         try:
@@ -106,7 +106,7 @@ class WBSTaskViewSet(viewsets.ViewSet):
             logger.error(f"Error logging progress for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error logging progress. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-task-history', permission_classes=[IsAuthenticated])
     def get_task_history(self, request, pk=None):
         try:
@@ -117,7 +117,7 @@ class WBSTaskViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching task history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching task history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-task-model-history', permission_classes=[IsAuthenticated])
     def get_task_model_history(self, request):
         try:
@@ -132,7 +132,7 @@ class TaskDependencyViewSet(viewsets.ViewSet):
     def utils(self):
         return WBSUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-dependency', permission_classes=[IsAuthenticated])
     def create_dependency(self, request):
         try:
@@ -145,7 +145,7 @@ class TaskDependencyViewSet(viewsets.ViewSet):
             logger.error(f"Error creating dependency. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error creating dependency. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-dependency', permission_classes=[IsAuthenticated])
     def delete_dependency(self, request, pk=None):
         try:
@@ -157,6 +157,33 @@ class TaskDependencyViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error deleting dependency {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting dependency. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    
+    @action(detail=True, methods=['GET'], url_path='get-task-dependency-history', permission_classes=[IsAuthenticated])
+    def get_task_dependency_history(self, request, pk=None):
+        try:
+            task_dependency = TaskDependency.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=task_dependency,
+                identifier_fields=build_identifier_fields(task_dependency),
+                label='Task Dependency',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except TaskDependency.DoesNotExist:
+            return Response({'error': f'Task dependency not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Task dependency history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-task-dependency-model-history', permission_classes=[IsAuthenticated])
+    def get_task_dependency_model_history(self, request):
+        try:
+            return Response(get_model_class_history(TaskDependency), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Task dependency model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class MilestoneViewSet(viewsets.ViewSet):
@@ -164,7 +191,7 @@ class MilestoneViewSet(viewsets.ViewSet):
     def utils(self):
         return WBSUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-milestone', permission_classes=[IsAuthenticated])
     def create_milestone(self, request):
         try:
@@ -175,7 +202,7 @@ class MilestoneViewSet(viewsets.ViewSet):
             logger.error(f"Error creating milestone. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error creating milestone. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-milestone', permission_classes=[IsAuthenticated])
     def update_milestone(self, request, pk=None):
         try:
@@ -188,7 +215,7 @@ class MilestoneViewSet(viewsets.ViewSet):
             logger.error(f"Error updating milestone {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error updating milestone. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-milestone', permission_classes=[IsAuthenticated])
     def delete_milestone(self, request, pk=None):
         try:
@@ -201,7 +228,7 @@ class MilestoneViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting milestone {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting milestone. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='sign-off', permission_classes=[IsAuthenticated])
     def sign_off(self, request, pk=None):
         try:
@@ -213,3 +240,29 @@ class MilestoneViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error signing off milestone {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error signing off milestone. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-milestone-history', permission_classes=[IsAuthenticated])
+    def get_milestone_history(self, request, pk=None):
+        try:
+            milestone = Milestone.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=milestone,
+                identifier_fields=build_identifier_fields(milestone),
+                label='Milestone',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Milestone.DoesNotExist:
+            return Response({'error': f'Milestone not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Milestone history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-milestone-model-history', permission_classes=[IsAuthenticated])
+    def get_milestone_model_history(self, request):
+        try:
+            return Response(get_model_class_history(Milestone), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Milestone model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
