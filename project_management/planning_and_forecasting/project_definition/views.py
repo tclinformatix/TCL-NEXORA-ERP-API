@@ -565,6 +565,17 @@ class PlanningProfileViewSet(viewsets.ViewSet):
             logger.error(f"Error setting planning profile {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error setting planning profile. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-aligned-goals', permission_classes=[IsAuthenticated])
+    def get_aligned_goals(self, request, pk=None):
+        try:
+            return Response(self.utils.get_aligned_goals(pk), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching aligned goals for {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching aligned goals. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='align-goal', permission_classes=[IsAuthenticated])
     def align_goal(self, request, pk=None):

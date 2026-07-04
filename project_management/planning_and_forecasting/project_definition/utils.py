@@ -416,7 +416,15 @@ class PlanningProfileUtils(_BasePlanningUtils):
     def utility_information(self):
         try:
             information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['priority_levels'] = dict(ProjectPlanningProfile.PRIORITY_CHOICES)
+            information['health_statuses'] = dict(ProjectPlanningProfile.HEALTH_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['programs'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
+                information['business_units'] = list(BusinessUnit.objects.filter(company__id=company_id).values('id','code','name'))
+                information['categories'] = list(ProjectCategory.objects.filter(company__id=company_id).values('id','code','name'))
+                information['strategic_goals'] = list(StrategicGoal.objects.filter(company__id=company_id).values('id','title'))
             return information
         except Exception:
             raise
@@ -450,7 +458,12 @@ class PlanningProfileUtils(_BasePlanningUtils):
         if not profile:
             raise ProjectPlanningProfile.DoesNotExist("No planning profile set for this project.")
         return ProjectPlanningProfileSerializer(profile).data
-    
+
+    def get_aligned_goals(self, project_code):
+        project = self._get_project(project_code)
+        qs = project.strategic_alignments.select_related('strategic_goal').order_by('-created_at')
+        return ProjectStrategicAlignmentSerializer(qs, many=True).data
+
     def get_projects(self):
         try:
             company_id = self.request.query_params.get('company_id')
