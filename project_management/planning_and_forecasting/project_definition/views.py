@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import ProtectedError
 from django.db import DatabaseError
 
+from project_management.planning_and_forecasting.models.definition import ProjectStrategicAlignment
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
@@ -20,6 +21,7 @@ from ..models import (
     Portfolio, Program, BusinessUnit, ProjectCategory, StrategicGoal, ProjectPlanningProfile,
     PlanningTemplate,
 )
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 
 import logging
 logger = logging.getLogger(__name__)
@@ -564,6 +566,33 @@ class PlanningProfileViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error setting planning profile {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error setting planning profile. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['GET'], url_path='get-planning-history', permission_classes=[IsAuthenticated])
+    def get_planning_history(self, request, pk=None):
+        try:
+            planning = ProjectPlanningProfile.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=planning,
+                identifier_fields=build_identifier_fields(planning),
+                label='Project Planning Profile',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except ProjectPlanningProfile.DoesNotExist:
+            return Response({'error': f'Project Planning Profile not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Project Planning Profile history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-planning-model-history', permission_classes=[IsAuthenticated])
+    def get_planning_model_history(self, request):
+        try:
+            return Response(get_model_class_history(ProjectPlanningProfile), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Project Planning Profile model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-aligned-goals', permission_classes=[IsAuthenticated])
@@ -597,3 +626,30 @@ class PlanningProfileViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error unaligning goal for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error unaligning goal. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['GET'], url_path='get-goal-history', permission_classes=[IsAuthenticated])
+    def get_goal_history(self, request, pk=None):
+        try:
+            goal = ProjectStrategicAlignment.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=goal,
+                identifier_fields=build_identifier_fields(goal),
+                label='Project Strategic Alignment',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except ProjectStrategicAlignment.DoesNotExist:
+            return Response({'error': f'Project Strategic Alignment not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Project Strategic Alignment history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-goal-model-history', permission_classes=[IsAuthenticated])
+    def get_goal_model_history(self, request):
+        try:
+            return Response(get_model_class_history(ProjectStrategicAlignment), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Project Strategic Alignment model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

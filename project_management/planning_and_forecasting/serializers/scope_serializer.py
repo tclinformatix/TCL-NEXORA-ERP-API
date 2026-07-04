@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from ..models import ScopeBaseline, Deliverable, ScopeItem, ScopeChangeRequest, ScopeChangeLine
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 # ----------------- Deliverable -----------------
 class DeliverableSerializer(serializers.ModelSerializer):
@@ -56,6 +56,11 @@ class ScopeBaselineDetailSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.employee_full_name', read_only=True)
     deliverables = DeliverableSerializer(many=True, read_only=True)
     scope_items = ScopeItemSerializer(many=True, read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    can_freeze = serializers.SerializerMethodField()
+    can_set_current = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = ScopeBaseline
@@ -64,7 +69,32 @@ class ScopeBaselineDetailSerializer(serializers.ModelSerializer):
             'is_current', 'parent_version', 'frozen_at', 'frozen_by',
             'approved_at', 'approved_by', 'created_by', 'created_by_name',
             'deliverables', 'scope_items', 'created_at', 'updated_at',
+            'can_submit','can_freeze','can_set_current',
+            'signatory_details', 'signatory_history',
         ]
+
+    def get_can_set_current(self, obj):
+        if obj.status not in ['approved','frozen']:
+            return False
+        return True
+
+    def get_can_freeze(self, obj):
+        if obj.status != 'approved':
+            return False
+        return True
+    
+    def get_can_submit(self, obj):
+        if obj.status != 'draft':
+            return False
+        return True
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class ScopeBaselineCreateSerializer(serializers.ModelSerializer):

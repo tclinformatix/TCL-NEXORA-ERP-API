@@ -2,13 +2,17 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.utils.timezone import now
+from django.utils.text import capfirst
 
 from audit.mixins import AuditLogMixin
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
-from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+from system_manager.signatory_layer.models import (
+    ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT,
+)
 
 from project_management.models import Project
 from ..models import ScopeBaseline, Deliverable, ScopeItem, ScopeChangeRequest, ScopeChangeLine
@@ -19,6 +23,7 @@ from ..serializers.scope_serializer import (
     ScopeChangeRequestListSerializer, ScopeChangeRequestDetailSerializer,
     ScopeChangeRequestCreateSerializer, ScopeChangeRequestUpdateSerializer, ScopeChangeLineSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -33,11 +38,26 @@ class ScopeUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company, self.user_companies = self.user_access_service_utils.get_user_company()
-        self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
 
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+    
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['deliverables'] = dict(Deliverable.DELIVERABLE_TYPE_CHOICES)
+            information['scope_items'] = dict(ScopeItem.INCLUSION_CHOICES)
+            information['scope_change_requests'] = dict(ScopeChangeRequest.CHANGE_TYPE_CHOICES)
+            information['scope_change_line_actions'] = dict(ScopeChangeLine.ACTION_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_company).data
+            if company_id:
+                information['scope_items'] = list(ScopeItem.objects.filter(scope_baseline__project__project_type__company__id=company_id).values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
 
     # ---------------- helpers ----------------
     def _project_company(self, project):
@@ -84,7 +104,7 @@ class ScopeUtils:
         return paginator.get_paginated_response(ScopeBaselineListSerializer(page, many=True).data)
 
     def get_baseline_detail(self, baseline_id):
-        return ScopeBaselineDetailSerializer(self._get_baseline(baseline_id)).data
+        return ScopeBaselineDetailSerializer(self._get_baseline(baseline_id),context={'request':self.request}).data
 
     @transaction.atomic
     def create_baseline(self, payload):
@@ -103,19 +123,19 @@ class ScopeUtils:
         serializer.is_valid(raise_exception=True)
         instance = serializer.save(version_no=next_version)
         self._log('CREATE', instance, additional_context={'event': 'scope_baseline_created', 'version_no': next_version})
-        return ScopeBaselineDetailSerializer(instance).data
+        return ScopeBaselineDetailSerializer(instance, context={'request': self.request}).data
 
     @transaction.atomic
     def update_baseline(self, baseline_id, payload):
         baseline = self._get_baseline(baseline_id)
         if baseline.status not in EDITABLE_BASELINE_STATUSES:
             raise ValidationError(f"Scope baseline can only be edited in draft (current status: {baseline.status}).")
-        previous = ScopeBaselineDetailSerializer(baseline).data
+        previous = ScopeBaselineDetailSerializer(baseline, context={'request': self.request}).data
         serializer = ScopeBaselineUpdateSerializer(baseline, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
-        self._log('UPDATE', instance, changes=self._changes(previous, ScopeBaselineDetailSerializer(instance).data))
-        return ScopeBaselineDetailSerializer(instance).data
+        self._log('UPDATE', instance, changes=self._changes(previous, ScopeBaselineDetailSerializer(instance, context={'request': self.request}).data))
+        return ScopeBaselineDetailSerializer(instance, context={'request': self.request}).data
 
     @transaction.atomic
     def delete_baseline(self, baseline_id):
@@ -143,11 +163,19 @@ class ScopeUtils:
 
         baseline.status = 'submitted'
         baseline.save(update_fields=['status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': baseline.pk,
-            'model_name': 'ScopeBaseline',
-        })
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type, task_object_id=str(baseline.pk),
+        ).exists()
+        if has_previous_approvals:
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Scope Baseline Approval Required: {baseline.title} (v{baseline.version_no})'
+            description = f'Scope Baseline "{baseline.title}" (v{baseline.version_no}) requires approval.'
+            ERPSignatoryApproval.reset_all_approvals(baseline)
+            ERPSignatoryApproval.notify_current_layer(baseline, title, description, model_name)
+        else:
+            ERPSignatoryApproval.create_approvals_for_task(baseline, engine, {})
+
         self._log('UPDATE', baseline, operation="Submitted for approval",
                   additional_context={'event': 'scope_baseline_submitted'})
         return {
@@ -165,7 +193,7 @@ class ScopeUtils:
         baseline.save(update_fields=['status', 'frozen_at', 'updated_at'])
         self._log('UPDATE', baseline, operation="Scope frozen",
                   additional_context={'event': 'scope_freeze'})
-        return ScopeBaselineDetailSerializer(baseline).data
+        return ScopeBaselineDetailSerializer(baseline, context={'request': self.request}).data
 
     @transaction.atomic
     def set_current(self, baseline_id):
@@ -179,7 +207,7 @@ class ScopeUtils:
         baseline.save(update_fields=['is_current', 'updated_at'])
         self._log('UPDATE', baseline, operation="Set as current scope baseline",
                   additional_context={'event': 'scope_set_current'})
-        return ScopeBaselineDetailSerializer(baseline).data
+        return ScopeBaselineDetailSerializer(baseline, context={'request': self.request}).data
 
     def get_baseline_history(self, baseline_id):
         baseline = self._get_baseline(baseline_id)
@@ -294,7 +322,7 @@ class ScopeUtils:
     def fetch_change_requests(self):
         project_code = self.request.query_params.get('project')
         if not project_code:
-            raise ValidationError("project (project_code) is required")
+            raise ValidationError("Project (project_code) is required")
         try:
             project = Project.objects.select_related('project_type__company').get(project_code=project_code)
         except Project.DoesNotExist:
@@ -368,11 +396,19 @@ class ScopeUtils:
 
         cr.status = 'submitted'
         cr.save(update_fields=['status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': cr.pk,
-            'model_name': 'ScopeChangeRequest',
-        })
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type, task_object_id=str(cr.pk),
+        ).exists()
+        if has_previous_approvals:
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Scope Change Request Approval Required: {cr.cr_number}'
+            description = f'Scope Change Request {cr.cr_number} requires approval.'
+            ERPSignatoryApproval.reset_all_approvals(cr)
+            ERPSignatoryApproval.notify_current_layer(cr, title, description, model_name)
+        else:
+            ERPSignatoryApproval.create_approvals_for_task(cr, engine, {})
+
         self._log('UPDATE', cr, operation="CR submitted for approval",
                   additional_context={'event': 'cr_submitted'})
         return {
@@ -388,23 +424,56 @@ class ScopeUtils:
 
     # ================= signatory post-resolution hooks (system-triggered) =================
     @staticmethod
+    def _notify_requester(instance, notified_by, model_name, title, description):
+        """Best-effort HRM notification to the employee who should hear about a decision."""
+        if not notified_by:
+            return
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
+        if not path_template:
+            return
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+
+    @staticmethod
     @transaction.atomic
     def post_baseline_approval(baseline_id):
-        baseline = ScopeBaseline.objects.filter(pk=baseline_id).first()
+        baseline = ScopeBaseline.objects.select_related('created_by').filter(pk=baseline_id).first()
         if not baseline:
             return
         baseline.status = 'approved'
         baseline.approved_at = now()
         baseline.save(update_fields=['status', 'approved_at', 'updated_at'])
+        ScopeUtils._notify_requester(
+            baseline, baseline.created_by, 'Scope Baseline',
+            title=f'Scope Baseline Approved: {baseline.title} (v{baseline.version_no})',
+            description=f'Scope Baseline "{baseline.title}" (v{baseline.version_no}) has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
     def post_baseline_rejection(baseline_id):
-        baseline = ScopeBaseline.objects.filter(pk=baseline_id).first()
+        baseline = ScopeBaseline.objects.select_related('created_by').filter(pk=baseline_id).first()
         if not baseline:
             return
         baseline.status = 'rejected'
         baseline.save(update_fields=['status', 'updated_at'])
+        ScopeUtils._notify_requester(
+            baseline, baseline.created_by, 'Scope Baseline',
+            title=f'Scope Baseline Rejected: {baseline.title} (v{baseline.version_no})',
+            description=f'Scope Baseline "{baseline.title}" (v{baseline.version_no}) has been rejected. '
+                        f'Please review and resubmit.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -414,7 +483,7 @@ class ScopeUtils:
         source baseline, apply the CR's lines, make the new version current,
         supersede the old one, and mark the CR implemented.
         """
-        cr = ScopeChangeRequest.objects.select_related('scope_baseline__project').filter(pk=cr_id).first()
+        cr = ScopeChangeRequest.objects.select_related('scope_baseline__project', 'requested_by').filter(pk=cr_id).first()
         if not cr:
             return
         source = cr.scope_baseline
@@ -502,13 +571,24 @@ class ScopeUtils:
         cr.decided_at = now()
         cr.resulting_baseline = new_baseline
         cr.save(update_fields=['status', 'decided_at', 'resulting_baseline', 'updated_at'])
+        ScopeUtils._notify_requester(
+            cr, cr.requested_by, 'Scope Change Request',
+            title=f'Scope Change Request Approved: {cr.cr_number}',
+            description=f'Scope Change Request {cr.cr_number} has been approved and implemented '
+                        f'as Scope v{new_baseline.version_no}.',
+        )
 
     @staticmethod
     @transaction.atomic
     def post_cr_rejection(cr_id):
-        cr = ScopeChangeRequest.objects.filter(pk=cr_id).first()
+        cr = ScopeChangeRequest.objects.select_related('requested_by').filter(pk=cr_id).first()
         if not cr:
             return
         cr.status = 'rejected'
         cr.decided_at = now()
         cr.save(update_fields=['status', 'decided_at', 'updated_at'])
+        ScopeUtils._notify_requester(
+            cr, cr.requested_by, 'Scope Change Request',
+            title=f'Scope Change Request Rejected: {cr.cr_number}',
+            description=f'Scope Change Request {cr.cr_number} has been rejected. Please review and resubmit.',
+        )
