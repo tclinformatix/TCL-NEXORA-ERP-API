@@ -48,6 +48,7 @@ class ScopeUtils:
             information = {}
             company_id = self.request.query_params.get('company_id')
             information['deliverables'] = dict(Deliverable.DELIVERABLE_TYPE_CHOICES)
+            information['baseline_status'] = dict(ScopeBaseline.STATUS_CHOICES)
             information['scope_items'] = dict(ScopeItem.INCLUSION_CHOICES)
             information['scope_change_requests'] = dict(ScopeChangeRequest.CHANGE_TYPE_CHOICES)
             information['scope_change_line_actions'] = dict(ScopeChangeLine.ACTION_CHOICES)
