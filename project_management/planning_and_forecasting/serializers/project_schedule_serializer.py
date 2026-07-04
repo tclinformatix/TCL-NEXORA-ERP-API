@@ -66,7 +66,7 @@ class ProjectScheduleCreateSerializer(serializers.ModelSerializer):
             'status', 'program', 'calendar',
             'planning_start_date', 'planning_end_date', 'created_by'
         ]
-        read_only_fields = ['id']
+        read_only_fields = ['id', 'created_by']
 
     def validate(self, data):
         start = data.get('planning_start_date', getattr(self.instance, 'planning_start_date', None))
@@ -74,6 +74,14 @@ class ProjectScheduleCreateSerializer(serializers.ModelSerializer):
         if start and end and end < start:
             raise serializers.ValidationError({'planning_end_date': 'End date cannot be before start date.'})
         return data
+
+    def create(self, validated_data):
+        request = self.context.get('request')
+        emp_id = getattr(getattr(request, 'user', None), 'employee_id', None)
+        if emp_id:
+            from snapshot.models import EmployeeModelSnapshot
+            validated_data['created_by'] = EmployeeModelSnapshot.objects.filter(employee_id=emp_id).first()
+        return super().create(validated_data)
 
 
 class ProjectScheduleUpdateSerializer(serializers.ModelSerializer):

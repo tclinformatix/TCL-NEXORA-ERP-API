@@ -11,7 +11,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 
 from project_management.models import Project
-from ..models import ProjectSchedule, ScheduleTask, TaskDependency, Milestone, TaskBaselineSnapshot, PlanVariance
+from ..models import ProjectSchedule, ScheduleTask, TaskDependency, Milestone, TaskBaselineSnapshot, PlanVariance,Calendar,Program
 from ..common import build_object_history
 from ..engine_core.scheduling.baseline import baseline_fields_for_task, snapshot_values_for_task, compute_task_variance
 from ..serializers.project_schedule_serializer import (
@@ -21,6 +21,7 @@ from ..serializers.project_schedule_serializer import (
 from ..serializers.wbs_serializer import (
     ScheduleTaskSerializer, TaskDependencySerializer, MilestoneSerializer, PlanVarianceSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -58,6 +59,19 @@ class ProjectScheduleUtils:
 
     def _changes(self, old, new):
         return self.audit_logger._get_changes(old_data=old, new_data=new)
+    
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['status'] = dict(ProjectSchedule.SCHEDULE_STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_company).data
+            if company_id:
+                information['calendars'] = list(Calendar.objects.filter(company__id=company_id).values('id','name'))
+                information['programs'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
+            return information
+        except Exception:
+            raise
 
     # ---------------- CRUD ----------------
     def fetch_project_schedules(self):
@@ -102,7 +116,7 @@ class ProjectScheduleUtils:
         if not data.get('version'):
             from django.db.models import Max
             data['version'] = (ProjectSchedule.objects.filter(project=project).aggregate(m=Max('version'))['m'] or 0) + 1
-        serializer = ProjectScheduleCreateSerializer(data=data)
+        serializer = ProjectScheduleCreateSerializer(data=data, context={'request': self.request})
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
         self._log('CREATE', instance)
