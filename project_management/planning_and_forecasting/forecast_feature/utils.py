@@ -718,6 +718,15 @@ class ScheduleForecastUtils:
         if not analysis:
             return False
         return analysis.task_results.filter(task_id=task_id, is_critical=True).exists()
+    
+    def delay_utils(self):
+        try:
+            information = {}
+            information['delay_type'] = dict(DelayEvent.DELAY_TYPE_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+            return information
+        except Exception:
+            raise
 
     def fetch_delay_events(self, schedule_id):
         schedule = self._get_schedule(schedule_id)

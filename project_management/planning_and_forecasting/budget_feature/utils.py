@@ -16,6 +16,7 @@ from django.utils.timezone import now
 from django.utils.text import capfirst
 
 from audit.mixins import AuditLogMixin
+from project_management.planning_and_forecasting.models.schedule_core import ProjectSchedule
 from snapshot.models import CompanyModelSnapShot,EmployeeModelSnapshot
 from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.pagination_utils import Pagination
@@ -597,6 +598,8 @@ class BudgetLineUtils(_BaseBudgetUtils):
                                                  .values('id','code','name'))
                 information['boq_budget_lines'] = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_code)
                                                        .values('id','boq_item_type','boq_item__sku','boq_item__name'))
+                information['project_schedule'] = list(ProjectSchedule.objects.filter(project__project_code=project_code)
+                                                       .values('id','title'))
                 
             
             
