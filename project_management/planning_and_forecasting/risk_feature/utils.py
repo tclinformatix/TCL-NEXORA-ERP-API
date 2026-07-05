@@ -252,9 +252,8 @@ class RiskUtils(_BaseRiskUtils):
         qs = (Risk.objects.select_related('company', 'category', 'owner', 'project')
               .filter(company__in=self.user_companies))
         company_id = self.request.query_params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
         params = self.request.query_params
         project = params.get('project')
         if project:

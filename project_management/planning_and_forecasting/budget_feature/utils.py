@@ -257,6 +257,7 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            information['version_type'] = dict(BudgetVersion.VERSION_TYPE_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 company = CompanyModelSnapShot.objects.get(id=company_id)
