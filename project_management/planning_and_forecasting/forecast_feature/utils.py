@@ -45,6 +45,7 @@ from ..serializers.forecast_serializer import (
     ForecastSnapshotSerializer, BurnSeriesSerializer, MilestonePredictionSerializer,
     DelayEventSerializer, SimulationRunSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -57,6 +58,25 @@ class ScheduleForecastUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company, self.user_companies = UserAccessServiceUtils(request).get_user_company()
+
+    def utils(self):
+        try:
+            information = {}
+            information['series'] = {
+                'burn_down': 'Burn Down',
+                'burn_up': 'Burn Up',
+                's_curve': 'S Curve'
+            }
+            information['period'] = {
+                'week': 'Week',
+                'month': 'Month',
+                'quarter': 'Quarter',
+            }
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+
+            return information
+        except Exception:
+            raise
 
     # ---------------- access helpers ----------------
     def _company(self, schedule):

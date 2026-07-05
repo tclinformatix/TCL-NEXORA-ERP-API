@@ -35,6 +35,14 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return ScheduleForecastUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching utility information. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching utility information. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'recalculate')
     @action(detail=True, methods=['POST'], url_path='recalculate', permission_classes=[IsAuthenticated])
