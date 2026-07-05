@@ -641,7 +641,9 @@ class BudgetLineUtils(_BaseBudgetUtils):
     def fetch(self, version_id):
         version = self._get_version(version_id)
         rows = version.lines.select_related('category', 'schedule_task', 'currency', 'cost_center').all()
-        return BudgetLineSerializer(rows, many=True).data
+        paginator = Pagination()
+        page = paginator.paginate_queryset(rows, self.request)
+        return paginator.get_paginated_response(BudgetLineSerializer(page, many=True).data)
 
     def detail(self, line_id):
         return BudgetLineSerializer(self._get(line_id)).data
