@@ -257,7 +257,6 @@ class RiskUtils(_BaseRiskUtils):
             information['response_strategy'] = dict(RESPONSE_STRATEGY_CHOICES)
             information['risk_status'] = dict(RISK_STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-
             return information
         except Exception:
             raise

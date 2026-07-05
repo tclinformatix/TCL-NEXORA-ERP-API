@@ -219,7 +219,7 @@ class RiskViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
-            return Response(self.utils.fetch(), status=STATUS.HTTP_200_OK)
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
