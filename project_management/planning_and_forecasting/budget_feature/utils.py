@@ -772,7 +772,9 @@ class BudgetCategoryUtils(_BaseBudgetUtils):
         if self.request.query_params.get('cost_nature'):
             qs = qs.filter(cost_nature=self.request.query_params['cost_nature'])
         qs = qs.order_by('code')
-        return BudgetCategorySerializer(qs, many=True).data
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        return paginator.get_paginated_response(BudgetCategorySerializer(page, many=True).data)
 
     @transaction.atomic
     def create(self, payload):

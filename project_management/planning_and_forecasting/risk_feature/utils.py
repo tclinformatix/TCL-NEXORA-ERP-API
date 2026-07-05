@@ -28,8 +28,9 @@ from ..models import (
     RiskMatrixConfig, RiskCategory, Risk, RiskResponse, RiskEscalation,
     ProjectSchedule, ScheduleTask, DelayEvent,
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
-    Defect, NonConformanceReport, AuditFinding,
+    Defect, NonConformanceReport, AuditFinding
 )
+from ..models.risk import RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.risk_scoring.scoring import score_risk, residual_score, bucket_priority
 from ..engine_core.risk_scoring import analytics as risk_analytics
@@ -42,6 +43,7 @@ from ..serializers.risk_serializer import (
     AssumptionSerializer, ConstraintSerializer, PlanningDependencySerializer,
     RootCauseAnalysisSerializer, LessonLearnedSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -247,6 +249,18 @@ class RiskUtils(_BaseRiskUtils):
         worst = risk.inherent_score if risk.inherent_score >= risk.residual_score else risk.residual_score
         risk.priority = bucket_priority(worst, config)
         return risk
+    
+    def utils(self):
+        try:
+            information = {}
+            information['threat_type'] = dict(RISK_TYPE_CHOICES)
+            information['response_strategy'] = dict(RESPONSE_STRATEGY_CHOICES)
+            information['risk_status'] = dict(RISK_STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (Risk.objects.select_related('company', 'category', 'owner', 'project')
