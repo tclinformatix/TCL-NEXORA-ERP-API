@@ -13,12 +13,15 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max, Q, Sum
 from django.utils.timezone import now
+from django.utils.text import capfirst
 
 from audit.mixins import AuditLogMixin
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from project_management.models import Project
@@ -349,11 +352,22 @@ class BudgetVersionUtils(_BaseBudgetUtils):
 
         version.status = 'submitted'
         version.save(update_fields=['status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': version.pk,
-            'model_name': 'BudgetVersion',
-        })
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type, task_object_id=str(version.pk),
+        ).exists()
+        if has_previous_approvals:
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Budget Version Approval Required: {version.budget.title} (v{version.version_no})'
+            description = f'Budget Version "{version.budget.title}" (v{version.version_no}) requires approval.'
+            ERPSignatoryApproval.reset_all_approvals(version)
+            ERPSignatoryApproval.notify_current_layer(version, title, description, model_name)
+        else:
+            self.erp_signatory_approval_utils.create_approvals_for_task({
+                'signatory_engine_id': engine.pk,
+                'task_object_id': version.pk,
+                'model_name': 'BudgetVersion',
+            })
         self._log('UPDATE', version, operation="Submitted for approval",
                   additional_context={'event': 'budget_version_submitted'})
         return {
@@ -381,9 +395,31 @@ class BudgetVersionUtils(_BaseBudgetUtils):
 
     # ---- signatory post-resolution hooks (system-triggered) ----
     @staticmethod
+    def _notify_requester(instance, notified_by, model_name, title, description):
+        """Best-effort HRM notification to the employee who should hear about a decision."""
+        if not notified_by:
+            return
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
+        if not path_template:
+            return
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+
+    @staticmethod
     @transaction.atomic
     def post_budget_approval(version_id):
-        version = BudgetVersion.objects.select_related('budget__project').filter(pk=version_id).first()
+        version = BudgetVersion.objects.select_related('budget__project', 'created_by').filter(pk=version_id).first()
         if not version:
             return
         version.status = 'approved'
@@ -395,17 +431,28 @@ class BudgetVersionUtils(_BaseBudgetUtils):
             enqueue_refresh('project', version.budget.project.project_code)
         except Exception:  # pragma: no cover - best-effort, never blocks approval
             pass
+        BudgetVersionUtils._notify_requester(
+            version, version.created_by, 'Budget Version',
+            title=f'Budget Version Approved: {version.budget.title} (v{version.version_no})',
+            description=f'Budget Version "{version.budget.title}" (v{version.version_no}) has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
     def post_budget_rejection(version_id):
         """On rejection: mark rejected and auto-open a new draft revision (deep clone) for rework."""
-        version = BudgetVersion.objects.select_related('budget').filter(pk=version_id).first()
+        version = BudgetVersion.objects.select_related('budget', 'created_by').filter(pk=version_id).first()
         if not version:
             return
         version.status = 'rejected'
         version.is_current = False
         version.save(update_fields=['status', 'is_current', 'updated_at'])
+        BudgetVersionUtils._notify_requester(
+            version, version.created_by, 'Budget Version',
+            title=f'Budget Version Rejected: {version.budget.title} (v{version.version_no})',
+            description=f'Budget Version "{version.budget.title}" (v{version.version_no}) has been rejected. '
+                        f'Please review and resubmit.',
+        )
 
         budget = version.budget
         # Don't pile up drafts if a newer one already exists.
