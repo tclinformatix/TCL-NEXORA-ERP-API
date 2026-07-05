@@ -708,6 +708,31 @@ class BudgetLineUtils(_BaseBudgetUtils):
 # ===================== BudgetCategory =====================
 class BudgetCategoryUtils(_BaseBudgetUtils):
 
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['cost_nature'] = dict(COST_NATURE_CHOICES)
+            information['center_type'] = {
+                'cost':'Cost',
+                'profit':'Profit',
+            }
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+                information['budget_categories'] = list(BudgetCategory.objects.filter(company__id=company_id)
+                                                        .values('id','code','name'))
+                if config:
+                    if config.coa_type == 'SINGLE':
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
+                    else:
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+                else:
+                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
+            return information
+        except Exception:
+            raise
+
     def _company(self, company_id):
         self._require_company(company_id)
         from snapshot.models import CompanyModelSnapShot
@@ -1043,6 +1068,23 @@ class BudgetActualsUtils(_BaseBudgetUtils):
 # ===================== Cashflow planning =====================
 class CashflowUtils(_BaseBudgetUtils):
 
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            budget_id = self.request.query_params.get('budget')
+            information['periods'] = ['week', 'month', 'quarter']
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['budgets'] = list(ProjectBudget.objects.filter(company__id=company_id)
+                                              .values('id','code','title'))
+            if budget_id:
+                information['versions'] = list(BudgetVersion.objects.filter(budget__id=budget_id)
+                                               .values('id','version_no','status'))
+            return information
+        except Exception:
+            raise
+
     def _get_budget(self, budget_id):
         budget = (ProjectBudget.objects.select_related('linked_schedule', 'base_currency')
                   .filter(pk=budget_id, company__in=self.user_companies).first())
@@ -1162,6 +1204,25 @@ class RollingForecastUtils(_BaseBudgetUtils):
         if not budget:
             raise ValidationError("Budget not found or not accessible.")
         return budget
+    
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['methods'] = {
+                'percent_complete': 'Percent Complete',
+                'units_complete': 'Units Complete',
+                'cost_to_finish': 'Cost to Finish',
+                'evm_cpi': 'EVM CPI',
+                'evm_manual':'EVM Manual'
+            }
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                information['budgets'] = list(ProjectBudget.objects.filter(company__id=company_id)
+                                              .values('id','code','title'))
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         budget_id = self.request.query_params.get('budget')

@@ -13,9 +13,9 @@ from audit.utils import get_object_audit_history, get_model_class_history, build
 
 from .utils import (
     BudgetUtils, BudgetVersionUtils, BudgetLineUtils, BudgetCategoryUtils, BudgetCenterUtils,
-    BudgetActualsUtils, CashflowUtils, RollingForecastUtils,
+    BudgetActualsUtils, CashflowUtils, RollingForecastUtils
 )
-from ..models import ProjectBudget, BudgetVersion, BudgetLine, BudgetCategory
+from ..models import ProjectBudget, BudgetVersion, BudgetLine, BudgetCategory, CashflowBucket,CashflowPlan,RollingForecast
 
 import logging
 logger = logging.getLogger(__name__)
@@ -493,6 +493,16 @@ class BudgetCategoryViewSet(viewsets.ViewSet):
     @property
     def center_utils(self):
         return BudgetCenterUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching utility information. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-categories', permission_classes=[IsAuthenticated])
@@ -565,6 +575,32 @@ class BudgetCategoryViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching centers. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-budget-category-history', permission_classes=[IsAuthenticated])
+    def get_budget_category_history(self, request, pk=None):
+        try:
+            budget_category = BudgetCategory.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=budget_category,
+                identifier_fields=build_identifier_fields(budget_category),
+                label='Budget Category',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except BudgetCategory.DoesNotExist:
+            return Response({'error': f'Budget Category not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Budget Category history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-budget-category-model-history', permission_classes=[IsAuthenticated])
+    def get_budget_category_model_history(self, request):
+        try:
+            return Response(get_model_class_history(BudgetCategory), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Budget Category model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class CashflowViewSet(viewsets.ViewSet):
@@ -573,6 +609,16 @@ class CashflowViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return CashflowUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching cashflow utilities. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-cashflow', permission_classes=[IsAuthenticated])
@@ -595,6 +641,58 @@ class CashflowViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error generating cashflow. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-cash-flow-plan-history', permission_classes=[IsAuthenticated])
+    def get_cash_flow_plan_history(self, request, pk=None):
+        try:
+            cash_flow_plan = CashflowPlan.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=cash_flow_plan,
+                identifier_fields=build_identifier_fields(cash_flow_plan),
+                label='Cash Flow Plan',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except CashflowPlan.DoesNotExist:
+            return Response({'error': f'Cash Flow Plan not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Cash Flow Plan history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-cash-flow-plan-model-history', permission_classes=[IsAuthenticated])
+    def get_cash_flow_plan_model_history(self, request):
+        try:
+            return Response(get_model_class_history(CashflowPlan), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Cash Flow Plan model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-cash-flow-bucket-history', permission_classes=[IsAuthenticated])
+    def get_cash_flow_bucket_history(self, request, pk=None):
+        try:
+            cash_flow_bucket = CashflowBucket.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=cash_flow_bucket,
+                identifier_fields=build_identifier_fields(cash_flow_bucket),
+                label='Cash Flow Bucket',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except CashflowBucket.DoesNotExist:
+            return Response({'error': f'Cash Flow Bucket not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Cash Flow Bucket history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-cash-flow-bucket-model-history', permission_classes=[IsAuthenticated])
+    def get_cash_flow_bucket_model_history(self, request):
+        try:
+            return Response(get_model_class_history(CashflowBucket), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Cash Flow Bucket model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class RollingForecastViewSet(viewsets.ViewSet):
@@ -603,6 +701,24 @@ class RollingForecastViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return RollingForecastUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['GET'], url_path='fetch-forecasts', permission_classes=[IsAuthenticated])
+    def fetch_forecasts(self, request):
+        try:
+            return Response(self.utils.fetch(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching forecasts. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-forecasts', permission_classes=[IsAuthenticated])
@@ -625,3 +741,29 @@ class RollingForecastViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error recomputing forecast. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=True, methods=['GET'], url_path='get-rolling-forecast-history', permission_classes=[IsAuthenticated])
+    def get_rolling_forecast_history(self, request, pk=None):
+        try:
+            rolling_forecast = RollingForecast.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=rolling_forecast,
+                identifier_fields=build_identifier_fields(rolling_forecast),
+                label='Rolling Forecast',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except RollingForecast.DoesNotExist:
+            return Response({'error': f'Rolling Forecast not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Rolling Forecast history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-rolling-forecast-model-history', permission_classes=[IsAuthenticated])
+    def get_rolling_forecast_model_history(self, request):
+        try:
+            return Response(get_model_class_history(RollingForecast), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Rolling Forecast model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
