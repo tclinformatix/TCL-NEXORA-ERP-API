@@ -42,6 +42,7 @@ from ..serializers.budget_serializer import (
     BudgetAllocationSerializer, BudgetActualLinkSerializer, BudgetVarianceSerializer,
     CashflowPlanSerializer, RollingForecastSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -143,23 +144,37 @@ class BudgetUtils(_BaseBudgetUtils):
         if not obj:
             raise ProjectBudget.DoesNotExist(f"Project budget {budget_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            information['status'] = dict(ProjectBudget.STATUS_CHOICES)
+            information['budget_class_choice'] = dict(ProjectBudget.BUDGET_CLASS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
-        qs = ProjectBudget.objects.select_related('project', 'company', 'base_currency').filter(
-            company__in=self.user_companies)
+        qs = ProjectBudget.objects.select_related('project', 'company', 'base_currency')
+
+        company_id = self.request.query_params.get('company_id')
         project = self.request.query_params.get('project')
+        
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
+
         if project:
             qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
-        company_id = self.request.query_params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+
         status = self.request.query_params.get('status')
         if status and status != 'All':
             qs = qs.filter(status=status)
+
         search = self.request.query_params.get('search')
         if search:
             qs = qs.filter(Q(title__icontains=search.strip()) | Q(code__icontains=search.strip()))
+
         qs = qs.order_by('-created_at')
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)

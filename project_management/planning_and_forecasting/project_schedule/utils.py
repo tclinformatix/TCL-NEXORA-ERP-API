@@ -79,23 +79,20 @@ class ProjectScheduleUtils:
 
     # ---------------- CRUD ----------------
     def fetch_project_schedules(self):
-        company_id = self.request.query_params.get('company_id')
-        if not company_id:
-            raise ValidationError("Company ID is required")
-        SystemManager._check_user_company_permission(self.user_companies, company_id)
+        project_code = self.request.query_params.get('project')
+        if not project_code:
+            raise ValidationError("Project code is required")
 
         queryset = (ProjectSchedule.objects
                     .select_related('project', 'project__project_type', 'calendar')
-                    .filter(project__project_type__company__id=company_id))
+                    .filter(project__project_code=project_code))
         search = self.request.query_params.get('search')
         status = self.request.query_params.get('status', 'All')
-        project_code = self.request.query_params.get('project')
+        
         if search:
             queryset = queryset.filter(Q(project__project_name__icontains=search.strip()) | Q(title__icontains=search.strip()))
         if status and status != 'All':
             queryset = queryset.filter(status=status)
-        if project_code:
-            queryset = queryset.filter(project__project_code=project_code)
 
         queryset = queryset.order_by('-created_at')
         paginator = Pagination()
