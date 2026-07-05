@@ -9,7 +9,7 @@ from django.db.models import ProtectedError
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
-from audit.utils import get_model_class_history
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 
 from .utils import (
     BudgetUtils, BudgetVersionUtils, BudgetLineUtils, BudgetCategoryUtils, BudgetCenterUtils,
@@ -360,6 +360,17 @@ class BudgetLineViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return BudgetLineUtils(self.request)
+    
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
@@ -444,6 +455,32 @@ class BudgetLineViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching actual links {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching actual links. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-budget-line-history', permission_classes=[IsAuthenticated])
+    def get_budget_line_history(self, request, pk=None):
+        try:
+            budget_line = BudgetLine.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=budget_line,
+                identifier_fields=build_identifier_fields(budget_line),
+                label='Budget Line',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except BudgetLine.DoesNotExist:
+            return Response({'error': f'Budget Line not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Budget Line history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=False, methods=['GET'], url_path='get-budget-line-model-history', permission_classes=[IsAuthenticated])
+    def get_budget_line_model_history(self, request):
+        try:
+            return Response(get_model_class_history(BudgetLine), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Budget Line model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class BudgetCategoryViewSet(viewsets.ViewSet):

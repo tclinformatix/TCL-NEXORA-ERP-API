@@ -23,15 +23,19 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-
+from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 from project_management.models import Project
 from cost_center.models import CostCenter
-from accounting.models import FxRate
+from accounting.models import FxRate,CompanyAccountingConfig,Account,Currency
+from accounting.tax_management.models import TaxCode
+from inventory_management.models import UnitOfMeasure
 
 from ..models import (
     ProjectBudget, BudgetVersion, BudgetCategory, BudgetLine, BudgetCostCenterAllocation,
-    BudgetActualLink, BudgetVariance, CashflowPlan, CashflowBucket, RollingForecast,
+    BudgetActualLink, BudgetVariance, CashflowPlan, CashflowBucket, RollingForecast,ScheduleTask,
+    ScopeItem
 )
+from ..models.budget import COST_NATURE_CHOICES,COST_TYPE_CHOICES
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.budget.rollup import compute_line_amounts, rollup_lines
 from ..engine_core.budget.variance import compute_variance_rows
@@ -546,6 +550,53 @@ class BudgetVersionUtils(_BaseBudgetUtils):
 
 # ===================== BudgetLine =====================
 class BudgetLineUtils(_BaseBudgetUtils):
+
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            schedule_id = self.request.query_params.get('project_schedule_id')
+            project_code = self.request.query_params.get('project_code')
+            information['cost_nature'] = dict(COST_NATURE_CHOICES)
+            information['cost_type'] = dict(COST_TYPE_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+                company = CompanyModelSnapShot.objects.get(id=company_id)
+                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id)
+                                                  .values('id','cost_center_name'))
+                information['budget_categories'] = list(BudgetCategory.objects.filter(company__id=company_id)
+                                                        .values('id','code','name'))
+                information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                  .values('employee_department_id','employee_department_name'))
+                if config:
+                    if config.coa_type == 'SINGLE':
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
+                    else:
+                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+                else:
+                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
+                information['tax_codes'] = list(TaxCode.objects.filter(company__id=company_id)
+                                                .values('id','code','name'))
+                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id)
+                                          .values('id','symbol','name'))
+                information['currency'] = list(Currency.objects.filter(company__id=company_id)
+                                               .values('id','code','name'))
+
+            if schedule_id:
+                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=schedule_id)
+                                                    .values('id','task_name'))
+            if project_code:
+                information['scope_item'] = list(ScopeItem.objects.filter(scope_baseline__project__project_code=project_code)
+                                                 .values('id','code','name'))
+                information['boq_budget_lines'] = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_code)
+                                                       .values('id','boq_item_type','boq_item__sku','boq_item__name'))
+                
+            
+            
+            return information
+        except Exception:
+            raise
 
     def _get_version(self, version_id, *, require_draft=False):
         version = (BudgetVersion.objects.select_related('budget__company', 'budget__base_currency')
