@@ -183,7 +183,7 @@ class BudgetUtils(_BaseBudgetUtils):
         if search:
             qs = qs.filter(Q(title__icontains=search.strip()) | Q(code__icontains=search.strip()))
 
-        qs = qs.order_by('-created_at')
+        qs = qs.order_by('-created_at').last()
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         return paginator.get_paginated_response(ProjectBudgetListSerializer(page, many=True).data)
