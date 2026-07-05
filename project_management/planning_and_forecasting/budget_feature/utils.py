@@ -156,6 +156,7 @@ class BudgetUtils(_BaseBudgetUtils):
         try:
             information = {}
             information['status'] = dict(ProjectBudget.STATUS_CHOICES)
+            information['version_type'] = dict(BudgetVersion.VERSION_TYPE_CHOICES)
             information['budget_class_choice'] = dict(ProjectBudget.BUDGET_CLASS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             return information

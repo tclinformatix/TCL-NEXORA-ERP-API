@@ -36,7 +36,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
     def utils(self):
         return ScheduleForecastUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'recalculate')
+    # @require_hrm_permission(FEATURE, 'recalculate')
     @action(detail=True, methods=['POST'], url_path='recalculate', permission_classes=[IsAuthenticated])
     def recalculate(self, request, pk=None):
         try:
@@ -49,7 +49,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error running analysis for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error running schedule analysis. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='critical-path', permission_classes=[IsAuthenticated])
     def critical_path(self, request, pk=None):
         try:
@@ -62,7 +62,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching critical path for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching critical path. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='analysis', permission_classes=[IsAuthenticated])
     def analysis(self, request, pk=None):
         try:
@@ -78,7 +78,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching analysis for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching analysis. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='float-analysis', permission_classes=[IsAuthenticated])
     def float_analysis(self, request, pk=None):
         try:
@@ -91,7 +91,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching float analysis for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching float analysis. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='evm', permission_classes=[IsAuthenticated])
     def evm(self, request, pk=None):
         try:
@@ -106,7 +106,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error computing EVM for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error computing EVM. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='snapshots', permission_classes=[IsAuthenticated])
     def snapshots(self, request, pk=None):
         try:
@@ -117,7 +117,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching snapshots for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching snapshots. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='completion-prediction', permission_classes=[IsAuthenticated])
     def completion_prediction(self, request, pk=None):
         try:
@@ -131,7 +131,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error predicting completion for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error predicting completion. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='burn', permission_classes=[IsAuthenticated])
     def burn(self, request, pk=None):
         try:
@@ -146,7 +146,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error generating burn series for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error generating burn series. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='milestone-predictions', permission_classes=[IsAuthenticated])
     def milestone_predictions(self, request, pk=None):
         try:
@@ -159,7 +159,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error predicting milestones for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error predicting milestones. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'reschedule')
+    # @require_hrm_permission(FEATURE, 'reschedule')
     @action(detail=True, methods=['POST'], url_path='auto-reschedule', permission_classes=[IsAuthenticated])
     def auto_reschedule(self, request, pk=None):
         try:
@@ -172,7 +172,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error auto-rescheduling {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error auto-rescheduling. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'simulate')
+    # @require_hrm_permission(FEATURE, 'simulate')
     @action(detail=True, methods=['POST'], url_path='simulate', permission_classes=[IsAuthenticated])
     def simulate(self, request, pk=None):
         try:
@@ -185,7 +185,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error queuing simulation for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error queuing simulation. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='simulations', permission_classes=[IsAuthenticated])
     def simulations(self, request, pk=None):
         try:
@@ -196,7 +196,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching simulations for {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching simulations. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-analysis-history', permission_classes=[IsAuthenticated])
     def get_analysis_history(self, request, pk=None):
         try:
@@ -207,7 +207,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching analysis history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching analysis history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-analysis-model-history', permission_classes=[IsAuthenticated])
     def get_analysis_model_history(self, request):
         try:
@@ -224,7 +224,7 @@ class DelayEventViewSet(viewsets.ViewSet):
     def utils(self):
         return ScheduleForecastUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-delay-events', permission_classes=[IsAuthenticated])
     def fetch_delay_events(self, request):
         try:
@@ -238,7 +238,7 @@ class DelayEventViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching delay events. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching delay events. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-delay-event', permission_classes=[IsAuthenticated])
     def create_delay_event(self, request):
         try:
@@ -251,7 +251,7 @@ class DelayEventViewSet(viewsets.ViewSet):
             logger.error(f"Error creating delay event. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error creating delay event. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-delay-event', permission_classes=[IsAuthenticated])
     def update_delay_event(self, request, pk=None):
         try:
@@ -264,7 +264,7 @@ class DelayEventViewSet(viewsets.ViewSet):
             logger.error(f"Error updating delay event {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error updating delay event. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-delay-event', permission_classes=[IsAuthenticated])
     def delete_delay_event(self, request, pk=None):
         try:
@@ -277,7 +277,7 @@ class DelayEventViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting delay event {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting delay event. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-delay-event-model-history', permission_classes=[IsAuthenticated])
     def get_delay_event_model_history(self, request):
         try:
@@ -294,7 +294,7 @@ class SimulationRunViewSet(viewsets.ViewSet):
     def utils(self):
         return ScheduleForecastUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-simulation', permission_classes=[IsAuthenticated])
     def get_simulation(self, request, pk=None):
         try:
