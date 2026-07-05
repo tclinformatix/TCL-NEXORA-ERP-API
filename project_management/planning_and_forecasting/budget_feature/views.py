@@ -58,6 +58,19 @@ class ProjectBudgetViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching budgets. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False, methods=['GET'], url_path='fetch-budget-by-project', permission_classes=[IsAuthenticated])
+    def fetch_budget_by_project(self, request):
+        try:
+            project_id = request.query_params.get('project_id')
+            if not project_id:
+                return Response({'error': "Project ID is required."}, status=STATUS.HTTP_400_BAD_REQUEST)
+            return Response(self.utils.get_budget_by_project(project_id), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching budget for project {project_id}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-budget', permission_classes=[IsAuthenticated])

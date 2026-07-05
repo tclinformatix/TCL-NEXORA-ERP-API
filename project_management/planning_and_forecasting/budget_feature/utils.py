@@ -183,10 +183,15 @@ class BudgetUtils(_BaseBudgetUtils):
         if search:
             qs = qs.filter(Q(title__icontains=search.strip()) | Q(code__icontains=search.strip()))
 
-        qs = qs.order_by('-created_at').last()
+        qs = qs.order_by('-created_at')
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         return paginator.get_paginated_response(ProjectBudgetListSerializer(page, many=True).data)
+    
+    def get_budget_by_project(self, project_id):
+        qs = ProjectBudget.objects.select_related('project', 'company', 'base_currency')
+        qs = qs.filter(Q(project__pk=project_id) | Q(project__project_code=project_id)).last()
+        return ProjectBudgetDetailSerializer(qs).data
 
     def detail(self, budget_id):
         return ProjectBudgetDetailSerializer(self._get(budget_id)).data
