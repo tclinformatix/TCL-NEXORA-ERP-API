@@ -4,7 +4,7 @@ from ..models import (
     ProjectBudget, BudgetVersion, BudgetCategory, BudgetLine, BudgetCostCenterAllocation,
     BudgetActualLink, BudgetVariance, CashflowPlan, CashflowBucket, RollingForecast,
 )
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 # ----------------- ProjectBudget -----------------
 class ProjectBudgetListSerializer(serializers.ModelSerializer):
@@ -71,6 +71,10 @@ class BudgetVersionListSerializer(serializers.ModelSerializer):
 class BudgetVersionDetailSerializer(serializers.ModelSerializer):
     budget_title = serializers.CharField(source='budget.title', read_only=True)
     line_count = serializers.SerializerMethodField()
+    can_submit = serializers.SerializerMethodField()
+    can_freeze = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = BudgetVersion
@@ -79,10 +83,31 @@ class BudgetVersionDetailSerializer(serializers.ModelSerializer):
             'is_baseline', 'is_current', 'description', 'total_planned_cost', 'contingency_amount',
             'parent_version', 'frozen_at', 'frozen_by', 'approved_at', 'approved_by',
             'line_count', 'created_at', 'updated_at',
+            'can_submit','can_freeze',
+            'signatory_details','signatory_history'
         ]
+
+    def get_can_submit(self,obj):
+        if obj.status == 'draft':
+            return True
+        return False
+    
+    def get_can_freeze(self,obj):
+        if obj.status == 'approved':
+            return True
+        return False
 
     def get_line_count(self, obj):
         return obj.lines.count()
+    
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
+
 
 
 class BudgetVersionWriteSerializer(serializers.ModelSerializer):

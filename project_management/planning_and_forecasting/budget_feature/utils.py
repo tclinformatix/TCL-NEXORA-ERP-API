@@ -16,7 +16,7 @@ from django.utils.timezone import now
 from django.utils.text import capfirst
 
 from audit.mixins import AuditLogMixin
-from snapshot.models import CompanyModelSnapShot
+from snapshot.models import CompanyModelSnapShot,EmployeeModelSnapshot
 from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
@@ -242,6 +242,22 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         super().__init__(request)
         self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
 
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(id=company_id)
+                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id)
+                                                  .values('id','cost_center_name'))
+                information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                  .values('employee_department_id','employee_department_name').distinct())
+            return information
+        except Exception:
+            raise
+
+
     def _get(self, version_id):
         version = (BudgetVersion.objects.select_related('budget__company', 'budget__base_currency')
                    .filter(pk=version_id, budget__company__in=self.user_companies).first())
@@ -270,7 +286,7 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         return BudgetVersionListSerializer(qs, many=True).data
 
     def detail(self, version_id):
-        return BudgetVersionDetailSerializer(self._get(version_id)).data
+        return BudgetVersionDetailSerializer(self._get(version_id),context={'request':self.request}).data
 
     @transaction.atomic
     def create(self, payload):
@@ -281,20 +297,20 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         instance = serializer.save(version_no=next_no, status='draft', is_current=True)
         self._set_current(budget, instance)
         self._log('CREATE', instance, additional_context={'event': 'budget_version_created', 'version_no': next_no})
-        return BudgetVersionDetailSerializer(instance).data
+        return BudgetVersionDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def update(self, version_id, payload):
         version = self._get(version_id)
         if version.status not in EDITABLE_VERSION_STATUSES:
             raise ValidationError(f"Budget version can only be edited in draft (current status: {version.status}).")
-        previous = BudgetVersionDetailSerializer(version).data
+        previous = BudgetVersionDetailSerializer(version,context={'request':self.request}).data
         serializer = BudgetVersionWriteSerializer(version, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
         self._recompute_version(instance)  # contingency may have changed
-        self._log('UPDATE', instance, changes=self._changes(previous, BudgetVersionDetailSerializer(instance).data))
-        return BudgetVersionDetailSerializer(instance).data
+        self._log('UPDATE', instance, changes=self._changes(previous, BudgetVersionDetailSerializer(instance,context={'request':self.request}).data))
+        return BudgetVersionDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, version_id):
@@ -328,7 +344,7 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         self._recompute_version(revision)
         self._log('CREATE', revision, operation="Budget revision created",
                   additional_context={'event': 'budget_revision', 'parent': str(source.pk), 'version_no': next_no})
-        return BudgetVersionDetailSerializer(revision).data
+        return BudgetVersionDetailSerializer(revision,context={'request':self.request}).data
 
     def rollup(self, version_id):
         version = self._get(version_id)
@@ -391,7 +407,7 @@ class BudgetVersionUtils(_BaseBudgetUtils):
             version.budget.save(update_fields=['status', 'updated_at'])
         self._log('UPDATE', version, operation="Budget baseline frozen",
                   additional_context={'event': 'budget_freeze', 'version_no': version.version_no})
-        return BudgetVersionDetailSerializer(version).data
+        return BudgetVersionDetailSerializer(version,context={'request':self.request}).data
 
     # ---- signatory post-resolution hooks (system-triggered) ----
     @staticmethod

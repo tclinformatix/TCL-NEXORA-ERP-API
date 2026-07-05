@@ -136,6 +136,16 @@ class BudgetVersionViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return BudgetVersionUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-versions', permission_classes=[IsAuthenticated])
@@ -335,6 +345,14 @@ class BudgetVersionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching version history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching version history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @action(detail=False, methods=['GET'], url_path='get-version-model-history', permission_classes=[IsAuthenticated])
+    def get_version_model_history(self, request):
+        try:
+            return Response(get_model_class_history(BudgetVersion), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching budget version model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
 
 class BudgetLineViewSet(viewsets.ViewSet):
     FEATURE = FEATURE
