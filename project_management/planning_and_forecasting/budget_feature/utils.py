@@ -445,6 +445,11 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         })
 
     @staticmethod
+    def get_main_status(task_object_id):
+        budget_version = BudgetVersion.objects.get(pk=task_object_id)
+        return budget_version.status.lower()
+
+    @staticmethod
     @transaction.atomic
     def post_budget_approval(version_id):
         version = BudgetVersion.objects.select_related('budget__project', 'created_by').filter(pk=version_id).first()

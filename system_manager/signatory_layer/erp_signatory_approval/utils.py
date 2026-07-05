@@ -1236,6 +1236,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             return PaymentApprovalUtils.get_main_status(task_object_id)
+        elif task_content_type.model == BUDGET_VERSION:
+            from project_management.planning_and_forecasting.budget_feature.utils import BudgetVersionUtils
+            return BudgetVersionUtils.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):
