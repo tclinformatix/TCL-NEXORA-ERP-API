@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
-from audit.utils import get_model_class_history
+from audit.utils import build_identifier_fields, get_model_class_history, get_object_audit_history
 
 from django.db.models import ProtectedError
 
@@ -292,6 +292,23 @@ class DelayEventViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error deleting delay event {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting delay event. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=True, methods=['GET'], url_path='get-delay-event-history', permission_classes=[IsAuthenticated])
+    def get_delay_event_history(self, request, pk=None):
+        try:
+            delay_event = DelayEvent.objects.get(pk=pk)
+            history = get_object_audit_history(
+                obj=delay_event,
+                identifier_fields=build_identifier_fields(delay_event),
+                label='Delay Event',
+            )
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except DelayEvent.DoesNotExist:
+            return Response({'error': f'Delay Event not found with ID: {pk}'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error('Delay Event history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-delay-event-model-history', permission_classes=[IsAuthenticated])
