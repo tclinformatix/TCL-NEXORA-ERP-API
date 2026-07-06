@@ -367,7 +367,12 @@ class Item(models.Model):
                 if suffix.isdigit():
                     existing_numbers.append(int(suffix))
         next_num = max(existing_numbers) + 1 if existing_numbers else 1
-        return f"{prefix}-{next_num:03d}"
+        sku = f"{prefix}-{next_num:03d}"
+
+        while Item.objects.filter(company=self.company, sku=sku).exclude(pk=self.pk).exists():
+            next_num += 1
+            sku = f"{prefix}-{next_num:03d}"
+        return sku
 
     def save(self, *args, **kwargs):
         if not self.sku:
