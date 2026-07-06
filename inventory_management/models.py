@@ -369,7 +369,7 @@ class Item(models.Model):
         next_num = max(existing_numbers) + 1 if existing_numbers else 1
         sku = f"{prefix}-{next_num:03d}"
 
-        while Item.objects.filter(company=self.company, sku=sku).exclude(pk=self.pk).exists():
+        while Item.objects.filter(sku=sku).exists():
             next_num += 1
             sku = f"{prefix}-{next_num:03d}"
         return sku

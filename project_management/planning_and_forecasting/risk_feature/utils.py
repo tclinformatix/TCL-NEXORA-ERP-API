@@ -16,12 +16,12 @@ from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-
+from django.utils.text import capfirst
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from project_management.models import Project
-
+from sync_consumer.utils import HRMServiceClient
 from django.contrib.contenttypes.models import ContentType
 
 from ..models import (
@@ -442,24 +442,62 @@ class RiskUtils(_BaseRiskUtils):
             raise ValidationError("A documented acceptance justification is required before submitting.")
         if risk.status in ('accepted', 'closed'):
             raise ValidationError(f"Risk is already {risk.status}.")
-
-        content_type = SystemManager._get_content_type("Risk")
+        
+        company = risk.company 
+        content_type = SystemManager._get_content_type("BudgetVersion")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=risk.company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
         except ERPSignatoryEngine.DoesNotExist:
-            raise ValidationError("No signatory engine is configured for Risk acceptance for this company.")
+            raise ValidationError("No signatory engine is configured for Risk for this company.")
 
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': risk.pk,
-            'model_name': 'Risk',
-        })
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type, task_object_id=str(risk.pk),
+        ).exists()
+        if has_previous_approvals:
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Risk Approval Required: {risk.title}'
+            description = f'Risk "{risk.title}" requires approval.'
+            ERPSignatoryApproval.reset_all_approvals(risk)
+            ERPSignatoryApproval.notify_current_layer(risk, title, description, model_name)
+        else:
+            self.erp_signatory_approval_utils.create_approvals_for_task({
+                'signatory_engine_id': engine.pk,
+                'task_object_id': risk.pk,
+                'model_name': 'Risk',
+            })
         self._log('UPDATE', risk, operation="Risk acceptance submitted for approval",
                   additional_context={'event': 'risk_acceptance_submitted'})
         return {
             'risk_id': str(risk.pk), 'status': risk.status,
             'approval_status': ERPSignatoryApproval.get_task_status(risk),
         }
+    
+    @staticmethod
+    def _notify_requester(instance, notified_by, model_name, title, description):
+        """Best-effort HRM notification to the employee who should hear about a decision."""
+        if not notified_by:
+            return
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
+        if not path_template:
+            return
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        risk = Risk.objects.get(pk=task_object_id)
+        return risk.status.lower()
 
     @transaction.atomic
     def escalate(self, risk_id, payload):
@@ -510,6 +548,11 @@ class RiskUtils(_BaseRiskUtils):
             return
         risk.status = 'accepted'
         risk.save(update_fields=['status', 'updated_at'])
+        RiskUtils._notify_requester(
+            risk, risk.created_by, 'Risk',
+            title=f'Risk Accepted: {risk.risk_ref}',
+            description=f'Risk "{risk.risk_ref}" has been accepted.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -520,6 +563,11 @@ class RiskUtils(_BaseRiskUtils):
             return
         risk.status = 'in_treatment' if risk.responses.exists() else 'assessed'
         risk.save(update_fields=['status', 'updated_at'])
+        RiskUtils._notify_requester(
+            risk, risk.created_by, 'Risk',
+            title=f'Risk Rejected: {risk.risk_ref}',
+            description=f'Risk "{risk.risk_ref}" has been rejected.',
+        )
 
     # ---- schedule impact injection (Phase 4 DelayEvent) ----
     def _resolve_schedule(self, risk):
@@ -651,11 +699,22 @@ class RiskResponseUtils(_BaseRiskUtils):
 
         response.approval_status = 'submitted'
         response.save(update_fields=['approval_status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': response.pk,
-            'model_name': 'RiskResponse',
-        })
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type, task_object_id=str(response.pk),
+        ).exists()
+        if has_previous_approvals:
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Risk Response Approval Required for the Risk: {response.risk.title}'
+            description = f'Risk Response for the Risk: "{response.risk.title}" requires approval.'
+            ERPSignatoryApproval.reset_all_approvals(response)
+            ERPSignatoryApproval.notify_current_layer(response, title, description, model_name)
+        else:
+            self.erp_signatory_approval_utils.create_approvals_for_task({
+                'signatory_engine_id': engine.pk,
+                'task_object_id': response.pk,
+                'model_name': 'RiskResponse',
+            })
         self._log('UPDATE', response, operation="Risk response submitted for sign-off",
                   additional_context={'event': 'risk_response_submitted'})
         return {
@@ -678,6 +737,11 @@ class RiskResponseUtils(_BaseRiskUtils):
         response.approval_status = 'approved'
         response.approved_at = now()
         response.save(update_fields=['approval_status', 'approved_at', 'updated_at'])
+        RiskUtils._notify_requester(
+            response, response.created_by, 'RiskResponse',
+            title=f'Risk Response Approved for the Risk: {response.risk.title}',
+            description=f'Risk Response for the Risk: "{response.risk.title}" has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -687,6 +751,11 @@ class RiskResponseUtils(_BaseRiskUtils):
             return
         response.approval_status = 'rejected'
         response.save(update_fields=['approval_status', 'updated_at'])
+        RiskUtils._notify_requester(
+            response, response.created_by, 'RiskResponse',
+            title=f'Risk Response Rejected for the Risk: {response.risk.title}',
+            description=f'Risk Response for the Risk: "{response.risk.title}" has been rejected.',
+        )
 
 
 # ===================== Risk analytics (matrix / heatmap / exposure) =====================
