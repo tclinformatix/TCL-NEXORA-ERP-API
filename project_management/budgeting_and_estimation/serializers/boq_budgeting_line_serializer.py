@@ -53,18 +53,22 @@ class BOQBudgetingLineDetailSerializer(serializers.ModelSerializer):
     boq_budgeting_header_version = serializers.CharField(source='version_id.version_no',read_only=True)
     boq_item = serializers.SerializerMethodField()
     unit = serializers.SerializerMethodField()
+    available = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version','boq_item','planned_quantity',
-            'unit','planned_rate','planned_cost','consumption','boq_item_type'
+            'unit','planned_rate','planned_cost','consumption','available','boq_item_type'
         ]
+
+    def get_available(self,obj):
+        return Decimal((obj.planned_quantity or 0) - (obj.consumption or 0))
 
     def get_boq_item(self,obj):
         if obj.boq_item:
             return ItemDetailSerializer(obj.boq_item).data
-        return {}  
+        return {}
 
     def get_unit(self,obj):
         if obj.unit:

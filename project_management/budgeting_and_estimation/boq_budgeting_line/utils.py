@@ -13,7 +13,7 @@ from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from inventory_management.models import Item,UnitOfMeasure,ItemCategory,ItemSubCategory
 from inventory_management.manage_inventory.serializers import ItemCategoryListSerializer,ItemSubCategoryListSerializer
 from system_manager.utils.system_manager_utils import SystemManager
@@ -420,6 +420,69 @@ class BOQBudgetingLineUtils:
             raise
         except Exception:
             raise
+
+    @transaction.atomic
+    def record_manual_consumption(self, pk, payload):
+        """
+        Record consumption directly against a BOQ budgeting line, independent of the
+        requisition / material-issue flow (manual budget adjustment). Mirrors
+        `MaterialIssueBudgetService._adjust_boq_consumption`: signed quantity (positive
+        consumes, negative releases), floor at 0, warn-only when over the planned quantity.
+        Consumption is an actuals field — this deliberately does not enforce the
+        version draft/signatory edit guard applied to the normal update path.
+        """
+        line = SystemManager.validate_user_access(
+            BOQBudgetingLine, pk, self.user_companies,
+            {"boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__in": self.user_companies},
+        )
+        if line is None:
+            raise ValidationError(f"BOQ Budgeting Line with ID {pk} not found.")
+        SystemManager._check_user_company_permission(
+            self.user_companies,
+            line.boq_budgeting_header.boq_header_line.boq_header.project.project_type.company.pk,
+        )
+
+        raw_qty = payload.get('quantity')
+        if raw_qty in (None, ''):
+            raise ValidationError("Quantity is required.")
+        try:
+            quantity = Decimal(str(raw_qty)).quantize(Decimal('0.001'))
+        except (InvalidOperation, TypeError):
+            raise ValidationError("Quantity must be a valid number.")
+        if quantity == Decimal('0'):
+            raise ValidationError("Quantity cannot be zero.")
+        note = (payload.get('note') or payload.get('reason') or '').strip()
+
+        # Lock the row, adjust, floor at zero (mirrors the material-issue budget service).
+        line = BOQBudgetingLine.objects.select_for_update().get(pk=line.pk)
+        old_consumption = line.consumption or Decimal('0')
+        new_consumption = (old_consumption + quantity).quantize(Decimal('0.001'))
+        if new_consumption < Decimal('0'):
+            new_consumption = Decimal('0')
+        line.consumption = new_consumption
+        line.save(update_fields=['consumption'])
+
+        planned = line.planned_quantity or Decimal('0')
+        over_budget = bool(planned and new_consumption > planned)
+        if over_budget:
+            logger.warning(
+                'Manual consumption over budget: BOQ line %s consumption %s exceeds planned %s.',
+                line.pk, new_consumption, planned,
+            )
+
+        operation = f"Manual consumption {quantity}" + (f" — {note}" if note else "")
+        self.audit_logger.log_action(
+            request=self.request,
+            action='UPDATE',
+            instance=line,
+            changes={'consumption': {'old': str(old_consumption), 'new': str(new_consumption)}},
+            operation=operation,
+        )
+
+        data = BOQBudgetingLineDetailSerializer(line).data
+        data['available'] = planned - new_consumption
+        data['over_budget'] = over_budget
+        return data
 
     def can_edit_boq_budgeting_line_items(self,boq_budgeting_line: BOQBudgetingLine):
         try:
