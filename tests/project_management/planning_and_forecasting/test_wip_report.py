@@ -109,6 +109,30 @@ class TestWIPReport(TestCase):
         self.assertEqual(r['billing_status'], "underbilled")
         self.assertEqual(r['gross_profit_to_date'], Decimal("60000.000"))  # 120,000 − 60,000
 
+    def test_report_without_contract(self):
+        """Project has material-issue WIP but no contract → report still generates,
+        contract-derived fields degrade to zero, contract_no is None."""
+        project = Project.objects.create(project_code="PRJ-WR-NC", project_name="No-Contract Project")
+        cc = CostCenter.objects.create(
+            company=self.company, cost_center_name="NC CC",
+            cost_center_project=project, center_kind="profit",
+        )
+        WIPBalance.objects.create(
+            company=self.company, project=project, cost_center=cc, item_category=None,
+            capitalized_base=Decimal("45000.000"), relieved_base=Decimal("5000.000"),
+        )
+
+        r = self._report(project_code="PRJ-WR-NC", company_id=str(self.company.id))
+        self.assertIsNone(r['contract_no'])
+        self.assertEqual(r['project_code'], "PRJ-WR-NC")
+        self.assertEqual(r['total_contract_value'], Decimal("0.000"))
+        self.assertEqual(r['total_costs_to_date'], Decimal("45000.000"))
+        self.assertEqual(r['wip_outstanding'], Decimal("40000.000"))  # 45,000 − 5,000
+        self.assertEqual(r['wip_relieved'], Decimal("5000.000"))
+        self.assertEqual(r['amount_billed_to_date'], Decimal("0.000"))
+        self.assertEqual(r['billing_status'], "balanced")
+        self.assertIsNone(r['gl_reconciliation']['last_run_no'])
+
     def test_overbilled_status(self):
         from project_management.planning_and_forecasting.models import ProjectBudget, RollingForecast
         from accounting.models import Currency
