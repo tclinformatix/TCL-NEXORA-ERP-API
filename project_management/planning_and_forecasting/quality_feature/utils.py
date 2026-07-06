@@ -424,9 +424,8 @@ class DefectUtils(_BaseQualityUtils):
               .filter(company__in=self.user_companies))
         params = self.request.query_params
         company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
         entity_type = params.get('entity_type')
         entity_id = params.get('entity_id')
         if entity_type and entity_id:
