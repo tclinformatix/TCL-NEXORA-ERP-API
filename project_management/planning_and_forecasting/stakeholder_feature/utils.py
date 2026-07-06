@@ -745,8 +745,12 @@ class MeetingActionItemUtils(_BaseStakeholderUtils):
     def utils(self):
         try:
             information = {}
+            company_id = self.request.query_params.get('company_id')
             information['action_item_status'] = dict(ACTION_ITEM_STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(pk=company_id)
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
             return information
         except Exception:
             raise
@@ -795,6 +799,10 @@ class MeetingActionItemUtils(_BaseStakeholderUtils):
         self._log('DELETE', obj)
         obj.delete()
         return "Meeting action item deleted successfully."
+
+    def history(self, item_id):
+        obj = self._get(item_id)
+        return build_object_history(obj, {'id': str(obj.id), 'description': obj.description, 'status': obj.status})
 
 
 # ===================== Decision log =====================

@@ -695,6 +695,26 @@ class MeetingActionItemViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error deleting action item {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting action item. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-action-item-history', permission_classes=[IsAuthenticated])
+    def get_action_item_history(self, request, pk=None):
+        try:
+            return Response(self.utils.history(pk), status=STATUS.HTTP_200_OK)
+        except MeetingActionItem.DoesNotExist:
+            return Response({'error': f"Action item not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching action item history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching action item history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-action-item-model-history', permission_classes=[IsAuthenticated])
+    def get_action_item_model_history(self, request):
+        try:
+            return Response(get_model_class_history(MeetingActionItem), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching action item model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class DecisionLogViewSet(viewsets.ViewSet):
