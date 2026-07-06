@@ -30,7 +30,7 @@ from ..models import (
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
     Defect, NonConformanceReport, AuditFinding, Portfolio, Program
 )
-from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES
+from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES,EFFECTIVENESS_CHOICES
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.risk_scoring.scoring import score_risk, residual_score, bucket_priority
 from ..engine_core.risk_scoring import analytics as risk_analytics
@@ -638,8 +638,13 @@ class RiskResponseUtils(_BaseRiskUtils):
     def utils(self):
         try:
             information = {}
+            company_id = self.request.query_params.get('company_id')
             information['response_kinds'] = dict(RESPONSE_KIND_CHOICES)
+            information['effectiveness'] = dict(EFFECTIVENESS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(pk=company_id)
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
             return information
         except Exception:
             raise

@@ -54,6 +54,7 @@ from ..serializers.quality_serializer import (
     AuditFindingListSerializer, AuditFindingDetailSerializer, AuditFindingWriteSerializer,
     QualityKPISnapshotSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -418,6 +419,15 @@ class DefectUtils(_BaseQualityUtils):
         if not ct:
             raise ValidationError(f"Unknown entity_type '{entity_type}'.")
         return ct
+    
+    def utils(self):
+        try:
+            information = {}
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (Defect.objects.select_related('company', 'assigned_to', 'reported_by')
