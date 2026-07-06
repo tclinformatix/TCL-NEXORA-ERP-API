@@ -827,6 +827,15 @@ class IssueUtils(_BaseRiskUtils):
 
     RESOLVED_STATUSES = {'resolved', 'closed'}
 
+    def utils(self):
+        try:
+            information = {}
+            information['issue_levels'] = dict(Issue.SEVERITY_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
+
     def _get(self, issue_id):
         obj = (Issue.objects.select_related('company', 'owner', 'project', 'source_risk')
                .filter(pk=issue_id, company__in=self.user_companies).first())
@@ -843,9 +852,8 @@ class IssueUtils(_BaseRiskUtils):
               .filter(company__in=self.user_companies))
         params = self.request.query_params
         company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
             qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
