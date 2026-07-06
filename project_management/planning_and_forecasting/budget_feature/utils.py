@@ -24,7 +24,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+from project_management.budgeting_and_estimation.models import BOQBudgetingLine,BOQBudgetingHeader,BOQBudgetVersion
 from project_management.models import Project
 from cost_center.models import CostCenter
 from accounting.models import FxRate,CompanyAccountingConfig,Account,Currency
@@ -570,6 +570,7 @@ class BudgetLineUtils(_BaseBudgetUtils):
             company_id = self.request.query_params.get('company_id')
             schedule_id = self.request.query_params.get('project_schedule_id')
             project_code = self.request.query_params.get('project_code')
+            boq_budgeting_header_id = self.request.query_params.get('boq_budgeting_header_id')
             information['cost_nature'] = dict(COST_NATURE_CHOICES)
             information['cost_type'] = dict(COST_TYPE_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
@@ -582,6 +583,8 @@ class BudgetLineUtils(_BaseBudgetUtils):
                                                         .values('id','code','name'))
                 information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                                                   .values('employee_department_id','employee_department_name'))
+                information['boq_budgeting_header'] = list(BOQBudgetingHeader.objects.filter(boq_header_line__boq_header__project__project_type__company__id=company_id)
+                                                           .values('id','title','status'))
                 if config:
                     if config.coa_type == 'SINGLE':
                         information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
@@ -595,6 +598,10 @@ class BudgetLineUtils(_BaseBudgetUtils):
                                           .values('id','symbol','name'))
                 information['currency'] = list(Currency.objects.filter(company__id=company_id)
                                                .values('id','code','name'))
+            
+            if boq_budgeting_header_id:
+                information['boq_budgeting_versions'] = list(BOQBudgetVersion.objects.filter(budget_header__id=boq_budgeting_header_id,version_status='approved')
+                                                            .values('id','version_no','version_status'))
 
             if schedule_id:
                 information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=schedule_id)

@@ -28,7 +28,7 @@ from ..models import (
     RiskMatrixConfig, RiskCategory, Risk, RiskResponse, RiskEscalation,
     ProjectSchedule, ScheduleTask, DelayEvent,
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
-    Defect, NonConformanceReport, AuditFinding
+    Defect, NonConformanceReport, AuditFinding, Portfolio, Program
 )
 from ..models.risk import RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES
 from ..common import build_object_history, generate_unique_code
@@ -253,10 +253,42 @@ class RiskUtils(_BaseRiskUtils):
     def utils(self):
         try:
             information = {}
+            company_id = self.request.query_params.get('company_id')
+            portfolio_id = self.request.query_params.get('portfolio_id')
+            project_code = self.request.query_params.get('project_code')
+            project_schedule_id = self.request.query_params.get('project_schedule_id')
             information['threat_type'] = dict(RISK_TYPE_CHOICES)
             information['response_strategy'] = dict(RESPONSE_STRATEGY_CHOICES)
             information['risk_status'] = dict(RISK_STATUS_CHOICES)
+            information['probability_levels'] = {
+                '1':'1',
+                '2':'2',
+                '3':'3',
+                '4':'4',
+                '5':'5'
+            }
+            information['impact_levels'] = {
+                '1':'1',
+                '2':'2',
+                '3':'3',
+                '4':'4',
+                '5':'5'
+            }
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(pk=company_id)
+                information['portfolio'] = list(Portfolio.objects.filter(company__id=company_id).values('id','code','name'))
+                information['program'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
+                information['risk_categories'] = list(RiskCategory.objects.filter(company__id=company_id).values('id','code','name'))
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
+                if portfolio_id:
+                    information['program'] = information['program'].filter(portfolio__id=portfolio_id)
+            if project_code:
+                information['project_schedules'] = list(ProjectSchedule.objects.filter(project__project_code=project_code).values('id','title'))
+            if project_schedule_id:
+                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=project_schedule_id).values('id','task_name'))
+
             return information
         except Exception:
             raise
