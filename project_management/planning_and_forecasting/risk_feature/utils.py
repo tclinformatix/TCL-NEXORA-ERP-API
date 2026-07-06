@@ -933,13 +933,20 @@ class _ScopedLogUtils(_BaseRiskUtils):
             raise self.model.DoesNotExist(f"{self.noun} {obj_id} not found.")
         return obj
 
+    def utils(self):
+        information = {}
+        for field_name in self.filter_fields:
+            field = self.model._meta.get_field(field_name)
+            information[field_name] = dict(field.choices) if field.choices else {}
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+        return information
+
     def fetch(self):
         qs = self.model.objects.filter(company__in=self.user_companies)
         params = self.request.query_params
         company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
             qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))

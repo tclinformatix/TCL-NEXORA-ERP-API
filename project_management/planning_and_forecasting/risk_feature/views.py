@@ -648,6 +648,17 @@ class _ScopedLogViewSet(viewsets.ViewSet):
         return self.utils_class(self.request)
 
     # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching {self.noun} utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-items', permission_classes=[IsAuthenticated])
     def fetch_items(self, request):
         try:
@@ -716,6 +727,15 @@ class _ScopedLogViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching {self.noun} history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-item-model-history', permission_classes=[IsAuthenticated])
+    def get_item_model_history(self, request):
+        try:
+            return Response(get_model_class_history(self.model), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching {self.noun} model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class AssumptionViewSet(_ScopedLogViewSet):
