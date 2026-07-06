@@ -1217,7 +1217,7 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
                 information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
                 information['meeting'] = list(Meeting.objects.filter(company__id=company_id)
                                               .values('id','title'))
-                information['decision_logs'] = 
+                information['decision_logs'] = ""
 
             return information
         except Exception:
