@@ -253,7 +253,6 @@ class RiskUtils(_BaseRiskUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
             portfolio_id = self.request.query_params.get('portfolio_id')
             project_code = self.request.query_params.get('project_code')
             project_schedule_id = self.request.query_params.get('project_schedule_id')
@@ -276,14 +275,13 @@ class RiskUtils(_BaseRiskUtils):
             }
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
 
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(pk=company_id)
-                information['portfolio'] = list(Portfolio.objects.filter(company__id=company_id).values('id','code','name'))
-                information['risk_categories'] = list(RiskCategory.objects.filter(company__id=company_id).values('id','code','name'))
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
+                information['risk_categories'] = list(RiskCategory.objects.filter(company=company).values('id','code','name'))
                 information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
                 if portfolio_id:
-                    information['program'] = list(Program.objects.filter(company__id=company_id,portfolio__id=portfolio_id).values('id','code','name'))
-            if project_code:
+                    information['program'] = list(Program.objects.filter(company=company,portfolio__id=portfolio_id).values('id','code','name'))
                 information['project_schedules'] = list(ProjectSchedule.objects.filter(project__project_code=project_code).values('id','title'))
             if project_schedule_id:
                 information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=project_schedule_id).values('id','task_name'))
