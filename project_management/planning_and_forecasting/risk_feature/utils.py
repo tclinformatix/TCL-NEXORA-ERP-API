@@ -856,9 +856,10 @@ class IssueUtils(_BaseRiskUtils):
         qs = (Issue.objects.select_related('company', 'owner', 'project', 'source_risk')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
+        company_id = params.get('company_id')''
+        if company_id:
+            self._require_company(company_id)
+            qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
             qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
