@@ -320,7 +320,7 @@ class RiskUtils(_BaseRiskUtils):
         return paginator.get_paginated_response(RiskListSerializer(page, many=True).data)
 
     def detail(self, risk_id):
-        return RiskDetailSerializer(self._get(risk_id)).data
+        return RiskDetailSerializer(self._get(risk_id),context={'request': self.request}).data
 
     @transaction.atomic
     def create(self, payload):
@@ -336,12 +336,12 @@ class RiskUtils(_BaseRiskUtils):
         instance.save(update_fields=['inherent_score', 'residual_score', 'priority', 'updated_at'])
         self._log('CREATE', instance, operation=f"Risk identified ({instance.risk_ref})",
                   additional_context={'event': 'risk_created', 'priority': instance.priority})
-        return RiskDetailSerializer(instance).data
+        return RiskDetailSerializer(instance,context={'request': self.request}).data
 
     @transaction.atomic
     def update(self, risk_id, payload):
         obj = self._get(risk_id)
-        previous = RiskDetailSerializer(obj).data
+        previous = RiskDetailSerializer(obj,context={'request': self.request}).data
         data = dict(payload)
         if data.get('project'):
             data['project'] = self._resolve_project(data['project']).pk
@@ -359,7 +359,7 @@ class RiskUtils(_BaseRiskUtils):
                                    'residual_probability_level', 'residual_impact_level')):
             self._apply_scores(instance, self._active_config(instance.company))
             instance.save(update_fields=['inherent_score', 'residual_score', 'priority', 'updated_at'])
-        self._log('UPDATE', instance, changes=self._changes(previous, RiskDetailSerializer(instance).data))
+        self._log('UPDATE', instance, changes=self._changes(previous, RiskDetailSerializer(instance,context={'request': self.request}).data))
         # Keep the Phase-4 DelayEvent in step when status / schedule impact changes (advisory).
         if 'status' in data or 'schedule_impact_days' in data:
             try:
@@ -369,7 +369,7 @@ class RiskUtils(_BaseRiskUtils):
         # A risk that has occurred spawns a linked Issue (once).
         if data.get('status') == 'occurred':
             self._spawn_issue(instance)
-        return RiskDetailSerializer(instance).data
+        return RiskDetailSerializer(instance,context={'request': self.request}).data
 
     def _spawn_issue(self, risk):
         """Auto-create a linked Issue when a risk occurs (idempotent on source_risk)."""
@@ -429,7 +429,7 @@ class RiskUtils(_BaseRiskUtils):
                                       'inherent': str(risk.inherent_score),
                                       'residual': str(risk.residual_score),
                                       'priority': risk.priority})
-        return RiskDetailSerializer(risk).data
+        return RiskDetailSerializer(risk,context={'request': self.request}).data
 
     # ---- acceptance approval (signatory engine) ----
     @transaction.atomic
@@ -651,10 +651,10 @@ class RiskResponseUtils(_BaseRiskUtils):
     def fetch(self, risk_id):
         risk = self._get_risk(risk_id)
         qs = risk.responses.select_related('owner').all().order_by('due_date')
-        return RiskResponseSerializer(qs, many=True).data
+        return RiskResponseSerializer(qs, many=True,context={'request': self.request}).data
 
     def detail(self, response_id):
-        return RiskResponseSerializer(self._get(response_id)).data
+        return RiskResponseSerializer(self._get(response_id),context={'request': self.request}).data
 
     @transaction.atomic
     def create(self, payload):
@@ -664,17 +664,17 @@ class RiskResponseUtils(_BaseRiskUtils):
         instance = serializer.save(risk=risk)
         self._log('CREATE', instance, operation=f"Risk response added ({instance.response_kind})",
                   additional_context={'event': 'risk_response_created', 'risk': str(risk.pk)})
-        return RiskResponseSerializer(instance).data
+        return RiskResponseSerializer(instance,context={'request': self.request}).data
 
     @transaction.atomic
     def update(self, response_id, payload):
         obj = self._get(response_id)
-        previous = RiskResponseSerializer(obj).data
+        previous = RiskResponseSerializer(obj,context={'request': self.request}).data
         serializer = RiskResponseWriteSerializer(obj, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
-        self._log('UPDATE', instance, changes=self._changes(previous, RiskResponseSerializer(instance).data))
-        return RiskResponseSerializer(instance).data
+        self._log('UPDATE', instance, changes=self._changes(previous, RiskResponseSerializer(instance,context={'request': self.request}).data))
+        return RiskResponseSerializer(instance,context={'request': self.request}).data
 
     @transaction.atomic
     def delete(self, response_id):

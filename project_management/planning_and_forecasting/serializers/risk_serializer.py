@@ -4,7 +4,7 @@ from ..models import (
     RiskMatrixConfig, RiskCategory, Risk, RiskResponse, RiskEscalation,
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
 )
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 # ----------------- RiskMatrixConfig -----------------
 class RiskMatrixConfigSerializer(serializers.ModelSerializer):
@@ -59,6 +59,10 @@ class RiskDetailSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     portfolio_name = serializers.CharField(source='portfolio.name', read_only=True)
     program_name = serializers.CharField(source='program.name', read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
+
 
     class Meta:
         model = Risk
@@ -72,7 +76,22 @@ class RiskDetailSerializer(serializers.ModelSerializer):
             'residual_probability_level', 'residual_impact_level', 'residual_score', 'priority',
             'acceptance_justification', 'closure_reason', 'closed_at',
             'created_by', 'created_at', 'updated_at',
+            'can_submit',
+            'signatory_details', 'signatory_history',
         ]
+    
+    def get_can_submit(self, obj):
+        if obj.response_strategy == 'accept':
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class RiskWriteSerializer(serializers.ModelSerializer):
@@ -95,6 +114,9 @@ class RiskWriteSerializer(serializers.ModelSerializer):
 class RiskResponseSerializer(serializers.ModelSerializer):
     owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
     risk_ref = serializers.CharField(source='risk.risk_ref', read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = RiskResponse
@@ -102,8 +124,23 @@ class RiskResponseSerializer(serializers.ModelSerializer):
             'id', 'risk', 'risk_ref', 'response_kind', 'action_description', 'owner', 'owner_name',
             'due_date', 'status', 'approval_status', 'cost_estimate', 'effectiveness',
             'trigger_condition', 'approved_at', 'created_by', 'created_at', 'updated_at',
+            'can_submit',
+            'signatory_details', 'signatory_history',
         ]
         read_only_fields = ['id', 'approval_status', 'approved_at', 'created_at', 'updated_at']
+
+    def get_can_submit(self, obj):
+        if obj.approval_status == 'not_submitted':
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class RiskResponseWriteSerializer(serializers.ModelSerializer):
