@@ -30,7 +30,7 @@ from ..models import (
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
     Defect, NonConformanceReport, AuditFinding, Portfolio, Program
 )
-from ..models.risk import RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES
+from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.risk_scoring.scoring import score_risk, residual_score, bucket_priority
 from ..engine_core.risk_scoring import analytics as risk_analytics
@@ -634,6 +634,15 @@ class RiskResponseUtils(_BaseRiskUtils):
     def __init__(self, request):
         super().__init__(request)
         self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
+
+    def utils(self):
+        try:
+            information = {}
+            information['response_kinds'] = dict(RESPONSE_KIND_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
     def _get(self, response_id):
         obj = (RiskResponse.objects.select_related('risk__company', 'owner')
