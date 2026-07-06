@@ -33,7 +33,8 @@ from ..models import (
 from ..models.stakeholder import (STAKEHOLDER_KIND_CHOICES,STAKEHOLDER_LEVEL_CHOICES,STAKEHOLDER_ROLE_CHOICES,INFLUENCE_INTEREST_CHOICES,
                                   QUADRANT_CHOICES,ENGAGEMENT_CHOICES,SENTIMENT_CHOICES,
                                   MEETING_STATUS_CHOICES,MEETING_TYPE_CHOICES,ACTION_ITEM_STATUS_CHOICES,
-                                  DECISION_STATUS_CHOICES,DECISION_TYPE_CHOICES)
+                                  DECISION_STATUS_CHOICES,DECISION_TYPE_CHOICES,
+                                  ESCALATION_SEVERITY_CHOICES,ESCALATION_STATUS_CHOICES)
 from ..models.risk import (RISK_LEVEL_CHOICES)
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.stakeholder import matrix as stakeholder_matrix
@@ -1202,15 +1203,33 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
         if not obj:
             raise StakeholderEscalation.DoesNotExist(f"Escalation {escalation_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            meeting_id = self.request.query_params.get(;'')
+            information['escalation_severity_choice'] = dict(ESCALATION_SEVERITY_CHOICES)
+            information['escalation_status_choice'] = dict(ESCALATION_STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(pk=company_id)
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
+                information['meeting'] = list(Meeting.objects.filter(company__id=company_id)
+                                              .values('id','title'))
+                information['decision_logs'] = 
+
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (StakeholderEscalation.objects.select_related('company', 'project', 'raised_by', 'escalated_to')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
         company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
             qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))

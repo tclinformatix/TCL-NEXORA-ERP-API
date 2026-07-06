@@ -279,11 +279,10 @@ class RiskUtils(_BaseRiskUtils):
             if company_id:
                 company = CompanyModelSnapShot.objects.get(pk=company_id)
                 information['portfolio'] = list(Portfolio.objects.filter(company__id=company_id).values('id','code','name'))
-                information['program'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
                 information['risk_categories'] = list(RiskCategory.objects.filter(company__id=company_id).values('id','code','name'))
                 information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
                 if portfolio_id:
-                    information['program'] = information['program'].filter(portfolio__id=portfolio_id)
+                    information['program'] = list(Program.objects.filter(company__id=company_id,portfolio__id=portfolio_id).values('id','code','name'))
             if project_code:
                 information['project_schedules'] = list(ProjectSchedule.objects.filter(project__project_code=project_code).values('id','title'))
             if project_schedule_id:
@@ -297,8 +296,9 @@ class RiskUtils(_BaseRiskUtils):
         qs = (Risk.objects.select_related('company', 'category', 'owner', 'project')
               .filter(company__in=self.user_companies))
         company_id = self.request.query_params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
+        if company_id:
+            self._require_company(company_id)
+            qs = qs.filter(company__id=company_id)
         params = self.request.query_params
         project = params.get('project')
         if project:
