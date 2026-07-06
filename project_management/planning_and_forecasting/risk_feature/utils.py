@@ -1100,9 +1100,8 @@ class LessonLearnedUtils(_BaseRiskUtils):
         qs = LessonLearned.objects.select_related('category', 'project').filter(company__in=self.user_companies)
         params = self.request.query_params
         company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
         for field in ('source_type', 'visibility', 'category'):
             value = params.get(field)
             if value and value != 'All':
