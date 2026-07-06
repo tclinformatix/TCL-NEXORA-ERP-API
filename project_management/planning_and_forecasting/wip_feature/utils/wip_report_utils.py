@@ -156,23 +156,31 @@ class WIPReportUtils:
 
     # ── full construction WIP report (G2) ───────────────────────────────────────
 
-    def _resolve_contract(self):
+    def _resolve_project_and_contract(self):
+        """Resolve (contract_or_none, project). Contract is optional: the report can be
+        generated from material-issue / subledger data alone (project-only). A project is
+        always required — the contract-derived figures degrade to zero when absent."""
         from project_management.planning_and_forecasting.models import Contract
+        from project_management.models import Project
         contract_id = self.request.query_params.get('contract')
         project_code = self.request.query_params.get('project_code')
         qs = Contract.objects.select_related('project', 'company')
         if contract_id:
             contract = qs.filter(pk=contract_id).first()
-        elif project_code:
-            contract = (qs.filter(project__project_code=project_code)
+            if not contract:
+                raise ValidationError("Contract not found for the WIP report.")
+            return contract, contract.project
+        if project_code:
+            project = Project.objects.filter(project_code=project_code).first()
+            if not project:
+                raise ValidationError("Project not found for the WIP report.")
+            # Best active contract, else latest — may be None (project-only report).
+            contract = (qs.filter(project=project)
                         .exclude(status__in=['draft', 'rejected', 'cancelled'])
                         .order_by('-created_at').first()
-                        or qs.filter(project__project_code=project_code).order_by('-created_at').first())
-        else:
-            raise ValidationError("Provide contract (id) or project_code for the WIP report.")
-        if not contract:
-            raise ValidationError("Contract not found for the WIP report.")
-        return contract
+                        or qs.filter(project=project).order_by('-created_at').first())
+            return contract, project
+        raise ValidationError("Provide contract (id) or project_code for the WIP report.")
 
     def _project_wip(self, project):
         agg = WIPBalance.objects.filter(project=project).aggregate(
@@ -202,6 +210,8 @@ class WIPReportUtils:
         return _ZERO, _ZERO, None
 
     def _billed_to_date(self, contract):
+        if not contract:
+            return _ZERO, _ZERO
         rows = contract.ipcs.filter(status__in=_BILLED_STATUSES)
         agg = rows.aggregate(gross=Sum('gross_work_value'), esc=Sum('escalation_amount'),
                              net=Sum('net_certified_amount'))
@@ -209,6 +219,8 @@ class WIPReportUtils:
         return billed_revenue, (agg['net'] or _ZERO)
 
     def _revenue_received(self, contract):
+        if not contract:
+            return _ZERO
         return contract.ipcs.filter(
             client_receipt__isnull=False, client_receipt__status='POSTED'
         ).aggregate(s=Coalesce(Sum('client_receipt__amount'), _ZERO))['s'] or _ZERO
@@ -236,9 +248,8 @@ class WIPReportUtils:
         return total
 
     def wip_report(self):
-        """Assemble the full construction WIP report for a contract/project."""
-        contract = self._resolve_contract()
-        project = contract.project
+        """Assemble the construction WIP report for a project (contract optional)."""
+        contract, project = self._resolve_project_and_contract()
         capitalized, relieved, outstanding = self._project_wip(project) if project else (_ZERO, _ZERO, _ZERO)
         original_cost, revised_cost, rf = self._estimates(project) if project else (_ZERO, _ZERO, None)
         billed_revenue, billed_net = self._billed_to_date(contract)
@@ -246,7 +257,7 @@ class WIPReportUtils:
         committed = self._committed_costs(project) if project else _ZERO
 
         report = build_wip_report(
-            contract_value=contract.contract_value,
+            contract_value=(contract.contract_value if contract else _ZERO),
             original_estimated_cost=original_cost,
             revised_estimated_cost=revised_cost,
             costs_to_date=capitalized,           # total cost incurred (capitalized to WIP)
@@ -257,18 +268,20 @@ class WIPReportUtils:
             wip_relieved=relieved,
         )
 
-        # Reconcile to the F2 GL position (last posted POC run), if any.
+        # Reconcile to the F2 GL position (last posted POC run), if any (contract-only).
         gl = {'gl_unbilled_receivable': None, 'gl_deferred_revenue': None, 'last_run_no': None}
-        from project_management.planning_and_forecasting.models import RevenueRecognitionRun
-        last_run = (RevenueRecognitionRun.objects.filter(contract=contract, status='posted')
-                    .order_by('-as_of_date', '-created_at').first())
-        if last_run:
-            gl = {'gl_unbilled_receivable': str(last_run.unbilled_amount),
-                  'gl_deferred_revenue': str(last_run.deferred_amount),
-                  'last_run_no': last_run.run_no}
+        if contract:
+            from project_management.planning_and_forecasting.models import RevenueRecognitionRun
+            last_run = (RevenueRecognitionRun.objects.filter(contract=contract, status='posted')
+                        .order_by('-as_of_date', '-created_at').first())
+            if last_run:
+                gl = {'gl_unbilled_receivable': str(last_run.unbilled_amount),
+                      'gl_deferred_revenue': str(last_run.deferred_amount),
+                      'last_run_no': last_run.run_no}
 
         meta = {
-            'contract_id': str(contract.pk), 'contract_no': contract.contract_no,
+            'contract_id': (str(contract.pk) if contract else None),
+            'contract_no': (contract.contract_no if contract else None),
             'project_code': getattr(project, 'project_code', None),
             'amount_billed_net_certified': str(billed_net),
             'revised_estimate_method': (rf.method if rf else None),
@@ -280,9 +293,11 @@ class WIPReportUtils:
         # Audit the read as GENERATE (the "run regularly" WIP guidance).
         try:
             AuditLogMixin().log_action(
-                request=self.request, action='GENERATE', instance=contract,
+                request=self.request, action='GENERATE', instance=(contract or project),
                 operation="WIP report generated",
-                additional_context={'event': 'wip_report', 'contract_no': contract.contract_no},
+                additional_context={'event': 'wip_report',
+                                    'contract_no': (contract.contract_no if contract else None),
+                                    'project_code': getattr(project, 'project_code', None)},
             )
         except Exception:
             pass
