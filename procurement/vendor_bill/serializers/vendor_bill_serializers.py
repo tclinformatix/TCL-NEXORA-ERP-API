@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from procurement.vendor_bill.models import VendorBill, VendorBillLineItem
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 
 class VendorBillLineSerializer(serializers.ModelSerializer):
@@ -55,6 +56,9 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
     line_items = VendorBillLineSerializer(many=True, read_only=True)
     tax_summary = serializers.SerializerMethodField()
+    # Dynamic signatory approval chain (consumed by the frontend SignatoryCard).
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = VendorBill
@@ -72,7 +76,20 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
             'remarks', 'rejected_at', 'rejection_reason',
             'created_at', 'last_updated_at',
             'tax_summary', 'line_items',
+            'signatory_details', 'signatory_history',
         ]
+
+    def get_signatory_details(self, obj):
+        request = self.context.get('request')
+        if not request:
+            return {}
+        return ERPSignatoryApprovalUtils.get_signatory_details(request, obj)
+
+    def get_signatory_history(self, obj):
+        request = self.context.get('request')
+        if not request:
+            return {}
+        return ERPSignatoryApprovalUtils.get_signatory_history(request, obj)
 
     def get_tax_summary(self, obj):
         from accounting.tax_management.utils.tax_summary_service import TaxSummaryService

@@ -18,6 +18,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Requisition':          'requisition-management/requisition-details/{id}?company_id={company_id}',
     'Purchase Order':       'procurement-management/purchase-order/{id}?company_id={company_id}',
     'Goods Receipt Note':             'inventory-management/manage-meterials-received/{id}?company={company_id}',
+    'Vendor Bill':                    'procurement-management/vendor-bill/{id}?company={company_id}',
     'Supplier Quotation Comparison':  'procurement-management/comparative-statement/{id}?company_id={company_id}',
     'Scope Baseline':       'project-management/planning/scope-baselines/{id}?company_id={company_id}',
     'Scope Change Request': 'project-management/planning/scope-change-requests/{id}?company_id={company_id}',

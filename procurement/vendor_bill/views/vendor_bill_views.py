@@ -90,7 +90,7 @@ class VendorBillViewSet(viewsets.ViewSet):
         bill, error = self.utils.get_detail(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': VendorBillDetailSerializer(bill).data})
+        return Response({'data': VendorBillDetailSerializer(bill, context={'request': request}).data})
 
     @action(detail=False, methods=['POST'], url_path='create',
             permission_classes=[IsAuthenticated])
