@@ -30,7 +30,7 @@ from ..models import (
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
     Defect, NonConformanceReport, AuditFinding, Portfolio, Program
 )
-from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES,EFFECTIVENESS_CHOICES
+from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES,EFFECTIVENESS_CHOICES,RESPONSE_STATUS_CHOICES
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.risk_scoring.scoring import score_risk, residual_score, bucket_priority
 from ..engine_core.risk_scoring import analytics as risk_analytics
@@ -639,6 +639,7 @@ class RiskResponseUtils(_BaseRiskUtils):
             project_code = self.request.query_params.get('project_code')
             information['response_kinds'] = dict(RESPONSE_KIND_CHOICES)
             information['effectiveness'] = dict(EFFECTIVENESS_CHOICES)
+            information['status'] = dict(RESPONSE_STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if project_code:
                 company = Project.objects.get(project_code=project_code).project_type.company
