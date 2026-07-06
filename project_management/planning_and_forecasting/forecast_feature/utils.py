@@ -18,6 +18,7 @@ from django.utils.timezone import now
 from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.pagination_utils import Pagination
 
 from django.db.models import Sum
 
@@ -734,8 +735,11 @@ class ScheduleForecastUtils:
     def fetch_delay_events(self, schedule_id):
         schedule = self._get_schedule(schedule_id)
         events = schedule.delay_events.all().order_by('-start_date')
-        return {'schedule_id': str(schedule.id), 'count': events.count(),
-                'delay_events': DelayEventSerializer(events, many=True).data}
+        paginator = Pagination()
+        page = paginator.paginate_queryset(events, self.request)
+        paginated = paginator.get_paginated_response(DelayEventSerializer(page, many=True).data)
+        return {'schedule_id': str(schedule.id), 'count': paginated['count'],
+                'delay_events': paginated}
 
     @transaction.atomic
     def create_delay_event(self, payload):

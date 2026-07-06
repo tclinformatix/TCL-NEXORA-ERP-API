@@ -32,7 +32,7 @@ from ..models import (
 )
 from ..models.stakeholder import (STAKEHOLDER_KIND_CHOICES,STAKEHOLDER_LEVEL_CHOICES,STAKEHOLDER_ROLE_CHOICES,INFLUENCE_INTEREST_CHOICES,
                                   QUADRANT_CHOICES,ENGAGEMENT_CHOICES,SENTIMENT_CHOICES,
-                                  MEETING_STATUS_CHOICES,MEETING_TYPE_CHOICES)
+                                  MEETING_STATUS_CHOICES,MEETING_TYPE_CHOICES,ACTION_ITEM_STATUS_CHOICES)
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.stakeholder import matrix as stakeholder_matrix
 from ..serializers.stakeholder_serializer import (
@@ -741,6 +741,15 @@ class MeetingActionItemUtils(_BaseStakeholderUtils):
         if not meeting:
             raise ValidationError("Meeting not found or not accessible.")
         return meeting
+    
+    def utils(self):
+        try:
+            information = {}
+            information['action_item_status'] = dict(ACTION_ITEM_STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
     def _get(self, item_id):
         obj = (MeetingActionItem.objects.select_related('meeting__company', 'owner', 'linked_risk', 'linked_issue')
