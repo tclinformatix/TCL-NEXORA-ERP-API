@@ -600,7 +600,7 @@ class BudgetLineUtils(_BaseBudgetUtils):
                                                .values('id','code','name'))
             
             if boq_budgeting_header_id:
-                information['boq_budgeting_versions'] = list(BOQBudgetVersion.objects.filter(budget_header__id=boq_budgeting_header_id,version_status='approved')
+                information['boq_budgeting_versions'] = list(BOQBudgetVersion.objects.filter(budget_header__id=boq_budgeting_header_id) #version_status add
                                                             .values('id','version_no','version_status'))
 
             if schedule_id:
