@@ -31,7 +31,8 @@ from ..models import (
     Portfolio, Program
 )
 from ..models.stakeholder import (STAKEHOLDER_KIND_CHOICES,STAKEHOLDER_LEVEL_CHOICES,STAKEHOLDER_ROLE_CHOICES,INFLUENCE_INTEREST_CHOICES,
-                                  QUADRANT_CHOICES,ENGAGEMENT_CHOICES,SENTIMENT_CHOICES)
+                                  QUADRANT_CHOICES,ENGAGEMENT_CHOICES,SENTIMENT_CHOICES,
+                                  MEETING_STATUS_CHOICES,MEETING_TYPE_CHOICES)
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.stakeholder import matrix as stakeholder_matrix
 from ..serializers.stakeholder_serializer import (
@@ -603,6 +604,16 @@ class MeetingUtils(_BaseStakeholderUtils):
         if not obj:
             raise Meeting.DoesNotExist(f"Meeting {meeting_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            information['meeting_type'] = dict(MEETING_TYPE_CHOICES)
+            information['meeting_status'] = dict(MEETING_STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (Meeting.objects.select_related('company', 'project', 'organizer')
@@ -610,9 +621,8 @@ class MeetingUtils(_BaseStakeholderUtils):
               .filter(company__in=self.user_companies))
         params = self.request.query_params
         company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
             qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))

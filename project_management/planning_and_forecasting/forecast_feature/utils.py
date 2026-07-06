@@ -722,8 +722,11 @@ class ScheduleForecastUtils:
     def delay_utils(self):
         try:
             information = {}
+            schedule_id = self.request.query_params.get('schedule_id')
             information['delay_type'] = dict(DelayEvent.DELAY_TYPE_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+            if schedule_id:
+                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=schedule_id).values('id', 'task_name'))
             return information
         except Exception:
             raise
