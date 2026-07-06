@@ -28,7 +28,10 @@ from ..models import (
     CommunicationPlan, CommunicationActivity,
     Meeting, MeetingAttendee, MeetingActionItem, DecisionLog,
     DocumentReview, DocumentSignature, StakeholderEscalation,
+    Portfolio, Program
 )
+from ..models.stakeholder import (STAKEHOLDER_KIND_CHOICES,STAKEHOLDER_LEVEL_CHOICES,STAKEHOLDER_ROLE_CHOICES,INFLUENCE_INTEREST_CHOICES,
+                                  QUADRANT_CHOICES,ENGAGEMENT_CHOICES,SENTIMENT_CHOICES)
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.stakeholder import matrix as stakeholder_matrix
 from ..serializers.stakeholder_serializer import (
@@ -42,6 +45,7 @@ from ..serializers.stakeholder_serializer import (
     DocumentSignatureSerializer, StakeholderEscalationSerializer,
 )
 from .notify import dispatch_notification
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import hashlib
 
@@ -141,15 +145,35 @@ class StakeholderUtils(_BaseStakeholderUtils):
         stakeholder.quadrant = stakeholder_matrix.derive_quadrant(
             stakeholder.influence, stakeholder.interest)
         return stakeholder
+    
+    def utils(self):
+        try:
+            information = {}
+            company_id = self.request.query_params.get('company_id')
+            information['stakeholder_kind'] = dict(STAKEHOLDER_KIND_CHOICES)
+            information['stakeholder_role'] = dict(STAKEHOLDER_ROLE_CHOICES)
+            information['stakeholder_influence'] = dict(INFLUENCE_INTEREST_CHOICES)
+            information['stakeholder_interest'] = dict(INFLUENCE_INTEREST_CHOICES)
+            information['stakeholder_engagement'] = dict(ENGAGEMENT_CHOICES)
+            information['stakeholder_sentiment'] = dict(SENTIMENT_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(pk=company_id)
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
+                information['portfolio'] = list(Portfolio.objects.filter(company__id=company_id).values('id','code','name'))
+                information['program'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (Stakeholder.objects.select_related('company', 'employee', 'project')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
         company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        self._require_company(company_id)
+        qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
             qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
