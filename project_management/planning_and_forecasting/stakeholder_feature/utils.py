@@ -1208,7 +1208,7 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
-            meeting_id = self.request.query_params.get(;'')
+            meeting_id = self.request.query_params.get('meeting_id')
             information['escalation_severity_choice'] = dict(ESCALATION_SEVERITY_CHOICES)
             information['escalation_status_choice'] = dict(ESCALATION_STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
@@ -1217,8 +1217,9 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
                 information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
                 information['meeting'] = list(Meeting.objects.filter(company__id=company_id)
                                               .values('id','title'))
-                information['decision_logs'] = ""
-
+            if meeting_id:
+                information['decision_logs'] = list(DecisionLog.objects.filter(linked_meeting__id=meeting_id)
+                                                    .values('id','title'))
             return information
         except Exception:
             raise
