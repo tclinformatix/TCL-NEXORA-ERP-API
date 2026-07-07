@@ -23,13 +23,13 @@ from django.db.models import Q
 from django.utils import timezone
 
 from system_manager.utils.pagination_utils import Pagination
-
+from ..models.ai import (TARGET_CHOICES)
 from ..models import Prediction, FeatureSet, FeatureVector
 from ..common import build_object_history
 from ..serializers.ai_serializer import PredictionListSerializer, PredictionDetailSerializer
 from .utils import _BaseAIUtils
 from .seeding import feature_set_code
-
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -137,6 +137,15 @@ class PredictionUtils(_BaseAIUtils):
         if self.user_companies:
             qs = qs.filter(Q(company__in=self.user_companies) | Q(company__isnull=True))
         return qs
+    
+    def utils(self):
+        try:
+            information = {}
+            information['target_choices'] = dict(TARGET_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            return information
+        except Exception:
+            raise
 
     def predictions(self):
         """Trend list: ``?target=&scope=&scope_level=&status=&as_of=`` (paginated)."""
