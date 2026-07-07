@@ -1248,6 +1248,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == NONCONFORMANCE_REPORT:
             from project_management.planning_and_forecasting.quality_feature.utils import NCRUtils
             return NCRUtils.get_main_status(task_object_id)
+        elif task_content_type.model == DECISION_LOG:
+            from project_management.planning_and_forecasting.stakeholder_feature.utils import DecisionLogUtils
+            return DecisionLogUtils.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):

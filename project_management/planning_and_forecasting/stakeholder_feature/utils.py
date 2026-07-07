@@ -905,6 +905,8 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         if decision.status != 'proposed':
             raise ValidationError(f"Only a 'proposed' decision can be submitted (currently '{decision.status}').")
 
+        decision.status = 'pending'
+        decision.save()
         content_type = SystemManager._get_content_type("DecisionLog")
         try:
             engine = ERPSignatoryEngine.objects.get(company=decision.company, task_content_type=content_type)
@@ -985,6 +987,11 @@ class DecisionLogUtils(_BaseStakeholderUtils):
                                           'title': obj.title, 'status': obj.status})
 
     # ---- signatory post-resolution hooks (system-triggered) ----
+    @staticmethod
+    def get_main_status(task_object_id):
+        decision_log = DecisionLog.objects.get(pk=task_object_id)
+        return decision_log.approval_status.lower()
+    
     @staticmethod
     @transaction.atomic
     def post_decision_approval(decision_id):

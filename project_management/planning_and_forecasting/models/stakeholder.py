@@ -431,6 +431,7 @@ DECISION_TYPE_CHOICES = (
 
 DECISION_STATUS_CHOICES = (
     ('proposed', 'Proposed'),
+    ('pending','Pending'),
     ('approved', 'Approved'),
     ('rejected', 'Rejected'),
     ('deferred', 'Deferred'),
