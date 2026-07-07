@@ -609,14 +609,15 @@ class MeetingUtils(_BaseStakeholderUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             information['meeting_type'] = dict(MEETING_TYPE_CHOICES)
             information['meeting_status'] = dict(MEETING_STATUS_CHOICES)
             information['risk_level'] = dict(RISK_LEVEL_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['portfolio'] = list(Portfolio.objects.filter(company__id=company_id).values('id','code','name'))
-                information['program'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
+                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
             return information
         except Exception:
             raise
@@ -626,12 +627,10 @@ class MeetingUtils(_BaseStakeholderUtils):
               .prefetch_related('attendees', 'action_items')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in ('level', 'meeting_type', 'status'):
             value = params.get(field)
             if value and value != 'All':
