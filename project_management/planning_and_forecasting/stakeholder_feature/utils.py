@@ -153,7 +153,7 @@ class StakeholderUtils(_BaseStakeholderUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             information['stakeholder_kind'] = dict(STAKEHOLDER_KIND_CHOICES)
             information['stakeholder_role'] = dict(STAKEHOLDER_ROLE_CHOICES)
             information['stakeholder_influence'] = dict(INFLUENCE_INTEREST_CHOICES)
@@ -161,11 +161,11 @@ class StakeholderUtils(_BaseStakeholderUtils):
             information['stakeholder_engagement'] = dict(ENGAGEMENT_CHOICES)
             information['stakeholder_sentiment'] = dict(SENTIMENT_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(pk=company_id)
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
                 information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-                information['portfolio'] = list(Portfolio.objects.filter(company__id=company_id).values('id','code','name'))
-                information['program'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
+                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
+                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
 
             return information
         except Exception:
