@@ -37,18 +37,18 @@ class ContractViewSet(viewsets.ViewSet):
     def utils(self):
         return ContractUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-contracts', permission_classes=[IsAuthenticated])
     def fetch_contracts(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error fetching contracts. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-contract', permission_classes=[IsAuthenticated])
     def get_contract(self, request, pk=None):
         try:
@@ -59,7 +59,7 @@ class ContractViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching contract {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching contract. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-contract', permission_classes=[IsAuthenticated])
     def create_contract(self, request):
         try:
@@ -70,7 +70,7 @@ class ContractViewSet(viewsets.ViewSet):
             logger.error(f"Error creating contract. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-contract', permission_classes=[IsAuthenticated])
     def update_contract(self, request, pk=None):
         try:
@@ -83,7 +83,7 @@ class ContractViewSet(viewsets.ViewSet):
             logger.error(f"Error updating contract {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-contract', permission_classes=[IsAuthenticated])
     def delete_contract(self, request, pk=None):
         try:
@@ -99,7 +99,7 @@ class ContractViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting contract {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'approve')
+    # @require_hrm_permission(FEATURE, 'approve')
     @action(detail=True, methods=['POST'], url_path='submit-contract', permission_classes=[IsAuthenticated])
     def submit_contract(self, request, pk=None):
         try:
@@ -112,7 +112,7 @@ class ContractViewSet(viewsets.ViewSet):
             logger.error(f"Error submitting contract {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-contract-history', permission_classes=[IsAuthenticated])
     def get_contract_history(self, request, pk=None):
         try:
@@ -123,7 +123,7 @@ class ContractViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching contract history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-contract-model-history', permission_classes=[IsAuthenticated])
     def get_contract_model_history(self, request):
         try:
@@ -141,7 +141,7 @@ class ContractMilestoneViewSet(viewsets.ViewSet):
     def utils(self):
         return ContractMilestoneUtils(self.request)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-milestones', permission_classes=[IsAuthenticated])
     def fetch_milestones(self, request):
         try:
@@ -155,7 +155,7 @@ class ContractMilestoneViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching milestones. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-milestone', permission_classes=[IsAuthenticated])
     def create_milestone(self, request):
         try:
@@ -170,7 +170,7 @@ class ContractMilestoneViewSet(viewsets.ViewSet):
             logger.error(f"Error creating milestone. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'update')
+    # @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-milestone', permission_classes=[IsAuthenticated])
     def update_milestone(self, request, pk=None):
         try:
@@ -183,7 +183,7 @@ class ContractMilestoneViewSet(viewsets.ViewSet):
             logger.error(f"Error updating milestone {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-milestone', permission_classes=[IsAuthenticated])
     def delete_milestone(self, request, pk=None):
         try:

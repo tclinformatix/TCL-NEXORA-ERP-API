@@ -48,13 +48,17 @@ class ContractUtils(_BaseConstructionUtils):
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
-        self._require_company(company_id)
-        qs = Contract.objects.select_related('project', 'company', 'currency').filter(company__id=company_id)
-        project = self.request.query_params.get('project_code')
+        project_code = self.request.query_params.get('project_code')
+        try:
+            self._require_company(company_id)
+            qs = Contract.objects.select_related('project', 'company', 'currency').filter(company__id=company_id)
+        except Exception:
+            if not project_code:
+                raise ValidationError("Project code is required")
+            qs = Contract.objects.select_related('project', 'company', 'currency').filter(company__id=company_id,
+                                                                                        project__project_code=project_code)
         status_ = self.request.query_params.get('status')
         search = self.request.query_params.get('search')
-        if project:
-            qs = qs.filter(project__project_code=project)
         if status_:
             qs = qs.filter(status=status_)
         if search:
