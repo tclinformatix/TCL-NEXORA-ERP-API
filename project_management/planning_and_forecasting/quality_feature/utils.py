@@ -15,14 +15,14 @@ from django.db import transaction
 from django.db.models import Q, Sum, Count
 from django.utils.timezone import now, localdate
 from django.contrib.contenttypes.models import ContentType
-
+from django.utils.text import capfirst
 from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-
+from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from project_management.models import Project
 
@@ -1301,15 +1301,48 @@ class NCRUtils(_BaseQualityUtils):
         ncr.disposition = disposition
         ncr.status = 'under_review'
         ncr.save(update_fields=['disposition', 'status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': ncr.pk,
-            'model_name': 'Non-Conformance Report',
-        })
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type, task_object_id=str(ncr.pk),
+        ).exists()
+        if has_previous_approvals:
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Non Conformance Report Approval Required: {ncr.ncr_ref}'
+            description = f'Non Conformance Report "{ncr.ncr_ref}" requires approval.'
+            ERPSignatoryApproval.reset_all_approvals(ncr)
+            ERPSignatoryApproval.notify_current_layer(ncr, title, description, model_name)
+        else:
+            self.erp_signatory_approval_utils.create_approvals_for_task({
+                'signatory_engine_id': engine.pk,
+                'task_object_id': ncr.pk,
+                'model_name': 'Non Conformance Report',
+            })
+
         self._log('UPDATE', ncr, operation="NCR disposition submitted for approval",
                   additional_context={'event': 'ncr_disposition_submitted', 'disposition': disposition})
         return {'ncr_id': str(ncr.pk), 'status': ncr.status,
                 'approval_status': ERPSignatoryApproval.get_task_status(ncr)}
+    
+    @staticmethod
+    def _notify_requester(instance, notified_by, model_name, title, description):
+        if not notified_by:
+            return
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
+        if not path_template:
+            return
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
 
     @transaction.atomic
     def close(self, ncr_id, payload):
@@ -1341,6 +1374,12 @@ class NCRUtils(_BaseQualityUtils):
         return build_object_history(obj, {'id': str(obj.id), 'ncr_ref': obj.ncr_ref, 'status': obj.status})
 
     # ---- signatory post-resolution hooks (system-triggered) ----
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        ncr = NonConformanceReport.objects.get(pk=task_object_id)
+        return ncr.status.lower()
+
     @staticmethod
     @transaction.atomic
     def post_disposition_approval(ncr_id):
@@ -1350,6 +1389,11 @@ class NCRUtils(_BaseQualityUtils):
         # Rework/repair dispositions need a CAPA before closure.
         ncr.status = 'capa_pending' if ncr.disposition in NCR_CAPA_DISPOSITIONS else 'disposition_approved'
         ncr.save(update_fields=['status', 'updated_at'])
+        NCRUtils._notify_requester(
+            ncr, ncr.created_by, 'Non Conformance Report',
+            title=f'Non Conformance Report Approved: {ncr.ncr_ref}',
+            description=f'Non Conformance Report: "{ncr.ncr_ref}" has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -1359,6 +1403,11 @@ class NCRUtils(_BaseQualityUtils):
             return
         ncr.status = 'open'
         ncr.save(update_fields=['status', 'updated_at'])
+        NCRUtils._notify_requester(
+            ncr, ncr.created_by, 'Non Conformance Report',
+            title=f'Non Conformance Report Rejected: {ncr.ncr_ref}',
+            description=f'Non Conformance Report: "{ncr.ncr_ref}" has been rejected.',
+        )
 
 
 # ===================== Corrective/Preventive Action (CAPA) =====================
