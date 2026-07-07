@@ -958,12 +958,10 @@ class _ScopedLogUtils(_BaseRiskUtils):
     def fetch(self):
         qs = self.model.objects.filter(company__in=self.user_companies)
         params = self.request.query_params
-        company_id = params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in self.filter_fields:
             value = params.get(field)
             if value and value != 'All':
@@ -1120,16 +1118,14 @@ class LessonLearnedUtils(_BaseRiskUtils):
     def fetch(self):
         qs = LessonLearned.objects.select_related('category', 'project').filter(company__in=self.user_companies)
         params = self.request.query_params
-        company_id = params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
         for field in ('source_type', 'visibility', 'category'):
             value = params.get(field)
             if value and value != 'All':
                 qs = qs.filter(**{field: value})
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         q = params.get('q') or params.get('search')
         if q:
             term = q.strip()
