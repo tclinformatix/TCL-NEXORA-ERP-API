@@ -110,7 +110,7 @@ class BOQHeaderLineItem(models.Model):
         if not self.code:
             with transaction.atomic():
                 boq_header = self.boq_header
-                project_short_name = boq_header.project.project_name.upper()
+                project_short_name = boq_header.project.short_name.upper()
                 prefix = "-".join(project_short_name.split("-")[:2])
                 date_part = now().strftime("%m%y")
                 last_item = BOQHeaderLineItem.objects.select_for_update().filter(
