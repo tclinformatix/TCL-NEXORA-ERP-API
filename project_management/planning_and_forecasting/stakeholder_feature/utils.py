@@ -750,11 +750,11 @@ class MeetingActionItemUtils(_BaseStakeholderUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             information['action_item_status'] = dict(ACTION_ITEM_STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(pk=company_id)
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
                 information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
             return information
         except Exception:
