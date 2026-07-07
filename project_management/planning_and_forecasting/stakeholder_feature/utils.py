@@ -175,12 +175,10 @@ class StakeholderUtils(_BaseStakeholderUtils):
         qs = (Stakeholder.objects.select_related('company', 'employee', 'project')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in ('level', 'stakeholder_kind', 'role', 'influence', 'interest',
                       'quadrant', 'sentiment'):
             value = params.get(field)
