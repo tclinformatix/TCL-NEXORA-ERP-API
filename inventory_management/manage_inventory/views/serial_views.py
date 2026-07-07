@@ -36,6 +36,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
+    @require_hrm_permission('serial', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
@@ -48,6 +49,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('serial', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch_serials(self, request):
         """Fetch serial numbers for the user's company (optional ?item_id=, ?status=)"""
@@ -61,7 +63,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('inventory', 'create')
+    @require_hrm_permission('serial', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_serial(self, request):
         """Create a new serial number"""
@@ -82,7 +84,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('inventory', 'update')
+    @require_hrm_permission('serial', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_serial(self, request, pk):
         """Update a serial number"""
@@ -115,7 +117,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    # @require_hrm_permission('inventory', 'delete')
+    @require_hrm_permission('serial', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_serial(self, request, pk):
         """Delete a serial number"""
@@ -149,6 +151,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('serial', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
     def get_history(self, request, pk=None):
         try:
@@ -166,6 +169,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
             logger.error('Serial Number history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('serial', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:

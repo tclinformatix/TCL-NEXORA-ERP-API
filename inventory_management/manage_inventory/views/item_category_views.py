@@ -36,6 +36,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
+    @require_hrm_permission('item-category', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
@@ -48,6 +49,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item-category', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-categories', permission_classes=[IsAuthenticated])
     def fetch_categories(self, request):
         try:
@@ -59,7 +61,8 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching item categories: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+    
+    @require_hrm_permission('item-category', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-sub-categories', permission_classes=[IsAuthenticated])
     def fetch_sub_categories(self, request):
         try:
@@ -71,7 +74,8 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching item sub categories: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+
+    @require_hrm_permission('item-category', 'view') 
     @action(detail=False, methods=['GET'], url_path='fetch-items', permission_classes=[IsAuthenticated])
     def fetch_items(self, request):
         try:
@@ -83,7 +87,8 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching items: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+
+    @require_hrm_permission('item-category', 'create') 
     @action(detail=False, methods=['POST'], url_path='create-category', permission_classes=[IsAuthenticated])
     def create_category(self, request):
         try:
@@ -103,6 +108,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item-category', 'update')
     @action(detail=True, methods=['PATCH'], url_path='update-category', permission_classes=[IsAuthenticated])
     def update_category(self, request, pk):
         try:
@@ -129,6 +135,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item-category', 'view')
     @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
     def get_category_detail(self, request, pk=None):
         try:
@@ -150,6 +157,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-category', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-category', permission_classes=[IsAuthenticated])
     def delete_category(self, request, pk):
         try:
@@ -176,6 +184,8 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting item category: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        
+    @require_hrm_permission('item-category', 'update')
     @action(detail=True, methods=['PATCH'], url_path='toggle-status', permission_classes=[IsAuthenticated])
     def toggle_status(self, request, pk):
         """Toggle category active status"""
@@ -199,6 +209,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-category', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-item-category-history", permission_classes=[IsAuthenticated])
     def get_item_category_history(self, request, pk=None):
         try:
@@ -235,6 +246,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-category', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-item-category-model-history", permission_classes=[IsAuthenticated])
     def get_item_category_model_history(self, request):
         try:

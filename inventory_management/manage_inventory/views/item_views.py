@@ -36,6 +36,7 @@ class ItemViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
+    @require_hrm_permission('item', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
@@ -48,6 +49,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-items', permission_classes=[IsAuthenticated])
     def fetch_items(self, request):
         try:
@@ -60,6 +62,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'view')
     @action(detail=True, methods=['GET'], url_path='fetch-item-detail', permission_classes=[IsAuthenticated])
     def fetch_item_detail(self, request, pk):
         try:
@@ -82,6 +85,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'create')
     @action(detail=False, methods=['POST'], url_path='create-item', permission_classes=[IsAuthenticated])
     def create_item(self, request):
         """Create a new item"""
@@ -102,6 +106,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-item', permission_classes=[IsAuthenticated])
     def update_item(self, request, pk):
         """Update an item"""
@@ -129,6 +134,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-item', permission_classes=[IsAuthenticated])
     def delete_item(self, request, pk):
         """Delete (deactivate) an item"""
@@ -151,7 +157,7 @@ class ItemViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting item: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
+    @require_hrm_permission('item', 'update')
     @action(detail=True, methods=['PATCH'], url_path='toggle-status', permission_classes=[IsAuthenticated])
     def toggle_status(self, request, pk):
         """Toggle item active status"""
@@ -175,6 +181,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'update')
     @action(detail=False, methods=['POST'], url_path='bulk-activate', permission_classes=[IsAuthenticated])
     def bulk_activate(self, request):
         """Bulk activate items"""
@@ -199,6 +206,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'update')
     @action(detail=False, methods=['POST'], url_path='bulk-deactivate', permission_classes=[IsAuthenticated])
     def bulk_deactivate(self, request):
         """Bulk deactivate items"""
@@ -223,6 +231,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'update')
     @action(detail=True, methods=['POST'], url_path='clone-item', permission_classes=[IsAuthenticated])
     def clone_item(self, request, pk):
         """Clone an existing item"""
@@ -262,6 +271,7 @@ class ItemViewSet(viewsets.ViewSet):
         """Fetch an ItemSupplier link that belongs to the given item, or None."""
         return ItemSupplier.objects.filter(id=link_id, item=item).select_related('supplier', 'item').first()
 
+    @require_hrm_permission('item', 'update')
     @action(detail=True, methods=['GET'], url_path='suppliers', permission_classes=[IsAuthenticated])
     def fetch_suppliers(self, request, pk):
         """List the suppliers linked to an item"""
@@ -276,6 +286,7 @@ class ItemViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching item suppliers for ID: {pk}", exc_info=True)
             return Response({'error': f"Error fetching item suppliers: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('item', 'update')
     @action(detail=True, methods=['POST'], url_path='add-supplier', permission_classes=[IsAuthenticated])
     def add_supplier(self, request, pk):
         """Link a supplier to an item"""
@@ -296,7 +307,7 @@ class ItemViewSet(viewsets.ViewSet):
             logger.error(f"Error adding supplier to item ID: {pk}", exc_info=True)
             return Response({'error': f"Error adding supplier: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-
+    @require_hrm_permission('item', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-supplier', permission_classes=[IsAuthenticated])
     def update_supplier(self, request, pk):
         """Update an item-supplier link (pass link_id in the body)"""
@@ -321,6 +332,7 @@ class ItemViewSet(viewsets.ViewSet):
             logger.error(f"Error updating supplier link for item ID: {pk}", exc_info=True)
             return Response({'error': f"Error updating supplier link: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('item', 'update')
     @action(detail=True, methods=['POST'], url_path='set-preferred-supplier', permission_classes=[IsAuthenticated])
     def set_preferred_supplier(self, request, pk):
         """Mark one item-supplier link as preferred (pass link_id in the body)"""
@@ -343,6 +355,7 @@ class ItemViewSet(viewsets.ViewSet):
             logger.error(f"Error setting preferred supplier for item ID: {pk}", exc_info=True)
             return Response({'error': f"Error setting preferred supplier: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('item', 'update')
     @action(detail=True, methods=['DELETE'], url_path='remove-supplier', permission_classes=[IsAuthenticated])
     def remove_supplier(self, request, pk):
         """Unlink a supplier from an item (pass link_id in the body or ?link_id=)"""
@@ -365,7 +378,8 @@ class ItemViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error removing supplier from item ID: {pk}", exc_info=True)
             return Response({'error': f"Error removing supplier: {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+    
+    @require_hrm_permission('item', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-item-history", permission_classes=[IsAuthenticated])
     def get_item_history(self, request, pk=None):
         try:
@@ -398,7 +412,7 @@ class ItemViewSet(viewsets.ViewSet):
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+    @require_hrm_permission('item', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-item-model-history", permission_classes=[IsAuthenticated])
     def get_item_model_history(self, request):
         try:

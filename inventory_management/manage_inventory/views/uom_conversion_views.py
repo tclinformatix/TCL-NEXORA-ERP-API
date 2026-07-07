@@ -11,6 +11,7 @@ from ..utils.inventory_utils import InventoryUtils
 from ..serializers import UoMConversionListSerializer
 from ...models import UoMConversion
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+from permission_manager.decorators import require_hrm_permission
 
 import logging
 
@@ -36,6 +37,7 @@ class UoMConversionViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
 
+    @require_hrm_permission('uom-conversion', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
@@ -47,7 +49,8 @@ class UoMConversionViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching UoM conversion utility information: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+        
+    @require_hrm_permission('uom-conversion', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-conversions', permission_classes=[IsAuthenticated])
     def fetch_conversions(self, request):
         try:
@@ -60,6 +63,7 @@ class UoMConversionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('uom-conversion', 'view')
     @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
     def get_conversion_detail(self, request, pk=None):
         try:
@@ -78,6 +82,7 @@ class UoMConversionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('uom-conversion', 'create')
     @action(detail=False, methods=['POST'], url_path='create-conversion', permission_classes=[IsAuthenticated])
     def create_conversion(self, request):
         try:
@@ -93,6 +98,7 @@ class UoMConversionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('uom-conversion', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-conversion', permission_classes=[IsAuthenticated])
     def update_conversion(self, request, pk):
         try:
@@ -115,6 +121,7 @@ class UoMConversionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('uom-conversion', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-conversion', permission_classes=[IsAuthenticated])
     def delete_conversion(self, request, pk):
         try:
@@ -138,6 +145,7 @@ class UoMConversionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('uom-conversion', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-conversion-history', permission_classes=[IsAuthenticated])
     def get_conversion_history(self, request, pk=None):
         try:
@@ -168,6 +176,7 @@ class UoMConversionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('uom-conversion', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-conversion-model-history', permission_classes=[IsAuthenticated])
     def get_conversion_model_history(self, request):
         try:
