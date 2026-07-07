@@ -52,7 +52,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         
     @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False,methods=['GET'],url_path='accounting-configuration/cost-center/utils',permission_classes=[IsAuthenticated])
-    def get_accounting_configuration_utility_informations(self,request):
+    def get_accounting_configuration_cost_center_utility_informations(self,request):
         try:
             informations=self.accounting_config_utils.cost_center_utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)

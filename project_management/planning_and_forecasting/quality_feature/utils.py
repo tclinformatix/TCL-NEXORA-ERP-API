@@ -34,7 +34,9 @@ from ..models import (
 )
 from ..models.quality import (
     DEFECT_SEVERITY_CHOICES,DEFECT_TYPE_CHOICES,
-    DEFECT_STATUS_CHOICES,DEFECT_FOUND_IN_CHOICES
+    DEFECT_STATUS_CHOICES,DEFECT_FOUND_IN_CHOICES,
+    NCR_DISPOSITION_CHOICES, NCR_STATUS_CHOICES
+
 )
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.quality.acceptance import acceptance_gate
@@ -1192,6 +1194,35 @@ class NCRUtils(_BaseQualityUtils):
         ct = ContentType.objects.get_for_model(NonConformanceReport)
         from ..models import RootCauseAnalysis
         return RootCauseAnalysis.objects.filter(content_type=ct, object_id=str(ncr.pk)).exists()
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project_code')
+            information['']
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            contents = []
+            for content in ContentType.objects.all():
+                model_class = content.model_class()
+
+                contents.append({
+                    'id': content.id,
+                    'model_name': content.model,  # lowercase name
+                    'display_name': (
+                        model_class._meta.verbose_name.title()
+                        if model_class else content.model.replace('_', ' ').title()
+                    )
+                })
+            information['contents'] = contents
+            information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['quality_standard'] = list(QualityStandard.objects.filter(company=company)
+                                                       .values('id','code','name'))
+                
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (NonConformanceReport.objects.select_related('company', 'raised_by')
