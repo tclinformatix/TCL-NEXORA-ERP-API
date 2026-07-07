@@ -3,6 +3,7 @@ import logging
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.permissions import AllowAny
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 
@@ -29,6 +30,9 @@ class WebhookReceiverView(APIView):
     a 5xx is returned so the HRM outbox retries (nothing is lost).
     """
     authentication_classes = [ServiceAuthentication]
+    # HMAC service auth (above) is the security control; there is no end-user, so
+    # override the project default of IsAuthenticated which would 403 the webhook.
+    permission_classes = [AllowAny]
 
     def post(self, request):
         entity_type = request.data.get('entity_type')
