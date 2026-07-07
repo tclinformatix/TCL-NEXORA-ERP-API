@@ -742,6 +742,12 @@ class RiskResponseUtils(_BaseRiskUtils):
                                           'status': obj.status, 'approval_status': obj.approval_status})
 
     # ---- signatory post-resolution hooks (system-triggered) ----
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        risk_responses = RiskResponse.objects.get(pk=task_object_id)
+        return risk_responses.status.lower()
+    
     @staticmethod
     @transaction.atomic
     def post_response_approval(response_id):
