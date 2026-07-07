@@ -916,8 +916,8 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         ).exists()
         if has_previous_approvals:
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
-            title = f'Decision Log Approval Required for the Risk: {decision.risk.title}'
-            description = f'Decision Log for the Risk: "{decision.risk.title}" requires approval.'
+            title = f'Decision Log Approval Required for the Risk: {decision.decision_ref}'
+            description = f'Decision Log for the Risk: "{decision.decision_ref}" requires approval.'
             ERPSignatoryApproval.reset_all_approvals(decision)
             ERPSignatoryApproval.notify_current_layer(decision, title, description, model_name)
         else:
