@@ -1114,6 +1114,22 @@ class LessonLearnedUtils(_BaseRiskUtils):
         if not obj:
             raise LessonLearned.DoesNotExist(f"Lesson {lesson_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project_code')
+            information['source_type'] = dict(LessonLearned.SOURCE_TYPE_CHOICES)
+            information['visibility'] = dict(LessonLearned.VISIBILITY_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['risk_categories'] = list(RiskCategory.objects.filter(company=company)
+                                                      .values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = LessonLearned.objects.select_related('category', 'project').filter(company__in=self.user_companies)
