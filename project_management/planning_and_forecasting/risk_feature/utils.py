@@ -443,7 +443,7 @@ class RiskUtils(_BaseRiskUtils):
             raise ValidationError(f"Risk is already {risk.status}.")
         
         company = risk.company 
-        content_type = SystemManager._get_content_type("BudgetVersion")
+        content_type = SystemManager._get_content_type("Risk")
         try:
             engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
         except ERPSignatoryEngine.DoesNotExist:
@@ -746,7 +746,7 @@ class RiskResponseUtils(_BaseRiskUtils):
     @staticmethod
     def get_main_status(task_object_id):
         risk_responses = RiskResponse.objects.get(pk=task_object_id)
-        return risk_responses.status.lower()
+        return risk_responses.approval_status.lower()
     
     @staticmethod
     @transaction.atomic
