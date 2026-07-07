@@ -819,7 +819,7 @@ class LessonLearnedViewSet(viewsets.ViewSet):
     def utils(self):
         return LessonLearnedUtils(self.request)
     
-    @   action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
             return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
