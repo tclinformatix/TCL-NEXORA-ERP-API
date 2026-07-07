@@ -827,13 +827,14 @@ class DecisionLogUtils(_BaseStakeholderUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             information['decision_type_choice'] = dict(DECISION_TYPE_CHOICES)
             information['decision_status_choice'] = dict(DECISION_STATUS_CHOICES)
             information['risk_level'] = dict(RISK_LEVEL_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['meetings'] = list(Meeting.objects.filter(company__id=company_id)
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['meetings'] = list(Meeting.objects.filter(company=company)
                                                .values('id','title'))
             return information
         except Exception:
@@ -843,12 +844,10 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         qs = (DecisionLog.objects.select_related('company', 'project', 'decided_by')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in ('level', 'decision_type', 'status'):
             value = params.get(field)
             if value and value != 'All':
@@ -1204,19 +1203,19 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             meeting_id = self.request.query_params.get('meeting_id')
             information['risk_level'] = dict(RISK_LEVEL_CHOICES)
             information['escalation_severity_choice'] = dict(ESCALATION_SEVERITY_CHOICES)
             information['escalation_status_choice'] = dict(ESCALATION_STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(pk=company_id)
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
                 information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-                information['meeting'] = list(Meeting.objects.filter(company__id=company_id)
+                information['meeting'] = list(Meeting.objects.filter(company=company)
                                               .values('id','title'))
-                information['portfolio'] = list(Portfolio.objects.filter(company__id=company_id).values('id','code','name'))
-                information['program'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
+                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
+                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
             if meeting_id:
                 information['decision_logs'] = list(DecisionLog.objects.filter(linked_meeting__id=meeting_id)
                                                     .values('id','title'))
