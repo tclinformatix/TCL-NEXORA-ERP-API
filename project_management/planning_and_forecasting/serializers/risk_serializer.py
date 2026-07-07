@@ -114,6 +114,19 @@ class RiskWriteSerializer(serializers.ModelSerializer):
 class RiskResponseSerializer(serializers.ModelSerializer):
     owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
     risk_ref = serializers.CharField(source='risk.risk_ref', read_only=True)
+
+    class Meta:
+        model = RiskResponse
+        fields = [
+            'id', 'risk', 'risk_ref', 'response_kind', 'action_description', 'owner', 'owner_name',
+            'due_date', 'status', 'approval_status', 'cost_estimate', 'effectiveness',
+            'trigger_condition', 'approved_at', 'created_by', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'approval_status', 'approved_at', 'created_at', 'updated_at']
+    
+class RiskResponseDetailSerializer(serializers.ModelSerializer):
+    owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
+    risk_ref = serializers.CharField(source='risk.risk_ref', read_only=True)
     can_submit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()

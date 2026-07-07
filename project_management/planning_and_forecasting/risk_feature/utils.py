@@ -38,7 +38,8 @@ from ..engine_core.risk_scoring.impact import should_inject, build_delay_event_d
 from ..serializers.risk_serializer import (
     RiskMatrixConfigSerializer, RiskCategorySerializer,
     RiskListSerializer, RiskDetailSerializer, RiskWriteSerializer,
-    RiskResponseSerializer, RiskResponseWriteSerializer, RiskEscalationSerializer,
+    RiskResponseSerializer, RiskResponseWriteSerializer, RiskResponseDetailSerializer,
+    RiskEscalationSerializer,
     IssueListSerializer, IssueDetailSerializer, IssueWriteSerializer,
     AssumptionSerializer, ConstraintSerializer, PlanningDependencySerializer,
     RootCauseAnalysisSerializer, LessonLearnedSerializer,
@@ -667,7 +668,7 @@ class RiskResponseUtils(_BaseRiskUtils):
         return RiskResponseSerializer(qs, many=True,context={'request': self.request}).data
 
     def detail(self, response_id):
-        return RiskResponseSerializer(self._get(response_id),context={'request': self.request}).data
+        return RiskResponseDetailSerializer(self._get(response_id),context={'request': self.request}).data
 
     @transaction.atomic
     def create(self, payload):
