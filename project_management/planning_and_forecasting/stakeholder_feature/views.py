@@ -66,6 +66,16 @@ class StakeholderViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error fetching stakeholders. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+    @action(detail=False, methods=['GET'], url_path='fetch-stakeholders-metrics', permission_classes=[IsAuthenticated])
+    def fetch_stakeholders_metrics(self, request):
+        try:
+            return Response(self.utils.fetch_all_metrics(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching stakeholders metrics. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-stakeholder', permission_classes=[IsAuthenticated])

@@ -195,6 +195,32 @@ class StakeholderUtils(_BaseStakeholderUtils):
         page = paginator.paginate_queryset(qs, self.request)
         return paginator.get_paginated_response(StakeholderListSerializer(page, many=True).data)
 
+    def fetch_all_metrics(self):
+        """Same filters as `fetch`, but returns the full unpaginated set (id/influence/interest/display_name)."""
+        qs = (Stakeholder.objects.select_related('employee')
+              .filter(company__in=self.user_companies))
+        params = self.request.query_params
+        project = params.get('project')
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        for field in ('level', 'stakeholder_kind', 'role', 'influence', 'interest',
+                      'quadrant', 'sentiment'):
+            value = params.get(field)
+            if value and value != 'All':
+                qs = qs.filter(**{field: value})
+        search = params.get('search')
+        if search:
+            term = search.strip()
+            qs = qs.filter(
+                Q(external_name__icontains=term) | Q(external_org__icontains=term)
+                | Q(employee__employee_full_name__icontains=term))
+        qs = qs.order_by('-created_at')
+        return [
+            {'id': s.id, 'influence': s.influence, 'interest': s.interest, 'display_name': s.display_name}
+            for s in qs
+        ]
+
     def detail(self, stakeholder_id):
         return StakeholderDetailSerializer(self._get(stakeholder_id)).data
 
