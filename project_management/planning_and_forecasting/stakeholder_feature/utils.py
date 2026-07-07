@@ -990,7 +990,7 @@ class DecisionLogUtils(_BaseStakeholderUtils):
     @staticmethod
     def get_main_status(task_object_id):
         decision_log = DecisionLog.objects.get(pk=task_object_id)
-        return decision_log.approval_status.lower()
+        return decision_log.status.lower()
     
     @staticmethod
     @transaction.atomic
