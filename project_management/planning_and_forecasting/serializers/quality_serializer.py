@@ -1,5 +1,5 @@
 from rest_framework import serializers
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from ..models import (
     QualityStandard, QualityPlan, AcceptanceCriterion, Defect,
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
@@ -297,13 +297,31 @@ class NCRListSerializer(serializers.ModelSerializer):
 class NCRDetailSerializer(serializers.ModelSerializer):
     entity_type = serializers.CharField(source='content_type.model', read_only=True)
     raised_by_name = serializers.CharField(source='raised_by.employee_full_name', read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = NonConformanceReport
         fields = ['id', 'company', 'ncr_ref', 'entity_type', 'content_type', 'object_id', 'standard',
                   'severity', 'description', 'nonconformity_detail', 'disposition', 'status',
                   'raised_by', 'raised_by_name', 'rca', 'linked_defect', 'cost_of_nonconformance',
-                  'created_by', 'created_at', 'updated_at', 'closed_by', 'closed_at']
+                  'created_by', 'created_at', 'updated_at', 'closed_by', 'closed_at',
+                  'can_submit',
+                  'signatory_details', 'signatory_history',]
+        
+    def get_can_submit(self, obj):
+        if obj.status not in ('open','under_review'):
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class NCRWriteSerializer(serializers.ModelSerializer):

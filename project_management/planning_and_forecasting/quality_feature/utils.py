@@ -1199,7 +1199,6 @@ class NCRUtils(_BaseQualityUtils):
         try:
             information = {}
             project_code = self.request.query_params.get('project_code')
-            information['']
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             contents = []
             for content in ContentType.objects.all():
@@ -1215,6 +1214,7 @@ class NCRUtils(_BaseQualityUtils):
                 })
             information['contents'] = contents
             information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
+            information['disposition_choice'] = dict(NCR_DISPOSITION_CHOICES)
             if project_code:
                 company = Project.objects.get(project_code=project_code).project_type.company
                 information['quality_standard'] = list(QualityStandard.objects.filter(company=company)

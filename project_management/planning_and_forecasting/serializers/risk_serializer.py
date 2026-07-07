@@ -81,7 +81,7 @@ class RiskDetailSerializer(serializers.ModelSerializer):
         ]
     
     def get_can_submit(self, obj):
-        if obj.response_strategy == 'accept' and obj.status not in ('accepted','closed'):
+        if obj.status not in ('accepted','closed'):
             return True
         return False
 
