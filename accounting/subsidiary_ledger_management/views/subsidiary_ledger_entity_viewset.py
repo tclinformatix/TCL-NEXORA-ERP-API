@@ -18,6 +18,8 @@ from accounting.subsidiary_ledger_management.models import (
     AccountSubLedgerPolicy,
 )
 from accounting.subsidiary_ledger_management.utils.subsidiary_entity_utils import SubsidiaryEntityUtils
+from accounting.subsidiary_ledger_management.serializers import SubsidiaryEntityListSerializer
+from requisition_management.pagination import CustomPageNumberPagination
 
 import logging
 
@@ -39,6 +41,8 @@ def _flatten_django_validation_error(e):
 class SubsidiaryEntityViewSet(viewsets.ViewSet):
     """ViewSet for SubsidiaryEntity read/search operations"""
 
+    pagination_class = CustomPageNumberPagination
+
     @property
     def entity_utils(self):
         return SubsidiaryEntityUtils(self.request)
@@ -46,7 +50,13 @@ class SubsidiaryEntityViewSet(viewsets.ViewSet):
     @property
     def user_handler(self):
         return UserHandler(self.request)
-    
+
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            self._paginator = self.pagination_class()
+        return self._paginator
+
     @require_hrm_permission('subsidiary_entity', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-entities', permission_classes=[IsAuthenticated])
     def fetch_entities(self, request):
@@ -65,8 +75,9 @@ class SubsidiaryEntityViewSet(viewsets.ViewSet):
             # Remove None values
             filters = {k: v for k, v in filters.items() if v is not None}
 
-            data = self.entity_utils.fetch_subsidiary_entities(filters)
-            return Response(data, status=STATUS.HTTP_200_OK)
+            queryset = self.entity_utils.fetch_subsidiary_entities(filters)
+            page = self.paginator.paginate_queryset(queryset, request)
+            return self.paginator.get_paginated_response(SubsidiaryEntityListSerializer(page, many=True).data)
 
         except Exception:
             logger.error("Unexpected error while fetching subsidiary entities", exc_info=True)
