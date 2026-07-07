@@ -32,6 +32,10 @@ from ..models import (
     Checklist, ChecklistItem, ChecklistRun, ChecklistResult,
     NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
 )
+from ..models.quality import (
+    DEFECT_SEVERITY_CHOICES,DEFECT_TYPE_CHOICES,
+    DEFECT_STATUS_CHOICES,DEFECT_FOUND_IN_CHOICES
+)
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.quality.acceptance import acceptance_gate
 from ..engine_core.quality import defect_state
@@ -423,8 +427,28 @@ class DefectUtils(_BaseQualityUtils):
     def utils(self):
         try:
             information = {}
+            project_code = self.request.query_params.get('project_code')
+            information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
+            information['defect_type'] = dict(DEFECT_TYPE_CHOICES)
+            information['defect_found_in'] = dict(DEFECT_FOUND_IN_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            contents = []
+            for content in ContentType.objects.all():
+                model_class = content.model_class()
 
+                contents.append({
+                    'id': content.id,
+                    'model_name': content.model,  # lowercase name
+                    'display_name': (
+                        model_class._meta.verbose_name.title()
+                        if model_class else content.model.replace('_', ' ').title()
+                    )
+                })
+            information['contents'] = contents
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                .values('employee_id','employee_full_name'))
             return information
         except Exception:
             raise

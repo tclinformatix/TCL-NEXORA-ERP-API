@@ -785,14 +785,11 @@ class RiskAnalyticsUtils(_BaseRiskUtils):
     def _scoped_risks(self):
         """Filter the register by company + optional scope/ref (portfolio/program/project/task)."""
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if not company_id:
-            raise ValidationError("company_id is required.")
-        self._require_company(company_id)
-        company = CompanyModelSnapShot.objects.filter(pk=company_id).first()
-        if not company:
-            raise ValidationError(f"Company {company_id} not found.")
+        project_code = params.get('project')
+        if not project_code:
+            raise ValidationError("Project Code is required.")
 
+        company = Project.objects.get(project_code=project_code).project_type.company
         qs = Risk.objects.filter(company=company)
         scope = params.get('scope')
         ref = params.get('ref')
