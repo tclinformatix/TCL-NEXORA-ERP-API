@@ -408,6 +408,7 @@ class ItemDetailSerializer(serializers.ModelSerializer):
     def get_inventory_account(self,obj):
         if obj.sub_category.category.inventory_account:
             return {
+                'account_id':obj.sub_category.category.inventory_account.pk,
                 'account_name':obj.sub_category.category.inventory_account.name,
                 'account_code':obj.sub_category.category.inventory_account.code
             }
@@ -416,6 +417,7 @@ class ItemDetailSerializer(serializers.ModelSerializer):
     def get_cogs_account(self,obj):
         if obj.sub_category.category.cogs_account:
             return {
+                'account_id':obj.sub_category.category.inventory_account.pk,
                 'account_name':obj.sub_category.category.cogs_account.name,
                 'account_code':obj.sub_category.category.cogs_account.code
             }
@@ -424,6 +426,7 @@ class ItemDetailSerializer(serializers.ModelSerializer):
     def get_adjustment_account(self,obj):
         if obj.sub_category.category.adjustment_account:
             return {
+                'account_id':obj.sub_category.category.inventory_account.pk,
                 'account_name':obj.sub_category.category.adjustment_account.name,
                 'account_code':obj.sub_category.category.adjustment_account.code
             }
