@@ -50,6 +50,17 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching accounting config utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching accounting config utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_hrm_permission('accounting-configuration', 'view')
+    @action(detail=False,methods=['GET'],url_path='accounting-configuration/cost-center/utils',permission_classes=[IsAuthenticated])
+    def get_accounting_configuration_utility_informations(self,request):
+        try:
+            informations=self.accounting_config_utils.cost_center_utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching accounting config cost center utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching accounting config cost center utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
+        
     @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False,methods=['GET'],url_path='account/utils',permission_classes=[IsAuthenticated])
     def get_account_utility_informations(self,request):

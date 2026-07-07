@@ -6,7 +6,7 @@ import logging
 from accounting.models import Account, CompanyAccountingConfig,Currency, FxRate,FiscalYear,FiscalPeriod,Journal
 from cost_center.models import CostCenter
 from audit.mixins import AuditLogMixin
-from snapshot.serializers import CompanyModelSnapshotSerializer
+from snapshot.serializers import CompanyModelSnapshotSerializer,CompanyModelSnapshotListSerializer
 from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,
                             )
 from accounting.subsidiary_ledger_management.models import (AccountSubLedgerPolicy,SubsidiaryEntity)
@@ -17,6 +17,8 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name,_format_change_display
 from rest_framework.exceptions import ValidationError
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot, LocationModelSnapshot
+from project_management.models import Project
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,25 @@ class CompanyAccountingConfigUtils:
             return informations
         except Exception as e:
             logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils: {str(e)}",exc_info=True)
+            raise
+
+    def cost_center_utility_information(self):
+        try:
+            informations = {}
+            company_id = self.request.query_params.get('company_id')
+            all_companies = self.user_access_service_utils.get_user_company()[1]
+            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
+            if company_id:
+                company = CompanyModelSnapShot.objects.get(pk=company_id)
+                informations['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                 .values('employee_id','employee_full_name'))
+                informations['projects'] = list(Project.objects.filter(project_type__company__id=company_id)
+                                                .values('project_code','project_name'))
+                informations['locations'] = list(LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                 .values('id','location_name'))
+            return informations
+        except Exception as e:
+            logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils for cost center: {str(e)}",exc_info=True)
             raise
     
     def _get_user_tracking_data(self):
