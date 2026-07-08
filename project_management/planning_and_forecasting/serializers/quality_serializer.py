@@ -297,6 +297,7 @@ class NCRListSerializer(serializers.ModelSerializer):
 class NCRDetailSerializer(serializers.ModelSerializer):
     entity_type = serializers.CharField(source='content_type.model', read_only=True)
     raised_by_name = serializers.CharField(source='raised_by.employee_full_name', read_only=True)
+    can_edit = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
@@ -307,8 +308,13 @@ class NCRDetailSerializer(serializers.ModelSerializer):
                   'severity', 'description', 'nonconformity_detail', 'disposition', 'status',
                   'raised_by', 'raised_by_name', 'rca', 'linked_defect', 'cost_of_nonconformance',
                   'created_by', 'created_at', 'updated_at', 'closed_by', 'closed_at',
-                  'can_submit',
+                  'can_edit','can_submit',
                   'signatory_details', 'signatory_history',]
+        
+    def get_can_edit(self, obj):
+        if obj.status not in ('closed', 'void'):
+            return True
+        return False
         
     def get_can_submit(self, obj):
         if obj.status not in ('open','under_review'):
