@@ -32,6 +32,7 @@ from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.models import CompanyModelSnapShot
 from sync_consumer.utils import HRMServiceClient
+from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +140,11 @@ class QuotationComparisonUtils:
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
             qs = qs.filter(created_at__date__lte=params['date_to'])
+        search = params.get('search')
+        if search:
+            qs = qs.filter(Q(comparison_no__icontains=search)|
+                           Q(comparison_status__icontains=search)|
+                           Q(rfq__rfq_no__icontains=search))
 
         return qs.order_by('-created_at')
 

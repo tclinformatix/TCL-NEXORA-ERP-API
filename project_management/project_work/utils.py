@@ -84,7 +84,7 @@ class ProjectWorkUtils:
                     search_term = filters['search']
                     queryset = queryset.filter(
                         Q(project_work_name__icontains=search_term) |
-                        Q(project_work_id__icontains=search_term)
+                        Q(project__project_code__icontains=search_term)
                     )
             
             queryset = queryset.order_by('created_at')

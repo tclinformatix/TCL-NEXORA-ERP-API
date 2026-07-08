@@ -118,7 +118,9 @@ class BOQBudgetingHeaderUtils:
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(
-                        Q(title__icontains=search_term)
+                        Q(title__icontains=search_term)|
+                        Q(boq_header_line__boq_header__code__icontains=search_term)|
+                        Q(boq_header_line__boq_header__project__project_code__icontains=search_term)
                     )
             
             queryset = queryset.order_by('-created_at')
