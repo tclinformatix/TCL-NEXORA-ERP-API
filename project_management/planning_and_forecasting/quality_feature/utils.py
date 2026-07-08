@@ -1260,7 +1260,7 @@ class NCRUtils(_BaseQualityUtils):
         return paginator.get_paginated_response(NCRListSerializer(page, many=True).data)
 
     def detail(self, ncr_id):
-        return NCRDetailSerializer(self._get(ncr_id)).data
+        return NCRDetailSerializer(self._get(ncr_id),context={'request':self.request}).data
 
     @transaction.atomic
     def create(self, payload):
@@ -1278,19 +1278,19 @@ class NCRUtils(_BaseQualityUtils):
                                    raised_by=raised_by, created_by=self._current_employee())
         self._log('CREATE', instance, operation=f"NCR raised ({instance.ncr_ref})",
                   additional_context={'event': 'ncr_created', 'severity': instance.severity})
-        return NCRDetailSerializer(instance).data
+        return NCRDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def update(self, ncr_id, payload):
         obj = self._get(ncr_id)
         if obj.status in ('closed', 'void'):
             raise ValidationError(f"NCR is {obj.status}; it cannot be edited.")
-        previous = NCRDetailSerializer(obj).data
+        previous = NCRDetailSerializer(obj,context={'request':self.request}).data
         serializer = NCRWriteSerializer(obj, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
-        self._log('UPDATE', instance, changes=self._changes(previous, NCRDetailSerializer(instance).data))
-        return NCRDetailSerializer(instance).data
+        self._log('UPDATE', instance, changes=self._changes(previous, NCRDetailSerializer(instance,context={'request':self.request}).data))
+        return NCRDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def submit_disposition(self, ncr_id, payload):
