@@ -7,6 +7,7 @@ from inventory_management.models import UnitOfMeasure,Item
 from requisition_management.models import Requisition, RequisitionLineItem
 from supplier_management.models import Supplier
 from snapshot.models import EmployeeModelSnapshot
+from system_manager.utils.model_utils import ModelSettings
 
 # Create your models here.
 
@@ -175,7 +176,7 @@ class PurchaseOrder(models.Model):
         related_name='purchase_currency_pos'
     )
     exchange_rate = models.DecimalField(
-        max_digits=18, decimal_places=6, default=1,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=1,
         help_text="Exchange rate from purchase currency to base currency" #In terms of auto fetching, it will be fetched from CompanyAccountingConfig, company's base currency.
     )
     exchange_currency = models.ForeignKey(
@@ -186,28 +187,28 @@ class PurchaseOrder(models.Model):
     )
 
     # Financials
-    subtotal = models.DecimalField(max_digits=18, decimal_places=3, default=0) # line item total
+    subtotal = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0) # line item total
 
     value_added_tax_percentage = models.DecimalField(
-        max_digits=6, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="VAT percentage (e.g. 15.000 for 15%)"
     )
-    value_added_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    value_added_tax_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
     advance_income_tax_percentage = models.DecimalField(
-        max_digits=6, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="AIT percentage (e.g. 5.000 for 5%)"
     )
-    advance_income_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    advance_income_tax_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
-    discount_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    discount_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
     others_additional_particulars = models.CharField(null=True, blank=True, max_length=200)
     others_additional_particulars_amount = models.DecimalField(
-        max_digits=18, decimal_places=3, default=0
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0
     )
 
-    grand_total = models.DecimalField(max_digits=18, decimal_places=3, default=0) # all including line item
+    grand_total = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0) # all including line item
 
     # Status
     status = models.CharField(
@@ -392,7 +393,7 @@ class PurchaseOrderLineItems(models.Model):
 
     # Quantity & Unit
     ordered_quantity = models.DecimalField(
-        max_digits=18, decimal_places=3,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES,
         null=False, blank=False, default=0
     )
     order_unit = models.ForeignKey(
@@ -404,7 +405,7 @@ class PurchaseOrderLineItems(models.Model):
     # Pricing
     unit_price = models.DecimalField(
         null=False, blank=False,
-        max_digits=18, decimal_places=3, default=0
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0
     )
 
     # Taxes & Discounts
@@ -417,10 +418,10 @@ class PurchaseOrderLineItems(models.Model):
         help_text="Input-VAT tax code; its rate snapshots into value_added_tax_percentage.",
     )
     value_added_tax_percentage = models.DecimalField(
-        max_digits=6, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="VAT percentage (e.g. 15.000 for 15%)"
     )
-    value_added_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    value_added_tax_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
     ait_tax_code = models.ForeignKey(
         'tax_management.TaxCode', null=True, blank=True,
@@ -429,22 +430,22 @@ class PurchaseOrderLineItems(models.Model):
         help_text="Withholding (AIT) tax code; its rate snapshots into advance_income_tax_percentage.",
     )
     advance_income_tax_percentage = models.DecimalField(
-        max_digits=6, decimal_places=3, default=0,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="AIT percentage (e.g. 5.000 for 5%)"
     )
-    advance_income_tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    advance_income_tax_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
-    discount_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    discount_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
     # Totals
     line_total = models.DecimalField(
         null=False, blank=False,
-        max_digits=18, decimal_places=3, default=0
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0
     )
 
     # Fulfillment tracking — consistent decimal_places=3 with the rest of the model
-    received_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
-    billed_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    received_quantity = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+    billed_quantity = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
     # Audit — creation
     created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
