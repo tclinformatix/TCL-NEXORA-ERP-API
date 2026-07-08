@@ -1304,7 +1304,7 @@ class NCRUtils(_BaseQualityUtils):
         if ncr.status not in ('open', 'under_review'):
             raise ValidationError(f"NCR disposition cannot be submitted from status '{ncr.status}'.")
 
-        content_type = SystemManager._get_content_type("Non-Conformance Report")
+        content_type = SystemManager._get_content_type("NonConformanceReport")
         try:
             engine = ERPSignatoryEngine.objects.get(company=ncr.company, task_content_type=content_type)
         except ERPSignatoryEngine.DoesNotExist:
@@ -1327,7 +1327,7 @@ class NCRUtils(_BaseQualityUtils):
             self.erp_signatory_approval_utils.create_approvals_for_task({
                 'signatory_engine_id': engine.pk,
                 'task_object_id': ncr.pk,
-                'model_name': 'Non Conformance Report',
+                'model_name': 'NonConformanceReport',
             })
 
         self._log('UPDATE', ncr, operation="NCR disposition submitted for approval",
@@ -1606,7 +1606,7 @@ class AuditFindingUtils(_BaseQualityUtils):
         self.erp_signatory_approval_utils.create_approvals_for_task({
             'signatory_engine_id': engine.pk,
             'task_object_id': finding.pk,
-            'model_name': 'Audit Finding',
+            'model_name': 'AuditFinding',
         })
         self._log('UPDATE', finding, operation="Audit finding submitted for approval",
                   additional_context={'event': 'audit_finding_submitted'})
