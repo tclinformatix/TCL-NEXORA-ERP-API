@@ -467,9 +467,11 @@ class DefectUtils(_BaseQualityUtils):
         qs = (Defect.objects.select_related('company', 'assigned_to', 'reported_by')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
+        project_code = params.get('project')
+        if not project_code:
+            raise ValidationError("Project is required")
+        company = Project.objects.get(project_code=project_code).project_type.company
+        qs = qs.filter(company=company)
         entity_type = params.get('entity_type')
         entity_id = params.get('entity_id')
         if entity_type and entity_id:
