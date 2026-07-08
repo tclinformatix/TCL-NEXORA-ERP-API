@@ -1231,6 +1231,21 @@ class NCRUtils(_BaseQualityUtils):
                 company = Project.objects.get(project_code=project_code).project_type.company
                 information['quality_standard'] = list(QualityStandard.objects.filter(company=company)
                                                        .values('id','code','name'))
+                information['rca'] = [
+                            {
+                                "id": obj.id,
+                                "content_type_name": obj.content_type.name,
+                            }
+                            for obj in RootCauseAnalysis.objects.filter(company=company).select_related("content_type")
+                        ]
+                information['defects'] = [
+                            {
+                                "id": obj.id,
+                                "content_type_name": obj.content_type.name,
+                                "title":obj.title
+                            }
+                            for obj in Defect.objects.filter(company=company).select_related("content_type")
+                        ]
                 
             return information
         except Exception:
