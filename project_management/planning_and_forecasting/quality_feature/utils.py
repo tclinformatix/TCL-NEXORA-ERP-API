@@ -1304,7 +1304,7 @@ class NCRUtils(_BaseQualityUtils):
         if ncr.status not in ('open', 'under_review'):
             raise ValidationError(f"NCR disposition cannot be submitted from status '{ncr.status}'.")
 
-        content_type = SystemManager._get_content_type("NonConformanceReport")
+        content_type = SystemManager._get_content_type("Non-Conformance Report")
         try:
             engine = ERPSignatoryEngine.objects.get(company=ncr.company, task_content_type=content_type)
         except ERPSignatoryEngine.DoesNotExist:

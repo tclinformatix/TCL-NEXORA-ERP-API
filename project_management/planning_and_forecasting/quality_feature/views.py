@@ -1045,7 +1045,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error updating NCR {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'approve')
+    # @require_hrm_permission(FEATURE, 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-disposition', permission_classes=[IsAuthenticated])
     def submit_disposition(self, request, pk=None):
         try:
