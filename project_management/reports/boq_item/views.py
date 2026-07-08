@@ -21,10 +21,10 @@ class BOQItemStatementReportViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
     def export_boq_item_statement_pdf(self, request):
         try:
-            boq_budgeting_version_id = request.query_params.get('boq_budgeting_version_id')
-            if not boq_budgeting_version_id:
-                raise ValidationError('boq_budgeting_version_id is required.')
-            return self.export_utils.generate_pdf(boq_budgeting_version_id)
+            boq_item_id = request.query_params.get('boq_item_id')
+            if not boq_item_id:
+                raise ValidationError('boq_item_id is required.')
+            return self.export_utils.generate_pdf(boq_item_id)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f'Error exporting BOQ item statement pdf: {message}', exc_info=True)

@@ -1,5 +1,6 @@
 from decimal import Decimal
 from django.db.models import Sum
+from django.core.exceptions import ValidationError
 from ...budgeting_and_estimation.models import BOQBudgetVersion, BOQBudgetingLine
 from requisition_management.models import RequisitionLineItem
 from procurement.purchase_order.models import PurchaseOrderLineItems
@@ -68,12 +69,20 @@ class BOQBudgetingItemAndHeaderExportUtils:
             'consume_amount': consume_amount,
         }
 
-    def _build_context(self,boq_budgeting_version_id):
+    def _build_context(self,boq_header_line_item_id):
         try:
-            boq_budgeting_version = BOQBudgetVersion.objects.select_related('budget_header','budget_header__boq_header_line',
-                                                                            'budget_header__boq_header_line',
-                                                                            'budget_header__boq_header_line__boq_header',
-                                                                            'budget_header__boq_header_line__boq_header__project').get(pk=boq_budgeting_version_id)
+            boq_budgeting_version = BOQBudgetVersion.objects.select_related(
+                'budget_header', 'budget_header__boq_header_line',
+                'budget_header__boq_header_line__boq_header',
+                'budget_header__boq_header_line__boq_header__project',
+            ).filter(
+                budget_header__boq_header_line__id=boq_header_line_item_id,
+                version_status='approved',
+            ).order_by('-version_no').first()
+
+            if not boq_budgeting_version:
+                raise ValidationError('No approved BOQ budgeting version found for this BOQ item.')
+
             budget_header = boq_budgeting_version.budget_header
             boq_header_lines = budget_header.boq_header_line
             boq_header = boq_header_lines.boq_header
@@ -186,9 +195,9 @@ class BOQBudgetingItemAndHeaderExportUtils:
         except Exception:
             raise
 
-    def generate_pdf(self, boq_budgeting_version_id):
+    def generate_pdf(self, boq_header_line_item_id):
         try:
-            context = self._build_context(boq_budgeting_version_id)
+            context = self._build_context(boq_header_line_item_id)
 
             company_reference_id = context.get('company_reference_id')
             project_name = context.get('project_name', '').replace(' ', '-')
