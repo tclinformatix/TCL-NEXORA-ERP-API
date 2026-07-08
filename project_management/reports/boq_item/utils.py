@@ -110,7 +110,7 @@ class BOQBudgetingItemAndHeaderExportUtils:
                         'Work ID':work.project_work_id,
                         'BOQ Item':boq_header_lines.item_name,
                         'BOQ Reference':boq_header_lines.reference_to_client_BOQ,
-                        'Is VAT': True if budget_header.vat else False,
+                        'Is VAT': "Yes" if budget_header.vat > 0 else "No",
                         'Quantity':boq_header_lines.quantity,
                         'Total Amount':boq_header_lines.estimated_cost,
                         'Unit':boq_header_lines.unit.symbol
