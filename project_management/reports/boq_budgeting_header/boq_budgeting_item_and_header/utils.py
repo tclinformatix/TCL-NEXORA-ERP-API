@@ -45,9 +45,18 @@
 #                     'right_column_data':{
 #                         'Project':project.project_name,
 #                         'Work Name':work.project_work_name,
-#                         'BOQ No':boq_header_lines.boq_header.code,
-#                         ''
+#                         'BOQ No':boq_header_lines.code,
+#                         'Remarks':boq_header_lines.description,
+#                         'VAT':budget_header.vat,
+#                         'Unit Price':boq_header_lines.rate,
+#                         'Location':project.project_location.location_name
 #                     }
+#                 }
+#             }
+#             second_table_details = {
+#                 'table_header':self.second_table_header_name,
+#                 'table_data':{
+
 #                 }
 #             }
 #         except Exception:

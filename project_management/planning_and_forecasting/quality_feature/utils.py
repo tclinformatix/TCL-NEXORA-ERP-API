@@ -452,7 +452,7 @@ class DefectUtils(_BaseQualityUtils):
                 company = Project.objects.get(project_code=project_code).project_type.company
                 information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                                                 .values('employee_id','employee_full_name'))
-                information['rca'] = list(RootCauseAnalysis.objects.filter(compant=company)
+                information['rca'] = list(RootCauseAnalysis.objects.filter(company=company)
                                           .values('id','content_type'))
             return information
         except Exception:
