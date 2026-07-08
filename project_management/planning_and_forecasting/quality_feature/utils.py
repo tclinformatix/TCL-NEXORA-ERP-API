@@ -486,9 +486,10 @@ class DefectUtils(_BaseQualityUtils):
             qs = qs.filter(Q(title__icontains=search.strip()) | Q(defect_ref__icontains=search.strip())
                            | Q(description__icontains=search.strip()))
         qs = qs.order_by('-created_at')
-        paginator = Pagination()
-        page = paginator.paginate_queryset(qs, self.request)
-        return paginator.get_paginated_response(DefectListSerializer(page, many=True).data)
+        # paginator = Pagination()
+        # page = paginator.paginate_queryset(qs, self.request)
+        return DefectListSerializer(qs,many=True).data
+        #return paginator.get_paginated_response(DefectListSerializer(page, many=True).data)
 
     def detail(self, defect_id):
         return DefectDetailSerializer(self._get(defect_id)).data
