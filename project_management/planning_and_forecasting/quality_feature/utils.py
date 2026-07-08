@@ -25,7 +25,7 @@ from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSigna
 from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from project_management.models import Project
-
+from project_management.planning_and_forecasting.engine_core.quality.defect_state import ALLOWED_TRANSITIONS
 from ..models import (
     QualityStandard, QualityPlan, AcceptanceCriterion, Defect,
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
@@ -434,6 +434,7 @@ class DefectUtils(_BaseQualityUtils):
             information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
             information['defect_type'] = dict(DEFECT_TYPE_CHOICES)
             information['defect_found_in'] = dict(DEFECT_FOUND_IN_CHOICES)
+            information['allowed_transition'] = ALLOWED_TRANSITIONS
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             contents = []
             for content in ContentType.objects.all():

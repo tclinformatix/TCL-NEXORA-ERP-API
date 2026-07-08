@@ -13,6 +13,7 @@ from .budgeting_and_estimation.boq_budgeting_version.views import BOQBudgetVersi
 from .budgeting_and_estimation.boq_budgeting_line.views import BOQBudgetingLineViewSet
 from .utility_funcs.utility_views import ProjectManagementUtilityViewset
 from .reports.boq_budgeting_header.views import BOQBudgetingHeaderReportViewSet
+from .reports.boq_item.views import BOQItemStatementReportViewSet
 from .planning_and_forecasting.calendar_feature.views import CalendarViewSet
 from .planning_and_forecasting.project_definition.views import (
     PortfolioViewSet, ProgramViewSet, BusinessUnitViewSet,
@@ -102,6 +103,7 @@ router.register(r'budgeting-and-estimation/boq-budgeting-line',BOQBudgetingLineV
 
 router.register(r'project-management-utils',ProjectManagementUtilityViewset,basename='project-management-utils')
 router.register(r'reports/boq-budgeting-header', BOQBudgetingHeaderReportViewSet, basename='report-boq-budgeting-header')
+router.register(r'reports/boq-item-statement', BOQItemStatementReportViewSet, basename='report-boq-item-statement')
 
 # ---- Planning & Forecasting (Phase 1) ----
 router.register(r'planning/calendars', CalendarViewSet, basename='planning-calendar')
