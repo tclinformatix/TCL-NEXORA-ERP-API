@@ -176,10 +176,10 @@ class ProjectUpdateSerializer(serializers.ModelSerializer):
     
     def validate_project_value(self, value):
         """Validate project value"""
-        if value <= 0:
+        if value is not None and value <= 0:
             raise serializers.ValidationError("Project value must be greater than 0.")
         return value
-    
+
     def validate(self, data):
         """Additional validations"""
         if 'manager' in data and data['manager']:
