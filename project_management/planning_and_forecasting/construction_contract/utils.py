@@ -50,8 +50,7 @@ class ContractUtils(_BaseConstructionUtils):
         project_code = self.request.query_params.get('project_code')
         if not project_code:
             raise ValidationError("Project code is required")
-        qs = Contract.objects.select_related('project', 'company', 'currency').filter(company__id=company_id,
-                                                                                        project__project_code=project_code)
+        qs = Contract.objects.select_related('project', 'company', 'currency').filter(project__project_code=project_code)
         status_ = self.request.query_params.get('status')
         search = self.request.query_params.get('search')
         if status_:
