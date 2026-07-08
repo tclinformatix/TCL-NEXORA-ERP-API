@@ -82,6 +82,7 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'create')
     @action(detail=False, methods=['POST'], url_path='create-item', permission_classes=[IsAuthenticated])
     def create_item(self, request):
         """Create a new item"""

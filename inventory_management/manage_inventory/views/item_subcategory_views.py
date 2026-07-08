@@ -8,6 +8,7 @@ from django.db.models import ProtectedError
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from ..utils.inventory_utils import InventoryUtils
 from ..serializers import ItemSubCategoryDetailSerializer
 from ...models import ItemSubCategory
@@ -71,6 +72,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-sub-category', 'create')
     @action(detail=False, methods=['POST'], url_path='create-subcategory', permission_classes=[IsAuthenticated])
     def create_subcategory(self, request):
         try:

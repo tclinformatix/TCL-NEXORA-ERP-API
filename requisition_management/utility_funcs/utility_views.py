@@ -250,15 +250,58 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
 
     @action(detail=False, methods=['GET'], url_path='employees', permission_classes=[IsAuthenticated])
     def fetch_employees(self, request):
-        """Fetch active employees for the current user's company."""
+        """
+        Fetch active employees for the current user's company.
+
+        Search is on-demand and typo-tolerant so the whole employee list is
+        never shipped to the client:
+            - no `search`  → first ~25 employees by name (convenience default)
+            - multi-token  → AND of icontains across name / employee_id
+            - single token → icontains OR trigram word-similarity on name
+                             (>= 0.3), ordered best-match-first
+        Results are always capped.
+        """
         try:
-            company = self.requisition_utils._get_user_company()
+            from django.db.models import Q
+            from django.contrib.postgres.search import TrigramWordSimilarity
             from snapshot.models import EmployeeModelSnapshot
+
+            _FUZZY_THRESHOLD = 0.3
+            _RESULT_LIMIT = 30
+            _DEFAULT_LIMIT = 25
+
+            company = self.requisition_utils._get_user_company()
+            qs = EmployeeModelSnapshot.objects.filter(
+                company_reference_id=company.reference_id,
+                health='active',
+            )
+
+            search = (request.query_params.get('search') or '').strip()
+
+            if not search:
+                qs = qs.order_by('employee_full_name')[:_DEFAULT_LIMIT]
+            else:
+                tokens = search.split()
+                if len(tokens) > 1:
+                    # AND semantics — every token must appear in name or id.
+                    for token in tokens:
+                        qs = qs.filter(
+                            Q(employee_full_name__icontains=token) |
+                            Q(employee_id__icontains=token)
+                        )
+                    qs = qs.order_by('employee_full_name')[:_RESULT_LIMIT]
+                else:
+                    token = tokens[0]
+                    qs = qs.annotate(
+                        _name_sim=TrigramWordSimilarity(token, 'employee_full_name'),
+                    ).filter(
+                        Q(employee_full_name__icontains=token) |
+                        Q(employee_id__icontains=token) |
+                        Q(_name_sim__gte=_FUZZY_THRESHOLD)
+                    ).order_by('-_name_sim', 'employee_full_name')[:_RESULT_LIMIT]
+
             employees = list(
-                EmployeeModelSnapshot.objects.filter(
-                    company_reference_id=company.reference_id,
-                    health='active',
-                ).order_by('employee_full_name').values(
+                qs.values(
                     'employee_id',
                     'employee_full_name',
                     'employee_designation_title',

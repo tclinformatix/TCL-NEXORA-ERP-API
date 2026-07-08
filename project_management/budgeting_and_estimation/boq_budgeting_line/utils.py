@@ -195,7 +195,7 @@ class BOQBudgetingLineUtils:
     def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None,search=None):
         """Fetch boq budgeting line with optional filters"""
         try:
-            queryset = BOQBudgetingLine.objects.all().order_by('-created_at')
+            queryset = BOQBudgetingLine.objects.all().order_by('created_at')
             vat = None
             if boq_budgeting_header:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)

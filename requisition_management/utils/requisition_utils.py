@@ -67,11 +67,33 @@ class RequisitionUtils:
                 informations['unit'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
                 informations['projects'] = self._get_projects(company_id)
                 informations['employees'] = self._get_employees(company_id)
+
+                # ── Store dropdowns ──────────────────────────────────────────
+                # From Store = all company warehouses (company-scoped, always).
+                # To Store   = project warehouses, falling back to the company
+                #              list when the project has none (or no project yet).
+                company_warehouses = list(
+                    Warehouse.objects.filter(
+                        project__project_type__company__id=company_id
+                    ).values('id', 'code', 'name')
+                )
+                informations['company_warehouse'] = company_warehouses
+
+                to_warehouses = company_warehouses
+                if project_code:
+                    project_warehouses = list(
+                        Warehouse.objects.filter(
+                            project__project_type__company__id=company_id,
+                            project__project_code=project_code,
+                        ).values('id', 'code', 'name')
+                    )
+                    if project_warehouses:
+                        to_warehouses = project_warehouses
+                informations['warehouse'] = to_warehouses
+
                 if project_code:
                     informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
                                                                                  cost_center_project__project_code=project_code).values('id','cost_center_name'))
-                    informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
-                                                                              project__project_code=project_code).values('id','code','name'))
                     informations['project_works'] = list(ProjectWorks.objects.filter(project__project_code=project_code).values('project_work_id','project_work_name'))
                 if requisition_id:
                     informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
@@ -103,6 +125,7 @@ class RequisitionUtils:
             projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
             for project in projects:
                 data.append({
+                    'project_id':project.pk,
                     'project_code':project.project_code,
                     'project_name':project.project_name
                 })
