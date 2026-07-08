@@ -773,9 +773,9 @@ class BudgetCategoryUtils(_BaseBudgetUtils):
         return obj
 
     def fetch(self):
-        company_id = self.request.query_params.get('company_id')
-        self._require_company(company_id)
-        qs = BudgetCategory.objects.filter(company__id=company_id)
+        project_code = self.request.query_params.get('project')
+        company = Project.objects.get(project_code=project_code).project_type.company
+        qs = BudgetCategory.objects.filter(company=company)
         if self.request.query_params.get('cost_nature'):
             qs = qs.filter(cost_nature=self.request.query_params['cost_nature'])
         qs = qs.order_by('code')
