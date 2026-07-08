@@ -31,6 +31,7 @@ from ..models import (
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
     Checklist, ChecklistItem, ChecklistRun, ChecklistResult,
     NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
+    RootCauseAnalysis
 )
 from ..models.quality import (
     DEFECT_SEVERITY_CHOICES,DEFECT_TYPE_CHOICES,
@@ -451,6 +452,8 @@ class DefectUtils(_BaseQualityUtils):
                 company = Project.objects.get(project_code=project_code).project_type.company
                 information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                                                 .values('employee_id','employee_full_name'))
+                information['rca'] = list(RootCauseAnalysis.objects.filter(compant=company)
+                                          .values('id','content_type'))
             return information
         except Exception:
             raise
