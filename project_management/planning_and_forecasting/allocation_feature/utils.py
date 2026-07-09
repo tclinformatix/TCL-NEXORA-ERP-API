@@ -25,6 +25,7 @@ from ..engine_core.optimization.capacity import (
 )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
+from project_management.models import Project
 
 import logging
 logger = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ class AllocationUtils(_BaseResourceUtils):
             information = {}
             company_id = self.request.query_params.get('company_id')
             scope_type = self.request.query_params.get('scope_type')
+            project_code = self.request.query_params.get('project')
             information['resource_severity'] = dict(ResourceConflict.SEVERITY_CHOICES)
             information['scope_type'] = {'resource':'Resource',
                                      'team': 'Team',
@@ -69,6 +71,8 @@ class AllocationUtils(_BaseResourceUtils):
                         company = CompanyModelSnapShot.objects.get(id=company_id)
                         information['team'] = list(Team.objects.filter(company__id=company_id)
                                                    .values('id','code','name'))
+            if project_code:
+                information['company_id'] = Project.objects.get(project_code=project_code).project_type.company.pk
             return information
         except Exception:
             raise
