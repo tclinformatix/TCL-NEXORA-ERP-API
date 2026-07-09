@@ -88,15 +88,15 @@ class BudgetUtils:
         
         if not budget_line:
             return None
-        
+
         planned_qty = budget_line.planned_quantity or Decimal('0')
-        consumed_qty = budget_line.consumption or Decimal('0')
-        available_qty = planned_qty - consumed_qty
-        
+        committed_qty = BudgetUtils.get_total_committed_quantity(project_work, item)
+        available_qty = planned_qty - committed_qty
+
         return {
             'budget_line_id': str(budget_line.id),
             'planned_quantity': float(planned_qty),
-            'consumed_quantity': float(consumed_qty),
+            'committed_quantity': float(committed_qty),
             'available_quantity': float(available_qty),
             'planned_rate': float(budget_line.planned_rate),
             'planned_cost': float(budget_line.planned_cost),
@@ -303,9 +303,15 @@ class BudgetUtils:
             remaining_quantity_on_requisition_date        – budget_quantity minus
                 the committed total above.
         """
-        budget_line = BudgetUtils.get_budget_line_for_item(
-            line_item.project_work, line_item.requisition_item
-        )
+        # Prefer the direct FK already on the line item; fall back to traversal
+        if getattr(line_item, 'boq_budgeting_line_id', None):
+            budget_line = line_item.boq_budgeting_line
+        else:
+            budget_line = BudgetUtils.get_budget_line_for_item(
+                line_item.project_work, line_item.requisition_item
+            )
+            if budget_line:
+                line_item.boq_budgeting_line = budget_line
 
         if budget_line:
             budget_quantity = budget_line.planned_quantity or Decimal('0')
@@ -314,8 +320,11 @@ class BudgetUtils:
                 line_item.requisition_item,
                 exclude_pk=line_item.pk if line_item.pk else None
             )
+            own_qty = line_item.requisition_quantity or Decimal('0')
             line_item.total_committed_quantity_on_requisition_date = total_committed
-            line_item.remaining_quantity_on_requisition_date = budget_quantity - total_committed
+            # Remaining = budget minus others' commitments minus this line's own qty,
+            # so approvers see "budget left after this requisition is placed."
+            line_item.remaining_quantity_on_requisition_date = budget_quantity - total_committed - own_qty
         else:
             line_item.total_committed_quantity_on_requisition_date = None
             line_item.remaining_quantity_on_requisition_date = None
@@ -337,9 +346,12 @@ class BudgetUtils:
                                                             or None when no budget line exists
             budget_quantity                               – BOQ planned_quantity, or None
         """
-        budget_line = BudgetUtils.get_budget_line_for_item(
-            line_item.project_work, line_item.requisition_item
-        )
+        if getattr(line_item, 'boq_budgeting_line_id', None):
+            budget_line = line_item.boq_budgeting_line
+        else:
+            budget_line = BudgetUtils.get_budget_line_for_item(
+                line_item.project_work, line_item.requisition_item
+            )
 
         total_committed = BudgetUtils.get_total_committed_quantity(
             line_item.project_work, line_item.requisition_item

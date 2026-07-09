@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum, OuterRef, Subquery, DecimalField
+from django.db.models.functions import Coalesce
 from snapshot.models import CompanyModelSnapShot
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..serializers.boq_budgeting_line_serializer import *
@@ -20,7 +21,6 @@ from system_manager.utils.system_manager_utils import SystemManager
 from ...models import Project
 from ...boq_management.models import BOQHeader,BOQHeaderLineItem
 from ..models import BOQBudgetingHeader
-from django.db.models import Sum
 import logging
 logger = logging.getLogger(__name__)
 
@@ -195,6 +195,7 @@ class BOQBudgetingLineUtils:
     def fetch_boq_budgeting_line(self, boq_budgeting_header = None, version_id=None,search=None):
         """Fetch boq budgeting line with optional filters"""
         try:
+            from requisition_management.models import RequisitionLineItem
             queryset = BOQBudgetingLine.objects.all().order_by('created_at')
             vat = None
             if boq_budgeting_header:
@@ -209,6 +210,24 @@ class BOQBudgetingLineUtils:
                     Q(boq_item__sub_category__name__icontains = search)|
                     Q(boq_item__sub_category__category__name__icontains = search)
                     )
+
+            # Annotate each line with the total committed (SUBMITTED + APPROVED) requisition qty
+            committed_sq = (
+                RequisitionLineItem.objects
+                .filter(
+                    boq_budgeting_line=OuterRef('pk'),
+                    requisition__requisition_status__in=['SUBMITTED', 'APPROVED']
+                )
+                .values('boq_budgeting_line')
+                .annotate(total=Sum('requisition_quantity'))
+                .values('total')[:1]
+            )
+            queryset = queryset.annotate(
+                committed_quantity=Coalesce(
+                    Subquery(committed_sq, output_field=DecimalField()),
+                    Decimal('0')
+                )
+            )
                 
             overall_totals = queryset.aggregate(
                 total_cost=Sum('planned_cost'),

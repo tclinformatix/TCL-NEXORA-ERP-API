@@ -462,6 +462,17 @@ class RequisitionUtils:
             requisition.last_updated_by = employee
             requisition.save()
 
+            # Refresh snapshots at the authoritative commitment moment so approvers
+            # see figures that account for all concurrent commitments, not draft-time values.
+            for line in requisition.line_items.select_related(
+                'requisition_item', 'project_work', 'boq_budgeting_line'
+            ).all():
+                BudgetUtils.update_line_item_budget_snapshot(line)
+                line.save(update_fields=[
+                    'total_committed_quantity_on_requisition_date',
+                    'remaining_quantity_on_requisition_date',
+                ])
+
             # Trigger signatory approval workflow
             company = requisition.project.project_type.company
             content_type = ContentType.objects.get_for_model(requisition)
@@ -931,11 +942,42 @@ class RequisitionUtils:
         requisition.requisition_status = 'DRAFT'
         requisition.save(update_fields=['requisition_status'])
 
+        # Refresh budget snapshots on all line items so the requisition table
+        # reflects current committed/remaining values after rejection.
+        for line in requisition.line_items.select_related(
+            'requisition_item', 'project_work', 'boq_budgeting_line'
+        ).all():
+            BudgetUtils.update_line_item_budget_snapshot(line)
+            line.save(update_fields=[
+                'total_committed_quantity_on_requisition_date',
+                'remaining_quantity_on_requisition_date'
+            ])
+
         RequisitionUtils._notify_submitter(
             requisition,
             title=f"Requisition {requisition.requisition_no} Rejected",
             description=f"Requisition {requisition.requisition_no} has been rejected. Modify and resubmit if required.",
         )
+
+    def refresh_budget_snapshots(self, requisition):
+        """
+        Manually refresh budget snapshot fields on all line items.
+        Only allowed while the requisition is in DRAFT state.
+
+        Returns:
+            tuple: (success, message)
+        """
+        if requisition.requisition_status != 'DRAFT':
+            return False, 'Budget snapshots can only be refreshed while the requisition is in DRAFT state.'
+        for line in requisition.line_items.select_related(
+            'requisition_item', 'project_work', 'boq_budgeting_line'
+        ).all():
+            BudgetUtils.update_line_item_budget_snapshot(line)
+            line.save(update_fields=[
+                'total_committed_quantity_on_requisition_date',
+                'remaining_quantity_on_requisition_date',
+            ])
+        return True, 'Budget snapshots refreshed successfully.'
 
     @staticmethod
     @transaction.atomic

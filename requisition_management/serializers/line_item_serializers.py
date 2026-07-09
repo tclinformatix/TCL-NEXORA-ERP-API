@@ -8,7 +8,7 @@ from ..requisition_summary.models import DailyRequisitionSummaryLineItem
 
 class LineItemListSerializer(serializers.ModelSerializer):
     """Serializer for listing line items"""
-    
+
     requisition_no = serializers.CharField(source='requisition.requisition_no', read_only=True)
     item_name = serializers.CharField(source='requisition_item.name', read_only=True)
     item_sku = serializers.CharField(source='requisition_item.sku', read_only=True)
@@ -22,6 +22,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
     item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
     order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
     receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
+    boq_planned_quantity = serializers.SerializerMethodField()
     can_add_to_summary = serializers.SerializerMethodField()
 
     class Meta:
@@ -38,6 +39,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'unit_price', 'line_total',
             'total_committed_quantity_on_requisition_date',
             'remaining_quantity_on_requisition_date',
+            'boq_planned_quantity',
             'ordered_quantity', 'received_quantity',
             'order_status', 'order_status_display',
             'receive_status', 'receive_status_display',
@@ -45,6 +47,11 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at',
             'can_add_to_summary'
         ]
+
+    def get_boq_planned_quantity(self, obj):
+        if obj.boq_budgeting_line_id:
+            return obj.boq_budgeting_line.planned_quantity
+        return None
 
     def get_can_add_to_summary(self,obj):
         today = timezone.localdate()
@@ -150,16 +157,14 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
 
     def get_projected_remaining_on_approval(self, obj):
         """
-        Explicit 'after' state at the time this line item was created:
-            remaining_quantity_on_requisition_date − requisition_quantity
-
-        A negative value means this line item exceeded the available budget at
-        the moment it was created.  This never changes after creation (it is
-        derived purely from stored snapshot fields).
+        Budget remaining after this line item's quantity is committed.
+        remaining_quantity_on_requisition_date already accounts for this line's
+        own requisition_quantity, so this field returns it directly.
+        A negative value means this line exceeded the available budget at creation time.
         """
         if obj.remaining_quantity_on_requisition_date is None:
             return None
-        return float(obj.remaining_quantity_on_requisition_date - obj.requisition_quantity)
+        return float(obj.remaining_quantity_on_requisition_date)
 
     def get_remaining_quantity_on_budget(self, obj):
         """
