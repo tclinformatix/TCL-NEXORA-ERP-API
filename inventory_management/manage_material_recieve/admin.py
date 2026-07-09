@@ -58,7 +58,7 @@ class GRNLineItemInline(admin.TabularInline):
 @admin.register(GoodsReceiptNote)
 class GoodsReceiptNoteAdmin(admin.ModelAdmin):
     list_display = [
-        'grn_no', 'po_link', 'supplier_display',
+        'grn_no', 'challan_no','po_link', 'supplier_display',
         'receive_date', 'warehouse_display',
         'status_badge', 'grn_value_base', 'is_reversed_display',
         'created_at',
