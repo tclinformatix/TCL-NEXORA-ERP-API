@@ -74,9 +74,8 @@ class ProjectScheduleUtils:
                 company = Project.objects.get(project_code=project_code).project_type.company
                 information['calendars'] = list(Calendar.objects.filter(company=company).values('id','name'))
                 information['programs'] = list(Program.objects.filter(company=company).values('id','code','name'))
-                if project_schedule_id:
-                    information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__project__project_type__company=company,
-                                                                                    schedule__id=project_schedule_id).values('id','task_name'))
+            if project_schedule_id:
+                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=project_schedule_id).values('id','task_name'))
             return information
         except Exception:
             raise

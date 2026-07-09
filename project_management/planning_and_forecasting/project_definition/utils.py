@@ -24,6 +24,7 @@ from ..serializers.definition_serializer import (
 )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from project_management.serializers.project_serializers import ProjectListSerializer
+from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
 
 import logging
 logger = logging.getLogger(__name__)
@@ -61,6 +62,27 @@ class PortfolioUtils(_BasePlanningUtils):
         if not obj:
             raise Portfolio.DoesNotExist(f"Portfolio {portfolio_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            static = self.request.query_params.get('static')
+            company_id = self.request.query_params.get('companmy_id')
+            employee_search = self.request.querty_params.get('employee')
+            if static:
+                information['status'] = dict(Portfolio.STATUS_CHOICES)
+                information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if employee_search:
+                if not company_id:
+                    raise ValidationError("Company ID is required")
+                company = CompanyModelSnapShot.objects.get(pk=company_id)
+                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                .filter(Q(employee_id__icontains=employee_search)|
+                                                        Q(employee_full_name__icontains=employee_search))
+                                                .values('employee_id','employee_full_name'))
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
