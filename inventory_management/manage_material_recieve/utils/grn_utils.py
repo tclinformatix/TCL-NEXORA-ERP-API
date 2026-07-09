@@ -106,8 +106,7 @@ class GRNUtils:
             information['goods_receipt_note_status'] = dict(GoodsReceiptNoteStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['purchase_orders'] = list(PurchaseOrder.objects.filter(requisition__requisition_no__project__project_type__company__id=company_id,
-                                                                                   status=PurchaseOrderStatusChoices.APPROVED)
+                information['purchase_orders'] = list(PurchaseOrder.objects.filter(exchange_currency__company__id=company_id,status__in=[PurchaseOrderStatusChoices.APPROVED,PurchaseOrderStatusChoices.PARTIALLY_RECEIVED])
                                                       .values('id','po_no'))
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
                 information['currency'] = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
@@ -149,6 +148,7 @@ class GRNUtils:
             search = params.get('search')
             qs = qs.filter(Q(grn_no__icontains=search)|
                            Q(challan_no__icontains=search)|
+                           Q(purchase_order__po_no__icontains=search)| 
                            Q(status__icontains=search))
 
         return qs
