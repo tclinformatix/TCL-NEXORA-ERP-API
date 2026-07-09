@@ -255,7 +255,7 @@ class RiskUtils(_BaseRiskUtils):
         try:
             information = {}
             portfolio_id = self.request.query_params.get('portfolio_id')
-            project_code = self.request.query_params.get('project_code')
+            project_code = self.request.query_params.get('project')
             project_schedule_id = self.request.query_params.get('project_schedule_id')
             information['threat_type'] = dict(RISK_TYPE_CHOICES)
             information['response_strategy'] = dict(RESPONSE_STRATEGY_CHOICES)
@@ -838,7 +838,7 @@ class IssueUtils(_BaseRiskUtils):
     def utils(self):
         try:
             information = {}
-            project_code = self.request.query_params.get('project_code')
+            project_code = self.request.query_params.get('project')
             information['issue_levels'] = dict(Issue.SEVERITY_CHOICES)
             information['status'] = dict(Issue.STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
@@ -1118,7 +1118,7 @@ class LessonLearnedUtils(_BaseRiskUtils):
     def utils(self):
         try:
             information = {}
-            project_code = self.request.query_params.get('project_code')
+            project_code = self.request.query_params.get('project')
             information['source_type'] = dict(LessonLearned.SOURCE_TYPE_CHOICES)
             information['visibility'] = dict(LessonLearned.VISIBILITY_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data

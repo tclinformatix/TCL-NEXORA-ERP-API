@@ -430,7 +430,7 @@ class DefectUtils(_BaseQualityUtils):
     def utils(self):
         try:
             information = {}
-            project_code = self.request.query_params.get('project_code')
+            project_code = self.request.query_params.get('project')
             information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
             information['defect_type'] = dict(DEFECT_TYPE_CHOICES)
             information['defect_found_in'] = dict(DEFECT_FOUND_IN_CHOICES)

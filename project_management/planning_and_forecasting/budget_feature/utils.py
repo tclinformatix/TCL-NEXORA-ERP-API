@@ -567,36 +567,41 @@ class BudgetLineUtils(_BaseBudgetUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
             schedule_id = self.request.query_params.get('project_schedule_id')
-            project_code = self.request.query_params.get('project_code')
+            project_code = self.request.query_params.get('project')
             boq_budgeting_header_id = self.request.query_params.get('boq_budgeting_header_id')
             information['cost_nature'] = dict(COST_NATURE_CHOICES)
             information['cost_type'] = dict(COST_TYPE_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
-                company = CompanyModelSnapShot.objects.get(id=company_id)
-                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id)
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['scope_item'] = list(ScopeItem.objects.filter(scope_baseline__project__project_code=project_code)
+                                                 .values('id','code','name'))
+                information['boq_budget_lines'] = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_code)
+                                                        .values('id','boq_item_type','boq_item__sku','boq_item__name'))
+                information['project_schedule'] = list(ProjectSchedule.objects.filter(project__project_code=project_code)
+                                                        .values('id','title'))
+                config = CompanyAccountingConfig.objects.filter(company=company).first()
+                information['cost_center'] = list(CostCenter.objects.filter(company=company)
                                                   .values('id','cost_center_name'))
-                information['budget_categories'] = list(BudgetCategory.objects.filter(company__id=company_id)
+                information['budget_categories'] = list(BudgetCategory.objects.filter(company=company)
                                                         .values('id','code','name'))
                 information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                                                   .values('employee_department_id','employee_department_name'))
-                information['boq_budgeting_header'] = list(BOQBudgetingHeader.objects.filter(boq_header_line__boq_header__project__project_type__company__id=company_id)
+                information['boq_budgeting_header'] = list(BOQBudgetingHeader.objects.filter(boq_header_line__boq_header__project__project_type__company=company)
                                                            .values('id','title','status'))
                 if config:
                     if config.coa_type == 'SINGLE':
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
+                        information['accounts'] = list(Account.objects.filter(company=company,coa_entity_type='').values('id','code','name'))
                     else:
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+                        information['accounts'] = list(Account.objects.filter(company=company).values('id','code','name'))
                 else:
                     information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
-                information['tax_codes'] = list(TaxCode.objects.filter(company__id=company_id)
+                information['tax_codes'] = list(TaxCode.objects.filter(company=company)
                                                 .values('id','code','name'))
-                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id)
+                information['uom'] = list(UnitOfMeasure.objects.filter(company=company)
                                           .values('id','symbol','name'))
-                information['currency'] = list(Currency.objects.filter(company__id=company_id)
+                information['currency'] = list(Currency.objects.filter(company=company)
                                                .values('id','code','name'))
             
             if boq_budgeting_header_id:
@@ -606,15 +611,6 @@ class BudgetLineUtils(_BaseBudgetUtils):
             if schedule_id:
                 information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=schedule_id)
                                                     .values('id','task_name'))
-            if project_code:
-                information['scope_item'] = list(ScopeItem.objects.filter(scope_baseline__project__project_code=project_code)
-                                                 .values('id','code','name'))
-                information['boq_budget_lines'] = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_code)
-                                                       .values('id','boq_item_type','boq_item__sku','boq_item__name'))
-                information['project_schedule'] = list(ProjectSchedule.objects.filter(project__project_code=project_code)
-                                                       .values('id','title'))
-                
-            
             
             return information
         except Exception:
@@ -735,22 +731,23 @@ class BudgetCategoryUtils(_BaseBudgetUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             information['cost_nature'] = dict(COST_NATURE_CHOICES)
             information['center_type'] = {
                 'cost':'Cost',
                 'profit':'Profit',
             }
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
-                information['budget_categories'] = list(BudgetCategory.objects.filter(company__id=company_id)
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                config = CompanyAccountingConfig.objects.filter(company=company).first()
+                information['budget_categories'] = list(BudgetCategory.objects.filter(company=company)
                                                         .values('id','code','name'))
                 if config:
                     if config.coa_type == 'SINGLE':
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
+                        information['accounts'] = list(Account.objects.filter(company=company,coa_entity_type='').values('id','code','name'))
                     else:
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
+                        information['accounts'] = list(Account.objects.filter(company=company).values('id','code','name'))
                 else:
                     information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
             return information

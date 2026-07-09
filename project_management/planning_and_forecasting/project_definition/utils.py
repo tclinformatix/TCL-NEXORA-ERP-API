@@ -416,15 +416,16 @@ class PlanningProfileUtils(_BasePlanningUtils):
     def utility_information(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             information['priority_levels'] = dict(ProjectPlanningProfile.PRIORITY_CHOICES)
             information['health_statuses'] = dict(ProjectPlanningProfile.HEALTH_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['programs'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
-                information['business_units'] = list(BusinessUnit.objects.filter(company__id=company_id).values('id','code','name'))
-                information['categories'] = list(ProjectCategory.objects.filter(company__id=company_id).values('id','code','name'))
-                information['strategic_goals'] = list(StrategicGoal.objects.filter(company__id=company_id).values('id','title'))
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['programs'] = list(Program.objects.filter(company=company).values('id','code','name'))
+                information['business_units'] = list(BusinessUnit.objects.filter(company=company).values('id','code','name'))
+                information['categories'] = list(ProjectCategory.objects.filter(company=company).values('id','code','name'))
+                information['strategic_goals'] = list(StrategicGoal.objects.filter(company=company).values('id','title'))
             return information
         except Exception:
             raise
