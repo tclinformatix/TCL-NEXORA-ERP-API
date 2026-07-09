@@ -65,6 +65,10 @@ class AllocationUtils(_BaseResourceUtils):
                         company = CompanyModelSnapShot.objects.get(id=company_id)
                         information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                                                           .values('employee_department_id','employee_department_name').distinct())
+                    if scope_type == 'team':
+                        company = CompanyModelSnapShot.objects.get(id=company_id)
+                        information['team'] = list(Team.objects.filter(company__id=company_id)
+                                                   .values('id','code','name'))
             return information
         except Exception:
             raise
