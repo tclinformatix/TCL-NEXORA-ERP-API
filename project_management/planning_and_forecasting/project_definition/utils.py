@@ -68,7 +68,7 @@ class PortfolioUtils(_BasePlanningUtils):
             information = {}
             static = self.request.query_params.get('static')
             company_id = self.request.query_params.get('companmy_id')
-            employee_search = self.request.querty_params.get('employee')
+            employee_search = self.request.query_params.get('employee')
             if static:
                 information['status'] = dict(Portfolio.STATUS_CHOICES)
                 information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
