@@ -1181,3 +1181,163 @@ class RequisitionUtils:
             qs = qs.filter(receive_status__in=receive_statuses)
 
         return qs.exclude(line_total=0)
+
+    def get_matched_line_items(self, params):
+        """Matched line items for the given cross-model params (same set the table shows)."""
+        requisitions_qs = self.fetch_requisitions_by_params(params)
+        return self.get_line_items_for_params(requisitions_qs, params)
+
+    def get_item_history_summary(self, params):
+        """
+        Aggregate summary + facet lists for the Item Requisition History view.
+
+        Summary aggregates respect ALL supplied filter params. Facet lists are
+        scoped only to the item + project (item_id / project_code) so the
+        drill-down dropdowns always expose every context the item appears in,
+        regardless of the currently applied Status / Project Work / etc. filters.
+
+        Returns: {'summary': {...}, 'facets': {...}}
+        """
+        from decimal import Decimal
+        from django.db.models import Sum, Count
+
+        status_labels = dict(Requisition.REQUISITION_STATUS)
+
+        # ── Aggregates over the fully-filtered set ──────────────────────────
+        qs = self.get_matched_line_items(params)
+
+        totals = qs.aggregate(
+            total_quantity=Sum('requisition_quantity'),
+            total_amount=Sum('line_total'),
+        )
+        total_quantity = totals['total_quantity'] or Decimal('0')
+        total_amount = totals['total_amount'] or Decimal('0')
+        requisition_count = qs.values('requisition_id').distinct().count()
+
+        first = qs.select_related('unit').first()
+        unit_symbol = ''
+        item_name = ''
+        if first:
+            unit_symbol = getattr(first.unit, 'symbol', '') or ''
+            item_name = getattr(first.requisition_item, 'name', '') or ''
+
+        by_status_rows = (
+            qs.values('requisition__requisition_status')
+            .annotate(
+                count=Count('requisition_id', distinct=True),
+                quantity=Sum('requisition_quantity'),
+                amount=Sum('line_total'),
+            )
+            .order_by('requisition__requisition_status')
+        )
+        by_status = [
+            {
+                'status': r['requisition__requisition_status'],
+                'label': status_labels.get(r['requisition__requisition_status'],
+                                           r['requisition__requisition_status']),
+                'count': r['count'],
+                'quantity': r['quantity'] or Decimal('0'),
+                'amount': r['amount'] or Decimal('0'),
+            }
+            for r in by_status_rows
+        ]
+
+        by_pw_rows = (
+            qs.values('project_work__project_work_id', 'project_work__project_work_name')
+            .annotate(
+                count=Count('requisition_id', distinct=True),
+                quantity=Sum('requisition_quantity'),
+                amount=Sum('line_total'),
+            )
+            .order_by('-amount')
+        )
+        by_project_work = [
+            {
+                'project_work_id': r['project_work__project_work_id'],
+                'name': r['project_work__project_work_name'] or (r['project_work__project_work_id'] or '—'),
+                'count': r['count'],
+                'quantity': r['quantity'] or Decimal('0'),
+                'amount': r['amount'] or Decimal('0'),
+            }
+            for r in by_pw_rows
+        ]
+
+        # ── Distinct context lists (respect active filters) ─────────────────
+        def _distinct_list(field):
+            return sorted({
+                v for v in qs.order_by().values_list(field, flat=True).distinct() if v
+            })
+
+        project_works_list = _distinct_list('project_work__project_work_name')
+        boq_items_list = _distinct_list(
+            'boq_budgeting_line__boq_budgeting_header__boq_header_line__item_name'
+        )
+        budget_items_list = _distinct_list(
+            'boq_budgeting_line__boq_budgeting_header__title'
+        )
+
+        summary = {
+            'item_name': item_name,
+            'unit_symbol': unit_symbol,
+            'total_quantity': total_quantity,
+            'total_amount': total_amount,
+            'requisition_count': requisition_count,
+            'line_count': qs.count(),
+            'by_status': by_status,
+            'by_project_work': by_project_work,
+            'project_works_list': project_works_list,
+            'boq_items_list': boq_items_list,
+            'budget_items_list': budget_items_list,
+        }
+
+        # ── Facets scoped to item + project only ────────────────────────────
+        facet_params = {}
+        if params.get('item_id'):
+            facet_params['item_id'] = params['item_id']
+        if params.get('project_code'):
+            facet_params['project_code'] = params['project_code']
+        base_qs = self.get_matched_line_items(facet_params)
+
+        statuses_present = (
+            base_qs.values_list('requisition__requisition_status', flat=True).distinct()
+        )
+        status_facets = [
+            {'value': s, 'label': status_labels.get(s, s)}
+            for s in statuses_present if s
+        ]
+
+        pw_facets = [
+            {'value': pw_id, 'label': pw_name or pw_id}
+            for pw_id, pw_name in base_qs.values_list(
+                'project_work__project_work_id',
+                'project_work__project_work_name',
+            ).distinct()
+            if pw_id
+        ]
+
+        boq_item_facets = [
+            {'value': str(boq_id), 'label': boq_name or 'BOQ Item'}
+            for boq_id, boq_name in base_qs.values_list(
+                'boq_budgeting_line__boq_budgeting_header__boq_header_line__id',
+                'boq_budgeting_line__boq_budgeting_header__boq_header_line__item_name',
+            ).distinct()
+            if boq_id
+        ]
+
+        budget_item_facets = [
+            {'value': str(bl_id), 'label': bl_title or 'Budget Item'}
+            for bl_id, bl_title in base_qs.values_list(
+                'boq_budgeting_line__id',
+                'boq_budgeting_line__boq_budgeting_header__title',
+            ).distinct()
+            if bl_id
+        ]
+
+        facets = {
+            'statuses': status_facets,
+            'project_works': pw_facets,
+            'boq_items': boq_item_facets,
+            'budget_items': budget_item_facets,
+        }
+
+        return {'summary': summary, 'facets': facets}

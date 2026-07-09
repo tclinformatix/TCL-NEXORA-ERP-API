@@ -417,9 +417,13 @@ class LineItemSlimSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source='requisition.project.project_code', read_only=True)
     project_name = serializers.CharField(source='requisition.project.project_name', read_only=True)
     unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
+    project_work_id = serializers.CharField(source='project_work.project_work_id', read_only=True, default=None)
+    project_work_name = serializers.CharField(source='project_work.project_work_name', read_only=True, default=None)
+    requisition_created_at = serializers.DateTimeField(source='requisition.created_at', read_only=True)
     boq_title = serializers.SerializerMethodField()
     budget_title = serializers.SerializerMethodField()
     requisition_status = serializers.SerializerMethodField()
+    requisition_status_code = serializers.CharField(source='requisition.requisition_status', read_only=True)
 
     class Meta:
         model = RequisitionLineItem
@@ -430,6 +434,9 @@ class LineItemSlimSerializer(serializers.ModelSerializer):
             'project',
             'project_code',
             'project_name',
+            'project_work_id',
+            'project_work_name',
+            'requisition_created_at',
             'boq_title',
             'budget_title',
             'requisition_quantity',
@@ -437,6 +444,7 @@ class LineItemSlimSerializer(serializers.ModelSerializer):
             'unit_symbol',
             'line_total',
             'requisition_status',
+            'requisition_status_code',
         ]
 
     def get_requisition_status(self,obj):

@@ -544,6 +544,29 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @action(detail=False, methods=['GET'], url_path='item-history-summary', permission_classes=[IsAuthenticated])
+    def item_history_summary(self, request):
+        """
+        Aggregated summary + filter facets for the Item Requisition History view.
+
+        Accepts the same query params as `fetch-by-params`. Summary totals respect
+        all applied filters; facet lists are scoped to item_id + project_code so the
+        drill-down dropdowns always expose every context the item appears in.
+
+        Response: { "summary": {...}, "facets": {...} }
+        """
+        try:
+            data = self.requisition_utils.get_item_history_summary(request.query_params)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'Error building item history summary: {flatten_error(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error building item history summary. {flatten_error(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
     @action(detail=False, methods=['GET'], url_path='budget-stats-for-item', permission_classes=[IsAuthenticated])
     def get_budget_stats_for_item(self, request):
         """
