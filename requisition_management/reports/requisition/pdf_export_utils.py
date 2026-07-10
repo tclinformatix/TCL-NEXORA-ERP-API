@@ -572,8 +572,8 @@ class RequisitionPDFExportUtil:
         else:
             action_at = str(action_at) if action_at else ''
 
-        full_name = approver.get('full_name', '')
-        designation = approver.get('designation_title', '')
+        full_name = approver.get('full_name') or ''
+        designation = approver.get('designation_title') or ''
         comments = approver.get('comments') or ''
 
         inner_width = box_width - 0.12 * inch
