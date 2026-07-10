@@ -3,7 +3,7 @@ from reportlab.lib.pagesizes import A4, landscape, letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from io import BytesIO
 from system_manager.export.pdf.pdf_header_footer.pdf_header_footer_utils import HeaderFooterCanvas
 import os, requests
@@ -110,6 +110,12 @@ class RequisitionPDFExportUtil:
             wordWrap='CJK',
             leading=10
         )
+        # Per-alignment variants (numeric -> right, text -> left). Paragraph
+        # alignment governs text placement for wrapped cells, not TableStyle ALIGN.
+        self.cell_style_left = ParagraphStyle('CellLeft', parent=self.cell_style, alignment=TA_LEFT)
+        self.cell_style_right = ParagraphStyle('CellRight', parent=self.cell_style, alignment=TA_RIGHT)
+        self.total_cell_style_left = ParagraphStyle('TotalLeft', parent=self.total_cell_style, alignment=TA_LEFT)
+        self.total_cell_style_right = ParagraphStyle('TotalRight', parent=self.total_cell_style, alignment=TA_RIGHT)
         self.section_header_style = ParagraphStyle(
             'SectionHeader',
             parent=self.styles['Normal'],
@@ -494,6 +500,18 @@ class RequisitionPDFExportUtil:
         elements.append(Spacer(1, 0.15 * inch))
         return elements
 
+    @staticmethod
+    def _column_align(name):
+        """Classify a column by name: serial -> center, numeric -> right, text -> left."""
+        label = str(name).strip()
+        if label in ('S/L', 'S/N', '#'):
+            return 'center'
+        lowered = label.lower()
+        numeric_keywords = ('quantity', 'price', 'cost', 'amount', 'total', 'rate', 'value')
+        if any(keyword in lowered for keyword in numeric_keywords):
+            return 'center'
+        return 'center'
+
     def _build_line_items_table_element(self, column_names, line_items, header_name, totals=None):
         if not column_names or not line_items:
             return []
@@ -501,22 +519,42 @@ class RequisitionPDFExportUtil:
         elements = [self._build_section_header_table(header_name), Spacer(1, 0.05 * inch)]
 
         available_width = self._get_available_width()
+
+        # Per-column alignment: headers centered, numeric data right, text data left.
+        alignments = [self._column_align(name) for name in column_names]
+        data_styles = {'left': self.cell_style_left, 'center': self.cell_style, 'right': self.cell_style_right}
+        total_styles = {'left': self.total_cell_style_left, 'center': self.total_cell_style, 'right': self.total_cell_style_right}
+
+        def _align_of(i):
+            return alignments[i] if i < len(alignments) else 'center'
+
         header_row = [self._wrap_cell(h, self.header_cell_style) for h in column_names]
         table_data = [header_row]
 
         for item in line_items:
             for _, data in item.items():
-                table_data.append([self._wrap_cell(v) for v in data.values()])
+                table_data.append([
+                    self._wrap_cell(v, data_styles[_align_of(i)])
+                    for i, v in enumerate(data.values())
+                ])
 
         if totals:
-            total_row = [self._wrap_cell('', self.total_cell_style) for _ in column_names]
-            total_row[0] = self._wrap_cell('Total', self.total_cell_style)
+            total_row = [self._wrap_cell('', total_styles[_align_of(i)]) for i in range(len(column_names))]
+            total_row[0] = self._wrap_cell('Total', self.total_cell_style_left)
             for col_name, value in totals.items():
                 if col_name in column_names:
-                    total_row[column_names.index(col_name)] = self._wrap_cell(str(value), self.total_cell_style)
+                    idx = column_names.index(col_name)
+                    total_row[idx] = self._wrap_cell(str(value), total_styles[_align_of(idx)])
             table_data.append(total_row)
 
-        col_widths = [available_width / len(column_names)] * len(column_names)
+        # Narrow the leading serial column and share the remaining width evenly.
+        if column_names and str(column_names[0]).strip() in ('S/L', 'S/N', '#') and len(column_names) > 1:
+            serial_width = 0.4 * inch
+            other_width = (available_width - serial_width) / (len(column_names) - 1)
+            col_widths = [serial_width] + [other_width] * (len(column_names) - 1)
+        else:
+            col_widths = [available_width / len(column_names)] * len(column_names)
+
         table = Table(table_data, colWidths=col_widths, repeatRows=1)
         self._apply_table_style(table, len(table_data), bool(totals), self.alternate_row_colors, None, column_names)
 

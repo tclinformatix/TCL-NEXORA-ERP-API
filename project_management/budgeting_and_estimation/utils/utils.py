@@ -294,12 +294,14 @@ class BudgetUtils:
     def update_line_item_budget_snapshot(line_item):
         """
         Populate the budget snapshot fields on a RequisitionLineItem.
-        Called when a line item is created or updated.
+        Called when a line item is created/updated and refreshed on submit/reject
+        (after the requisition status has been persisted).
 
         Fields written:
             total_committed_quantity_on_requisition_date  – sum of SUBMITTED +
-                APPROVED req. quantities for this (project_work, item) pair at
-                this moment (snapshot — not recalculated on future fetches).
+                APPROVED req. quantities for this (project_work, item) pair. Self
+                is NOT excluded, so this line is counted only while it is itself
+                SUBMITTED/APPROVED and drops out once DRAFT/REJECTED.
             remaining_quantity_on_requisition_date        – budget_quantity minus
                 the committed total above.
         """
@@ -315,16 +317,17 @@ class BudgetUtils:
 
         if budget_line:
             budget_quantity = budget_line.planned_quantity or Decimal('0')
+            # Committed = SUBMITTED + APPROVED quantities for this (project_work, item).
+            # Do NOT exclude self: because the snapshot is refreshed after each status
+            # transition and get_total_committed_quantity() filters to SUBMITTED/APPROVED,
+            # this line is counted iff it is itself a live commitment. A REJECTED/DRAFT
+            # line therefore self-excludes and frees its own quantity back to remaining.
             total_committed = BudgetUtils.get_total_committed_quantity(
                 line_item.project_work,
                 line_item.requisition_item,
-                exclude_pk=line_item.pk if line_item.pk else None
             )
-            own_qty = line_item.requisition_quantity or Decimal('0')
             line_item.total_committed_quantity_on_requisition_date = total_committed
-            # Remaining = budget minus others' commitments minus this line's own qty,
-            # so approvers see "budget left after this requisition is placed."
-            line_item.remaining_quantity_on_requisition_date = budget_quantity - total_committed - own_qty
+            line_item.remaining_quantity_on_requisition_date = budget_quantity - total_committed
         else:
             line_item.total_committed_quantity_on_requisition_date = None
             line_item.remaining_quantity_on_requisition_date = None
