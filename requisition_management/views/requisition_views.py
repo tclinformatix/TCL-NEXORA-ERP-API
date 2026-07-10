@@ -325,6 +325,35 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('requisition', 'update')
+    @action(detail=True, methods=['POST'], url_path='reopen-requisition', permission_classes=[IsAuthenticated])
+    def reopen_requisition(self, request, pk=None):
+        """Reopen a REJECTED requisition for revision (REJECTED -> DRAFT)."""
+        try:
+            requisition = Requisition.objects.select_related(
+                'project', 'cost_center'
+            ).prefetch_related('line_items').get(id=pk)
+
+            success, message, data = self.requisition_utils.reopen_requisition(requisition)
+
+            if success:
+                return Response({'message': message, 'data': data}, status=STATUS.HTTP_200_OK)
+
+            return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        except Requisition.DoesNotExist:
+            return Response(
+                {'error': f"Requisition not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error reopening requisition: {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Error reopening requisition. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @require_hrm_permission('requisition', 'view')
     @action(detail=True, methods=['POST'], url_path='refresh-budget-snapshot', permission_classes=[IsAuthenticated])
     def refresh_budget_snapshot(self, request, pk=None):

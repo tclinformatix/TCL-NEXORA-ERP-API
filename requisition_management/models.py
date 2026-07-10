@@ -132,6 +132,15 @@ class Requisition(models.Model):
     
     requisition_approval_date=models.DateTimeField(null=True,blank=True)
     requisition_approved_by=models.ForeignKey(EmployeeModelSnapshot,null=True,blank=True,on_delete=models.PROTECT)
+
+    # Rejection tracking — captured on the header so a rejected requisition carries
+    # who/when/why on its own record (in addition to the signatory round + audit log).
+    rejected_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='rejected_requisitions'
+    )
+    rejected_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(null=True, blank=True)
     
     class Meta:
         verbose_name = 'Requisition'
@@ -259,6 +268,10 @@ class Requisition(models.Model):
     def can_delete(self):
         """Check if requisition can be deleted"""
         return self.requisition_status == 'DRAFT'
+
+    def can_reopen(self):
+        """Check if a rejected requisition can be reopened for revision (REJECTED -> DRAFT)"""
+        return self.requisition_status == 'REJECTED'
     
     def __str__(self):
         project_name = self.project.project_name if self.project else 'No Project'

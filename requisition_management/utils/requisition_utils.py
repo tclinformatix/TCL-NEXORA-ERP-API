@@ -460,6 +460,11 @@ class RequisitionUtils:
             requisition.submitted_by = employee
             requisition.submitted_at = timezone.now()
             requisition.last_updated_by = employee
+            # Clear stale rejection metadata — the full record is retained in the
+            # audit log and the archived signatory round.
+            requisition.rejected_by = None
+            requisition.rejected_at = None
+            requisition.rejection_reason = None
             requisition.save()
 
             # Refresh snapshots at the authoritative commitment moment so approvers
@@ -520,6 +525,56 @@ class RequisitionUtils:
             
         except Exception as e:
             logger.error(f"Error submitting requisition: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def reopen_requisition(self, requisition):
+        """
+        Reopen a REJECTED requisition for revision (REJECTED -> DRAFT).
+
+        This is the only allowed transition out of REJECTED. It is a deliberate,
+        audited action: the rejected record is never mutated in place. Header
+        rejection fields are kept so the reviser can see the last rejection reason
+        while editing; they are cleared on the next submit.
+
+        Returns:
+            tuple: (success, message, data)
+        """
+        try:
+            if not requisition.can_reopen():
+                return (
+                    False,
+                    f"Only REJECTED requisitions can be reopened. "
+                    f"Current status: {requisition.get_requisition_status_display()}.",
+                    None,
+                )
+
+            employee = self._get_employee_snapshot()
+            previous_status = requisition.requisition_status
+            requisition.requisition_status = 'DRAFT'
+            requisition.last_updated_by = employee
+            requisition.save(update_fields=['requisition_status', 'last_updated_by', 'last_updated_at'])
+
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=requisition,
+                changes={'requisition_status': {'old': previous_status, 'new': 'DRAFT'}},
+                operation='Requisition Reopened for Revision',
+            )
+
+            logger.info(f"Requisition reopened for revision: {requisition.requisition_no}")
+
+            return (
+                True,
+                "Requisition reopened for revision.",
+                RequisitionDetailSerializer(requisition, context={'request': self.request}).data,
+            )
+
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error reopening requisition: {str(e)}", exc_info=True)
             raise
 
     def get_requisition_history(self, requisition_id):
@@ -913,18 +968,70 @@ class RequisitionUtils:
         return project_manager_list
 
     @staticmethod
+    def _log_status_event(requisition, action, operation, actor, changes=None):
+        """Write a CRUDLog entry from a request-less context (signatory engine callbacks).
+
+        `actor` is the EmployeeModelSnapshot who performed the action (approver/rejector).
+        Failures are swallowed so they never break the main status transition.
+        """
+        try:
+            from audit.models import CRUDLog
+            from audit.utils import UserTypeHandler
+            user_data = UserTypeHandler.prepare_user_data(actor)
+            # user_content_type is NOT NULL — fall back to the employee snapshot type
+            # when the actor is unknown so we never break the surrounding transaction.
+            user_content_type = user_data['user_content_type'] or ContentType.objects.get_for_model(EmployeeModelSnapshot)
+            # Run inside a savepoint so an audit-write failure rolls back only itself,
+            # leaving the caller's atomic status transition intact.
+            with transaction.atomic():
+                CRUDLog.objects.create(
+                    user_type=user_data['user_type'] or 'HRM_USER',
+                    user_content_type=user_content_type,
+                    user_id=user_data['user_id'] or '',
+                    user_display_name=user_data['user_display_name'],
+                    content_type=ContentType.objects.get_for_model(requisition),
+                    object_id=str(requisition.pk),
+                    object_display_name=str(requisition),
+                    action=action,
+                    operation=operation,
+                    changes=changes,
+                )
+        except Exception as e:
+            logger.error(f"Failed to write requisition status audit log: {str(e)}", exc_info=True)
+
+    @staticmethod
     @transaction.atomic
     def post_approval_logic(task_object_id):
-        """Set status to APPROVED and notify the submitter."""
+        """Set status to APPROVED, persist approver/date, audit, and notify the submitter."""
         requisition = Requisition.objects.select_related(
             'submitted_by', 'project__project_type__company'
         ).get(pk=task_object_id)
         final_approver = ERPSignatoryApproval.get_final_approver(requisition)
+        approver_employee = final_approver.action_by if final_approver else None
+        previous_status = requisition.requisition_status
         requisition.requisition_status = 'APPROVED'
-        requisition.requisition_approved_by = final_approver.action_by
+        requisition.requisition_approved_by = approver_employee
         requisition.requisition_approval_date = localtime(now())
-        requisition.save(update_fields=['requisition_status'])
+        # Clear any stale rejection metadata carried over from a prior round.
+        requisition.rejected_by = None
+        requisition.rejected_at = None
+        requisition.rejection_reason = None
+        requisition.save(update_fields=[
+            'requisition_status',
+            'requisition_approved_by',
+            'requisition_approval_date',
+            'rejected_by',
+            'rejected_at',
+            'rejection_reason',
+        ])
 
+        RequisitionUtils._log_status_event(
+            requisition,
+            action='APPROVE',
+            operation='Requisition Approved',
+            actor=approver_employee,
+            changes={'requisition_status': {'old': previous_status, 'new': 'APPROVED'}},
+        )
 
         RequisitionUtils._notify_submitter(
             requisition,
@@ -935,12 +1042,35 @@ class RequisitionUtils:
     @staticmethod
     @transaction.atomic
     def post_rejection_logic(task_object_id):
-        """Set status back to DRAFT and notify the submitter."""
+        """Set status to REJECTED (read-only), capture who/when/why, audit, and notify the submitter."""
         requisition = Requisition.objects.select_related(
             'submitted_by', 'project__project_type__company'
         ).get(pk=task_object_id)
-        requisition.requisition_status = 'DRAFT'
-        requisition.save(update_fields=['requisition_status'])
+
+        # Source the rejecting signatory (actor + reason) from the current round.
+        content_type = ContentType.objects.get_for_model(requisition)
+        rejecting_approval = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(requisition.pk),
+            status='Rejected',
+        ).select_related('action_by').order_by('-action_at').first()
+
+        rejector = rejecting_approval.action_by if rejecting_approval else None
+        reason = rejecting_approval.comments if rejecting_approval else ''
+        rejected_at = (
+            rejecting_approval.action_at
+            if (rejecting_approval and rejecting_approval.action_at)
+            else timezone.now()
+        )
+
+        previous_status = requisition.requisition_status
+        requisition.requisition_status = 'REJECTED'
+        requisition.rejected_by = rejector
+        requisition.rejected_at = rejected_at
+        requisition.rejection_reason = reason
+        requisition.save(update_fields=[
+            'requisition_status', 'rejected_by', 'rejected_at', 'rejection_reason'
+        ])
 
         # Refresh budget snapshots on all line items so the requisition table
         # reflects current committed/remaining values after rejection.
@@ -953,10 +1083,21 @@ class RequisitionUtils:
                 'remaining_quantity_on_requisition_date'
             ])
 
+        RequisitionUtils._log_status_event(
+            requisition,
+            action='REJECT',
+            operation='Requisition Rejected',
+            actor=rejector,
+            changes={
+                'requisition_status': {'old': previous_status, 'new': 'REJECTED'},
+                'rejection_reason': {'old': None, 'new': reason},
+            },
+        )
+
         RequisitionUtils._notify_submitter(
             requisition,
             title=f"Requisition {requisition.requisition_no} Rejected",
-            description=f"Requisition {requisition.requisition_no} has been rejected. Modify and resubmit if required.",
+            description=f"Requisition {requisition.requisition_no} has been rejected. Reopen, modify and resubmit if required.",
         )
 
     def refresh_budget_snapshots(self, requisition):
