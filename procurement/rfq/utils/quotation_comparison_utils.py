@@ -825,7 +825,7 @@ class QuotationComparisonUtils:
                 "purchaser": employee,
                 "purchase_currency": purchase_currency,
                 "exchange_currency": exchange_currency,
-                "exchange_rate": Decimal("1.000000"),
+                "exchange_rate": Decimal("1.000"),
                 "expected_delivery_date": (
                     rfq.item_required_delivery_date
                     or (timezone.now().date() + timezone.timedelta(days=30))
@@ -841,7 +841,7 @@ class QuotationComparisonUtils:
             po.purchaser = employee
             po.purchase_currency = purchase_currency
             po.exchange_currency = exchange_currency
-            po.exchange_rate = Decimal("1.000000")
+            po.exchange_rate = Decimal("1.000")
             po.expected_delivery_date = (
                 rfq.item_required_delivery_date
                 or (timezone.now().date() + timezone.timedelta(days=30))
