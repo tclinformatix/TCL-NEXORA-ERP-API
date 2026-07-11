@@ -1401,6 +1401,9 @@ class RequisitionUtils:
                 'amount': r['amount'] or Decimal('0'),
             }
             for r in by_pw_rows
+            # Skip general-item lines (no project_work) so a null "—" slice never
+            # appears in the by-project-work breakdown/chart.
+            if r['project_work__project_work_id']
         ]
 
         # ── Distinct context lists (respect active filters) ─────────────────

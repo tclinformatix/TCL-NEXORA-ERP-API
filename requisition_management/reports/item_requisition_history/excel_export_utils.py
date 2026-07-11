@@ -319,7 +319,8 @@ class ItemHistoryExcelExportUtil(RequisitionExcelExportUtil):
         price_col = column_names.index('Unit Price') + 1
         total_col = column_names.index('Line Total') + 1
         status_col = column_names.index('Status') + 1
-        pw_col = column_names.index('Project Work') + 1
+        # Project Work column is absent for general-only items (budget columns dropped).
+        pw_col = (column_names.index('Project Work') + 1) if 'Project Work' in column_names else None
         num_cols = {qty_col, price_col, total_col}
         qty_l, price_l, total_l = (get_column_letter(c) for c in (qty_col, price_col, total_col))
 
@@ -370,7 +371,7 @@ class ItemHistoryExcelExportUtil(RequisitionExcelExportUtil):
             'qty_letter': qty_l,
             'total_letter': total_l,
             'status_letter': get_column_letter(status_col),
-            'pw_letter': get_column_letter(pw_col),
+            'pw_letter': get_column_letter(pw_col) if pw_col else None,
         }
 
     # ── resolve deferred formulas against the detail range ───────────────────
@@ -384,7 +385,10 @@ class ItemHistoryExcelExportUtil(RequisitionExcelExportUtil):
         qty_rng = f"{ranges['qty_letter']}{first}:{ranges['qty_letter']}{last}"
         amt_rng = f"{ranges['total_letter']}{first}:{ranges['total_letter']}{last}"
         status_rng = f"{ranges['status_letter']}{first}:{ranges['status_letter']}{last}"
-        pw_rng = f"{ranges['pw_letter']}{first}:{ranges['pw_letter']}{last}"
+        pw_rng = (
+            f"{ranges['pw_letter']}{first}:{ranges['pw_letter']}{last}"
+            if ranges.get('pw_letter') else None
+        )
 
         for row, col, spec in self._deferred:
             if spec == 'grand_qty':
@@ -394,6 +398,10 @@ class ItemHistoryExcelExportUtil(RequisitionExcelExportUtil):
             elif isinstance(spec, tuple) and spec[0] == 'sumif':
                 _, key_field, criteria, measure = spec
                 crit_rng = status_rng if key_field == 'status' else pw_rng
+                # No project-work column (general-only item) → nothing to sum against.
+                if crit_rng is None:
+                    self.ws.cell(row=row, column=col, value=0)
+                    continue
                 val_rng = qty_rng if measure == 'quantity' else amt_rng
                 safe = str(criteria).replace('"', '""') if criteria is not None else ''
                 formula = f'=SUMIF({crit_rng},"{safe}",{val_rng})'

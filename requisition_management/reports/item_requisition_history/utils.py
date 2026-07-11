@@ -14,6 +14,10 @@ DETAIL_COLUMNS = [
     'BOQ Item', 'Budgeting Item', 'Status', 'Quantity', 'Unit Price', 'Line Total',
 ]
 
+# Budget-context columns dropped when the item has no budget history at all
+# (i.e. it is only ever requisitioned as a general item in this project).
+BUDGET_COLUMNS = ('Project Work', 'BOQ Item', 'Budgeting Item')
+
 
 class ItemRequisitionHistoryExportUtils:
     """Builds the context for the Item Requisition History PDF / Excel report."""
@@ -41,6 +45,20 @@ class ItemRequisitionHistoryExportUtils:
         qs = self.requisition_utils.get_matched_line_items(params)
         summary_bundle = self.requisition_utils.get_item_history_summary(params)
         summary = summary_bundle['summary']
+        facets = summary_bundle.get('facets', {})
+
+        # An item with no project-work / BOQ / budget facets is only ever
+        # requisitioned as a general item → drop the budget columns (and the
+        # empty by-project-work breakdown / context lists fall away on their own).
+        has_budget_context = bool(
+            (facets.get('project_works') or [])
+            or (facets.get('boq_items') or [])
+            or (facets.get('budget_items') or [])
+        )
+        column_names = (
+            list(DETAIL_COLUMNS) if has_budget_context
+            else [c for c in DETAIL_COLUMNS if c not in BUDGET_COLUMNS]
+        )
 
         project = (
             Project.objects.select_related('project_type__company')
@@ -58,23 +76,26 @@ class ItemRequisitionHistoryExportUtils:
             project_name = ''
 
         # ── Detail rows ────────────────────────────────────────────────────
+        # Row dict key order MUST match column_names so Excel formula/column
+        # indices align — both derive from DETAIL_COLUMNS order.
         line_items = []
         for idx, line in enumerate(qs, start=1):
             created = line.requisition.created_at
-            line_items.append({
-                str(idx): {
-                    'S/L': idx,
-                    'Requisition No': line.requisition.requisition_no,
-                    'Date': localtime(created).strftime('%d %b %Y') if created else '',
-                    'Project Work': line.project_work.project_work_id if line.project_work else '',
-                    'BOQ Item': self._boq_item_name(line),
-                    'Budgeting Item': self._budget_title(line),
-                    'Status': line.requisition.get_requisition_status_display(),
-                    'Quantity': line.requisition_quantity,
-                    'Unit Price': line.unit_price,
-                    'Line Total': line.line_total,
-                }
-            })
+            row = {
+                'S/L': idx,
+                'Requisition No': line.requisition.requisition_no,
+                'Date': localtime(created).strftime('%d %b %Y') if created else '',
+                'Project Work': line.project_work.project_work_id if line.project_work else '',
+                'BOQ Item': self._boq_item_name(line),
+                'Budgeting Item': self._budget_title(line),
+                'Status': line.requisition.get_requisition_status_display(),
+                'Quantity': line.requisition_quantity,
+                'Unit Price': line.unit_price,
+                'Line Total': line.line_total,
+            }
+            if not has_budget_context:
+                row = {k: v for k, v in row.items() if k not in BUDGET_COLUMNS}
+            line_items.append({str(idx): row})
 
         unit = summary.get('unit_symbol') or ''
         info_data = {
@@ -97,7 +118,7 @@ class ItemRequisitionHistoryExportUtils:
             'project_name': project_name,
             'item_name': summary.get('item_name') or '',
             'info_data': info_data,
-            'column_names': DETAIL_COLUMNS,
+            'column_names': column_names,
             'line_items': line_items,
             'totals': totals,
             'summary': summary,

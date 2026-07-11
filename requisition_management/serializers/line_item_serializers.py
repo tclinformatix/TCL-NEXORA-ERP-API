@@ -23,6 +23,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
     order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
     receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
     boq_planned_quantity = serializers.SerializerMethodField()
+    boq_item_name = serializers.SerializerMethodField()
     can_add_to_summary = serializers.SerializerMethodField()
     is_over_budget = serializers.SerializerMethodField()
     over_budget_by = serializers.SerializerMethodField()
@@ -41,7 +42,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'unit_price', 'line_total',
             'total_committed_quantity_on_requisition_date',
             'remaining_quantity_on_requisition_date',
-            'boq_planned_quantity',
+            'boq_planned_quantity', 'boq_item_name',
             'is_over_budget', 'over_budget_by',
             'ordered_quantity', 'received_quantity',
             'order_status', 'order_status_display',
@@ -55,6 +56,15 @@ class LineItemListSerializer(serializers.ModelSerializer):
         if obj.boq_budgeting_line_id:
             return obj.boq_budgeting_line.planned_quantity
         return None
+
+    def get_boq_item_name(self, obj):
+        """BOQ header-line item name for budgeted lines; None for general items."""
+        if not obj.boq_budgeting_line_id:
+            return None
+        try:
+            return obj.boq_budgeting_line.boq_budgeting_header.boq_header_line.item_name
+        except AttributeError:
+            return None
 
     def _over_budget_info(self, obj):
         """
