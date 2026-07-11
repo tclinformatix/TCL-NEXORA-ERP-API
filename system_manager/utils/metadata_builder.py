@@ -1,10 +1,12 @@
 # utils/metadata.py
-
 from django.db.models import Q
+from django.core.exceptions import ValidationError
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 
 class MetadataBuilder:
-
-    def __init__(self):
+    def __init__(self, request):
+        self.request = request
+        self.company_id = None
         self.data = {}
 
     def add_choices(self, key, choices):
@@ -29,6 +31,48 @@ class MetadataBuilder:
             queryset = queryset.filter(q)
 
         self.data[key] = list(queryset.values(*values)[:limit])
+
+    def require_company(self):
+        self.company_id = self.request.query_params.get("company_id")
+        if not self.company_id:
+            raise ValidationError("Company ID is required.")
+        return self.company_id
+
+    def add_employees(self, key="employees"):
+        self.require_company()
+        company = CompanyModelSnapShot.objects.get(pk=self.company_id)
+        self.add_queryset(
+            key=key,
+            queryset=EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id),
+            values=["employee_id", "employee_full_name"],
+            search=self.request.query_params.get("employee_search"),
+            search_fields=["employee_id", "employee_full_name"],
+            limit=20,
+        )
+
+    def add_portfolios(self, key="portfolios"):
+        from project_management.planning_and_forecasting.models import Portfolio
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Portfolio.objects.filter(company__id=self.company_id),
+            values=["id", "name", "code"],
+            search=self.request.query_params.get("portfolio_search"),
+            search_fields=["name", "code"],
+            limit=20,
+        )
+
+    def add_projects(self, key="projects"):
+        from project_management.models import Project
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Project.objects.filter(project_type__company__id=self.company_id),
+            values=["project_code", "project_name"],
+            search=self.request.query_params.get("project_search"),
+            search_fields=["project_code", "project_name"],
+            limit=20,
+        )
 
     def build(self):
         return self.data

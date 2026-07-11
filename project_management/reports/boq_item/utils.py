@@ -76,16 +76,14 @@ class BOQBudgetingItemAndHeaderExportUtils:
                 'budget_header__boq_header_line__boq_header',
                 'budget_header__boq_header_line__boq_header__project',
             ).filter(
-                budget_header__boq_header_line__id=boq_header_line_item_id,
-                version_status='approved',
+                budget_header__boq_header_line__id=boq_header_line_item_id
             ).order_by('-version_no').first()
 
             if not boq_budgeting_version:
-                raise ValidationError('No approved BOQ budgeting version found for this BOQ item.')
+                raise ValidationError('No BOQ budgeting version found for this BOQ item.')
 
             budget_header = boq_budgeting_version.budget_header
             boq_header_lines = budget_header.boq_header_line
-            boq_header = boq_header_lines.boq_header
             lines = BOQBudgetingLine.objects.select_related(
                 'boq_item', 'boq_item__sub_category', 'boq_item__sub_category__category'
             ).filter(

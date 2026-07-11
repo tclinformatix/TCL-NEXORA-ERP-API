@@ -24,7 +24,6 @@ from ..serializers.definition_serializer import (
 )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from project_management.serializers.project_serializers import ProjectListSerializer
-from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
 from system_manager.utils.metadata_builder import MetadataBuilder
 
 import logging
@@ -65,7 +64,7 @@ class PortfolioUtils(_BasePlanningUtils):
         return obj
     
     def utils(self):
-        builder = MetadataBuilder()
+        builder = MetadataBuilder(self.request)
 
         static = self.request.query_params.get("static","false")
         employee = self.request.query_params.get("employee","false")
@@ -73,22 +72,8 @@ class PortfolioUtils(_BasePlanningUtils):
         if static == "true":
             builder.add_choices("status",Portfolio.STATUS_CHOICES)
             builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
-
         if employee == "true":
-            company_id = self.request.query_params.get("company_id")
-            if not company_id:
-                raise ValidationError("Company ID is required.")
-            company = CompanyModelSnapShot.objects.get(pk=company_id)
-            builder.add_queryset(
-                key="employees",
-                queryset=EmployeeModelSnapshot.objects.filter(
-                    company_reference_id=company.reference_id
-                ),
-                values=["employee_id", "employee_full_name"],
-                search=self.request.query_params.get("employee_search"),
-                search_fields=["employee_id", "employee_full_name"],
-                limit=20,
-            )
+            builder.add_employees()
 
         return builder.build()
 
@@ -176,6 +161,26 @@ class PortfolioUtils(_BasePlanningUtils):
 # ===================== Program =====================
 class ProgramUtils(_BasePlanningUtils):
 
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        portfolio = self.request.query_params.get("portfolio","false")
+        employee = self.request.query_params.get("employee","false")
+        project = self.request.query_params.get("project","false")
+
+        if static == "true":
+            builder.add_choices("status",Program.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if portfolio == "true":
+            builder.add_portfolios()
+        if employee == "true":
+            builder.add_employees()
+        if project == "true":
+            builder.add_projects()
+
+        return builder.build()
+
     def _get(self, program_id):
         obj = SystemManager.validate_user_access(Program, program_id, self.user_companies, {"company__in": self.user_companies})
         if not obj:
@@ -211,6 +216,7 @@ class ProgramUtils(_BasePlanningUtils):
             from snapshot.models import CompanyModelSnapShot
             company = CompanyModelSnapShot.objects.get(id=company_id)
             payload['code'] = generate_unique_code(Program, company, 'PRG')
+        payload['created_by'] = self.request.user.username
         serializer = ProgramWriteSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -343,6 +349,24 @@ class BusinessUnitUtils(_ReferenceDataUtils):
     code_prefix = 'BU'
     label = "Business unit"
 
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static", "false")
+        employee = self.request.query_params.get("employee", "false")
+
+        if static == "true":
+            builder.add_serializer("companies", self.user_companies, CompanyModelSnapshotListSerializer)
+
+        if employee == "true":
+            builder.add_employees()
+
+        return builder.build()
+
+    def history(self, pk):
+        obj = self._get(pk)
+        return build_object_history(obj, {'business_unit_id': str(obj.id), 'name': obj.name, 'code': obj.code, 'is_active': obj.is_active})
+
 
 class ProjectCategoryUtils(_ReferenceDataUtils):
     model = ProjectCategory
@@ -356,6 +380,23 @@ class StrategicGoalUtils(_ReferenceDataUtils):
     serializer = StrategicGoalSerializer
     code_prefix = None
     label = "Strategic goal"
+
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static", "false")
+        portfolio = self.request.query_params.get("portfolio", "false")
+        if static == "true":
+            builder.add_choices("status", StrategicGoal.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if portfolio == "true":
+            builder.add_portfolios()
+
+        return builder.build()
+
+    def history(self, pk):
+        obj = self._get(pk)
+        return build_object_history(obj, {'goal_id': str(obj.id), 'title': obj.title, 'status': obj.status})
 
 
 # ===================== Planning profile & goal alignment =====================
