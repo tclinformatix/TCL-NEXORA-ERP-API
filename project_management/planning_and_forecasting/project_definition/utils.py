@@ -25,6 +25,7 @@ from ..serializers.definition_serializer import (
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from project_management.serializers.project_serializers import ProjectListSerializer
 from snapshot.models import EmployeeModelSnapshot,CompanyModelSnapShot
+from system_manager.utils.metadata_builder import MetadataBuilder
 
 import logging
 logger = logging.getLogger(__name__)
@@ -64,25 +65,32 @@ class PortfolioUtils(_BasePlanningUtils):
         return obj
     
     def utils(self):
-        try:
-            information = {}
-            static = self.request.query_params.get('static')
-            company_id = self.request.query_params.get('companmy_id')
-            employee_search = self.request.query_params.get('employee')
-            if static:
-                information['status'] = dict(Portfolio.STATUS_CHOICES)
-                information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if employee_search:
-                if not company_id:
-                    raise ValidationError("Company ID is required")
-                company = CompanyModelSnapShot.objects.get(pk=company_id)
-                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                .filter(Q(employee_id__icontains=employee_search)|
-                                                        Q(employee_full_name__icontains=employee_search))
-                                                .values('employee_id','employee_full_name'))
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder()
+
+        static = self.request.query_params.get("static","false")
+        employee = self.request.query_params.get("employee","false")
+
+        if static == "true":
+            builder.add_choices("status",Portfolio.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+
+        if employee == "true":
+            company_id = self.request.query_params.get("company_id")
+            if not company_id:
+                raise ValidationError("Company ID is required.")
+            company = CompanyModelSnapShot.objects.get(pk=company_id)
+            builder.add_queryset(
+                key="employees",
+                queryset=EmployeeModelSnapshot.objects.filter(
+                    company_reference_id=company.reference_id
+                ),
+                values=["employee_id", "employee_full_name"],
+                search=self.request.query_params.get("employee_search"),
+                search_fields=["employee_id", "employee_full_name"],
+                limit=20,
+            )
+
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
