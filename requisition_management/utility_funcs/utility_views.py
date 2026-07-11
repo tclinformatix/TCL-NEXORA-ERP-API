@@ -353,23 +353,22 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='items-by-type', permission_classes=[IsAuthenticated])
     def fetch_items_by_type_and_boq_line(self, request):
         """
-        Return items filtered by requisition item type and BOQ Line Item.
+        Return the selectable items for a requisition line, driven by item type.
 
         Query Parameters:
-            - item_type : RAW_MATERIAL | SERVICE | CONSUMABLE | OVERHEAD | EQUIPMENT  (required)
-            - project_code : project code  (required for RAW_MATERIAL / SERVICE / CONSUMABLE)
+            - item_type          : BUDGETED_BOQ_ITEMS | GENERAL_ITEMS  (required)
+            - boq_header_line_item: BOQHeaderLineItem id (required for BUDGETED_BOQ_ITEMS)
 
         Rules:
-            RAW_MATERIAL  → approved BOQBudgetingLine rows where boq_item_type='raw_material'
-            SERVICE       → approved BOQBudgetingLine rows where boq_item_type='service'
-            CONSUMABLE    → approved BOQBudgetingLine rows where boq_item__is_consumable=True
-            OVERHEAD      → all active inventory Items for the company
-            EQUIPMENT     → active inventory Items with is_tool=True
+            BUDGETED_BOQ_ITEMS → every submitted/approved BOQBudgetingLine under the
+                                 selected BOQ header line item; each carries budget
+                                 stats + boq_budgeting_line_id for tracking.
+            GENERAL_ITEMS      → all active inventory Items for the company, with no
+                                 budget linkage (boq_budgeting_line_id = '').
         """
         try:
             item_type = request.query_params.get('item_type', '').upper().strip()
-            project_code = request.query_params.get('project_code', '').strip()
-            boq_header_line_item=request.query_params.get('boq_header_line_item', '').strip()
+            boq_header_line_item = request.query_params.get('boq_header_line_item', '').strip()
 
             if not item_type:
                 return Response(
@@ -380,11 +379,11 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             company = self.requisition_utils._get_user_company()
             from inventory_management.models import Item
 
-            # ── BOQ-based types ────────────────────────────────────────────────
-            if item_type in ('RAW_MATERIAL', 'SERVICE', 'CONSUMABLE'):
-                if not project_code:
+            # ── Budgeted BOQ items → pick from the project's approved budget ────
+            if item_type == 'BUDGETED_BOQ_ITEMS':
+                if not boq_header_line_item:
                     return Response(
-                        {'error': "'project_code' is required for this item type."},
+                        {'error': "'boq_header_line_item' is required for budgeted BOQ items."},
                         status=status.HTTP_400_BAD_REQUEST,
                     )
 
@@ -392,7 +391,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
 
                 boq_qs = BOQBudgetingLine.objects.filter(
                     boq_budgeting_header__boq_header_line__id=boq_header_line_item,
-                    boq_budgeting_header__status__in=['submitted','approved']
+                    boq_budgeting_header__status__in=['submitted', 'approved'],
                 ).select_related(
                     'boq_item',
                     'boq_item__sub_category',
@@ -400,13 +399,6 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     'boq_item__base_uom',
                     'unit',
                 )
-
-                if item_type == 'RAW_MATERIAL':
-                    boq_qs = boq_qs.filter(boq_item_type='raw_material')
-                elif item_type == 'SERVICE':
-                    boq_qs = boq_qs.filter(boq_item_type='service')
-                elif item_type == 'CONSUMABLE':
-                    boq_qs = boq_qs.filter(boq_item__is_consumable=True)
 
                 # Deduplicate by item — keep the first BOQ line per item
                 seen, result = set(), []
@@ -429,8 +421,8 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
 
                 return Response(result, status=status.HTTP_200_OK)
 
-            # ── Inventory-based types ──────────────────────────────────────────
-            elif item_type == 'OVERHEAD':
+            # ── General items → any active inventory item, no budget linkage ───
+            elif item_type == 'GENERAL_ITEMS':
                 items = Item.objects.filter(
                     company=company, is_active=True
                 ).select_related(
@@ -438,17 +430,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 ).order_by('name')
                 return Response([_item_to_dict(i) for i in items], status=status.HTTP_200_OK)
 
-            elif item_type == 'EQUIPMENT':
-                items = Item.objects.filter(
-                    company=company, is_active=True, is_tool=True
-                ).select_related(
-                    'sub_category', 'sub_category__category', 'base_uom'
-                ).order_by('name')
-                return Response([_item_to_dict(i) for i in items], status=status.HTTP_200_OK)
-
             else:
                 return Response(
-                    {'error': f"Invalid item_type '{item_type}'. Use RAW_MATERIAL, SERVICE, CONSUMABLE, OVERHEAD, or EQUIPMENT."},
+                    {'error': f"Invalid item_type '{item_type}'. Use BUDGETED_BOQ_ITEMS or GENERAL_ITEMS."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 

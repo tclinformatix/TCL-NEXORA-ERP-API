@@ -115,10 +115,21 @@ class BudgetUtils:
         Returns:
             dict with validation result
         """
+        # General items are not budget-tracked — never a warning, never a budget row.
+        if getattr(requisition_line_item, 'requisition_item_type', None) == 'GENERAL_ITEMS':
+            return {
+                'has_budget': False,
+                'warning': None,
+                'can_proceed': True,
+                'is_over_budget': False,
+                'budget_info': None,
+                'is_general_item': True,
+            }
+
         project_work = requisition_line_item.project_work
         item = requisition_line_item.requisition_item
         requested_qty = requisition_line_item.requisition_quantity
-        
+
         budget_info = BudgetUtils.get_available_budget_quantity(project_work, item)
         
         if not budget_info:
@@ -172,6 +183,12 @@ class BudgetUtils:
         total_budget_value = Decimal('0')
         
         for line_item in line_items:
+            # General items are outside budget control — they never contribute
+            # over-budget or missing-budget warnings to the requisition summary.
+            if getattr(line_item, 'requisition_item_type', None) == 'GENERAL_ITEMS':
+                total_requested_value += line_item.line_total
+                continue
+
             budget_check = BudgetUtils.check_budget_for_requisition_item(line_item)
 
             can_be_added_to_summary = True
@@ -253,6 +270,39 @@ class BudgetUtils:
         return qs.aggregate(total=Sum('requisition_quantity'))['total'] or Decimal('0')
 
     @staticmethod
+    def get_general_committed_quantity(project, item, exclude_pk=None):
+        """
+        Committed quantity for a GENERAL_ITEMS line, scoped to (project, item).
+
+        General items are not budget-tracked and carry no project_work, so their
+        commitment cannot be keyed on (project_work, item). Instead we sum the
+        requisition_quantity of every GENERAL_ITEMS line for the same item across
+        all SUBMITTED + APPROVED requisitions of the same project. This gives a
+        meaningful "how much of this item is already committed on this project"
+        figure without inventing a budget.
+
+        Args:
+            project: Project instance
+            item:    Item instance
+            exclude_pk: Optional RequisitionLineItem pk to exclude
+
+        Returns:
+            Decimal
+        """
+        from django.db.models import Sum
+        from requisition_management.models import RequisitionLineItem
+
+        qs = RequisitionLineItem.objects.filter(
+            requisition__project=project,
+            requisition_item=item,
+            requisition_item_type='GENERAL_ITEMS',
+            requisition__requisition_status__in=['SUBMITTED', 'APPROVED'],
+        )
+        if exclude_pk:
+            qs = qs.exclude(pk=exclude_pk)
+        return qs.aggregate(total=Sum('requisition_quantity'))['total'] or Decimal('0')
+
+    @staticmethod
     def get_quantity_commitment_breakdown(project_work, item, exclude_pk=None):
         """
         Return the approved and submitted quantities separately for a given
@@ -305,6 +355,21 @@ class BudgetUtils:
             remaining_quantity_on_requisition_date        – budget_quantity minus
                 the committed total above.
         """
+        # GENERAL_ITEMS are never budget-tracked: no remaining budget, but we still
+        # record a committed quantity scoped to (project, item) for information.
+        if getattr(line_item, 'requisition_item_type', None) == 'GENERAL_ITEMS':
+            project = line_item.requisition.project if line_item.requisition_id else None
+            if project and line_item.requisition_item_id:
+                line_item.total_committed_quantity_on_requisition_date = (
+                    BudgetUtils.get_general_committed_quantity(
+                        project, line_item.requisition_item
+                    )
+                )
+            else:
+                line_item.total_committed_quantity_on_requisition_date = Decimal('0')
+            line_item.remaining_quantity_on_requisition_date = None
+            return
+
         # Prefer the direct FK already on the line item; fall back to traversal
         if getattr(line_item, 'boq_budgeting_line_id', None):
             budget_line = line_item.boq_budgeting_line

@@ -470,7 +470,7 @@ class RequisitionUtils:
             # Refresh snapshots at the authoritative commitment moment so approvers
             # see figures that account for all concurrent commitments, not draft-time values.
             for line in requisition.line_items.select_related(
-                'requisition_item', 'project_work', 'boq_budgeting_line'
+                'requisition_item', 'project_work', 'boq_budgeting_line', 'requisition__project'
             ).all():
                 BudgetUtils.update_line_item_budget_snapshot(line)
                 line.save(update_fields=[
@@ -1075,7 +1075,7 @@ class RequisitionUtils:
         # Refresh budget snapshots on all line items so the requisition table
         # reflects current committed/remaining values after rejection.
         for line in requisition.line_items.select_related(
-            'requisition_item', 'project_work', 'boq_budgeting_line'
+            'requisition_item', 'project_work', 'boq_budgeting_line', 'requisition__project'
         ).all():
             BudgetUtils.update_line_item_budget_snapshot(line)
             line.save(update_fields=[
@@ -1111,7 +1111,7 @@ class RequisitionUtils:
         if requisition.requisition_status != 'DRAFT':
             return False, 'Budget snapshots can only be refreshed while the requisition is in DRAFT state.'
         for line in requisition.line_items.select_related(
-            'requisition_item', 'project_work', 'boq_budgeting_line'
+            'requisition_item', 'project_work', 'boq_budgeting_line', 'requisition__project'
         ).all():
             BudgetUtils.update_line_item_budget_snapshot(line)
             line.save(update_fields=[

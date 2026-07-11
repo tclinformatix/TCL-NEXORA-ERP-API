@@ -285,12 +285,17 @@ class RequisitionLineItem(models.Model):
     Individual items requested in a requisition
     """
     
+    # Line-item type now encodes ONLY budget linkage, not the item's nature
+    # (nature lives on the Item master: is_service / is_consumable / is_tool / sub_category).
+    #   BUDGETED_BOQ_ITEMS – line is tracked against a BOQ budget line; the item
+    #                        must be picked from the project's approved budget and
+    #                        carries a mandatory project_work + boq_budgeting_line.
+    #   GENERAL_ITEMS      – free inventory pick, never touches the budget; must NOT
+    #                        carry project_work / boq_budgeting_line. Only a committed
+    #                        quantity (by project + item) is tracked for information.
     ITEM_TYPE = (
-        ('RAW_MATERIAL', 'Raw Material'),
-        ('SERVICE', 'Service'),
-        ('OVERHEAD', 'Overhead'),
-        ('CONSUMABLE', 'Consumable'),
-        ('EQUIPMENT', 'Equipment'),
+        ('BUDGETED_BOQ_ITEMS', 'Budgeted BOQ Items'),
+        ('GENERAL_ITEMS', 'General Items'),
     )
     
     ITEM_ORDER_STATUS = (
@@ -337,7 +342,7 @@ class RequisitionLineItem(models.Model):
     )
     requisition_item_type = models.CharField(
         choices=ITEM_TYPE, max_length=20,
-        null=False, blank=False, default='RAW_MATERIAL'
+        null=False, blank=False, default='GENERAL_ITEMS'
     )
     
     # Quantity & Pricing
@@ -427,23 +432,50 @@ class RequisitionLineItem(models.Model):
     def clean(self):
         """Validate line item data"""
         errors = {}
-        
+
         # Validate quantity is positive
         if self.requisition_quantity <= 0:
             errors['requisition_quantity'] = 'Quantity must be greater than zero.'
-        
+
         # Validate unit price is non-negative
         if self.unit_price < 0:
             errors['unit_price'] = 'Unit price cannot be negative.'
-        
+
         # Validate ordered quantity
         if self.ordered_quantity > self.requisition_quantity:
             errors['ordered_quantity'] = 'Ordered quantity cannot exceed requisition quantity.'
-        
+
         # Validate received quantity
         if self.received_quantity > self.ordered_quantity:
             errors['received_quantity'] = 'Received quantity cannot exceed ordered quantity.'
-        
+
+        # ── Item-type / budget-linkage invariant ──────────────────────────────
+        # requisition_item_type governs whether the line is budget-tracked:
+        #   BUDGETED_BOQ_ITEMS → project_work + boq_budgeting_line are mandatory and
+        #                        the budget line must reference this same item.
+        #   GENERAL_ITEMS      → project_work + boq_budgeting_line must be empty.
+        #
+        # Only enforced for NEW lines or lines on a still-editable (DRAFT) requisition.
+        # Historical/committed lines are exempt so that snapshot refreshes on submit/
+        # reject (which re-save every line) never trip on legacy data — see
+        # RequisitionUtils.submit_requisition / post_rejection_logic.
+        enforce_type_invariant = self._state.adding or (
+            self.requisition_id and self.requisition.can_edit()
+        )
+        if enforce_type_invariant:
+            if self.requisition_item_type == 'BUDGETED_BOQ_ITEMS':
+                if not self.project_work_id:
+                    errors['project_work'] = 'Project work is required for budgeted BOQ items.'
+                if not self.boq_budgeting_line_id:
+                    errors['boq_budgeting_line'] = 'A budget item must be selected for budgeted BOQ items.'
+                elif self.requisition_item_id and self.boq_budgeting_line.boq_item_id != self.requisition_item_id:
+                    errors['boq_budgeting_line'] = 'The budget item must match the selected requisition item.'
+            elif self.requisition_item_type == 'GENERAL_ITEMS':
+                if self.project_work_id:
+                    errors['project_work'] = 'General items cannot be linked to a project work.'
+                if self.boq_budgeting_line_id:
+                    errors['boq_budgeting_line'] = 'General items cannot be linked to a budget item.'
+
         if errors:
             raise ValidationError(errors)
     
