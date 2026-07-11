@@ -24,6 +24,8 @@ class LineItemListSerializer(serializers.ModelSerializer):
     receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
     boq_planned_quantity = serializers.SerializerMethodField()
     can_add_to_summary = serializers.SerializerMethodField()
+    is_over_budget = serializers.SerializerMethodField()
+    over_budget_by = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionLineItem
@@ -40,6 +42,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'total_committed_quantity_on_requisition_date',
             'remaining_quantity_on_requisition_date',
             'boq_planned_quantity',
+            'is_over_budget', 'over_budget_by',
             'ordered_quantity', 'received_quantity',
             'order_status', 'order_status_display',
             'receive_status', 'receive_status_display',
@@ -52,6 +55,43 @@ class LineItemListSerializer(serializers.ModelSerializer):
         if obj.boq_budgeting_line_id:
             return obj.boq_budgeting_line.planned_quantity
         return None
+
+    def _over_budget_info(self, obj):
+        """
+        Over-budget for a line, derived from the stored budget snapshot (the same
+        figures shown in the table). This is status-agnostic and does not re-resolve
+        the budget line live — which previously failed for SUBMITTED/APPROVED lines
+        or when the approved-BOQ-header traversal returned nothing.
+
+        Returns (is_over_budget, over_budget_by).
+        """
+        # General items are never budget-tracked → never over budget.
+        if obj.requisition_item_type != 'BUDGETED_BOQ_ITEMS':
+            return False, None
+
+        remaining = obj.remaining_quantity_on_requisition_date
+        if remaining is None:
+            return False, None
+
+        # SUBMITTED/APPROVED lines are netted into the snapshot, so a negative
+        # remaining means total commitments already exceed the budget.
+        if remaining < 0:
+            return True, float(-remaining)
+
+        # DRAFT lines are NOT in the committed total, so the snapshot excludes this
+        # line — check whether its own quantity would exceed what remains.
+        status = obj.requisition.requisition_status if obj.requisition_id else None
+        qty = obj.requisition_quantity
+        if status == 'DRAFT' and qty is not None and qty > remaining:
+            return True, float(qty - remaining)
+
+        return False, None
+
+    def get_is_over_budget(self, obj):
+        return self._over_budget_info(obj)[0]
+
+    def get_over_budget_by(self, obj):
+        return self._over_budget_info(obj)[1]
 
     def get_can_add_to_summary(self,obj):
         today = timezone.localdate()
@@ -219,17 +259,13 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Unit price cannot be negative.")
         return value
     
-    def validate_boq_budgeting_line(self,value):
-        if not value:
-            raise serializers.ValidationError("BOQ Budgeting Line is required")
-        return value
-
     def validate(self, attrs):
-        """Cross-field validation"""
+        """Cross-field validation driven by requisition_item_type."""
         requisition = attrs.get('requisition')
         project_work = attrs.get('project_work')
         boq_budgeting_line = attrs.get('boq_budgeting_line')
         requisition_item = attrs.get('requisition_item')
+        item_type = attrs.get('requisition_item_type')
 
         # Validate project_work belongs to same project as requisition
         if project_work and requisition:
@@ -237,13 +273,26 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     'project_work': 'Project work must belong to the same project as the requisition.'
                 })
-        
-        if requisition_item and boq_budgeting_line and boq_budgeting_line.boq_item != requisition_item:
-            raise serializers.ValidationError("BOQ Budgeting Item and Requisition Item must be same")
-        
-        # if RequisitionLineItem.objects.filter(requisition=requisition,requisition_item=requisition_item).exists():
-        #     raise serializers.ValidationError("Item already exists in this requisition.")
-        
+
+        # ── Budget-linkage rules per item type ────────────────────────────────
+        if item_type == 'BUDGETED_BOQ_ITEMS':
+            if not project_work:
+                raise serializers.ValidationError({
+                    'project_work': 'Project work is required for budgeted BOQ items.'
+                })
+            if not boq_budgeting_line:
+                raise serializers.ValidationError({
+                    'boq_budgeting_line': 'A budget item must be selected for budgeted BOQ items.'
+                })
+            if requisition_item and boq_budgeting_line.boq_item != requisition_item:
+                raise serializers.ValidationError({
+                    'boq_budgeting_line': 'The budget item must match the selected requisition item.'
+                })
+        elif item_type == 'GENERAL_ITEMS':
+            # General items never carry budget linkage — silently drop any that
+            # leaked through so the stored row stays consistent with the invariant.
+            attrs['project_work'] = None
+            attrs['boq_budgeting_line'] = None
 
         return attrs
 
@@ -299,7 +348,32 @@ class LineItemUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     'project_work': 'Project work must belong to the same project as the requisition.'
                 })
-        
+
+        # ── Budget-linkage rules per item type (partial-update aware) ─────────
+        # Fall back to the stored value for any field not present in this PATCH.
+        item_type = attrs.get('requisition_item_type', getattr(instance, 'requisition_item_type', None))
+        eff_project_work = attrs.get('project_work', getattr(instance, 'project_work', None))
+        eff_boq_line = attrs.get('boq_budgeting_line', getattr(instance, 'boq_budgeting_line', None))
+        eff_item = getattr(instance, 'requisition_item', None)
+
+        if item_type == 'BUDGETED_BOQ_ITEMS':
+            if not eff_project_work:
+                raise serializers.ValidationError({
+                    'project_work': 'Project work is required for budgeted BOQ items.'
+                })
+            if not eff_boq_line:
+                raise serializers.ValidationError({
+                    'boq_budgeting_line': 'A budget item must be selected for budgeted BOQ items.'
+                })
+            if eff_item and eff_boq_line.boq_item != eff_item:
+                raise serializers.ValidationError({
+                    'boq_budgeting_line': 'The budget item must match the selected requisition item.'
+                })
+        elif item_type == 'GENERAL_ITEMS':
+            # Force the null-invariant whenever the line is (or becomes) general.
+            attrs['project_work'] = None
+            attrs['boq_budgeting_line'] = None
+
         return attrs
 
 

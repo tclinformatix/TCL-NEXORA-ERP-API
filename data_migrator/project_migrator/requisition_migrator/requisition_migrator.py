@@ -5,11 +5,11 @@ Migrates KGeCom Erp.Requisition + Erp.RequisitionItemDetail
 
 Two requisition types are handled in a single pass:
   BOQ requisition    : any line with FinishProductBOMId != 0
-                       → requisition_item_type = 'RAW_MATERIAL'
+                       → requisition_item_type = 'BUDGETED_BOQ_ITEMS'
                        → project_work resolved via FinishProductBOMId → OrderMasterId
                        → BOQBudgetingLine.consumption updated for APPROVED reqs
   General requisition: FinishProductBOMId == 0 on all lines (or RequisitionType == 2)
-                       → requisition_item_type = 'OVERHEAD'
+                       → requisition_item_type = 'GENERAL_ITEMS'
                        → no budget consumption update
 
 External mapping lookups (all read-only):
@@ -358,7 +358,8 @@ class RequisitionMigrator:
         bom_id = li.get('FinishProductBOMId') or 0
         is_boq_line = int(bom_id) != 0
         project_work_obj = None
-        item_type = 'RAW_MATERIAL' if is_boq_line else 'OVERHEAD'
+        # BOQ lines are budget-tracked; everything else is a free/general line.
+        item_type = 'BUDGETED_BOQ_ITEMS' if is_boq_line else 'GENERAL_ITEMS'
 
         if is_boq_line:
             om_id = self._bom_to_om.get(int(bom_id))
