@@ -132,6 +132,15 @@ class Requisition(models.Model):
     
     requisition_approval_date=models.DateTimeField(null=True,blank=True)
     requisition_approved_by=models.ForeignKey(EmployeeModelSnapshot,null=True,blank=True,on_delete=models.PROTECT)
+
+    # Rejection tracking — captured on the header so a rejected requisition carries
+    # who/when/why on its own record (in addition to the signatory round + audit log).
+    rejected_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='rejected_requisitions'
+    )
+    rejected_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(null=True, blank=True)
     
     class Meta:
         verbose_name = 'Requisition'
@@ -259,6 +268,10 @@ class Requisition(models.Model):
     def can_delete(self):
         """Check if requisition can be deleted"""
         return self.requisition_status == 'DRAFT'
+
+    def can_reopen(self):
+        """Check if a rejected requisition can be reopened for revision (REJECTED -> DRAFT)"""
+        return self.requisition_status == 'REJECTED'
     
     def __str__(self):
         project_name = self.project.project_name if self.project else 'No Project'
@@ -348,11 +361,11 @@ class RequisitionLineItem(models.Model):
     # Budget and Inventory Tracking
     total_committed_quantity_on_requisition_date = models.DecimalField(
         null=True, blank=True, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
-        help_text="Total quantity across all SUBMITTED + APPROVED requisitions for the same BOQ item at the time this line item was created (snapshot)"
+        help_text="Sum of SUBMITTED + APPROVED requisition quantities for the same BOQ item at the last status transition; includes this requisition only while it is itself SUBMITTED/APPROVED (snapshot)"
     )
     remaining_quantity_on_requisition_date = models.DecimalField(
         null=True, blank=True, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
-        help_text="Budget quantity remaining (budget_quantity − total_committed) at the time this line item was created (snapshot)"
+        help_text="budget_quantity − total_committed (snapshot; refreshed on submit/reject)"
     )
     
     # Order & Receive Tracking
@@ -367,7 +380,7 @@ class RequisitionLineItem(models.Model):
     
     # Quantity issued out of store stock via approved Material Issues (consumption axis)
     issued_quantity = models.DecimalField(
-        null=False, blank=False, decimal_places=4, max_digits=16, default=0.0000,
+        null=False, blank=False, decimal_places=3, max_digits=16, default=0.000,
         help_text="Quantity issued from store stock via approved material issues"
     )
 

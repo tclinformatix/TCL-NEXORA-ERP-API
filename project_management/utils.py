@@ -1,5 +1,7 @@
 import re
 
+from django.utils import timezone
+
 from .models import ProjectType,Project,ProjectWorks,WorkBreakdown
 
 def generate_project_code(project_instance:Project):
@@ -42,30 +44,36 @@ def generate_project_code(project_instance:Project):
 
 def generate_project_work_id(work_instance:ProjectWorks):
     """
-    Generate project work ID in format: {work_name[:3]}-{project_code}-{counter:03d}
-    
+    Generate project work ID in format: {project_short_name}-{yymmdd}-{counter:03d}
+    e.g. PMP PNG-260329-001
+
     Args:
         work_instance: ProjectWorks model instance
-    
+
     Returns:
         str: Generated project work ID
     """
-    # Get first 3 characters of work name (or less if shorter)
-    clean_work_name = re.sub(r'[^A-Za-z0-9]', '', work_instance.project_work_name)
-    work_prefix = clean_work_name[:3].upper() if clean_work_name else 'WRK'
-    
-    # Get project code
-    project_code = work_instance.project.project_code
-    
-    # Find the highest counter for this project with the same prefix
+    project = work_instance.project
+
+    # Get project short name, fallback to first 3 chars of project name
+    if project.short_name and project.short_name.strip():
+        short_name = project.short_name.strip().upper()
+    else:
+        clean_name = re.sub(r'[^A-Za-z0-9]', '', project.project_name)
+        short_name = clean_name[:3].upper() if clean_name else 'PRJ'
+
+    # Date part (yymmdd)
+    date_str = timezone.now().strftime('%y%m%d')
+
+    # Find the highest counter for this project + date
     from .models import ProjectWorks
-    
-    prefix_pattern = f"{work_prefix}-{project_code}-"
-    
+
+    prefix_pattern = f"{short_name}-{date_str}-"
+
     existing_works = ProjectWorks.objects.filter(
         project_work_id__startswith=prefix_pattern
     ).values_list('project_work_id', flat=True)
-    
+
     # Extract counters from existing work IDs
     counters = []
     for work_id in existing_works:
@@ -76,13 +84,13 @@ def generate_project_work_id(work_instance:ProjectWorks):
                 counters.append(int(counter_str))
         except (IndexError, ValueError):
             continue
-    
+
     # Get next counter
     next_counter = max(counters) + 1 if counters else 1
-    
+
     # Generate work ID
-    work_id = f"{work_prefix}-{project_code}-{next_counter:03d}"
-    
+    work_id = f"{prefix_pattern}{next_counter:03d}"
+
     return work_id
 
 

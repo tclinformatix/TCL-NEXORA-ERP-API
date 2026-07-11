@@ -59,7 +59,7 @@ class LineItemUtils:
             'requisition', 'requisition__project',
             'requisition_item', 'requisition_item__sub_category',
             'requisition_item__sub_category__category',
-            'unit', 'project_work'
+            'unit', 'project_work', 'boq_budgeting_line'
         )
     
     def utility_informations(self):

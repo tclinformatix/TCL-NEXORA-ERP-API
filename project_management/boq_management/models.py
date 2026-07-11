@@ -110,29 +110,29 @@ class BOQHeaderLineItem(models.Model):
         if not self.code:
             with transaction.atomic():
                 boq_header = self.boq_header
-                project_short_name = boq_header.project.project_name.upper()
+                project_short_name = boq_header.project.short_name.upper()
                 prefix = "-".join(project_short_name.split("-")[:2])
                 date_part = now().strftime("%m%y")
+                base_prefix = f"BOQI-{prefix}-{date_part}-"
+
                 last_item = BOQHeaderLineItem.objects.select_for_update().filter(
-                    boq_header=boq_header
+                    boq_header=boq_header,
+                    code__startswith=base_prefix,
                 ).order_by("-code").first()
 
                 if last_item and last_item.code:
                     try:
-                        last_seq = int(last_item.code.split("-")[-1])
+                        last_seq = int(last_item.code[len(base_prefix):].split("-")[0])
                         next_seq = last_seq + 1
-                    except:
+                    except (ValueError, TypeError):
                         next_seq = 1
                 else:
                     next_seq = 1
-                seq_part = str(next_seq).zfill(4)
-                # random_part = str(random.randint(1000, 9999))
-                base_code = f"BOQI-{prefix}-{date_part}-{seq_part}"
-                candidate = base_code
-                suffix = 1
+
+                candidate = f"{base_prefix}{str(next_seq).zfill(4)}"
                 while BOQHeaderLineItem.objects.filter(code=candidate).exists():
-                    candidate = f"{base_code}-{suffix}"
-                    suffix += 1
+                    next_seq += 1
+                    candidate = f"{base_prefix}{str(next_seq).zfill(4)}"
                 self.code = candidate
 
         super().save(*args, **kwargs)

@@ -11,9 +11,9 @@ HEALTH_CHOICES=(
         ('inactive','INACTIVE')
     )
 
-class CompanyModelSnapShot(models.Model):    
+class CompanyModelSnapShot(models.Model):
     id=models.UUIDField(primary_key=True,null=False,blank=False,default=uuid.uuid4)
-    reference_id=models.CharField(null=False,blank=False,max_length=10)
+    reference_id=models.CharField(null=False,blank=False,max_length=50)
     reference_source=models.CharField(null=False,blank=False,default='hrm',choices=DATA_SOURCE)
     
     # Enhanced fields for better reference
@@ -50,7 +50,7 @@ class CompanyModelSnapShot(models.Model):
     
 class LocationModelSnapshot(models.Model):
     id=models.UUIDField(primary_key=True,null=False,blank=False,default=uuid.uuid4)
-    reference_id=models.CharField(null=False,blank=False,max_length=10)
+    reference_id=models.CharField(null=False,blank=False,max_length=50)
     reference_source=models.CharField(null=False,blank=False,default='hrm',choices=DATA_SOURCE)
     
     # Enhanced fields for better reference
@@ -61,14 +61,14 @@ class LocationModelSnapshot(models.Model):
     country = models.CharField(max_length=100, blank=True, null=True)
     
     # Reference to parent company snapshot
-    company_reference_id = models.CharField(max_length=10, blank=True, null=True)
+    company_reference_id = models.CharField(max_length=50, blank=True, null=True)
     company_name = models.CharField(max_length=255, blank=True, null=True)
-    
+
     health=models.CharField(null=False,default='active',choices=HEALTH_CHOICES)
-    
+
     last_synced_at = models.DateTimeField(auto_now=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    
+
     class Meta:
         verbose_name='Location Model Snapshot'
         verbose_name_plural='Location Model Snapshots'
@@ -101,17 +101,17 @@ class EmployeeModelSnapshot(models.Model):
     )
     
     # Enhanced fields for better reference
-    company_reference_id = models.CharField(max_length=10, blank=True, null=True)
+    company_reference_id = models.CharField(max_length=50, blank=True, null=True)
     company_name = models.CharField(max_length=255, blank=True, null=True)
-    appointment_location_id = models.CharField(max_length=10, blank=True, null=True)
-    working_location_id = models.CharField(max_length=10, blank=True, null=True)
-    
+    appointment_location_id = models.CharField(max_length=50, blank=True, null=True)
+    working_location_id = models.CharField(max_length=50, blank=True, null=True)
+
     employee_joining_date = models.DateField(blank=True, null=True)
 
-    employee_department_id = models.CharField(max_length=10, blank=True, null=True)
+    employee_department_id = models.CharField(max_length=50, blank=True, null=True)
     employee_department_name = models.CharField(max_length=255, blank=True, null=True)
 
-    employee_designation_id = models.CharField(max_length=10, blank=True, null=True)
+    employee_designation_id = models.CharField(max_length=50, blank=True, null=True)
     employee_designation_title = models.CharField(max_length=255, blank=True, null=True)
     
     last_updated_at=models.DateTimeField(null=True,blank=True)

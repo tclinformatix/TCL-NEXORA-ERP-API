@@ -104,26 +104,27 @@ def sync_employees_task(self):
 
 
 @shared_task(bind=True, max_retries=3)
-def sync_all_task(self):
+def sync_all_task(self, full=False, triggered_by='celery_schedule'):
     """
-    Celery task to sync all entities (companies, locations, employees)
-    This is the main scheduled task that runs daily
+    Celery task to sync all entities from HRM.
+    This is the main scheduled task (runs daily) and is also what the admin
+    "Sync now" button enqueues. ``full=True`` forces a complete re-sync.
     """
     notification_service = NotificationService()
-    
+
     try:
         # Check if HRM is healthy before syncing
         client = HRMServiceClient()
         if not client.check_health():
             # Schedule retry in 30 minutes
             raise self.retry(countdown=1800, exc=Exception("HRM service is down"))
-        
+
         sync_service = SyncService()
-        results = sync_service.sync_all(triggered_by='celery_schedule')
-        
+        results = sync_service.sync_all(triggered_by=triggered_by, full=full)
+
         # Send comprehensive notification
         notification_service.notify_full_sync_complete(results)
-        
+
         return results
     
     except Exception as e:
@@ -241,8 +242,28 @@ def check_hrm_health_task():
     """
     notification_service = NotificationService()
     client = HRMServiceClient()
-    
+
     if not client.check_health():
         notification_service.notify_service_down('HRM')
-    
+
     return client.check_health()
+
+
+@shared_task(bind=True, max_retries=3)
+def process_webhook_event(self, payload):
+    """
+    Apply one inbound HRM webhook event (enqueued by WebhookReceiverView).
+
+    Runs off the request thread so the HRM sender gets a fast 202. On failure it
+    retries with backoff; if it ultimately gives up, the scheduled reconciliation
+    pull is the backstop that repairs the drift.
+    """
+    from .webhook_service import WebhookService
+    try:
+        WebhookService().process(
+            payload.get('entity_type'),
+            payload.get('action'),
+            payload.get('data'),
+        )
+    except Exception as e:
+        raise self.retry(exc=e, countdown=60 * (2 ** self.request.retries))

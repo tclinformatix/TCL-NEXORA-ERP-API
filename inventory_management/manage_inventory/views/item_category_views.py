@@ -87,8 +87,8 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching items: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
-    @require_hrm_permission('item-category', 'create') 
+        
+    @require_hrm_permission('item-category', 'create')
     @action(detail=False, methods=['POST'], url_path='create-category', permission_classes=[IsAuthenticated])
     def create_category(self, request):
         try:

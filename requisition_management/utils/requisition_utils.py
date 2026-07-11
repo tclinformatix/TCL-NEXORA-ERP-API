@@ -67,11 +67,33 @@ class RequisitionUtils:
                 informations['unit'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
                 informations['projects'] = self._get_projects(company_id)
                 informations['employees'] = self._get_employees(company_id)
+
+                # ── Store dropdowns ──────────────────────────────────────────
+                # From Store = all company warehouses (company-scoped, always).
+                # To Store   = project warehouses, falling back to the company
+                #              list when the project has none (or no project yet).
+                company_warehouses = list(
+                    Warehouse.objects.filter(
+                        project__project_type__company__id=company_id
+                    ).values('id', 'code', 'name')
+                )
+                informations['company_warehouse'] = company_warehouses
+
+                to_warehouses = company_warehouses
+                if project_code:
+                    project_warehouses = list(
+                        Warehouse.objects.filter(
+                            project__project_type__company__id=company_id,
+                            project__project_code=project_code,
+                        ).values('id', 'code', 'name')
+                    )
+                    if project_warehouses:
+                        to_warehouses = project_warehouses
+                informations['warehouse'] = to_warehouses
+
                 if project_code:
                     informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
                                                                                  cost_center_project__project_code=project_code).values('id','cost_center_name'))
-                    informations['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
-                                                                              project__project_code=project_code).values('id','code','name'))
                     informations['project_works'] = list(ProjectWorks.objects.filter(project__project_code=project_code).values('project_work_id','project_work_name'))
                 if requisition_id:
                     informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
@@ -103,6 +125,7 @@ class RequisitionUtils:
             projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
             for project in projects:
                 data.append({
+                    'project_id':project.pk,
                     'project_code':project.project_code,
                     'project_name':project.project_name
                 })
@@ -438,7 +461,23 @@ class RequisitionUtils:
             requisition.submitted_by = employee
             requisition.submitted_at = timezone.now()
             requisition.last_updated_by = employee
+            # Clear stale rejection metadata — the full record is retained in the
+            # audit log and the archived signatory round.
+            requisition.rejected_by = None
+            requisition.rejected_at = None
+            requisition.rejection_reason = None
             requisition.save()
+
+            # Refresh snapshots at the authoritative commitment moment so approvers
+            # see figures that account for all concurrent commitments, not draft-time values.
+            for line in requisition.line_items.select_related(
+                'requisition_item', 'project_work', 'boq_budgeting_line'
+            ).all():
+                BudgetUtils.update_line_item_budget_snapshot(line)
+                line.save(update_fields=[
+                    'total_committed_quantity_on_requisition_date',
+                    'remaining_quantity_on_requisition_date',
+                ])
 
             # Trigger signatory approval workflow
             company = requisition.project.project_type.company
@@ -487,6 +526,56 @@ class RequisitionUtils:
             
         except Exception as e:
             logger.error(f"Error submitting requisition: {str(e)}", exc_info=True)
+            raise
+
+    @transaction.atomic
+    def reopen_requisition(self, requisition):
+        """
+        Reopen a REJECTED requisition for revision (REJECTED -> DRAFT).
+
+        This is the only allowed transition out of REJECTED. It is a deliberate,
+        audited action: the rejected record is never mutated in place. Header
+        rejection fields are kept so the reviser can see the last rejection reason
+        while editing; they are cleared on the next submit.
+
+        Returns:
+            tuple: (success, message, data)
+        """
+        try:
+            if not requisition.can_reopen():
+                return (
+                    False,
+                    f"Only REJECTED requisitions can be reopened. "
+                    f"Current status: {requisition.get_requisition_status_display()}.",
+                    None,
+                )
+
+            employee = self._get_employee_snapshot()
+            previous_status = requisition.requisition_status
+            requisition.requisition_status = 'DRAFT'
+            requisition.last_updated_by = employee
+            requisition.save(update_fields=['requisition_status', 'last_updated_by', 'last_updated_at'])
+
+            self.audit_logger.log_action(
+                request=self.request,
+                action='UPDATE',
+                instance=requisition,
+                changes={'requisition_status': {'old': previous_status, 'new': 'DRAFT'}},
+                operation='Requisition Reopened for Revision',
+            )
+
+            logger.info(f"Requisition reopened for revision: {requisition.requisition_no}")
+
+            return (
+                True,
+                "Requisition reopened for revision.",
+                RequisitionDetailSerializer(requisition, context={'request': self.request}).data,
+            )
+
+        except ValidationError:
+            raise
+        except Exception as e:
+            logger.error(f"Error reopening requisition: {str(e)}", exc_info=True)
             raise
 
     def get_requisition_history(self, requisition_id):
@@ -880,18 +969,70 @@ class RequisitionUtils:
         return project_manager_list
 
     @staticmethod
+    def _log_status_event(requisition, action, operation, actor, changes=None):
+        """Write a CRUDLog entry from a request-less context (signatory engine callbacks).
+
+        `actor` is the EmployeeModelSnapshot who performed the action (approver/rejector).
+        Failures are swallowed so they never break the main status transition.
+        """
+        try:
+            from audit.models import CRUDLog
+            from audit.utils import UserTypeHandler
+            user_data = UserTypeHandler.prepare_user_data(actor)
+            # user_content_type is NOT NULL — fall back to the employee snapshot type
+            # when the actor is unknown so we never break the surrounding transaction.
+            user_content_type = user_data['user_content_type'] or ContentType.objects.get_for_model(EmployeeModelSnapshot)
+            # Run inside a savepoint so an audit-write failure rolls back only itself,
+            # leaving the caller's atomic status transition intact.
+            with transaction.atomic():
+                CRUDLog.objects.create(
+                    user_type=user_data['user_type'] or 'HRM_USER',
+                    user_content_type=user_content_type,
+                    user_id=user_data['user_id'] or '',
+                    user_display_name=user_data['user_display_name'],
+                    content_type=ContentType.objects.get_for_model(requisition),
+                    object_id=str(requisition.pk),
+                    object_display_name=str(requisition),
+                    action=action,
+                    operation=operation,
+                    changes=changes,
+                )
+        except Exception as e:
+            logger.error(f"Failed to write requisition status audit log: {str(e)}", exc_info=True)
+
+    @staticmethod
     @transaction.atomic
     def post_approval_logic(task_object_id):
-        """Set status to APPROVED and notify the submitter."""
+        """Set status to APPROVED, persist approver/date, audit, and notify the submitter."""
         requisition = Requisition.objects.select_related(
             'submitted_by', 'project__project_type__company'
         ).get(pk=task_object_id)
         final_approver = ERPSignatoryApproval.get_final_approver(requisition)
+        approver_employee = final_approver.action_by if final_approver else None
+        previous_status = requisition.requisition_status
         requisition.requisition_status = 'APPROVED'
-        requisition.requisition_approved_by = final_approver.action_by
+        requisition.requisition_approved_by = approver_employee
         requisition.requisition_approval_date = localtime(now())
-        requisition.save(update_fields=['requisition_status'])
+        # Clear any stale rejection metadata carried over from a prior round.
+        requisition.rejected_by = None
+        requisition.rejected_at = None
+        requisition.rejection_reason = None
+        requisition.save(update_fields=[
+            'requisition_status',
+            'requisition_approved_by',
+            'requisition_approval_date',
+            'rejected_by',
+            'rejected_at',
+            'rejection_reason',
+        ])
 
+        RequisitionUtils._log_status_event(
+            requisition,
+            action='APPROVE',
+            operation='Requisition Approved',
+            actor=approver_employee,
+            changes={'requisition_status': {'old': previous_status, 'new': 'APPROVED'}},
+        )
 
         RequisitionUtils._notify_submitter(
             requisition,
@@ -902,18 +1043,83 @@ class RequisitionUtils:
     @staticmethod
     @transaction.atomic
     def post_rejection_logic(task_object_id):
-        """Set status back to DRAFT and notify the submitter."""
+        """Set status to REJECTED (read-only), capture who/when/why, audit, and notify the submitter."""
         requisition = Requisition.objects.select_related(
             'submitted_by', 'project__project_type__company'
         ).get(pk=task_object_id)
-        requisition.requisition_status = 'DRAFT'
-        requisition.save(update_fields=['requisition_status'])
+
+        # Source the rejecting signatory (actor + reason) from the current round.
+        content_type = ContentType.objects.get_for_model(requisition)
+        rejecting_approval = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(requisition.pk),
+            status='Rejected',
+        ).select_related('action_by').order_by('-action_at').first()
+
+        rejector = rejecting_approval.action_by if rejecting_approval else None
+        reason = rejecting_approval.comments if rejecting_approval else ''
+        rejected_at = (
+            rejecting_approval.action_at
+            if (rejecting_approval and rejecting_approval.action_at)
+            else timezone.now()
+        )
+
+        previous_status = requisition.requisition_status
+        requisition.requisition_status = 'REJECTED'
+        requisition.rejected_by = rejector
+        requisition.rejected_at = rejected_at
+        requisition.rejection_reason = reason
+        requisition.save(update_fields=[
+            'requisition_status', 'rejected_by', 'rejected_at', 'rejection_reason'
+        ])
+
+        # Refresh budget snapshots on all line items so the requisition table
+        # reflects current committed/remaining values after rejection.
+        for line in requisition.line_items.select_related(
+            'requisition_item', 'project_work', 'boq_budgeting_line'
+        ).all():
+            BudgetUtils.update_line_item_budget_snapshot(line)
+            line.save(update_fields=[
+                'total_committed_quantity_on_requisition_date',
+                'remaining_quantity_on_requisition_date'
+            ])
+
+        RequisitionUtils._log_status_event(
+            requisition,
+            action='REJECT',
+            operation='Requisition Rejected',
+            actor=rejector,
+            changes={
+                'requisition_status': {'old': previous_status, 'new': 'REJECTED'},
+                'rejection_reason': {'old': None, 'new': reason},
+            },
+        )
 
         RequisitionUtils._notify_submitter(
             requisition,
             title=f"Requisition {requisition.requisition_no} Rejected",
-            description=f"Requisition {requisition.requisition_no} has been rejected. Modify and resubmit if required.",
+            description=f"Requisition {requisition.requisition_no} has been rejected. Reopen, modify and resubmit if required.",
         )
+
+    def refresh_budget_snapshots(self, requisition):
+        """
+        Manually refresh budget snapshot fields on all line items.
+        Only allowed while the requisition is in DRAFT state.
+
+        Returns:
+            tuple: (success, message)
+        """
+        if requisition.requisition_status != 'DRAFT':
+            return False, 'Budget snapshots can only be refreshed while the requisition is in DRAFT state.'
+        for line in requisition.line_items.select_related(
+            'requisition_item', 'project_work', 'boq_budgeting_line'
+        ).all():
+            BudgetUtils.update_line_item_budget_snapshot(line)
+            line.save(update_fields=[
+                'total_committed_quantity_on_requisition_date',
+                'remaining_quantity_on_requisition_date',
+            ])
+        return True, 'Budget snapshots refreshed successfully.'
 
     @staticmethod
     @transaction.atomic
@@ -1117,3 +1323,163 @@ class RequisitionUtils:
             qs = qs.filter(receive_status__in=receive_statuses)
 
         return qs.exclude(line_total=0)
+
+    def get_matched_line_items(self, params):
+        """Matched line items for the given cross-model params (same set the table shows)."""
+        requisitions_qs = self.fetch_requisitions_by_params(params)
+        return self.get_line_items_for_params(requisitions_qs, params)
+
+    def get_item_history_summary(self, params):
+        """
+        Aggregate summary + facet lists for the Item Requisition History view.
+
+        Summary aggregates respect ALL supplied filter params. Facet lists are
+        scoped only to the item + project (item_id / project_code) so the
+        drill-down dropdowns always expose every context the item appears in,
+        regardless of the currently applied Status / Project Work / etc. filters.
+
+        Returns: {'summary': {...}, 'facets': {...}}
+        """
+        from decimal import Decimal
+        from django.db.models import Sum, Count
+
+        status_labels = dict(Requisition.REQUISITION_STATUS)
+
+        # ── Aggregates over the fully-filtered set ──────────────────────────
+        qs = self.get_matched_line_items(params)
+
+        totals = qs.aggregate(
+            total_quantity=Sum('requisition_quantity'),
+            total_amount=Sum('line_total'),
+        )
+        total_quantity = totals['total_quantity'] or Decimal('0')
+        total_amount = totals['total_amount'] or Decimal('0')
+        requisition_count = qs.values('requisition_id').distinct().count()
+
+        first = qs.select_related('unit').first()
+        unit_symbol = ''
+        item_name = ''
+        if first:
+            unit_symbol = getattr(first.unit, 'symbol', '') or ''
+            item_name = getattr(first.requisition_item, 'name', '') or ''
+
+        by_status_rows = (
+            qs.values('requisition__requisition_status')
+            .annotate(
+                count=Count('requisition_id', distinct=True),
+                quantity=Sum('requisition_quantity'),
+                amount=Sum('line_total'),
+            )
+            .order_by('requisition__requisition_status')
+        )
+        by_status = [
+            {
+                'status': r['requisition__requisition_status'],
+                'label': status_labels.get(r['requisition__requisition_status'],
+                                           r['requisition__requisition_status']),
+                'count': r['count'],
+                'quantity': r['quantity'] or Decimal('0'),
+                'amount': r['amount'] or Decimal('0'),
+            }
+            for r in by_status_rows
+        ]
+
+        by_pw_rows = (
+            qs.values('project_work__project_work_id', 'project_work__project_work_name')
+            .annotate(
+                count=Count('requisition_id', distinct=True),
+                quantity=Sum('requisition_quantity'),
+                amount=Sum('line_total'),
+            )
+            .order_by('-amount')
+        )
+        by_project_work = [
+            {
+                'project_work_id': r['project_work__project_work_id'],
+                'name': r['project_work__project_work_name'] or (r['project_work__project_work_id'] or '—'),
+                'count': r['count'],
+                'quantity': r['quantity'] or Decimal('0'),
+                'amount': r['amount'] or Decimal('0'),
+            }
+            for r in by_pw_rows
+        ]
+
+        # ── Distinct context lists (respect active filters) ─────────────────
+        def _distinct_list(field):
+            return sorted({
+                v for v in qs.order_by().values_list(field, flat=True).distinct() if v
+            })
+
+        project_works_list = _distinct_list('project_work__project_work_name')
+        boq_items_list = _distinct_list(
+            'boq_budgeting_line__boq_budgeting_header__boq_header_line__item_name'
+        )
+        budget_items_list = _distinct_list(
+            'boq_budgeting_line__boq_budgeting_header__title'
+        )
+
+        summary = {
+            'item_name': item_name,
+            'unit_symbol': unit_symbol,
+            'total_quantity': total_quantity,
+            'total_amount': total_amount,
+            'requisition_count': requisition_count,
+            'line_count': qs.count(),
+            'by_status': by_status,
+            'by_project_work': by_project_work,
+            'project_works_list': project_works_list,
+            'boq_items_list': boq_items_list,
+            'budget_items_list': budget_items_list,
+        }
+
+        # ── Facets scoped to item + project only ────────────────────────────
+        facet_params = {}
+        if params.get('item_id'):
+            facet_params['item_id'] = params['item_id']
+        if params.get('project_code'):
+            facet_params['project_code'] = params['project_code']
+        base_qs = self.get_matched_line_items(facet_params)
+
+        statuses_present = (
+            base_qs.values_list('requisition__requisition_status', flat=True).distinct()
+        )
+        status_facets = [
+            {'value': s, 'label': status_labels.get(s, s)}
+            for s in statuses_present if s
+        ]
+
+        pw_facets = [
+            {'value': pw_id, 'label': pw_name or pw_id}
+            for pw_id, pw_name in base_qs.values_list(
+                'project_work__project_work_id',
+                'project_work__project_work_name',
+            ).distinct()
+            if pw_id
+        ]
+
+        boq_item_facets = [
+            {'value': str(boq_id), 'label': boq_name or 'BOQ Item'}
+            for boq_id, boq_name in base_qs.values_list(
+                'boq_budgeting_line__boq_budgeting_header__boq_header_line__id',
+                'boq_budgeting_line__boq_budgeting_header__boq_header_line__item_name',
+            ).distinct()
+            if boq_id
+        ]
+
+        budget_item_facets = [
+            {'value': str(bl_id), 'label': bl_title or 'Budget Item'}
+            for bl_id, bl_title in base_qs.values_list(
+                'boq_budgeting_line__id',
+                'boq_budgeting_line__boq_budgeting_header__title',
+            ).distinct()
+            if bl_id
+        ]
+
+        facets = {
+            'statuses': status_facets,
+            'project_works': pw_facets,
+            'boq_items': boq_item_facets,
+            'budget_items': budget_item_facets,
+        }
+
+        return {'summary': summary, 'facets': facets}

@@ -88,15 +88,15 @@ class BudgetUtils:
         
         if not budget_line:
             return None
-        
+
         planned_qty = budget_line.planned_quantity or Decimal('0')
-        consumed_qty = budget_line.consumption or Decimal('0')
-        available_qty = planned_qty - consumed_qty
-        
+        committed_qty = BudgetUtils.get_total_committed_quantity(project_work, item)
+        available_qty = planned_qty - committed_qty
+
         return {
             'budget_line_id': str(budget_line.id),
             'planned_quantity': float(planned_qty),
-            'consumed_quantity': float(consumed_qty),
+            'committed_quantity': float(committed_qty),
             'available_quantity': float(available_qty),
             'planned_rate': float(budget_line.planned_rate),
             'planned_cost': float(budget_line.planned_cost),
@@ -294,25 +294,37 @@ class BudgetUtils:
     def update_line_item_budget_snapshot(line_item):
         """
         Populate the budget snapshot fields on a RequisitionLineItem.
-        Called when a line item is created or updated.
+        Called when a line item is created/updated and refreshed on submit/reject
+        (after the requisition status has been persisted).
 
         Fields written:
             total_committed_quantity_on_requisition_date  – sum of SUBMITTED +
-                APPROVED req. quantities for this (project_work, item) pair at
-                this moment (snapshot — not recalculated on future fetches).
+                APPROVED req. quantities for this (project_work, item) pair. Self
+                is NOT excluded, so this line is counted only while it is itself
+                SUBMITTED/APPROVED and drops out once DRAFT/REJECTED.
             remaining_quantity_on_requisition_date        – budget_quantity minus
                 the committed total above.
         """
-        budget_line = BudgetUtils.get_budget_line_for_item(
-            line_item.project_work, line_item.requisition_item
-        )
+        # Prefer the direct FK already on the line item; fall back to traversal
+        if getattr(line_item, 'boq_budgeting_line_id', None):
+            budget_line = line_item.boq_budgeting_line
+        else:
+            budget_line = BudgetUtils.get_budget_line_for_item(
+                line_item.project_work, line_item.requisition_item
+            )
+            if budget_line:
+                line_item.boq_budgeting_line = budget_line
 
         if budget_line:
             budget_quantity = budget_line.planned_quantity or Decimal('0')
+            # Committed = SUBMITTED + APPROVED quantities for this (project_work, item).
+            # Do NOT exclude self: because the snapshot is refreshed after each status
+            # transition and get_total_committed_quantity() filters to SUBMITTED/APPROVED,
+            # this line is counted iff it is itself a live commitment. A REJECTED/DRAFT
+            # line therefore self-excludes and frees its own quantity back to remaining.
             total_committed = BudgetUtils.get_total_committed_quantity(
                 line_item.project_work,
                 line_item.requisition_item,
-                exclude_pk=line_item.pk if line_item.pk else None
             )
             line_item.total_committed_quantity_on_requisition_date = total_committed
             line_item.remaining_quantity_on_requisition_date = budget_quantity - total_committed
@@ -337,9 +349,12 @@ class BudgetUtils:
                                                             or None when no budget line exists
             budget_quantity                               – BOQ planned_quantity, or None
         """
-        budget_line = BudgetUtils.get_budget_line_for_item(
-            line_item.project_work, line_item.requisition_item
-        )
+        if getattr(line_item, 'boq_budgeting_line_id', None):
+            budget_line = line_item.boq_budgeting_line
+        else:
+            budget_line = BudgetUtils.get_budget_line_for_item(
+                line_item.project_work, line_item.requisition_item
+            )
 
         total_committed = BudgetUtils.get_total_committed_quantity(
             line_item.project_work, line_item.requisition_item

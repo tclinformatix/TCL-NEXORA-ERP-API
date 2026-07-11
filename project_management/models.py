@@ -27,7 +27,7 @@ class Project(models.Model):
     project_type = models.ForeignKey(ProjectType, on_delete=models.DO_NOTHING, null=True, blank=True)
     project_location = models.ForeignKey(LocationModelSnapshot, on_delete=models.SET_NULL, null=True, blank=True)
     
-    project_name = models.CharField(null=False, blank=False, max_length=100)
+    project_name = models.TextField(null=False, blank=False)
     manager = models.ForeignKey(
         EmployeeModelSnapshot, on_delete=models.SET_NULL, null=True, blank=True
     )

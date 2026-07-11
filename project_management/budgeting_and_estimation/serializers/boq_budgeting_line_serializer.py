@@ -13,6 +13,7 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
     boq_item = serializers.SerializerMethodField()
     boq_item_sub_category = serializers.SerializerMethodField()
     boq_item_category = serializers.SerializerMethodField()
+    committed_quantity = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
 
 
@@ -21,11 +22,24 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version',
             'boq_item','boq_item_sub_category','boq_item_category','boq_item_type','planned_quantity','planned_rate','planned_cost',
-            'consumption','available'
+            'consumption','committed_quantity','available'
         ]
 
-    def get_available(self,obj):
-        return Decimal(obj.planned_quantity - obj.consumption)
+    def get_committed_quantity(self, obj):
+        # Use queryset annotation when available (avoids N+1 in list views)
+        if hasattr(obj, 'committed_quantity'):
+            return obj.committed_quantity or Decimal('0')
+        from requisition_management.models import RequisitionLineItem
+        from django.db.models import Sum
+        total = RequisitionLineItem.objects.filter(
+            boq_budgeting_line=obj,
+            requisition__requisition_status__in=['SUBMITTED', 'APPROVED']
+        ).aggregate(total=Sum('requisition_quantity'))['total']
+        return total or Decimal('0')
+
+    def get_available(self, obj):
+        committed = self.get_committed_quantity(obj)
+        return Decimal(obj.planned_quantity or 0) - committed
     
     def get_boq_item(self,obj):
         if obj.boq_item:
@@ -53,18 +67,22 @@ class BOQBudgetingLineDetailSerializer(serializers.ModelSerializer):
     boq_budgeting_header_version = serializers.CharField(source='version_id.version_no',read_only=True)
     boq_item = serializers.SerializerMethodField()
     unit = serializers.SerializerMethodField()
+    available = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version','boq_item','planned_quantity',
-            'unit','planned_rate','planned_cost','consumption','boq_item_type'
+            'unit','planned_rate','planned_cost','consumption','available','boq_item_type'
         ]
+
+    def get_available(self,obj):
+        return Decimal((obj.planned_quantity or 0) - (obj.consumption or 0))
 
     def get_boq_item(self,obj):
         if obj.boq_item:
             return ItemDetailSerializer(obj.boq_item).data
-        return {}  
+        return {}
 
     def get_unit(self,obj):
         if obj.unit:

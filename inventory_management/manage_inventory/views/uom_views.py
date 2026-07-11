@@ -63,6 +63,7 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+
     @require_hrm_permission('unit-of-measurement', 'create')
     @action(detail=False, methods=['POST'], url_path='create-uom', permission_classes=[IsAuthenticated])
     def create_uom(self, request):
