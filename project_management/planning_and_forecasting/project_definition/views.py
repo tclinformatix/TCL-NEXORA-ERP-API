@@ -408,6 +408,16 @@ class ProjectCategoryViewSet(_ReferenceDataViewSet):
     model = ProjectCategory
     singular = 'Project category'
 
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching project category utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error fetching project category utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # @require_hrm_permission('planning-schedule', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-categories', permission_classes=[IsAuthenticated])
     def fetch_categories(self, request):
@@ -432,6 +442,26 @@ class ProjectCategoryViewSet(_ReferenceDataViewSet):
     @action(detail=True, methods=['DELETE'], url_path='delete-category', permission_classes=[IsAuthenticated])
     def delete_category(self, request, pk=None):
         return self._delete(request, pk)
+
+    # @require_hrm_permission('planning-schedule', 'view')
+    @action(detail=True, methods=['GET'], url_path='get-category-history', permission_classes=[IsAuthenticated])
+    def get_category_history(self, request, pk=None):
+        try:
+            return Response(self.utils.history(pk), status=STATUS.HTTP_200_OK)
+        except ProjectCategory.DoesNotExist:
+            return Response({'error': f"Project category not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching project category history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching project category history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission('planning-schedule', 'view')
+    @action(detail=False, methods=['GET'], url_path='get-category-model-history', permission_classes=[IsAuthenticated])
+    def get_category_model_history(self, request):
+        try:
+            return Response(get_model_class_history(ProjectCategory), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching project category model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class StrategicGoalViewSet(_ReferenceDataViewSet):
@@ -502,6 +532,16 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return PlanningTemplateUtils(self.request)
+
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(), status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching template utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error fetching template utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-templates', permission_classes=[IsAuthenticated])
@@ -589,6 +629,26 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Error deleting template item {item_id}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting template item. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-template-history', permission_classes=[IsAuthenticated])
+    def get_template_history(self, request, pk=None):
+        try:
+            return Response(self.utils.history(pk), status=STATUS.HTTP_200_OK)
+        except PlanningTemplate.DoesNotExist:
+            return Response({'error': f"Template not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f"Error fetching template history {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Error fetching template history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-template-model-history', permission_classes=[IsAuthenticated])
+    def get_template_model_history(self, request):
+        try:
+            return Response(get_model_class_history(PlanningTemplate), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Error fetching template model history. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # ===================== Planning profile & alignment =====================

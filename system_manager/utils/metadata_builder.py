@@ -74,5 +74,44 @@ class MetadataBuilder:
             limit=20,
         )
 
+    def add_project_categories(self,key="project_categories"):
+        from project_management.planning_and_forecasting.models.definition import ProjectCategory
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=ProjectCategory.objects.filter(company__id=self.company_id),
+            values=["id","name","code"],
+            search=self.request.query_params.get("project_category_search"),
+            search_fields=["name","code"],
+            limit=20,
+        )
+
+    def add_planning_template(self,key="planning_template"):
+        from project_management.planning_and_forecasting.models.definition import PlanningTemplate
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=PlanningTemplate.objects.filter(company__id=self.company_id),
+            values=["id","name"],
+            search=self.request.query_params.get("planning_template_search"),
+            search_fields=["name"],
+            limit=20
+        )
+
+    def add_planning_template_item(self,key="planning_template_item"):
+        from project_management.planning_and_forecasting.models.definition import PlanningTemplateItem
+        planning_template_id = self.request.query_params.get("planning_template_id")
+        if not planning_template_id:
+            raise ValidationError("Planning Template ID is required")
+        self.add_queryset(
+            key=key,
+            queryset=PlanningTemplateItem.objects.filter(template__id=planning_template_id),
+            values=["id","name"],
+            search=self.request.query_params.get("planning_template_item_search"),
+            search_fields=["name"],
+            limit=20
+        )
+
+
     def build(self):
         return self.data
