@@ -483,7 +483,10 @@ class RiskUtils(_BaseRiskUtils):
         ).first()
         if not company_snapshot:
             return
-        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        if model_name == 'Risk':
+            link = path_template.format(project_code=instance.project.project_code, id=instance.pk)
+        else:
+            link = path_template.format(project_code=instance.risk.project.project_code, risk_id=instance.risk.pk,id=instance.pk)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,
@@ -526,7 +529,7 @@ class RiskUtils(_BaseRiskUtils):
             HRMServiceClient().post('sync_provider/send-notification/', {
                 'employee_id': target.employee_id,
                 'company_id': target.company_reference_id,
-                'link': f"project-management/risk-management/register/{risk.pk}?company_id={risk.company_id}",
+                'link': f"planning-forecasting/projects/{risk.project.project_code}/risks/{risk.id}",
                 'title': f"Risk escalated: {risk.risk_ref}",
                 'description': escalation.reason or f"Risk {risk.risk_ref} ({risk.priority}) has been escalated to you.",
             })
