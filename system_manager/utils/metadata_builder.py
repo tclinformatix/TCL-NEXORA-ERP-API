@@ -30,7 +30,28 @@ class MetadataBuilder:
                 q |= Q(**{f"{field}__icontains": search})
             queryset = queryset.filter(q)
 
-        self.data[key] = list(queryset.values(*values)[:limit])
+        page_param = f"{key}_page"
+        try:
+            page = int(self.request.query_params.get(page_param, 1))
+        except (TypeError, ValueError):
+            page = 1
+        page = max(page, 1)
+
+        count = queryset.count()
+        offset = (page - 1) * limit
+        results = list(queryset.values(*values)[offset:offset + limit])
+
+        next_url = None
+        if offset + limit < count:
+            params = self.request.query_params.copy()
+            params[page_param] = page + 1
+            next_url = f"{self.request.build_absolute_uri(self.request.path)}?{params.urlencode()}"
+
+        self.data[key] = {
+            "count": count,
+            "next": next_url,
+            "results": results,
+        }
 
     def require_company(self):
         self.company_id = self.request.query_params.get("company_id")
@@ -81,7 +102,7 @@ class MetadataBuilder:
             key=key,
             queryset=ProjectCategory.objects.filter(company__id=self.company_id),
             values=["id","name","code"],
-            search=self.request.query_params.get("project_category_search"),
+            search=self.request.query_params.get("category_search"),
             search_fields=["name","code"],
             limit=20,
         )
