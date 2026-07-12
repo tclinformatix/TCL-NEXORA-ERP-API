@@ -236,7 +236,7 @@ class SubcontractorRABill(models.Model):
         'planning_and_forecasting.WorkOrder', null=True, blank=True, on_delete=models.SET_NULL, related_name='ra_bills',
     )
     subcontractor = models.ForeignKey(
-        'supplier_management.Supplier', on_delete=models.PROTECT, related_name='ra_bills',
+        'supplier_management.Vendor', on_delete=models.PROTECT, related_name='ra_bills',
     )
 
     ra_no = models.CharField(max_length=60, help_text="Sequential running-account no per package")

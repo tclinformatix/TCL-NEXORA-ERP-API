@@ -65,7 +65,7 @@ class ProcurementDebitNote(models.Model):
         related_name='debit_notes',
     )
     supplier = models.ForeignKey(
-        'supplier_management.Supplier', null=False, blank=False,
+        'supplier_management.Vendor', null=False, blank=False,
         on_delete=models.PROTECT,
         related_name='procurement_debit_notes',
     )

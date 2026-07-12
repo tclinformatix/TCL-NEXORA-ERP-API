@@ -49,7 +49,7 @@ class Payment(models.Model):
 
     # Payee
     supplier = models.ForeignKey(
-        'supplier_management.Supplier', null=True, blank=True, on_delete=models.PROTECT,
+        'supplier_management.Vendor', null=True, blank=True, on_delete=models.PROTECT,
         related_name='payments')
     payee_subsidiary_entity = models.ForeignKey(
         SubsidiaryEntity, null=True, blank=True, on_delete=models.PROTECT, related_name='payments')

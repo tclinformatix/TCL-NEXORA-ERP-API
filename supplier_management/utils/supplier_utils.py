@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 
-from ..models import Supplier
+from ..models import Vendor
 from snapshot.models import CompanyModelSnapShot
 from ..serializers.supplier_serializers import (
     SupplierListSerializer,
@@ -58,9 +58,9 @@ class SupplierUtils:
         try:
             company = self._get_user_company()
 
-            queryset = Supplier.objects.filter(
+            queryset = Vendor.objects.filter(
                 company=company
-            ).select_related('company', 'created_by')
+            ).select_related('company')
 
             # Apply filters
             if filters:
@@ -97,14 +97,14 @@ class SupplierUtils:
         try:
             company = self._get_user_company()
 
-            supplier = Supplier.objects.select_related(
-                'company', 'created_by'
+            supplier = Vendor.objects.select_related(
+                'company'
             ).get(id=supplier_id, company=company)
 
             serializer = SupplierDetailSerializer(supplier)
             return serializer.data
 
-        except Supplier.DoesNotExist:
+        except Vendor.DoesNotExist:
             raise ValidationError(f"Supplier with ID {supplier_id} not found.")
         except Exception:
             raise
@@ -114,14 +114,12 @@ class SupplierUtils:
         """Create a new supplier"""
         try:
             company = self._get_user_company()
-            created_by = self._get_current_user()
 
-            serializer = SupplierCreateSerializer(data=payload)
+            serializer = SupplierCreateSerializer(data=payload, context={'company': company})
             serializer.is_valid(raise_exception=True)
 
-            instance = Supplier.objects.create(
+            instance = Vendor.objects.create(
                 company=company,
-                created_by=created_by,
                 **serializer.validated_data
             )
 
@@ -144,7 +142,10 @@ class SupplierUtils:
         try:
             previous_data = SupplierDetailSerializer(supplier).data
 
-            serializer = SupplierUpdateSerializer(supplier, data=payload, partial=True)
+            serializer = SupplierUpdateSerializer(
+                supplier, data=payload, partial=True,
+                context={'company': supplier.company},
+            )
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
 
@@ -191,11 +192,17 @@ class SupplierUtils:
         try:
             company = self._get_user_company()
 
-            suppliers = Supplier.objects.filter(
+            suppliers = Vendor.objects.filter(
                 company=company
             ).values('id', 'supplier_name').order_by('supplier_name')
 
-            return list(suppliers)
+            # Emit both keys so legacy consumers (AP/Payment/Vendor-Bill read
+            # ``supplier_name``) and new vendor front-ends (read ``vendor_name``)
+            # both work off the same payload.
+            return [
+                {'id': s['id'], 'supplier_name': s['supplier_name'], 'vendor_name': s['supplier_name']}
+                for s in suppliers
+            ]
 
         except Exception:
             raise

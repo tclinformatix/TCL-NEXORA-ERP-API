@@ -36,6 +36,11 @@ def get_entity_type_for_model(model_name: str) -> str | None:
     # Adjust these mappings based on your actual model names
     MODEL_TO_ENTITY_TYPE = {
         'supplier': SubsidiaryEntityType.SUPPLIER,
+        # The `Supplier` model was renamed in place to `Vendor` (its
+        # `__name__` is now 'Vendor'); it maps to the same SUPPLIER entity
+        # type so GL/journal subledger resolution is unchanged. 'supplier' is
+        # kept above for safety against any historically-named senders.
+        'vendor': SubsidiaryEntityType.SUPPLIER,
         'customer': SubsidiaryEntityType.CUSTOMER,
         'employee': SubsidiaryEntityType.EMPLOYEE,
         'project': SubsidiaryEntityType.PROJECT,
@@ -52,7 +57,7 @@ def get_entity_display_info(instance) -> tuple[str, str]:
     display_name = ''
     
     # Try common field names for code
-    for field in ['code', 'supplier_code', 'customer_code', 'employee_id', 
+    for field in ['code', 'vendor_code', 'supplier_code', 'customer_code', 'employee_id',
                   'project_code', 'equipment_code', 'entity_code']:
         if hasattr(instance, field):
             code = getattr(instance, field, '') or ''
@@ -60,7 +65,7 @@ def get_entity_display_info(instance) -> tuple[str, str]:
                 break
     
     # Try common field names for display name
-    for field in ['name', 'display_name', 'supplier_name', 'customer_name',
+    for field in ['name', 'display_name', 'vendor_name', 'supplier_name', 'customer_name',
                   'employee_full_name', 'project_name', 'equipment_name',
                   'full_name', 'title']:
         if hasattr(instance, field):
@@ -292,8 +297,10 @@ def auto_register_signals():
      Call this in your app's ready() method.
     """
     try:
-        from supplier_management.models import Supplier
-        register_subsidiary_entity_signals(Supplier)
+        # `Vendor` is the renamed `Supplier` model (its __name__ is 'Vendor',
+        # which `get_entity_type_for_model` maps to SUPPLIER).
+        from supplier_management.models import Vendor
+        register_subsidiary_entity_signals(Vendor)
     except ImportError:
         pass
     try:

@@ -29,6 +29,16 @@ def _fmt_amount(value):
     return _accounting(value, 3)
 
 
+def _attr(obj, *path, default=''):
+    """Safely walk a chain of attributes/relations, returning ``default`` as soon
+    as any link in the chain is None or missing (e.g. a nullable FK)."""
+    for name in path:
+        if obj is None:
+            return default
+        obj = getattr(obj, name, None)
+    return default if obj is None else obj
+
+
 class ExportRequisitionUtils:
 
 
@@ -54,16 +64,16 @@ class ExportRequisitionUtils:
             for idx,item in enumerate(requisition_line_items,start=1):
                 current_budget = BudgetUtils.get_line_item_current_budget_values(item)
                 available_on_current_date = current_budget['available_quantity_of_budget_on_current_date']
-                budget_unit = item.boq_budgeting_line.unit.symbol if item.boq_budgeting_line and item.boq_budgeting_line.unit else ''
+                budget_unit = _attr(item, 'boq_budgeting_line', 'unit', 'symbol')
                 planned_qty = _fmt_qty(item.boq_budgeting_line.planned_quantity) if item.boq_budgeting_line else ''
-                req_unit = item.unit.symbol if item.unit else ''
+                req_unit = _attr(item, 'unit', 'symbol')
                 main_data.append({
                     f'{idx}':{
                         'S/L':idx,
-                        'Project Work Name': item.project_work.project_work_name,
-                        'BOQ Item':item.boq_budgeting_line.boq_budgeting_header.boq_header_line.item_name if item.boq_budgeting_line else '',
-                        'Requisition Item': item.requisition_item.name,
-                        'Remarks':item.requisition_remarks,
+                        'Project Work Name': _attr(item, 'project_work', 'project_work_name'),
+                        'BOQ Item': _attr(item, 'boq_budgeting_line', 'boq_budgeting_header', 'boq_header_line', 'item_name'),
+                        'Requisition Item': _attr(item, 'requisition_item', 'name'),
+                        'Remarks':item.requisition_remarks or '',
                         'Planned Budget Quantity': f"{planned_qty} {budget_unit}".strip(),
                         'Requisition Quantity': f"{_fmt_qty(item.requisition_quantity)} {req_unit}".strip(),
                         'Total Committed Requisition Quantity\n(On Requisition Date)': _fmt_qty(item.total_committed_quantity_on_requisition_date),
@@ -73,27 +83,32 @@ class ExportRequisitionUtils:
                         'Total Amount': _fmt_amount(item.line_total)
                     }
                 })
-                grand_total_unit_price += item.unit_price
-                grand_total_price += item.line_total
-                grand_total_requisition_budget_quantity += item.requisition_quantity
+                grand_total_unit_price += item.unit_price or Decimal('0.00')
+                grand_total_price += item.line_total or Decimal('0.00')
+                grand_total_requisition_budget_quantity += item.requisition_quantity or Decimal('0.00')
 
 
             header_details = {
-                "title":requisition.project.project_type.company.company_name,
-                "sub_header":self.title, 
+                "title": _attr(requisition, 'project', 'project_type', 'company', 'company_name'),
+                "sub_header":self.title,
             }
 
+            requested_by = requisition.requested_by
+            requisition_by = (
+                f"{requested_by.employee_full_name} ({requested_by.employee_id})"
+                if requested_by else ''
+            )
             first_table_details = {
                 'table_header':self.first_table_header_name,
                 'table_data':{
-                    'project_name': requisition.project.project_name,
-                    'requisition_from': requisition.from_store.name,
-                    'requisition_to': requisition.to_store.name,
-                    'requisition_by': f"{requisition.requested_by.employee_full_name} ({requisition.requested_by.employee_id})",
-                    'requisition_no': requisition.requisition_no,
+                    'project_name': _attr(requisition, 'project', 'project_name'),
+                    'requisition_from': _attr(requisition, 'from_store', 'name'),
+                    'requisition_to': _attr(requisition, 'to_store', 'name'),
+                    'requisition_by': requisition_by,
+                    'requisition_no': requisition.requisition_no or '',
                     'requisition_date': requisition.created_at.strftime("%d-%m-%y") if requisition.created_at else '',
-                    'remarks': requisition.remarks,
-                    'status':requisition.requisition_status.upper()
+                    'remarks': requisition.remarks or '',
+                    'status': (requisition.requisition_status or '').upper()
                 }
             }
 
@@ -126,8 +141,8 @@ class ExportRequisitionUtils:
                 **first_table_details,
                 **second_table_details,
                 **signatory_details,
-                'project_name':requisition.project.project_name,
-                'company_reference_id':requisition.project.project_type.company.reference_id,
+                'project_name': _attr(requisition, 'project', 'project_name'),
+                'company_reference_id': _attr(requisition, 'project', 'project_type', 'company', 'reference_id'),
                 'grand_total_unit_price':grand_total_unit_price,
                 'grand_total_price': grand_total_price,
                 'grand_total_requisition_budget_quantity':grand_total_requisition_budget_quantity

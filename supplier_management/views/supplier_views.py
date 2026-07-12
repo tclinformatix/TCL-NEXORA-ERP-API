@@ -11,7 +11,7 @@ from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 
-from ..models import Supplier
+from ..models import Vendor
 from ..utils.supplier_utils import SupplierUtils
 
 import logging
@@ -119,7 +119,7 @@ class SupplierViewSet(viewsets.ViewSet):
     def update_supplier(self, request, pk=None):
         """Update an existing supplier"""
         try:
-            supplier = Supplier.objects.select_related('company', 'created_by').get(id=pk)
+            supplier = Vendor.objects.select_related('company').get(id=pk)
             payload = request.data.copy()
 
             is_updated, message, data = self.supplier_utils.update_supplier(supplier, payload)
@@ -132,7 +132,7 @@ class SupplierViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
 
-        except Supplier.DoesNotExist:
+        except Vendor.DoesNotExist:
             return Response(
                 {'error': f"Supplier not found with ID: {pk}"},
                 status=STATUS.HTTP_404_NOT_FOUND
@@ -155,7 +155,7 @@ class SupplierViewSet(viewsets.ViewSet):
     def delete_supplier(self, request, pk=None):
         """Delete a supplier"""
         try:
-            supplier = Supplier.objects.get(id=pk)
+            supplier = Vendor.objects.get(id=pk)
             is_deleted, message = self.supplier_utils.delete_supplier(supplier)
 
             if is_deleted:
@@ -169,7 +169,7 @@ class SupplierViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
 
-        except Supplier.DoesNotExist:
+        except Vendor.DoesNotExist:
             return Response(
                 {'error': f"Supplier not found with ID: {pk}"},
                 status=STATUS.HTTP_404_NOT_FOUND

@@ -1,14 +1,26 @@
 from rest_framework import serializers
-from ..models import Supplier
+from ..models import Vendor
+
+
+# ---------------------------------------------------------------------------
+# Legacy "Supplier" serializers.
+#
+# These keep the historical response shape (``supplier_name`` etc.) that the
+# AP / Payment / Vendor-Bill front-ends depend on. They now target the renamed
+# ``Vendor`` model (``Supplier`` is an alias). The dead ``created_by`` /
+# ``created_by_name`` fields were removed (the ``created_by`` column was
+# dropped in migration 0002, so those references raised at runtime), and name
+# uniqueness is now company-scoped via the ``company`` passed in the serializer
+# context.
+# ---------------------------------------------------------------------------
 
 
 class SupplierListSerializer(serializers.ModelSerializer):
-    """Lightweight serializer for listing suppliers"""
+    """Lightweight serializer for listing suppliers/vendors."""
     company_name = serializers.CharField(source='company.company_name', read_only=True)
-    created_by_name = serializers.CharField(source='created_by.username', read_only=True)
-    
+
     class Meta:
-        model = Supplier
+        model = Vendor
         fields = [
             'id',
             'company',
@@ -20,17 +32,15 @@ class SupplierListSerializer(serializers.ModelSerializer):
             'country',
             'is_a_foreign_supplier',
             'created_at',
-            'created_by_name',
         ]
 
 
 class SupplierDetailSerializer(serializers.ModelSerializer):
-    """Detailed serializer for supplier"""
+    """Detailed serializer for a supplier/vendor."""
     company_name = serializers.CharField(source='company.company_name', read_only=True)
-    created_by_name = serializers.CharField(source='created_by.username', read_only=True)
-    
+
     class Meta:
-        model = Supplier
+        model = Vendor
         fields = [
             'id',
             'company',
@@ -54,16 +64,31 @@ class SupplierDetailSerializer(serializers.ModelSerializer):
             'bin_no',
             # Audit
             'created_at',
-            'created_by',
-            'created_by_name',
         ]
 
 
-class SupplierCreateSerializer(serializers.ModelSerializer):
-    """Serializer for creating supplier"""
-    
+class _CompanyScopedNameMixin:
+    """Company-scoped uniqueness check for ``supplier_name``.
+
+    Reads the resolved company from the serializer context (``company``),
+    falling back to a global check only when no company context is supplied.
+    """
+
+    def _name_exists(self, value, exclude_pk=None):
+        qs = Vendor.objects.filter(supplier_name__iexact=value)
+        company = self.context.get('company')
+        if company is not None:
+            qs = qs.filter(company=company)
+        if exclude_pk is not None:
+            qs = qs.exclude(pk=exclude_pk)
+        return qs.exists()
+
+
+class SupplierCreateSerializer(_CompanyScopedNameMixin, serializers.ModelSerializer):
+    """Serializer for creating a supplier/vendor."""
+
     class Meta:
-        model = Supplier
+        model = Vendor
         fields = [
             'supplier_name',
             'contact_no',
@@ -80,18 +105,18 @@ class SupplierCreateSerializer(serializers.ModelSerializer):
             'tin_no',
             'bin_no',
         ]
-    
+
     def validate_supplier_name(self, value):
-        if Supplier.objects.filter(supplier_name__iexact=value).exists():
+        if self._name_exists(value):
             raise serializers.ValidationError("Supplier with this name already exists.")
         return value
 
 
-class SupplierUpdateSerializer(serializers.ModelSerializer):
-    """Serializer for updating supplier"""
-    
+class SupplierUpdateSerializer(_CompanyScopedNameMixin, serializers.ModelSerializer):
+    """Serializer for updating a supplier/vendor."""
+
     class Meta:
-        model = Supplier
+        model = Vendor
         fields = [
             'supplier_name',
             'contact_no',
@@ -108,9 +133,8 @@ class SupplierUpdateSerializer(serializers.ModelSerializer):
             'tin_no',
             'bin_no',
         ]
-    
+
     def validate_supplier_name(self, value):
-        instance = self.instance
-        if Supplier.objects.filter(supplier_name__iexact=value).exclude(pk=instance.pk).exists():
+        if self._name_exists(value, exclude_pk=self.instance.pk if self.instance else None):
             raise serializers.ValidationError("Supplier with this name already exists.")
         return value

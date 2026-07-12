@@ -30,5 +30,6 @@ urlpatterns = [
     path('api/asset-management/',view=include('asset_management.urls')),
     path('api/procurement/', include('procurement.urls')),
     path('api/supplier-management/', include('supplier_management.urls')),
+    path('api/vendor-management/', include('supplier_management.urls_vendor')),
 
 ]

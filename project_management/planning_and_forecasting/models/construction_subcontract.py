@@ -35,7 +35,7 @@ class SubcontractPackage(models.Model):
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='subcontract_packages')
     execution_mode = models.CharField(choices=EXECUTION_MODE_CHOICES, max_length=12, default='subcontract')
     subcontractor = models.ForeignKey(
-        'supplier_management.Supplier', null=True, blank=True, on_delete=models.PROTECT,
+        'supplier_management.Vendor', null=True, blank=True, on_delete=models.PROTECT,
         related_name='subcontract_packages', help_text="Vendor master (null when self-executed).",
     )
 
@@ -125,7 +125,7 @@ class WorkOrder(models.Model):
                                 related_name='work_orders')
     issued_to_type = models.CharField(choices=ISSUED_TO_CHOICES, max_length=14, default='subcontractor')
     subcontractor = models.ForeignKey(
-        'supplier_management.Supplier', null=True, blank=True, on_delete=models.PROTECT, related_name='work_orders',
+        'supplier_management.Vendor', null=True, blank=True, on_delete=models.PROTECT, related_name='work_orders',
     )
     team = models.ForeignKey('planning_and_forecasting.Team', null=True, blank=True, on_delete=models.SET_NULL,
                              related_name='work_orders')
@@ -173,7 +173,7 @@ class MaterialIssueToSubcontractor(models.Model):
     work_order = models.ForeignKey(WorkOrder, null=True, blank=True, on_delete=models.SET_NULL,
                                    related_name='material_issues')
     subcontractor = models.ForeignKey(
-        'supplier_management.Supplier', null=True, blank=True, on_delete=models.PROTECT,
+        'supplier_management.Vendor', null=True, blank=True, on_delete=models.PROTECT,
         related_name='material_issues_to_sc',
     )
     # Reference into the inventory material-issue that physically moved the stock.
