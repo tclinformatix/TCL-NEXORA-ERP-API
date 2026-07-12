@@ -30,7 +30,7 @@ class ProjectSignatoryLayerDetailsSerializer(serializers.ModelSerializer):
 class ProjectSignatoryLayerCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProjectSignatoryLayer
-        fields = ['project', 'name']
+        fields = ['project', 'layer_number', 'name']
 
 ################################### ProjectSignatoryLayer Update Serializer ######################################
 class ProjectSignatoryLayerUpdateSerializer(serializers.ModelSerializer):
