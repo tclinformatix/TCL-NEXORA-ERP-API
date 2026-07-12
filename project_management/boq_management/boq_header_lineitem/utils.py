@@ -144,7 +144,7 @@ class BOQHeaderLineItemsUtils:
 
                 queryset = queryset.filter(q)
             
-            queryset = queryset.order_by('-pk')
+            queryset = queryset.order_by('created_at')
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer = BOQHeaderLineItemsListSerializer(page, many=True)

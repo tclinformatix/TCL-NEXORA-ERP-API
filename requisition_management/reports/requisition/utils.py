@@ -3,7 +3,32 @@ from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSigna
 from .pdf_export_utils import RequisitionPDFExportUtil
 from .excel_export_utils import RequisitionExcelExportUtil
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+
+
+def _accounting(value, decimal_places):
+    """Format a number in accounting style: thousands separators, fixed decimals,
+    negatives in parentheses. Blank/None -> ''. Non-numeric -> passed through."""
+    if value is None or value == '':
+        return ''
+    try:
+        num = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return str(value)
+    formatted = f"{abs(num):,.{decimal_places}f}"
+    return f"({formatted})" if num < 0 else formatted
+
+
+def _fmt_qty(value):
+    """Quantities: 3 decimal places (matches ModelSettings.DECIMAL_PLACES)."""
+    return _accounting(value, 3)
+
+
+def _fmt_amount(value):
+    """Monetary values: 3 decimal places."""
+    return _accounting(value, 3)
+
+
 class ExportRequisitionUtils:
 
 
@@ -29,20 +54,23 @@ class ExportRequisitionUtils:
             for idx,item in enumerate(requisition_line_items,start=1):
                 current_budget = BudgetUtils.get_line_item_current_budget_values(item)
                 available_on_current_date = current_budget['available_quantity_of_budget_on_current_date']
+                budget_unit = item.boq_budgeting_line.unit.symbol if item.boq_budgeting_line and item.boq_budgeting_line.unit else ''
+                planned_qty = _fmt_qty(item.boq_budgeting_line.planned_quantity) if item.boq_budgeting_line else ''
+                req_unit = item.unit.symbol if item.unit else ''
                 main_data.append({
                     f'{idx}':{
                         'S/L':idx,
-                        'Project Work No': item.project_work.project_work_id,
+                        'Project Work Name': item.project_work.project_work_name,
                         'BOQ Item':item.boq_budgeting_line.boq_budgeting_header.boq_header_line.item_name if item.boq_budgeting_line else '',
-                        'Item': item.requisition_item.name.capitalize(),
+                        'Requisition Item': item.requisition_item.name,
                         'Remarks':item.requisition_remarks,
-                        'Budget Quantity': item.boq_budgeting_line.planned_quantity if item.boq_budgeting_line else '',
-                        'Requisition Budget Quantity': item.requisition_quantity,
-                        'Total Requisition Quantity\n(On Requisition Date)': item.total_committed_quantity_on_requisition_date,
-                        'Remaining Quantity of Budget\n(On Requisition Date)': item.remaining_quantity_on_requisition_date,
-                        'Available Quantity of Budget\n(On Current Date)': available_on_current_date if available_on_current_date is not None else '',
-                        'Unit Price': item.unit_price,
-                        'Total Price': item.line_total
+                        'Planned Budget Quantity': f"{planned_qty} {budget_unit}".strip(),
+                        'Requisition Quantity': f"{_fmt_qty(item.requisition_quantity)} {req_unit}".strip(),
+                        'Total Committed Requisition Quantity\n(On Requisition Date)': _fmt_qty(item.total_committed_quantity_on_requisition_date),
+                        'Remaining Quantity from Budget\n(On Requisition Date)': _fmt_qty(item.remaining_quantity_on_requisition_date),
+                        'Available Quantity from Budget\n(On Current Date)': _fmt_qty(available_on_current_date) if available_on_current_date is not None else '',
+                        'Unit Price': _fmt_amount(item.unit_price),
+                        'Total Amount': _fmt_amount(item.line_total)
                     }
                 })
                 grand_total_unit_price += item.unit_price
@@ -58,22 +86,22 @@ class ExportRequisitionUtils:
             first_table_details = {
                 'table_header':self.first_table_header_name,
                 'table_data':{
-                    'project_name': requisition.project.project_name.capitalize(),
-                    'requisition_from': requisition.from_store.name.capitalize(),
-                    'requisition_to': requisition.to_store.name.capitalize(),
+                    'project_name': requisition.project.project_name,
+                    'requisition_from': requisition.from_store.name,
+                    'requisition_to': requisition.to_store.name,
                     'requisition_by': f"{requisition.requested_by.employee_full_name} ({requisition.requested_by.employee_id})",
                     'requisition_no': requisition.requisition_no,
-                    'requisition_date': requisition.required_by_date.strftime("%d %m %y") if requisition.required_by_date else '',
+                    'requisition_date': requisition.created_at.strftime("%d-%m-%y") if requisition.created_at else '',
                     'remarks': requisition.remarks,
-                    'status':requisition.requisition_status.capitalize()
+                    'status':requisition.requisition_status.upper()
                 }
             }
 
             second_table_details = {
                 'table_header': self.second_table_header_name,
-                'column_names': ['S/L','Project Work No.','BOQ Item','Item','Remarks','Budget Quantity','Requisition Budget Quantity',
-                                 'Total Requisition Quantity (On Requisition Date)','Remaining Quantity of Budget (On Requisition Date)',
-                                 'Available Quantity of Budget (On Current Date)','Unit Price','Total Price'],
+                'column_names': ['S/L','Project Work Name.','BOQ Item','Requisition Item','Remarks','Planned Budget Quantity','Requisition Quantity',
+                                 'Total Committed Requisition Quantity (On Requisition Date)','Remaining Quantity from Budget (On Requisition Date)',
+                                 'Available Quantity from Budget (On Current Date)','Unit Price','Total Amount'],
                 'table_date': main_data
             }
 
@@ -122,9 +150,9 @@ class ExportRequisitionUtils:
             line_items = context.get('table_date', [])
             signatory_data = {k: v for k, v in context.items() if isinstance(k, int)}
             totals = {
-                'Requisition Budget Quantity': context.get('grand_total_requisition_budget_quantity'),
-                'Unit Price': context.get('grand_total_unit_price'),
-                'Total Price': context.get('grand_total_price'),
+                'Requisition Quantity': _fmt_qty(context.get('grand_total_requisition_budget_quantity')),
+                'Unit Price': _fmt_amount(context.get('grand_total_unit_price')),
+                'Total Price': _fmt_amount(context.get('grand_total_price')),
             }
 
             pdf_util = RequisitionPDFExportUtil(
@@ -159,9 +187,9 @@ class ExportRequisitionUtils:
             column_names = context.get('column_names', [])
             line_items = context.get('table_date', [])
             totals = {
-                'Requisition Budget Quantity': context.get('grand_total_requisition_budget_quantity'),
-                'Unit Price': context.get('grand_total_unit_price'),
-                'Total Price': context.get('grand_total_price'),
+                'Requisition Quantity': _fmt_qty(context.get('grand_total_requisition_budget_quantity')),
+                'Unit Price': _fmt_amount(context.get('grand_total_unit_price')),
+                'Total Price': _fmt_amount(context.get('grand_total_price')),
             }
 
             util = RequisitionExcelExportUtil(title=title, sub_header=sub_header)

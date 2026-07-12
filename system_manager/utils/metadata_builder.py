@@ -1,0 +1,138 @@
+# utils/metadata.py
+from django.db.models import Q
+from django.core.exceptions import ValidationError
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+
+class MetadataBuilder:
+    def __init__(self, request):
+        self.request = request
+        self.company_id = None
+        self.data = {}
+
+    def add_choices(self, key, choices):
+        self.data[key] = dict(choices)
+
+    def add_serializer(self, key, queryset, serializer):
+        self.data[key] = serializer(queryset, many=True).data
+
+    def add_queryset(
+        self,
+        key,
+        queryset,
+        values,
+        search=None,
+        search_fields=None,
+        limit=20,
+    ):
+        if search and search_fields:
+            q = Q()
+            for field in search_fields:
+                q |= Q(**{f"{field}__icontains": search})
+            queryset = queryset.filter(q)
+
+        page_param = f"{key}_page"
+        try:
+            page = int(self.request.query_params.get(page_param, 1))
+        except (TypeError, ValueError):
+            page = 1
+        page = max(page, 1)
+
+        count = queryset.count()
+        offset = (page - 1) * limit
+        results = list(queryset.values(*values)[offset:offset + limit])
+
+        next_url = None
+        if offset + limit < count:
+            params = self.request.query_params.copy()
+            params[page_param] = page + 1
+            next_url = f"{self.request.build_absolute_uri(self.request.path)}?{params.urlencode()}"
+
+        self.data[key] = {
+            "count": count,
+            "next": next_url,
+            "results": results,
+        }
+
+    def require_company(self):
+        self.company_id = self.request.query_params.get("company_id")
+        if not self.company_id:
+            raise ValidationError("Company ID is required.")
+        return self.company_id
+
+    def add_employees(self, key="employees"):
+        self.require_company()
+        company = CompanyModelSnapShot.objects.get(pk=self.company_id)
+        self.add_queryset(
+            key=key,
+            queryset=EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id),
+            values=["employee_id", "employee_full_name"],
+            search=self.request.query_params.get("employee_search"),
+            search_fields=["employee_id", "employee_full_name"],
+            limit=20,
+        )
+
+    def add_portfolios(self, key="portfolios"):
+        from project_management.planning_and_forecasting.models import Portfolio
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Portfolio.objects.filter(company__id=self.company_id),
+            values=["id", "name", "code"],
+            search=self.request.query_params.get("portfolio_search"),
+            search_fields=["name", "code"],
+            limit=20,
+        )
+
+    def add_projects(self, key="projects"):
+        from project_management.models import Project
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Project.objects.filter(project_type__company__id=self.company_id),
+            values=["project_code", "project_name"],
+            search=self.request.query_params.get("project_search"),
+            search_fields=["project_code", "project_name"],
+            limit=20,
+        )
+
+    def add_project_categories(self,key="project_categories"):
+        from project_management.planning_and_forecasting.models.definition import ProjectCategory
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=ProjectCategory.objects.filter(company__id=self.company_id),
+            values=["id","name","code"],
+            search=self.request.query_params.get("category_search"),
+            search_fields=["name","code"],
+            limit=20,
+        )
+
+    def add_planning_template(self,key="planning_template"):
+        from project_management.planning_and_forecasting.models.definition import PlanningTemplate
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=PlanningTemplate.objects.filter(company__id=self.company_id),
+            values=["id","name"],
+            search=self.request.query_params.get("planning_template_search"),
+            search_fields=["name"],
+            limit=20
+        )
+
+    def add_planning_template_item(self,key="planning_template_item"):
+        from project_management.planning_and_forecasting.models.definition import PlanningTemplateItem
+        planning_template_id = self.request.query_params.get("planning_template_id")
+        if not planning_template_id:
+            raise ValidationError("Planning Template ID is required")
+        self.add_queryset(
+            key=key,
+            queryset=PlanningTemplateItem.objects.filter(template__id=planning_template_id),
+            values=["id","name"],
+            search=self.request.query_params.get("planning_template_item_search"),
+            search_fields=["name"],
+            limit=20
+        )
+
+
+    def build(self):
+        return self.data

@@ -439,7 +439,7 @@ class ScopeUtils:
         ).first()
         if not company_snapshot:
             return
-        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        link = path_template.format(project_code=instance.project.project_code, id=instance.pk)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,

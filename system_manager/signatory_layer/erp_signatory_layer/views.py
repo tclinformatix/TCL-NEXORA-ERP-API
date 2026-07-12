@@ -71,6 +71,30 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @action(detail=False, methods=['GET'], url_path='get-effective-layers', permission_classes=[IsAuthenticated])
+    def get_effective_layers(self, request):
+        """Preview of the merged layer chain (project signatory layers + engine layers)"""
+        try:
+            engine_pk = request.query_params.get('engine_pk', None)
+            if not engine_pk:
+                return Response({'error': 'Signatory Engine is required'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+            project_pk = request.query_params.get('project_pk', None)
+
+            data = self.erp_signatory_layer_utils.get_effective_layers(engine_pk, project_pk)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response(
+                {'error': str(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception:
+            logger.error(f"Unexpected error while fetching effective {MODEL_NAME} chain", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching effective {MODEL_NAME} chain"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @action(detail=True, methods=['GET'], url_path='get-erp-signatory-layer', permission_classes=[IsAuthenticated])
     def get_erp_signatory_layer_detail(self, request, pk=None):
         """Get detailed information about a specific layer"""

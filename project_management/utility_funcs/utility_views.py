@@ -58,6 +58,16 @@ class ProjectManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching project utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching project utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
     
+    @action(detail=False,methods=['GET'],url_path='project/employees',permission_classes=[IsAuthenticated])
+    def search_project_employees(self,request):
+        try:
+            employees=self.project_utils.search_employees()
+            return Response(data=employees,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error searching project employees: {message}",exc_info=True)
+            return Response({'error':f"Error while searching project employees: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @action(detail=False,methods=['GET'],url_path='boq-header/utils',permission_classes=[IsAuthenticated])
     def get_boq_header_utility_informations(self,request):
         try:

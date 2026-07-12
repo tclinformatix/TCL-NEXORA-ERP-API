@@ -250,15 +250,58 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
 
     @action(detail=False, methods=['GET'], url_path='employees', permission_classes=[IsAuthenticated])
     def fetch_employees(self, request):
-        """Fetch active employees for the current user's company."""
+        """
+        Fetch active employees for the current user's company.
+
+        Search is on-demand and typo-tolerant so the whole employee list is
+        never shipped to the client:
+            - no `search`  → first ~25 employees by name (convenience default)
+            - multi-token  → AND of icontains across name / employee_id
+            - single token → icontains OR trigram word-similarity on name
+                             (>= 0.3), ordered best-match-first
+        Results are always capped.
+        """
         try:
-            company = self.requisition_utils._get_user_company()
+            from django.db.models import Q
+            from django.contrib.postgres.search import TrigramWordSimilarity
             from snapshot.models import EmployeeModelSnapshot
+
+            _FUZZY_THRESHOLD = 0.3
+            _RESULT_LIMIT = 30
+            _DEFAULT_LIMIT = 25
+
+            company = self.requisition_utils._get_user_company()
+            qs = EmployeeModelSnapshot.objects.filter(
+                company_reference_id=company.reference_id,
+                health='active',
+            )
+
+            search = (request.query_params.get('search') or '').strip()
+
+            if not search:
+                qs = qs.order_by('employee_full_name')[:_DEFAULT_LIMIT]
+            else:
+                tokens = search.split()
+                if len(tokens) > 1:
+                    # AND semantics — every token must appear in name or id.
+                    for token in tokens:
+                        qs = qs.filter(
+                            Q(employee_full_name__icontains=token) |
+                            Q(employee_id__icontains=token)
+                        )
+                    qs = qs.order_by('employee_full_name')[:_RESULT_LIMIT]
+                else:
+                    token = tokens[0]
+                    qs = qs.annotate(
+                        _name_sim=TrigramWordSimilarity(token, 'employee_full_name'),
+                    ).filter(
+                        Q(employee_full_name__icontains=token) |
+                        Q(employee_id__icontains=token) |
+                        Q(_name_sim__gte=_FUZZY_THRESHOLD)
+                    ).order_by('-_name_sim', 'employee_full_name')[:_RESULT_LIMIT]
+
             employees = list(
-                EmployeeModelSnapshot.objects.filter(
-                    company_reference_id=company.reference_id,
-                    health='active',
-                ).order_by('employee_full_name').values(
+                qs.values(
                     'employee_id',
                     'employee_full_name',
                     'employee_designation_title',
@@ -310,23 +353,22 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='items-by-type', permission_classes=[IsAuthenticated])
     def fetch_items_by_type_and_boq_line(self, request):
         """
-        Return items filtered by requisition item type and BOQ Line Item.
+        Return the selectable items for a requisition line, driven by item type.
 
         Query Parameters:
-            - item_type : RAW_MATERIAL | SERVICE | CONSUMABLE | OVERHEAD | EQUIPMENT  (required)
-            - project_code : project code  (required for RAW_MATERIAL / SERVICE / CONSUMABLE)
+            - item_type          : BUDGETED_BOQ_ITEMS | GENERAL_ITEMS  (required)
+            - boq_header_line_item: BOQHeaderLineItem id (required for BUDGETED_BOQ_ITEMS)
 
         Rules:
-            RAW_MATERIAL  → approved BOQBudgetingLine rows where boq_item_type='raw_material'
-            SERVICE       → approved BOQBudgetingLine rows where boq_item_type='service'
-            CONSUMABLE    → approved BOQBudgetingLine rows where boq_item__is_consumable=True
-            OVERHEAD      → all active inventory Items for the company
-            EQUIPMENT     → active inventory Items with is_tool=True
+            BUDGETED_BOQ_ITEMS → every submitted/approved BOQBudgetingLine under the
+                                 selected BOQ header line item; each carries budget
+                                 stats + boq_budgeting_line_id for tracking.
+            GENERAL_ITEMS      → all active inventory Items for the company, with no
+                                 budget linkage (boq_budgeting_line_id = '').
         """
         try:
             item_type = request.query_params.get('item_type', '').upper().strip()
-            project_code = request.query_params.get('project_code', '').strip()
-            boq_header_line_item=request.query_params.get('boq_header_line_item', '').strip()
+            boq_header_line_item = request.query_params.get('boq_header_line_item', '').strip()
 
             if not item_type:
                 return Response(
@@ -337,11 +379,11 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             company = self.requisition_utils._get_user_company()
             from inventory_management.models import Item
 
-            # ── BOQ-based types ────────────────────────────────────────────────
-            if item_type in ('RAW_MATERIAL', 'SERVICE', 'CONSUMABLE'):
-                if not project_code:
+            # ── Budgeted BOQ items → pick from the project's approved budget ────
+            if item_type == 'BUDGETED_BOQ_ITEMS':
+                if not boq_header_line_item:
                     return Response(
-                        {'error': "'project_code' is required for this item type."},
+                        {'error': "'boq_header_line_item' is required for budgeted BOQ items."},
                         status=status.HTTP_400_BAD_REQUEST,
                     )
 
@@ -349,7 +391,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
 
                 boq_qs = BOQBudgetingLine.objects.filter(
                     boq_budgeting_header__boq_header_line__id=boq_header_line_item,
-                    boq_budgeting_header__status__in=['submitted','approved']
+                    boq_budgeting_header__status__in=['submitted', 'approved'],
                 ).select_related(
                     'boq_item',
                     'boq_item__sub_category',
@@ -357,13 +399,6 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     'boq_item__base_uom',
                     'unit',
                 )
-
-                if item_type == 'RAW_MATERIAL':
-                    boq_qs = boq_qs.filter(boq_item_type='raw_material')
-                elif item_type == 'SERVICE':
-                    boq_qs = boq_qs.filter(boq_item_type='service')
-                elif item_type == 'CONSUMABLE':
-                    boq_qs = boq_qs.filter(boq_item__is_consumable=True)
 
                 # Deduplicate by item — keep the first BOQ line per item
                 seen, result = set(), []
@@ -386,8 +421,8 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
 
                 return Response(result, status=status.HTTP_200_OK)
 
-            # ── Inventory-based types ──────────────────────────────────────────
-            elif item_type == 'OVERHEAD':
+            # ── General items → any active inventory item, no budget linkage ───
+            elif item_type == 'GENERAL_ITEMS':
                 items = Item.objects.filter(
                     company=company, is_active=True
                 ).select_related(
@@ -395,17 +430,9 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 ).order_by('name')
                 return Response([_item_to_dict(i) for i in items], status=status.HTTP_200_OK)
 
-            elif item_type == 'EQUIPMENT':
-                items = Item.objects.filter(
-                    company=company, is_active=True, is_tool=True
-                ).select_related(
-                    'sub_category', 'sub_category__category', 'base_uom'
-                ).order_by('name')
-                return Response([_item_to_dict(i) for i in items], status=status.HTTP_200_OK)
-
             else:
                 return Response(
-                    {'error': f"Invalid item_type '{item_type}'. Use RAW_MATERIAL, SERVICE, CONSUMABLE, OVERHEAD, or EQUIPMENT."},
+                    {'error': f"Invalid item_type '{item_type}'. Use BUDGETED_BOQ_ITEMS or GENERAL_ITEMS."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -498,6 +525,29 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f'Error fetching requisitions by params: {flatten_error(e)}', exc_info=True)
             return Response(
                 {'error': f'Error fetching requisitions by params. {flatten_error(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @action(detail=False, methods=['GET'], url_path='item-history-summary', permission_classes=[IsAuthenticated])
+    def item_history_summary(self, request):
+        """
+        Aggregated summary + filter facets for the Item Requisition History view.
+
+        Accepts the same query params as `fetch-by-params`. Summary totals respect
+        all applied filters; facet lists are scoped to item_id + project_code so the
+        drill-down dropdowns always expose every context the item appears in.
+
+        Response: { "summary": {...}, "facets": {...} }
+        """
+        try:
+            data = self.requisition_utils.get_item_history_summary(request.query_params)
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'Error building item history summary: {flatten_error(e)}', exc_info=True)
+            return Response(
+                {'error': f'Error building item history summary. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 

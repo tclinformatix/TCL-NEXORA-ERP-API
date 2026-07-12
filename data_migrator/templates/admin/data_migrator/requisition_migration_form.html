@@ -152,7 +152,7 @@
         <div class="step-label">Step 1 — BOQ Requisitions</div>
         <div class="step-desc">
           Erp.Requisition (where any line has FinishProductBOMId &ne; 0) &rarr; Requisition + RequisitionLineItem
-          &nbsp;&bull;&nbsp; item_type = <code>RAW_MATERIAL</code>
+          &nbsp;&bull;&nbsp; item_type = <code>BUDGETED_BOQ_ITEMS</code>
           &nbsp;&bull;&nbsp; project_work resolved via FinishProductBOMId &rarr; OrderMaster
           &nbsp;&bull;&nbsp; BOQBudgetingLine.consumption updated for APPROVED requisitions
         </div>
@@ -169,7 +169,7 @@
         <div class="step-label">Step 2 — General Requisitions</div>
         <div class="step-desc">
           Erp.Requisition (where all lines have FinishProductBOMId = 0) &rarr; Requisition + RequisitionLineItem
-          &nbsp;&bull;&nbsp; item_type = <code>OVERHEAD</code>
+          &nbsp;&bull;&nbsp; item_type = <code>GENERAL_ITEMS</code>
           &nbsp;&bull;&nbsp; No budget consumption updates
         </div>
         <div class="step-prereq">

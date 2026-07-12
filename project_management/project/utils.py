@@ -56,6 +56,64 @@ class ProjectUtils:
         except Exception:
             raise
 
+    def search_employees(self):
+        """
+        Company-scoped, typo-tolerant, on-demand employee search for the
+        project Manager picker (not tied to a location, so the assigned
+        manager is always reachable). Mirrors the requisition employee search:
+            - no `search`  → first ~25 active employees by name
+            - multi-token  → AND of icontains across name / employee_id
+            - single token → icontains OR trigram word-similarity on name
+        Results are always capped.
+        """
+        try:
+            from django.contrib.postgres.search import TrigramWordSimilarity
+
+            _FUZZY_THRESHOLD = 0.3
+            _RESULT_LIMIT = 30
+            _DEFAULT_LIMIT = 25
+
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                return []
+            search = (self.request.query_params.get('search') or '').strip()
+
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+            qs = EmployeeModelSnapshot.objects.filter(
+                company_reference_id=company.reference_id,
+                health='active',
+            )
+
+            if not search:
+                qs = qs.order_by('employee_full_name')[:_DEFAULT_LIMIT]
+            else:
+                tokens = search.split()
+                if len(tokens) > 1:
+                    for token in tokens:
+                        qs = qs.filter(
+                            Q(employee_full_name__icontains=token) |
+                            Q(employee_id__icontains=token)
+                        )
+                    qs = qs.order_by('employee_full_name')[:_RESULT_LIMIT]
+                else:
+                    token = tokens[0]
+                    qs = qs.annotate(
+                        _name_sim=TrigramWordSimilarity(token, 'employee_full_name'),
+                    ).filter(
+                        Q(employee_full_name__icontains=token) |
+                        Q(employee_id__icontains=token) |
+                        Q(_name_sim__gte=_FUZZY_THRESHOLD)
+                    ).order_by('-_name_sim', 'employee_full_name')[:_RESULT_LIMIT]
+
+            return list(qs.values(
+                'employee_id',
+                'employee_full_name',
+                'employee_designation_title',
+                'employee_department_name',
+            ))
+        except Exception:
+            raise
+
     def utility_informations(self):
         try:
             informations = {}
