@@ -111,6 +111,73 @@ class ERPSignatoryLayerUtils:
         except Exception:
             raise
 
+    def get_effective_layers(self, engine_pk, project_pk=None):
+        """
+        Display-only preview of the full layer chain a task will get, merging in
+        the project's own ProjectSignatoryLayer chain (if the engine has
+        allow_project_signatory enabled and a project is given) ahead of this
+        engine's own layers, renumbered 1..n. Submitter/PM rows are dynamic
+        role-based entries (not layer-based) so they're not included here.
+        """
+        try:
+            engine = ERPSignatoryEngine.objects.get(pk=engine_pk)
+
+            effective_layers = []
+            display_number = 0
+
+            if engine.allow_project_signatory and project_pk:
+                from project_management.models import Project, ProjectSignatoryLayer
+
+                try:
+                    project = Project.objects.get(pk=project_pk)
+                except Project.DoesNotExist:
+                    raise ValidationError(f"Project with key: {project_pk} not found.")
+
+                project_layers = ProjectSignatoryLayer.objects.filter(
+                    project=project
+                ).order_by('layer_number').prefetch_related('signatories')
+
+                for layer in project_layers:
+                    display_number += 1
+                    effective_layers.append({
+                        'display_layer_number': display_number,
+                        'source': 'project',
+                        'id': layer.pk,
+                        'name': layer.name,
+                        'signatories': [
+                            {
+                                'id': s.pk,
+                                'employee_id': s.employee_id,
+                                'employee_full_name': s.employee_full_name,
+                            }
+                            for s in layer.signatories.all()
+                        ],
+                    })
+
+            engine_layers = engine.layers.order_by('layer_number').prefetch_related('signatories')
+            for layer in engine_layers:
+                display_number += 1
+                effective_layers.append({
+                    'display_layer_number': display_number,
+                    'source': 'engine',
+                    'id': layer.pk,
+                    'name': layer.name,
+                    'signatories': [
+                        {
+                            'id': s.pk,
+                            'employee_id': s.employee_id,
+                            'employee_full_name': s.employee_full_name,
+                        }
+                        for s in layer.signatories.all()
+                    ],
+                })
+
+            return effective_layers
+        except ERPSignatoryEngine.DoesNotExist:
+            raise ValidationError(f"ERP Signatory Engine with key: {engine_pk} not found.")
+        except Exception:
+            raise
+
     def get_erp_signatory_layer_detail(self, pk):
         """Get detailed information about a layer"""
         try:

@@ -65,6 +65,125 @@ class Project(models.Model):
         return f"Project | {self.project_name} | Code: {self.project_code} | Location: {location_name}"
 
 
+class ProjectSignatoryLayer(models.Model):
+    '''Per-project signatory chain, mirroring ERPSignatoryLayer but scoped to a Project
+    instead of an ERPSignatoryEngine. Used when the engine has allow_project_signatory=True.'''
+
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name='signatory_layers'
+    )
+    layer_number = models.PositiveIntegerField(default=1)
+    name = models.CharField(max_length=255, blank=True, help_text='e.g., "Project Lead Approval"')
+    signatories = models.ManyToManyField(
+        EmployeeModelSnapshot,
+        related_name='project_signatory_layers'
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Project Signatory Layer"
+        verbose_name_plural = "Project Signatory Layers"
+        ordering = ['project', 'layer_number']
+        unique_together = ['project', 'layer_number']
+
+    def __str__(self):
+        return f"{self.project} - Layer {self.layer_number}"
+
+    def clean(self):
+        super().clean()
+
+        if self.pk:
+            original = ProjectSignatoryLayer.objects.get(pk=self.pk)
+
+            if original.layer_number != self.layer_number:
+                raise ValidationError(
+                    "Layer number cannot be changed after creation."
+                )
+
+        if self.layer_number < 1:
+            raise ValidationError("Layer number must be at least 1.")
+
+        if not self.project_id:
+            return
+
+        existing_layers = (
+            ProjectSignatoryLayer.objects
+            .filter(project=self.project)
+            .exclude(pk=self.pk)
+            .order_by('layer_number')
+        )
+
+        if not existing_layers.exists():
+            # First layer must be 1
+            if self.layer_number != 1:
+                raise ValidationError(
+                    "The first layer of a project must have layer number 1."
+                )
+            return
+
+        max_layer = existing_layers.last().layer_number
+
+        # Only allow next immediate layer
+        if self.layer_number != max_layer + 1:
+            raise ValidationError(
+                f"Layer number must be {max_layer + 1}. "
+                f"Current highest layer is {max_layer}."
+            )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def validate_signatories_unique(self, employees):
+        """Ensure employees aren't in other layers of the same project."""
+        for employee in employees:
+            existing = ProjectSignatoryLayer.objects.filter(
+                project=self.project,
+                signatories=employee
+            ).exclude(pk=self.pk)
+
+            if existing.exists():
+                raise ValidationError(
+                    f"Employee {employee} is already assigned to layer {existing.first().layer_number}."
+                )
+
+    def add_signatories(self, *employees):
+        self.validate_signatories_unique(employees)
+        self.signatories.add(*employees)
+
+    def set_signatories(self, employees):
+        self.validate_signatories_unique(employees)
+        self.signatories.set(employees)
+
+    @staticmethod
+    def get_employee_layer(employee, project):
+        """Get the layer in which an employee is assigned for a given project."""
+        return ProjectSignatoryLayer.objects.filter(
+            project=project,
+            signatories__employee_id=employee.employee_id
+        ).first()
+
+    def delete(self, *args, **kwargs):
+        highest_layer = (
+            ProjectSignatoryLayer.objects
+            .filter(project=self.project)
+            .order_by('-layer_number')
+            .first()
+        )
+
+        if highest_layer and highest_layer.pk != self.pk:
+            raise ValidationError(
+                f"Cannot delete Layer {self.layer_number}. "
+                f"Delete Layer {highest_layer.layer_number} first."
+            )
+
+        super().delete(*args, **kwargs)
+
+
 class ProjectWorks(models.Model):
     '''Works under the projects'''
     
