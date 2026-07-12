@@ -169,8 +169,10 @@ class RequisitionRaisedForPOUtils:
                 if params.get('search'):
                     search = params.get('search')
                     queryset = queryset.filter(
-                        Q(requisition_no__requisition_no__icontains=search)|
-                        Q(status__icontains=search)
+                        Q(raise_no__icontains=search)|
+                        Q(requisition_no__project__project_name__icontains=search)| 
+                        Q(requisition_no__project__project_code__icontains=search)| 
+                        Q(requisition_no__requisition_no__icontains=search)
                     )
 
             return queryset.order_by('-created_at')

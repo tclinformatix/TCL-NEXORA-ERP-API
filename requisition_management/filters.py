@@ -213,7 +213,7 @@ class RequisitionFilter:
                 self.queryset = self.queryset.filter(
                     Q(requisition_no__icontains=token) |
                     Q(description__icontains=token) |
-                    Q(project__project_name__icontains=token) |
+                    Q(project__project_code__icontains=token) |
                     Q(line_items__requisition_item__name__icontains=token)
                 )
             self.queryset = self.queryset.distinct()
@@ -242,7 +242,7 @@ class RequisitionFilter:
             ).filter(
                 Q(requisition_no__icontains=token) |
                 Q(description__icontains=token) |
-                Q(project__project_name__icontains=token) |
+                Q(project__project_code__icontains=token) |
                 Q(line_items__requisition_item__name__icontains=token) |
                 Q(_req_no_sim__gte=_FUZZY_THRESHOLD)
             ).annotate(
