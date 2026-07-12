@@ -117,7 +117,7 @@ class BOQVersionBreakdownPDFExportUtil:
 
     def _fmt_value(self, value):
         try:
-            return f'{Decimal(str(value)):,.2f}'
+            return f'{Decimal(str(value)):,.3f}'
         except (InvalidOperation, TypeError):
             return '0.00'
 

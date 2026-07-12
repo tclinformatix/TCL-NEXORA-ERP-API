@@ -288,15 +288,15 @@ class SubsidiaryEntityAdmin(admin.ModelAdmin):
             <table style="width: 100%; background: white; border-collapse: collapse;">
                 <tr style="border-bottom: 1px solid #dee2e6;">
                     <td style="padding: 8px; font-weight: bold;">Total Debit:</td>
-                    <td style="padding: 8px; text-align: right;">{total_debit:,.2f}</td>
+                    <td style="padding: 8px; text-align: right;">{total_debit:,.3f}</td>
                 </tr>
                 <tr style="border-bottom: 1px solid #dee2e6;">
                     <td style="padding: 8px; font-weight: bold;">Total Credit:</td>
-                    <td style="padding: 8px; text-align: right;">{total_credit:,.2f}</td>
+                    <td style="padding: 8px; text-align: right;">{total_credit:,.3f}</td>
                 </tr>
                 <tr style="background: #6418C7;">
                     <td style="padding: 8px; font-weight: bold;">Net Balance:</td>
-                    <td style="padding: 8px; text-align: right; font-weight: bold; color: {balance_color};">{net_balance:,.2f}</td>
+                    <td style="padding: 8px; text-align: right; font-weight: bold; color: {balance_color};">{net_balance:,.3f}</td>
                 </tr>
             </table>
         </div>

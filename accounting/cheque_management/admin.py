@@ -141,7 +141,7 @@ class DepositSlipItemInline(admin.TabularInline):
     def cheque_details(self, obj):
         if obj.cheque:
             return format_html(
-                '{} | {} | {:,.2f}',
+                '{} | {} | {:,.3f}',
                 obj.cheque.cheque_number,
                 obj.cheque.get_status_display(),
                 obj.cheque.amount
@@ -585,7 +585,7 @@ class ChequeAdmin(admin.ModelAdmin):
     
     @admin.display(description='Amount', ordering='amount')
     def amount_display(self, obj):
-        return format_html('<strong>{:,.2f}</strong>', obj.amount)
+        return format_html('<strong>{:,.3f}</strong>', obj.amount)
     
     @admin.display(description='Party')
     def party_name(self, obj):
@@ -615,27 +615,27 @@ class ChequeAdmin(admin.ModelAdmin):
             <tr style="background:#f9f9f9;">
                 <td style="padding:5px;">Issued</td>
                 <td style="padding:5px;"><span style="color:#e74c3c;">{issued_count}</span></td>
-                <td style="padding:5px;"><span style="color:#e74c3c;">{issued_amount:,.2f}</span></td>
+                <td style="padding:5px;"><span style="color:#e74c3c;">{issued_amount:,.3f}</span></td>
             </tr>
             <tr>
                 <td style="padding:5px;">Received</td>
                 <td style="padding:5px;"><span style="color:#27ae60;">{received_count}</span></td>
-                <td style="padding:5px;"><span style="color:#27ae60;">{received_amount:,.2f}</span></td>
+                <td style="padding:5px;"><span style="color:#27ae60;">{received_amount:,.3f}</span></td>
             </tr>
             <tr style="background:#f9f9f9;">
                 <td style="padding:5px;">Cleared</td>
                 <td style="padding:5px;">{cleared_count}</td>
-                <td style="padding:5px;">{cleared_amount:,.2f}</td>
+                <td style="padding:5px;">{cleared_amount:,.3f}</td>
             </tr>
             <tr>
                 <td style="padding:5px;">Pending</td>
                 <td style="padding:5px;"><span style="color:#f39c12;">{pending_count}</span></td>
-                <td style="padding:5px;"><span style="color:#f39c12;">{pending_amount:,.2f}</span></td>
+                <td style="padding:5px;"><span style="color:#f39c12;">{pending_amount:,.3f}</span></td>
             </tr>
             <tr style="background:#f9f9f9;">
                 <td style="padding:5px;">Bounced</td>
                 <td style="padding:5px;"><span style="color:#e74c3c;">{bounced_count}</span></td>
-                <td style="padding:5px;"><span style="color:#e74c3c;">{bounced_amount:,.2f}</span></td>
+                <td style="padding:5px;"><span style="color:#e74c3c;">{bounced_amount:,.3f}</span></td>
             </tr>
         </table>
         '''.format(company_name=obj.company.company_name, **stats)
@@ -867,7 +867,7 @@ class ChequeAdmin(admin.ModelAdmin):
                 cheque.cheque_number,
                 cheque.get_direction_display(),
                 cheque.get_status_display(),
-                f"{cheque.amount:,.2f}",
+                f"{cheque.amount:,.3f}",
                 cheque.bank_account.bank.name if cheque.bank_account else '-',
                 cheque.cheque_date.strftime('%Y-%m-%d') if cheque.cheque_date else '-',
                 party[:20] + '...' if len(party) > 20 else party,
@@ -906,9 +906,9 @@ class ChequeAdmin(admin.ModelAdmin):
         summary_data = [
             ['Summary', ''],
             ['Total Cheques', str(queryset.count())],
-            ['Total Amount', f"{total_amount:,.2f}"],
-            ['Issued Amount', f"{issued_amount:,.2f}"],
-            ['Received Amount', f"{received_amount:,.2f}"],
+            ['Total Amount', f"{total_amount:,.3f}"],
+            ['Issued Amount', f"{issued_amount:,.3f}"],
+            ['Received Amount', f"{received_amount:,.3f}"],
         ]
         
         summary_table = Table(summary_data, colWidths=[120, 120])
@@ -1070,7 +1070,7 @@ class DepositSlipAdmin(admin.ModelAdmin):
             amount = obj.items.aggregate(
                 total=Sum('cheque__amount')
             )['total'] or Decimal('0.00')
-        return format_html('<strong>{:,.2f}</strong>', amount or Decimal('0.00'))
+        return format_html('<strong>{:,.3f}</strong>', amount or Decimal('0.00'))
 
 
 # =============================================================================
@@ -1109,7 +1109,7 @@ class DepositSlipItemAdmin(admin.ModelAdmin):
     @admin.display(description='Amount')
     def cheque_amount(self, obj):
         if obj.cheque:
-            return format_html('{:,.2f}', obj.cheque.amount)
+            return format_html('{:,.3f}', obj.cheque.amount)
         return '-'
     
     @admin.display(description='Cheque Status')
