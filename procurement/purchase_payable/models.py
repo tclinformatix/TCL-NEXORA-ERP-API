@@ -168,7 +168,7 @@ class PurchasePayableRecord(models.Model):
         related_name='payable_records',
     )
     supplier = models.ForeignKey(
-        'supplier_management.Supplier', null=False, blank=False,
+        'supplier_management.Vendor', null=False, blank=False,
         on_delete=models.PROTECT,
         related_name='purchase_payable_records',
     )
