@@ -36,7 +36,7 @@ class MaterialIssueListSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaterialIssue
         fields = [
-            'id', 'issue_no', 'status', 'status_display', 'warehouse', 'warhehouse_code','warehouse_name',
+            'id', 'issue_no', 'status', 'status_display', 'warehouse', 'warehouse_code','warehouse_name',
             'project', 'project_name', 'cost_center', 'cost_center_name', 'requisition',
             'issue_date', 'issue_value_base', 'is_reversed', 'created_at',
         ]
