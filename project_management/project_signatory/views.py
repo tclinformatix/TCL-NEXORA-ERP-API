@@ -43,8 +43,22 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
     @property
     def user_handler(self):
         return UserHandler(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            data = self.project_signatory_layer_utils.utils()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({'error': str(e)}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception:
+            logger.error(f"Unexpected error while fetching utils of {MODEL_NAME}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching utils of {MODEL_NAME}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
-    @require_hrm_permission('project-signatories', 'view')
+    # @require_hrm_permission('project-signatories', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-project-signatory-layers', permission_classes=[IsAuthenticated])
     def fetch_project_signatory_layers(self, request):
         """Fetch all layers for a specific project"""
@@ -69,7 +83,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-signatories', 'view')
+    # @require_hrm_permission('project-signatories', 'view')
     @action(detail=True, methods=['GET'], url_path='get-project-signatory-layer', permission_classes=[IsAuthenticated])
     def get_project_signatory_layer_detail(self, request, pk=None):
         """Get detailed information about a specific layer"""
@@ -85,7 +99,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-signatories', 'create')
+    # @require_hrm_permission('project-signatories', 'create')
     @action(detail=False, methods=['POST'], url_path='create-project-signatory-layer', permission_classes=[IsAuthenticated])
     def create_project_signatory_layer(self, request):
         """Create a new layer for a project"""
@@ -112,7 +126,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-signatories', 'update')
+    # @require_hrm_permission('project-signatories', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-project-signatory-layer', permission_classes=[IsAuthenticated])
     def update_project_signatory_layer(self, request, pk=None):
         """Update an existing layer"""
@@ -143,7 +157,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-signatories', 'delete')
+    # @require_hrm_permission('project-signatories', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-project-signatory-layer', permission_classes=[IsAuthenticated])
     def delete_project_signatory_layer(self, request, pk=None):
         """Delete a layer"""
@@ -165,7 +179,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-signatories', 'update')
+    # @require_hrm_permission('project-signatories', 'update')
     @action(detail=True, methods=['POST'], url_path='add-signatories', permission_classes=[IsAuthenticated])
     def add_signatories(self, request, pk=None):
         """Add signatories to a layer"""
@@ -195,7 +209,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-signatories', 'update')
+    # @require_hrm_permission('project-signatories', 'update')
     @action(detail=True, methods=['POST'], url_path='remove-signatories', permission_classes=[IsAuthenticated])
     def remove_signatories(self, request, pk=None):
         """Remove signatories from a layer"""
@@ -222,7 +236,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-signatories', 'audit-view')
+    # @require_hrm_permission('project-signatories', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-project-signatory-layer-history', permission_classes=[IsAuthenticated])
     def get_project_signatory_layer_history(self, request, pk=None):
         try:
@@ -246,7 +260,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('project-signatories', 'audit-view-model')
+    # @require_hrm_permission('project-signatories', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-project-signatory-layer-model-history', permission_classes=[IsAuthenticated])
     def get_project_signatory_layer_model_history(self, request):
         try:

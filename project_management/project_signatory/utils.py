@@ -12,6 +12,8 @@ from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -24,10 +26,27 @@ class ProjectSignatoryLayerUtils:
     def __init__(self, request):
         self.request = request
         self.audit_logger = AuditLogMixin()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        employee = self.request.query_params.get("employee","false")
+        project = self.request.query_params.get("project","false")
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if employee == "true":
+            builder.add_employees()
+        if project == "true":
+            builder.add_projects()
+
+        return builder.build()
 
     def _check_project_permission(self, project: Project):
         user_companies = self.user_access_service_utils.get_user_company()[1]
@@ -44,7 +63,6 @@ class ProjectSignatoryLayerUtils:
             queryset = ProjectSignatoryLayer.objects.select_related('project').prefetch_related('signatories').filter(
                 project=project
             )
-
             if filters:
                 if filters.get('search'):
                     search_term = filters['search']
