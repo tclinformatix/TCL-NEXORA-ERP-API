@@ -59,7 +59,8 @@ class LineItemUtils:
             'requisition', 'requisition__project',
             'requisition_item', 'requisition_item__sub_category',
             'requisition_item__sub_category__category',
-            'unit', 'project_work'
+            'unit', 'project_work', 'boq_budgeting_line',
+            'boq_budgeting_line__boq_budgeting_header__boq_header_line',
         )
     
     def utility_informations(self):
@@ -348,17 +349,23 @@ class LineItemUtils:
                     })
                     continue
                 
-                # Create line item
+                # Create line item. Type defaults to GENERAL_ITEMS (no budget linkage);
+                # BUDGETED_BOQ_ITEMS rows must supply project_work + boq_budgeting_line,
+                # which RequisitionLineItem.clean() enforces on save.
+                item_type = item_data.get('requisition_item_type', 'GENERAL_ITEMS')
+                is_general = item_type == 'GENERAL_ITEMS'
                 line_item = RequisitionLineItem(
                     requisition=requisition,
                     requisition_item=item,
-                    requisition_item_type=item_data.get('requisition_item_type', 'RAW_MATERIAL'),
+                    requisition_item_type=item_type,
                     requisition_quantity=Decimal(str(item_data['requisition_quantity'])),
                     unit=unit,
                     unit_price=Decimal(str(item_data.get('unit_price', 0))),
                     requisition_remarks=item_data.get('requisition_remarks'),
                     specification=item_data.get('specification'),
-                    project_work_id=item_data.get('project_work')
+                    # General items never carry budget linkage.
+                    project_work_id=None if is_general else item_data.get('project_work'),
+                    boq_budgeting_line_id=None if is_general else item_data.get('boq_budgeting_line'),
                 )
                 
                 # Update budget snapshot

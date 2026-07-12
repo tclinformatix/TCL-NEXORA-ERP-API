@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from django.db.models import Q, ProtectedError
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
@@ -113,6 +114,7 @@ class CostCenterViewSet(viewsets.ViewSet):
         except CostCenter.DoesNotExist:
             return Response({'error': 'Cost center not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_center(self, request):
         try:

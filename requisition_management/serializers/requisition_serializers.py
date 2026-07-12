@@ -97,17 +97,19 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.employee_full_name', read_only=True)
     last_updated_by_name = serializers.CharField(source='last_updated_by.employee_full_name', read_only=True, allow_null=True)
     submitted_by_name = serializers.CharField(source='submitted_by.employee_full_name', read_only=True, allow_null=True)
-    
+    rejected_by_name = serializers.CharField(source='rejected_by.employee_full_name', read_only=True, allow_null=True)
+
     # Display values
     status_display = serializers.CharField(source='get_requisition_status_display', read_only=True)
     priority_display = serializers.CharField(source='get_priority_display', read_only=True)
-    
+
     # Computed fields
     line_item_count = serializers.SerializerMethodField()
     total_quantity = serializers.SerializerMethodField()
     can_edit = serializers.SerializerMethodField()
     can_delete = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
+    can_reopen = serializers.SerializerMethodField()
 
     # signatory Details
     signatory_details = serializers.SerializerMethodField()
@@ -139,13 +141,15 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             'requisition_status', 'status_display',
             'submitted_by', 'submitted_by_name', 'submitted_at',
             'requisition_approval_date',
+            # Rejection
+            'rejected_by', 'rejected_by_name', 'rejected_at', 'rejection_reason',
             # Purchase Order
             'raised_for_purchase_order', 'purchase_order_no',
             # Financials
             'total_amount',
             # Computed
             'line_item_count', 'total_quantity',
-            'can_edit', 'can_delete', 'can_submit',
+            'can_edit', 'can_delete', 'can_submit', 'can_reopen',
 
             'signatory_details','signatory_history',
             'can_raise_for_po'
@@ -194,7 +198,10 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
 
     def get_can_submit(self, obj):
         return obj.requisition_status == 'DRAFT' and obj.line_items.exists()
-    
+
+    def get_can_reopen(self, obj):
+        return obj.can_reopen()
+
     def get_signatory_details(self,obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)

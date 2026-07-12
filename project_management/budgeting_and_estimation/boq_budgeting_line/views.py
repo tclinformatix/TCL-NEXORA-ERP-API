@@ -209,6 +209,40 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('budget-items', 'update')
+    @action(detail=True, methods=['POST'], url_path='record-consumption', permission_classes=[IsAuthenticated])
+    def record_consumption(self, request, pk):
+        """Record consumption directly against a BOQ budgeting line (manual budget
+        adjustment), independent of the requisition / material-issue flow."""
+        try:
+            payload = request.data.copy()
+            data = self.boq_budgeting_line_utils.record_manual_consumption(pk, payload)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error recording consumption. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except DjangoValidationError as e:
+            msg = _flatten_django_validation_error(e)
+            return Response(
+                {'error': f"Error recording consumption. {msg}"},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except BOQBudgetingLine.DoesNotExist:
+            return Response(
+                {'error': f"BOQ Budgeting Line not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while recording consumption for BOQ Budgeting Line {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while recording consumption. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @require_hrm_permission('budget-items', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def delete_boq_budgeting_line(self, request, pk):

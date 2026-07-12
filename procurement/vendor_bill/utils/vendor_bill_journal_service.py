@@ -172,6 +172,11 @@ class VendorBillJournalPostingService:
 
         ct = ContentType.objects.get_for_model(VendorBill)
 
+        # JournalLine.cost_center is NOT NULL — resolve the analysis dimension once for
+        # the whole entry (mirrors the GRN journal service, which tags lines with the
+        # source PO requisition's cost center).
+        cost_center = self._resolve_cost_center(bill)
+
         entry = JournalEntry.objects.create(
             company=bill.company,
             journal=journal,
@@ -194,6 +199,7 @@ class VendorBillJournalPostingService:
                 description=ld.get('description', ''),
                 debit=ld.get('debit', _ZERO),
                 credit=ld.get('credit', _ZERO),
+                cost_center=cost_center,
             )
             subsidiary = ld.get('subsidiary_entity')
             if subsidiary:
@@ -206,6 +212,31 @@ class VendorBillJournalPostingService:
         JournalLine.objects.bulk_create(line_objs)
         PostingEngine().post_entry(entry, create=True)
         return entry
+
+    @staticmethod
+    def _resolve_cost_center(bill):
+        """
+        Resolve the cost center to tag on the bill's journal lines. Prefer the source
+        PO requisition's cost center (same dimension the GRN journal used), then fall
+        back to any cost center for the company. JournalLine.cost_center is NOT NULL,
+        so a missing dimension must fail with an actionable error, not an IntegrityError.
+        """
+        cc = None
+        try:
+            cc = bill.purchase_order.requisition.requisition_no.cost_center
+        except Exception:
+            cc = None
+        if cc is None:
+            from cost_center.models import CostCenter
+            cc = CostCenter.objects.filter(
+                cost_center_type__company=bill.company
+            ).order_by('id').first()
+        if cc is None:
+            raise ValidationError(
+                'No cost center available to post the Vendor Bill journal. '
+                'Set a cost center on the source requisition or configure one for the company.'
+            )
+        return cc
 
     def _get_accounting_config(self, bill):
         from procurement.purchase_payable.models import ProcurementAccountingConfig

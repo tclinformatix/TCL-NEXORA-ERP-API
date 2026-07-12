@@ -21,7 +21,6 @@ class CRUDLogManager(models.Manager):
             QuerySet of CRUDLog entries for the object
         """
         content_type = ContentType.objects.get_for_model(obj.__class__)
-        print(f"Content Type: {content_type}")
         return self.filter(
             content_type=content_type,
             object_id=str(obj.pk)

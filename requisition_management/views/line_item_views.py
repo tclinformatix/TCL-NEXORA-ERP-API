@@ -176,7 +176,7 @@ class LineItemViewSet(viewsets.ViewSet):
         Request Body:
             - requisition: UUID of the requisition
             - requisition_item: UUID of the item
-            - requisition_item_type: Item type (RAW_MATERIAL, SERVICE, etc.)
+            - requisition_item_type: Item type (BUDGETED_BOQ_ITEMS or GENERAL_ITEMS)
             - requisition_quantity: Quantity
             - unit: UUID of the unit
             - unit_price: Unit price (optional, default 0)

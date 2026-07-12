@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib import messages
 from django.contrib.admin.models import LogEntry, ADDITION, CHANGE
 from django.contrib.contenttypes.models import ContentType
@@ -6,6 +8,7 @@ from django.conf import settings
 from audit.models import SyncAuditLog
 from system_manager.services.email.email_service import AutomatedEmailService
 
+logger = logging.getLogger(__name__)
 User = get_user_model()
 
 class NotificationService:
@@ -20,15 +23,23 @@ class NotificationService:
     def _create_admin_log(self, message, level='INFO'):
         """
         Create a log entry in Django admin for all admin users
-        This appears in the Django admin dashboard
+        This appears in the Django admin dashboard.
+
+        The entry is linked to the most recent SyncAuditLog row (if any) so the
+        admin "object" link resolves to a real record instead of a dangling id.
         """
         content_type = ContentType.objects.get_for_model(SyncAuditLog)
-        
+        latest_id = (
+            SyncAuditLog.objects.order_by('-started_at')
+            .values_list('id', flat=True).first()
+        )
+        object_id = str(latest_id) if latest_id else None
+
         for user in self.admin_users:
             LogEntry.objects.create(
                 user_id=user.id,
                 content_type_id=content_type.id,
-                object_id=1,  # Dummy ID
+                object_id=object_id,
                 object_repr=f"[{level}] HRM Sync Notification",
                 action_flag=ADDITION,
                 change_message=message
@@ -48,7 +59,7 @@ class NotificationService:
                     purpose='default'
                 )
             except Exception as e:
-                print(f"Failed to send email notification: {str(e)}")
+                logger.error("Failed to send email notification: %s", e)
     
     def notify_sync_failure(self, entity_type, error_message, task_id=None):
         """
@@ -96,52 +107,42 @@ class NotificationService:
     
     def notify_full_sync_complete(self, results):
         """
-        Notify admins about full sync completion
+        Notify admins about full sync completion.
+
+        Accepts the per-entity ``sync_all`` result (each value is a stats dict, or
+        ``None`` if that entity's pull raised) plus an ``overall_success`` flag and
+        a ``failures`` map.
         """
-        companies = results.get('companies', {})
-        locations = results.get('locations', {})
-        employees = results.get('employees', {})
-        
-        total_failed = (
-            companies.get('failed', 0) + 
-            locations.get('failed', 0) + 
-            employees.get('failed', 0)
-        )
-        
-        status_emoji = "✅" if total_failed == 0 else "⚠️"
-        
-        message = f"""
-        {status_emoji} Daily HRM Sync Completed
-        
-        📊 Companies:
-        - Processed: {companies.get('processed', 0)}
-        - Created: {companies.get('created', 0)}
-        - Updated: {companies.get('updated', 0)}
-        - Failed: {companies.get('failed', 0)}
-        
-        📍 Locations:
-        - Processed: {locations.get('processed', 0)}
-        - Created: {locations.get('created', 0)}
-        - Updated: {locations.get('updated', 0)}
-        - Failed: {locations.get('failed', 0)}
-        
-        👥 Employees:
-        - Processed: {employees.get('processed', 0)}
-        - Created: {employees.get('created', 0)}
-        - Updated: {employees.get('updated', 0)}
-        - Failed: {employees.get('failed', 0)}
-        
-        Check the admin panel for detailed audit logs.
-        """
-        
-        level = 'INFO' if total_failed == 0 else 'WARNING'
+        # Per-entity stats are every key whose value is a stats dict.
+        entity_stats = {
+            key: value for key, value in results.items()
+            if isinstance(value, dict) and 'processed' in value
+        }
+        failures = results.get('failures', {})
+
+        total_failed = sum(s.get('failed', 0) for s in entity_stats.values())
+        had_error = (not results.get('overall_success', True)) or total_failed > 0
+        status_emoji = "⚠️" if had_error else "✅"
+
+        lines = [f"{status_emoji} HRM Sync (reconciliation) Completed", ""]
+        for key in sorted(entity_stats):
+            s = entity_stats[key]
+            lines.append(
+                f"{key.title()}: processed {s.get('processed', 0)}, "
+                f"created {s.get('created', 0)}, updated {s.get('updated', 0)}, "
+                f"failed {s.get('failed', 0)}")
+        if failures:
+            lines.append("")
+            lines.append("Entities that errored entirely:")
+            for key, err in failures.items():
+                lines.append(f"  - {key}: {err}")
+        lines.append("")
+        lines.append("Check the Sync Audit Logs in the admin panel for details.")
+        message = "\n".join(lines)
+
+        level = 'WARNING' if had_error else 'INFO'
         self._create_admin_log(message, level=level)
-        
-        # Send email summary daily
-        self._send_email_notification(
-            "Daily Sync Summary",
-            message
-        )
+        self._send_email_notification("Sync Summary", message)
     
     def notify_service_down(self, service_name):
         """
