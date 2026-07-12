@@ -11,7 +11,6 @@ from .models import (
 )
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 
-# testing workflow for actions
 
 class AssetSubCategoryInline(admin.TabularInline):
     model = AssetSubCategory
