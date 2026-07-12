@@ -154,8 +154,7 @@ class RFQUtils:
             search = params.get('search')
             qs = qs.filter(Q(rfq_no__icontains=search)|
                            Q(raised_requisition_for_po__requisition_no__requisition_no=search)|
-                           Q(po__po_no__icontains=search)|
-                           Q(status__icontains=search))
+                           Q(po__po_no__icontains=search))
 
         return qs.order_by('-created_at')
 
