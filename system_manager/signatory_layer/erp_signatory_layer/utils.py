@@ -198,10 +198,7 @@ class ERPSignatoryLayerUtils:
         try:
             engine = ERPSignatoryEngine.objects.get(pk=payload.get('engine'))
             payload['engine'] = engine.pk
-            
-            # Auto set layer_number if not provided
-            if not payload.get('layer_number'):
-                payload['layer_number'] = engine.get_highest_layer_number() + 1
+            payload['layer_number'] = engine.get_highest_layer_number() + 1
             
             serializer = ERPSignatoryLayerCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)

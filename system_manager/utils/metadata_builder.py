@@ -1,7 +1,7 @@
 # utils/metadata.py
 from django.db.models import Q
 from django.core.exceptions import ValidationError
-from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot,LocationModelSnapshot
 
 class MetadataBuilder:
     def __init__(self, request):
@@ -71,6 +71,20 @@ class MetadataBuilder:
             limit=20,
         )
 
+    def add_employees_location_specific(self, key="employees"):
+        location_id = self.request.query_params.get("location_id")
+        if not location_id:
+            raise ValidationError("Location ID is required")
+        location = LocationModelSnapshot.objects.get(id=location_id)
+        self.add_queryset(
+            key=key,
+            queryset=EmployeeModelSnapshot.objects.filter(working_location_id=location.reference_id),
+            values=["employee_id", "employee_full_name"],
+            search=self.request.query_params.get("employee_search"),
+            search_fields=["employee_id", "employee_full_name"],
+            limit=20,
+        )
+
     def add_portfolios(self, key="portfolios"):
         from project_management.planning_and_forecasting.models import Portfolio
         self.require_company()
@@ -81,6 +95,31 @@ class MetadataBuilder:
             search=self.request.query_params.get("portfolio_search"),
             search_fields=["name", "code"],
             limit=20,
+        )
+
+    def add_project_types(self,key="project_types"):
+        from project_management.models import ProjectType
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=ProjectType.objects.filter(company__id=self.company_id).order_by('type_name'),
+            values=["id","type_name"],
+            search=self.request.query_params.get("project_types_search"),
+            search_fields=['type_name'],
+            limit=20
+        )
+
+    def add_location(self,key="location"):
+        from snapshot.models import LocationModelSnapshot
+        self.require_company()
+        company = CompanyModelSnapShot.objects.get(id=self.company_id)
+        self.add_queryset(
+            key=key,
+            queryset=LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id),
+            values=["id","location_name"],
+            search=self.request.query_params.get("location_search"),
+            search_fields=["id","location_name"],
+            limit=20
         )
 
     def add_projects(self, key="projects"):
@@ -94,6 +133,21 @@ class MetadataBuilder:
             search_fields=["project_code", "project_name"],
             limit=20,
         )
+
+    def add_project_works(self,key="project_works"):
+        from project_management.models import ProjectWorks
+        project_code = self.request.query_params.get("project_code")
+        if not project_code:
+            raise ValidationError("Project code is required")
+        self.add_queryset(
+            key=key,
+            queryset=ProjectWorks.objects.filter(project__project_code=project_code),
+            values=["project_work_id","project_work_name"],
+            search=self.request.query_params.get("project_work_search"),
+            search_fields=["project_work_id","project_work_name"],
+            limit=20
+        )
+        
 
     def add_project_categories(self,key="project_categories"):
         from project_management.planning_and_forecasting.models.definition import ProjectCategory

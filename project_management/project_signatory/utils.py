@@ -101,9 +101,8 @@ class ProjectSignatoryLayerUtils:
             self._check_project_permission(project)
             payload['project'] = project.pk
 
-            if not payload.get('layer_number'):
-                highest = ProjectSignatoryLayer.objects.filter(project=project).order_by('-layer_number').first()
-                payload['layer_number'] = (highest.layer_number + 1) if highest else 1
+            highest = ProjectSignatoryLayer.objects.filter(project=project).order_by('-layer_number').first()
+            payload['layer_number'] = (highest.layer_number + 1) if highest else 1
 
             serializer = ProjectSignatoryLayerCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
