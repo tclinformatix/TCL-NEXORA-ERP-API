@@ -2,37 +2,87 @@ from django.contrib import admin
 from django.utils.html import format_html
 from django.http import HttpResponse
 
-from .models import Supplier
+from .models import (
+    Vendor,
+    VendorType,
+    VendorTypeAttribute,
+    VendorTypeAssignment,
+    VendorCapability,
+)
 
 import csv
 from datetime import datetime
 from django.utils.timezone import localtime, now
 
-@admin.register(Supplier)
-class SupplierAdmin(admin.ModelAdmin):
-    """Admin interface for Supplier model"""
+
+class VendorTypeAssignmentInline(admin.TabularInline):
+    model = VendorTypeAssignment
+    extra = 0
+    fields = ('vendor_type', 'values', 'company')
+    autocomplete_fields = ('vendor_type',)
+
+
+class VendorCapabilityInline(admin.TabularInline):
+    model = VendorCapability
+    extra = 0
+    fields = ('company', 'capability_type', 'item', 'item_category', 'item_sub_category', 'custom_label', 'is_preferred', 'lead_time_days', 'price')
+    raw_id_fields = ('item', 'item_category', 'item_sub_category', 'uom')
+
+
+class VendorTypeAttributeInline(admin.TabularInline):
+    model = VendorTypeAttribute
+    extra = 0
+    fields = ('key', 'label', 'data_type', 'is_required', 'options', 'order', 'is_active')
+
+
+@admin.register(VendorType)
+class VendorTypeAdmin(admin.ModelAdmin):
+    list_display = ('name', 'code', 'company', 'is_system', 'is_active', 'created_at')
+    list_filter = ('company', 'is_system', 'is_active')
+    search_fields = ('name', 'code')
+    readonly_fields = ('id', 'created_at', 'updated_at')
+    inlines = [VendorTypeAttributeInline]
+
+
+@admin.register(VendorCapability)
+class VendorCapabilityAdmin(admin.ModelAdmin):
+    list_display = ('vendor', 'capability_type', 'item', 'item_category', 'item_sub_category', 'custom_label', 'is_preferred')
+    list_filter = ('company', 'capability_type', 'is_preferred')
+    search_fields = ('vendor__supplier_name', 'custom_label')
+    raw_id_fields = ('vendor', 'item', 'item_category', 'item_sub_category', 'uom')
+    readonly_fields = ('id', 'created_at', 'updated_at')
+
+
+@admin.register(Vendor)
+class VendorAdmin(admin.ModelAdmin):
+    """Admin interface for the Vendor model (formerly Supplier)."""
+
+    inlines = [VendorTypeAssignmentInline, VendorCapabilityInline]
 
     list_display = [
         'id_short',
         'supplier_name',
+        'vendor_code',
         'company_name',
         'contact_no',
         'email',
         'country_display',
         'foreign_badge',
-        'bank_name',
+        'is_active',
         'created_at',
     ]
 
     list_filter = [
         'company',
         'is_a_foreign_supplier',
+        'is_active',
         'country',
         'created_at',
     ]
 
     search_fields = [
         'supplier_name',
+        'vendor_code',
         'contact_no',
         'email',
         'representative',
@@ -44,6 +94,7 @@ class SupplierAdmin(admin.ModelAdmin):
     readonly_fields = [
         'id',
         'created_at',
+        'updated_at',
     ]
 
     list_per_page = 50
@@ -57,8 +108,10 @@ class SupplierAdmin(admin.ModelAdmin):
             'fields': (
                 'id',
                 'company',
+                'vendor_code',
                 'supplier_name',
                 'is_a_foreign_supplier',
+                'is_active',
             )
         }),
         ('Contact Information', {
@@ -89,7 +142,7 @@ class SupplierAdmin(admin.ModelAdmin):
         ('Audit Information', {
             'fields': (
                 'created_at',
-
+                'updated_at',
             ),
             'classes': ('collapse',)
         }),
