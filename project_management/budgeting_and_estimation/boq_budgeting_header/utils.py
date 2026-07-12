@@ -237,6 +237,7 @@ class BOQBudgetingHeaderUtils:
             submitter = boq_budgeting_header_version.created_by
             context = self.erp_signatory_approval_utils._prepare_context(engine, boq_budgeting_header_version, content_type)
             context['submitter'] = submitter
+            context['project'] = boq_budgeting_header_version.budget_header.boq_header_line.boq_header.project
             ERPSignatoryApproval.create_approvals_for_task(
                 boq_budgeting_header_version, engine, context, auto_approve_by_submitter=True
             )

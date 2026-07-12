@@ -502,6 +502,7 @@ class RequisitionUtils:
                     task_content_type=content_type
                 )
                 context = self.erp_signatory_approval_utils._prepare_context(engine, requisition,content_type)
+                context['project'] = requisition.project
                 context['submitter'] = employee
                 ERPSignatoryApproval.create_approvals_for_task(
                     requisition, engine, context, auto_approve_by_submitter=True

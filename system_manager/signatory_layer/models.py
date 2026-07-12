@@ -718,6 +718,15 @@ class ERPSignatoryApproval(models.Model):
 
     @staticmethod
     def create_approvals_for_task(task, engine, context, auto_approve_by_submitter=False):
+        '''
+        context passing format/requirement
+        context = {
+            'submitter': employee,      # required only if auto_approve_by_submitter=True
+            'project': project,         # required only if engine.allow_project_signatory=True
+            'project_managers': [...],  # existing, required only if allow_project_manager_first_signatory=True
+        }
+        
+        '''
         from django.utils import timezone
         try:
             content_type = ContentType.objects.get_for_model(task)
