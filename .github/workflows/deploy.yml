@@ -1,0 +1,50 @@
+name: Deploy to Test-Production
+
+on:
+  push:
+    branches:
+      - production_test
+
+jobs:
+  deploy:
+    name: SSH Deploy to VPS
+    runs-on: ubuntu-latest
+    environment: test-production
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          script_stop: true
+          script: |
+            set -e
+
+            MAX_RETRIES=3
+            RETRY_DELAY=600
+            ATTEMPT=0
+
+            deploy() {
+              cd /root/test-projects/api/nexora-erp
+              git pull origin production_test
+              source venv/bin/activate
+              pip install -r requirements.txt --quiet
+              python3 manage.py makemigrations
+              python3 manage.py migrate
+              sudo systemctl restart test-api-nexora-erp.socket test-api-nexora-erp.service nginx
+              supervisorctl restart test-api-nexora-erp-celery-worker test-api-nexora-erp-celery-beat
+              echo "Test ERP API Deployment complete!"
+            }
+
+            until deploy; do
+              ATTEMPT=$((ATTEMPT + 1))
+              if [ "$ATTEMPT" -ge "$MAX_RETRIES" ]; then
+                echo "All $MAX_RETRIES attempts failed. Test ERP API Deployment aborted."
+                exit 1
+              fi
+              echo "Attempt $ATTEMPT failed. Retrying in 10 minutes..."
+              sleep $RETRY_DELAY
+            done
