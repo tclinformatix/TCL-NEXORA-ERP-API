@@ -255,8 +255,8 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
 
     def validate_unit_price(self, value):
         """Ensure unit price is non-negative"""
-        if value < 0:
-            raise serializers.ValidationError("Unit price cannot be negative.")
+        if value <= 0:
+            raise serializers.ValidationError("Unit price must be greater than 1.")
         return value
     
     def validate(self, attrs):
