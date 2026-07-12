@@ -284,7 +284,7 @@ class BankAccountAdmin(admin.ModelAdmin):
         if amount:
             return format_html(
                 '<span style="color:#e67e22;">{}</span>',
-                f"{amount:,.2f}"
+                f"{amount:,.3f}"
             )
         return '0.00'
     
@@ -339,10 +339,10 @@ class BankAccountAdmin(admin.ModelAdmin):
                     <th colspan="2" style="padding:8px;">Cheque Statistics</th>
                 </tr>
                 <tr><td style="padding:5px;">Total Cheques</td><td style="padding:5px;"><strong>{total}</strong></td></tr>
-                <tr style="background:#f9f9f9;"><td style="padding:5px;">Issued</td><td style="padding:5px;">{issued} ({issued_amount:,.2f})</td></tr>
-                <tr><td style="padding:5px;">Received</td><td style="padding:5px;">{received} ({received_amount:,.2f})</td></tr>
+                <tr style="background:#f9f9f9;"><td style="padding:5px;">Issued</td><td style="padding:5px;">{issued} ({issued_amount:,.3f})</td></tr>
+                <tr><td style="padding:5px;">Received</td><td style="padding:5px;">{received} ({received_amount:,.3f})</td></tr>
                 <tr style="background:#f9f9f9;"><td style="padding:5px;">Cleared</td><td style="padding:5px;"><span style="color:#27ae60;">{cleared}</span></td></tr>
-                <tr><td style="padding:5px;">Pending</td><td style="padding:5px;"><span style="color:#e67e22;">{pending} ({pending_amount:,.2f})</span></td></tr>
+                <tr><td style="padding:5px;">Pending</td><td style="padding:5px;"><span style="color:#e67e22;">{pending} ({pending_amount:,.3f})</span></td></tr>
                 <tr style="background:#f9f9f9;"><td style="padding:5px;">Bounced</td><td style="padding:5px;"><span style="color:#e74c3c;">{bounced}</span></td></tr>
             </table>
             '''.format(**stats)

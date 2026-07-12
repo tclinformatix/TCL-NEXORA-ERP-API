@@ -20,15 +20,15 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Goods Receipt Note':             'inventory-management/manage-meterials-received/{id}?company={company_id}',
     'Vendor Bill':                    'procurement-management/vendor-bill/{id}?company={company_id}',
     'Supplier Quotation Comparison':  'procurement-management/comparative-statement/{id}?company_id={company_id}',
-    'Scope Baseline':       'project-management/planning/scope-baselines/{id}?company_id={company_id}',
-    'Scope Change Request': 'project-management/planning/scope-change-requests/{id}?company_id={company_id}',
-    'Budget Version':       'project-management/budget-planning/versions/{id}?company_id={company_id}',
-    'Risk':                 'project-management/risk-management/register/{id}?company_id={company_id}',
-    'Risk Response':        'project-management/risk-management/responses/{id}?company_id={company_id}',
+    'Scope Baseline':       'planning-forecasting/projects/{project_code}/baselines/{id}',
+    'Scope Change Request': 'planning-forecasting/projects/{project_code}/change-request/{id}',
+    'Budget Version':       'planning-forecasting/projects/{project_code}/budget-versions/{id}',
+    'Risk':                 'planning-forecasting/projects/{project_code}/risks/{id}',
+    'Risk Response':        'planning-forecasting/projects/{project_code}/risks/{risk_id}/responses/{id}',
     'QC Inspection':        'inventory-management/qc-inspection/{id}?company_id={company_id}',
-    'Decision Log':         'project-management/stakeholder-management/decisions/{id}?company_id={company_id}',
+    'Decision Log':         'planning-forecasting/projects/{project_code}/decisions/{id}',
     'Procurement Debit Note': 'inventory-management/debit-note/{id}?company_id={company_id}',
-    'Non-Conformance Report': 'project-management/quality-planning/ncrs/{id}?company_id={company_id}',
+    'Non-Conformance Report': 'planning-forecasting/projects/{project_code}/ncrs/{id}',
     'Audit Finding':        'project-management/quality-planning/audit-findings/{id}?company_id={company_id}',
     'Material Issue':       'inventory-management/material-issue/{id}?company_id={company_id}',
     'Stock Transfer':       'inventory-management/stock-transfer/{id}?company_id={company_id}',
@@ -74,6 +74,10 @@ class ERPSignatoryEngine(models.Model):
     
     # Configurable options which can be added for more
     allow_project_manager_first_signatory = models.BooleanField(default=False)
+
+    # if true, the project's own ProjectSignatoryLayer chain is inserted
+    # (after the project manager, before this engine's own layers)
+    allow_project_signatory = models.BooleanField(default=False)
 
     # settings for roles to override lower roles
     allow_roles_to_override = models.BooleanField(default=False)
@@ -247,6 +251,7 @@ class ERPSignatoryApproval(models.Model):
         ('Pending', 'Pending'),
         ('Approved', 'Approved'),
         ('Rejected', 'Rejected'),
+        ('Overridden', 'Overridden'),
     ]
 
     # Link directly to the task
@@ -694,57 +699,119 @@ class ERPSignatoryApproval(models.Model):
                 )
 
     @staticmethod
-    def create_approvals_for_task(task, engine,context):
+    def _make_approval_row(content_type, task, layer, role_type, sequence, approver, status='Pending'):
+        approval = ERPSignatoryApproval.objects.create(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            layer=layer,
+            role_type=role_type,
+            sequence=sequence,
+            status=status,
+            approver_employee_id=approver.employee_id,
+            approver_name=approver.employee_full_name,
+            approver_company=approver.company_name,
+            approver_department=approver.employee_department_name,
+            approver_designation=approver.employee_designation_title,
+        )
+        approval.role_approvers.add(approver)
+        return approval
+
+    @staticmethod
+    def create_approvals_for_task(task, engine, context, auto_approve_by_submitter=False):
+        '''
+        context passing format/requirement
+        context = {
+            'submitter': employee,      # required only if auto_approve_by_submitter=True
+            'project': project,         # required only if engine.allow_project_signatory=True
+            'project_managers': [...],  # existing, required only if allow_project_manager_first_signatory=True
+        }
+        
+        '''
+        from django.utils import timezone
         try:
-            print("herer")
-            print(engine)
             content_type = ContentType.objects.get_for_model(task)
             approvals = []
             context = context or {}
-            
+
             sequence = 0
-            
-            # Role-based approvals
+
+            # Submitter — auto-approved, sequence 1. Opt-in per call site.
+            if auto_approve_by_submitter:
+                submitter = context.get('submitter')
+                if not submitter:
+                    raise ValidationError("Submitter is required when auto_approve_by_submitter is True.")
+
+                sequence += 1
+                now = timezone.now()
+                approval = ERPSignatoryApproval._make_approval_row(
+                    content_type, task, None, 'submitter', sequence, submitter, status='Approved'
+                )
+                approval.action_by = submitter
+                approval.action_by_employee_id = submitter.employee_id
+                approval.action_by_name = submitter.employee_full_name
+                approval.action_by_department = submitter.employee_department_name
+                approval.action_by_designation = submitter.employee_designation_title
+                approval.action_at = now
+                approval.comments = 'Auto-approved on submission.'
+                approval.meta_data = {
+                    now.isoformat(): {
+                        'employee_id': submitter.employee_id,
+                        'employee_name': submitter.employee_full_name,
+                        'employee_company': submitter.company_name,
+                        'layer_previous_status': 'Pending',
+                        'layer_new_status': 'Approved',
+                        'role_type': 'submitter',
+                        'layer_number': sequence,
+                        'comment': 'Auto-approved on submission.',
+                        'auto': 'Auto-approved on submission.',
+                    }
+                }
+                approval.save()
+                approvals.append(approval)
+
+            # Project Manager
             if engine.allow_project_manager_first_signatory and context.get('project_managers'):
                 sequence += 1
                 for pm in context['project_managers']:
-                    approval = ERPSignatoryApproval.objects.create(
-                        task_content_type=content_type,
-                        task_object_id=str(task.pk),
-                        layer=None,
-                        role_type='project_manager',
-                        sequence=sequence,
-                        status='Pending',
-                        approver_employee_id=pm.employee_id,
-                        approver_name=pm.employee_full_name,
-                        approver_company=pm.company_name,
-                        approver_department = pm.employee_department_name,
-                        approver_designation = pm.employee_designation_title
+                    approval = ERPSignatoryApproval._make_approval_row(
+                        content_type, task, None, 'project_manager', sequence, pm
                     )
-                    approval.role_approvers.add(pm)
                     approvals.append(approval)
-            
-            # Layer-based approvals
-            if not engine.layers.exists():
+
+            # Project Signatory — the project's own layer chain, inserted before this
+            # engine's own layers. Requires the caller to resolve and pass the Project.
+            project_layers_created = False
+            if engine.allow_project_signatory:
+                project = context.get('project')
+                if not project:
+                    raise ValidationError(
+                        "Project is required when the signatory engine has allow_project_signatory enabled."
+                    )
+
+                project_layers = project.signatory_layers.order_by('layer_number').prefetch_related('signatories')
+                if not project_layers.exists():
+                    raise ValidationError("No project signatory layers configured for this project.")
+
+                for layer in project_layers:
+                    sequence += 1
+                    for signatory in layer.signatories.all():
+                        approval = ERPSignatoryApproval._make_approval_row(
+                            content_type, task, None, 'project_signatory', sequence, signatory
+                        )
+                        approvals.append(approval)
+                        project_layers_created = True
+
+            # Engine's own layers — required unless the project signatory chain
+            # already supplied at least one layer.
+            if not engine.layers.exists() and not project_layers_created:
                 raise ValidationError("No signatory layers created")
-        
+
             for layer in engine.layers.order_by('layer_number'):
                 sequence += 1
                 for signatory in layer.signatories.all():
-                    approval = ERPSignatoryApproval.objects.create(
-                        task_content_type=content_type,
-                        task_object_id=str(task.pk),
-                        layer=layer,
-                        role_type='signatory',
-                        sequence=sequence,
-                        status='Pending',
-                        approver_employee_id=signatory.employee_id,
-                        approver_name=signatory.employee_full_name,
-                        approver_company=signatory.company_name,
-                        approver_department = signatory.employee_department_name,
-                        approver_designation = signatory.employee_designation_title
+                    approval = ERPSignatoryApproval._make_approval_row(
+                        content_type, task, layer, 'signatory', sequence, signatory
                     )
-                    approval.role_approvers.add(signatory)
                     approvals.append(approval)
 
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
@@ -753,6 +820,8 @@ class ERPSignatoryApproval(models.Model):
 
             ERPSignatoryApproval.notify_current_layer(task,title,description,model_name)
             return approvals
+        except ValidationError:
+            raise
         except Exception as e:
             raise ValidationError("Error creating approvals for task: " + str(e))
     
@@ -796,6 +865,42 @@ class ERPSignatoryApproval(models.Model):
             sequence=last_sequence,
             status='Approved'
         ).select_related('action_by').order_by('-action_at').first()
+
+    @staticmethod
+    def _mark_lower_pending_as_overridden(content_type, task_pk, last_sequence, employee):
+        """When the last layer overrides the whole task, any still-Pending lower
+        layers are moot — mark them Overridden rather than leaving them Pending."""
+        from django.utils import timezone
+        now = timezone.now()
+        comment = f"Overridden by: {employee.employee_full_name} ({employee.employee_id})"
+        lower_pending = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task_pk),
+            sequence__lt=last_sequence,
+            status='Pending'
+        )
+        for approval in lower_pending:
+            approval.status = 'Overridden'
+            approval.action_by = employee
+            approval.action_by_employee_id = employee.employee_id
+            approval.action_by_name = employee.employee_full_name
+            approval.action_by_department = employee.employee_department_name
+            approval.action_by_designation = employee.employee_designation_title
+            approval.action_at = now
+            approval.comments = comment
+            approval.meta_data[now.isoformat()] = {
+                'employee_id': employee.employee_id,
+                'employee_name': employee.employee_full_name,
+                'employee_company': employee.company_name,
+                'layer_previous_status': 'Pending',
+                'layer_new_status': 'Overridden',
+                'role_type': approval.role_type,
+                'layer_number': approval.sequence,
+                'comment': comment,
+                'override': True,
+                'override_action': 'Overridden',
+            }
+            approval.save()
 
     @classmethod
     @transaction.atomic
@@ -865,6 +970,7 @@ class ERPSignatoryApproval(models.Model):
                 'override_action': 'Approved',  
             }
             approval.save()
+        ERPSignatoryApproval._mark_lower_pending_as_overridden(content_type, task.pk, last_sequence, employee)
         ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(content_type,str(task.pk))
         return last_approval
 
@@ -937,6 +1043,7 @@ class ERPSignatoryApproval(models.Model):
                 'override_action': 'Rejected'
             }
             approval.save()
+        ERPSignatoryApproval._mark_lower_pending_as_overridden(content_type, task.pk, last_sequence, employee)
         ERPSignatoryApprovalUtils.post_signatory_reject_business_logic(content_type,str(task.pk))
         return last_approval
     

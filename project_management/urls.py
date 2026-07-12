@@ -5,6 +5,7 @@ from .project_type.views import ProjectTypeViewSet
 from .work_type.views import WorkTypeViewSet
 from .work_breakdown.views import WorkBreakdownViewSet
 from .project_work.views import ProjectWorksViewSet
+from .project_signatory.views import ProjectSignatoryLayerViewSet
 from .dashboard.views import DashboardViewSet
 from .boq_management.boq_header.views import BOQHeaderViewSet
 from .boq_management.boq_header_lineitem.views import BOQHeaderLineItemViewSet
@@ -94,6 +95,7 @@ router.register(r'work-types', WorkTypeViewSet, basename='work-type')
 router.register(r'work-breakdowns', WorkBreakdownViewSet, basename='work-breakdown')
 router.register(r'projects', ProjectViewSet, basename='project')
 router.register(r'project-works', ProjectWorksViewSet, basename='project-work')
+router.register(r'project-signatory-layers', ProjectSignatoryLayerViewSet, basename='project-signatory-layer')
 router.register(r'dashboard', DashboardViewSet, basename='dashboard')
 router.register(r'boq-management/boq-header',BOQHeaderViewSet,basename='boq-header')
 router.register(r'boq-management/boq-header-line-items',BOQHeaderLineItemViewSet,basename='boq-header-line-items')

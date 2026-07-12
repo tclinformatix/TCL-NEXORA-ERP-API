@@ -37,30 +37,30 @@ class BOQBudgetingItemAndHeaderExportUtils:
         self.second_table_header_name = 'BOQ'
 
     def _zero_totals(self):
-        return {key: Decimal('0') for key in _TOTAL_KEYS}
+        return {key: Decimal('0.000') for key in _TOTAL_KEYS}
 
     def _build_item_row(self, line):
         req_agg = RequisitionLineItem.objects.filter(boq_budgeting_line=line).aggregate(
             qty=Sum('requisition_quantity'), amount=Sum('line_total')
         )
-        requisition_qty = req_agg['qty'] or Decimal('0')
-        requisition_amount = req_agg['amount'] or Decimal('0')
+        requisition_qty = req_agg['qty'] or Decimal('0.000')
+        requisition_amount = req_agg['amount'] or Decimal('0.000')
 
         purchase_agg = PurchaseOrderLineItems.objects.filter(
             tagged_requisition_line__boq_budgeting_line=line,
             purchase_order__status__in=_ORDERED_PO_STATUSES,
         ).aggregate(qty=Sum('ordered_quantity'), amount=Sum('line_total'))
-        purchase_qty = purchase_agg['qty'] or Decimal('0')
-        purchase_amount = purchase_agg['amount'] or Decimal('0')
+        purchase_qty = purchase_agg['qty'] or Decimal('0.000')
+        purchase_amount = purchase_agg['amount'] or Decimal('0.000')
 
-        consume_qty = line.consumption or Decimal('0')
-        consume_amount = consume_qty * line.planned_rate if line.planned_rate else Decimal('0')
+        consume_qty = line.consumption or Decimal('0.000')
+        consume_amount = consume_qty * line.planned_rate if line.planned_rate else Decimal('0.000')
 
         return {
             'name': line.boq_item.name.capitalize(),
-            'budgeting_qty': line.planned_quantity or Decimal('0'),
-            'budgeting_unit_price': line.planned_rate or Decimal('0'),
-            'budgeting_total': line.planned_cost or Decimal('0'),
+            'budgeting_qty': line.planned_quantity or Decimal('0.000'),
+            'budgeting_unit_price': line.planned_rate or Decimal('0.000'),
+            'budgeting_total': line.planned_cost or Decimal('0.000'),
             'requisition_qty': requisition_qty,
             'requisition_amount': requisition_amount,
             'purchase_qty': purchase_qty,
@@ -76,16 +76,14 @@ class BOQBudgetingItemAndHeaderExportUtils:
                 'budget_header__boq_header_line__boq_header',
                 'budget_header__boq_header_line__boq_header__project',
             ).filter(
-                budget_header__boq_header_line__id=boq_header_line_item_id,
-                version_status='approved',
+                budget_header__boq_header_line__id=boq_header_line_item_id
             ).order_by('-version_no').first()
 
             if not boq_budgeting_version:
-                raise ValidationError('No approved BOQ budgeting version found for this BOQ item.')
+                raise ValidationError('No BOQ budgeting version found for this BOQ item.')
 
             budget_header = boq_budgeting_version.budget_header
             boq_header_lines = budget_header.boq_header_line
-            boq_header = boq_header_lines.boq_header
             lines = BOQBudgetingLine.objects.select_related(
                 'boq_item', 'boq_item__sub_category', 'boq_item__sub_category__category'
             ).filter(

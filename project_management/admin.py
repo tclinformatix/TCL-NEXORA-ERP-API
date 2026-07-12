@@ -201,7 +201,7 @@ class ProjectAdmin(admin.ModelAdmin):
     
     def project_value_formatted(self, obj):
         if obj.project_value:
-            formatted = f'৳ {obj.project_value:,.2f}'
+            formatted = f'৳ {obj.project_value:,.3f}'
             return format_html('<strong>{}</strong>', formatted)
         return '-'
     project_value_formatted.short_description = 'Value'
@@ -458,7 +458,7 @@ class BOQHeaderAdmin(admin.ModelAdmin):
     
     def total_estimated_cost(self, obj):
         total = obj.boq_header_lineitems.aggregate(total=Sum('estimated_cost'))['total'] or 0
-        formatted_total = f'৳ {total:,.2f}'
+        formatted_total = f'৳ {total:,.3f}'
         return format_html('<strong>{}</strong>', formatted_total)
     total_estimated_cost.short_description = 'Total Cost'
     
@@ -574,7 +574,7 @@ class BOQHeaderLineItemAdmin(admin.ModelAdmin):
     unit_name.short_description = 'Unit'
     
     def estimated_cost_formatted(self, obj):
-        formatted = f'৳ {obj.estimated_cost:,.2f}'
+        formatted = f'৳ {obj.estimated_cost:,.3f}'
         return format_html('<strong>{}</strong>', formatted)
     estimated_cost_formatted.short_description = 'Cost'
     
@@ -702,7 +702,7 @@ class BOQBudgetingHeaderAdmin(admin.ModelAdmin):
     
     def total_planned_cost(self, obj):
         total = obj.boq_budgeting_header.aggregate(total=Sum('planned_cost'))['total'] or 0
-        formatted_total = f'৳ {total:,.2f}'
+        formatted_total = f'৳ {total:,.3f}'
         return format_html('<strong>{}</strong>', formatted_total)
     total_planned_cost.short_description = 'Total Cost'
     
@@ -851,7 +851,7 @@ class BOQBudgetingLineAdmin(admin.ModelAdmin):
     unit_name.short_description = 'Unit'
     
     def planned_cost_formatted(self, obj):
-        formatted = f'৳ {obj.planned_cost:,.2f}'
+        formatted = f'৳ {obj.planned_cost:,.3f}'
         return format_html('<strong>{}</strong>', formatted)
     planned_cost_formatted.short_description = 'Cost'
     

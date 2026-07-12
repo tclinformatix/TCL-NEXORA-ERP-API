@@ -44,7 +44,7 @@ class ChequePrintService:
         issued = cheque.direction == ChequeDirection.ISSUED
         words = amount_to_words(cheque.amount, _currency_code(cheque))
         l1, l2 = _split_words(words)
-        figures = f"**{Decimal(str(cheque.amount)):,.2f}**"
+        figures = f"**{Decimal(str(cheque.amount)):,.3f}**"
         the_date = cheque.cheque_date.strftime("%d   %m   %Y") if cheque.cheque_date else ""
         # DDMMYYYY digits for the per-box date layout (Bangladeshi cheque style)
         date_digits = cheque.cheque_date.strftime("%d%m%Y") if cheque.cheque_date else ""

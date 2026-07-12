@@ -131,7 +131,7 @@ class BOQItemStatementPDFExportUtil:
         if value in (None, ''):
             return ''
         try:
-            return f'{Decimal(str(value)):,.2f}'
+            return f'{Decimal(str(value)):,.3f}'
         except (InvalidOperation, TypeError):
             return str(value)
 

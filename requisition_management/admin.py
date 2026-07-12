@@ -162,7 +162,7 @@ class RequisitionAdmin(admin.ModelAdmin):
     
     def formatted_total(self, obj):
         amount = float(obj.total_amount or 0)
-        return format_html('<strong>৳{}</strong>', f'{amount:,.2f}')
+        return format_html('<strong>৳{}</strong>', f'{amount:,.3f}')
     formatted_total.short_description = 'Total'
     formatted_total.admin_order_field = 'total_amount'
     
@@ -186,7 +186,7 @@ class RequisitionAdmin(admin.ModelAdmin):
             '<strong>Total Qty:</strong> {}<br>'
             '<strong>By Type:</strong> {}'
             '</div>',
-            total_items, f'{float(total_qty):,.2f}', type_summary or 'N/A'
+            total_items, f'{float(total_qty):,.3f}', type_summary or 'N/A'
         )
     analytics_summary.short_description = 'Analytics'
     
@@ -356,18 +356,18 @@ class DailyRequisitionSummaryHeaderAdmin(admin.ModelAdmin):
     inlines = [DailyRequisitionSummaryLineItemInline]
 
     def formatted_total(self, obj):
-        return format_html("<strong>৳{}</strong>", f"{float(obj.total_requisition_amount):,.2f}")
+        return format_html("<strong>৳{}</strong>", f"{float(obj.total_requisition_amount):,.3f}")
     formatted_total.short_description = "Total Amount"
     formatted_total.admin_order_field = "total_requisition_amount"
 
     def formatted_paid(self, obj):
-        return format_html('<span style="color:#28a745;">৳{}</span>', f"{float(obj.alread_paid_amount):,.2f}")
+        return format_html('<span style="color:#28a745;">৳{}</span>', f"{float(obj.alread_paid_amount):,.3f}")
     formatted_paid.short_description = "Paid"
     formatted_paid.admin_order_field = "alread_paid_amount"
 
     def formatted_due(self, obj):
         color = "#dc3545" if obj.total_requisition_due_amount > 0 else "#28a745"
-        return format_html('<span style="color:{};">৳{}</span>', color, f"{float(obj.total_requisition_due_amount):,.2f}")
+        return format_html('<span style="color:{};">৳{}</span>', color, f"{float(obj.total_requisition_due_amount):,.3f}")
     formatted_due.short_description = "Due"
     formatted_due.admin_order_field = "total_requisition_due_amount"
 
