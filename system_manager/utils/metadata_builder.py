@@ -395,5 +395,17 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_scope_change_request(self,key="scope_change_request"):
+        from project_management.planning_and_forecasting.models import ScopeChangeRequest
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=ScopeChangeRequest.objects.filter(project__project_code=self.project_code),
+            values=["id","cr_number","title"],
+            search=self.request.query_params.get("scope_change_request_search"),
+            search_fields=["cr_number","title"],
+            limit=20
+        )
+
     def build(self):
         return self.data
