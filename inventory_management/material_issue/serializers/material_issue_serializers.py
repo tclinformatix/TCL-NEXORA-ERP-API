@@ -27,7 +27,7 @@ class MaterialIssueLineSerializer(serializers.ModelSerializer):
 
 class MaterialIssueListSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
-    warhehouse_code = serializers.CharField(source='warehouse.code',read_only=True)
+    warehouse_code = serializers.CharField(source='warehouse.code',read_only=True)
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)

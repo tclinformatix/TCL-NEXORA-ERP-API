@@ -158,6 +158,20 @@ class MetadataBuilder:
             limit=20,
         )
 
+    def add_boq_lines(self,key="boq_line"):
+        from project_management.boq_management.models import BOQHeaderLineItem
+        project_code = self.request.query_params.get("project_code")
+        if not project_code:
+            raise ValidationError("Project Code is required")
+        self.add_queryset(
+            key=key,
+            queryset=BOQHeaderLineItem.objects.filter(boq_header__project__project_code=project_code),
+            values=["id","code","item_name"],
+            search=self.request.query_params.get("boq_line_search"),
+            search_fields=["code","item_name"],
+            limit=20
+        )
+
     def add_project_works(self,key="project_works"):
         from project_management.models import ProjectWorks
         project_code = self.request.query_params.get("project_code")

@@ -24,7 +24,8 @@ from ..engine_core.construction.physical_evm import aggregate_physical_evm, phys
 from ..serializers.construction_site_serializer import (
     WorkMeasurementListSerializer, WorkMeasurementDetailSerializer, WorkMeasurementWriteSerializer,
 )
-
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,22 @@ class WorkMeasurementUtils(_BaseConstructionUtils):
         if not m:
             raise WorkMeasurement.DoesNotExist(f"Work measurement {measurement_id} not found or not accessible.")
         return m
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        boq_line = self.request.query_params.get("boq_line","false")
+
+        if static == "true":
+            builder.add_choices("status",WorkMeasurement.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        
+        return builder.build()
+
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
