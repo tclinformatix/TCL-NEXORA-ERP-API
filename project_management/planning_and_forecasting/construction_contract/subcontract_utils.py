@@ -29,6 +29,8 @@ from ..serializers.construction_subcontract_serializer import (
     WorkOrderListSerializer, WorkOrderDetailSerializer, WorkOrderWriteSerializer,
     MaterialIssueToSubcontractorSerializer,
 )
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -46,6 +48,33 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         if not pkg:
             raise SubcontractPackage.DoesNotExist(f"Subcontract package {pkg_id} not found or not accessible.")
         return pkg
+
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        vendor = self.request.query_params.get("vendor","false")
+        schedule_task = self.request.query_params.get("schedule_task","false")
+        project_work = self.request.query_params.get("project_work","false")
+        currency = self.request.query_params.get("currency","false")
+
+        if static == "true":
+            builder.add_choices("status",SubcontractPackage.STATUS_CHOICES)
+            builder.add_choices("execution_mode",SubcontractPackage.EXECUTION_MODE_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if vendor == "true":
+            builder.add_vendor()
+        if schedule_task == "true":
+            builder.add_scehdule_task()
+        if project_work == "true":
+            builder.add_project_works()
+        if currency == "true":
+            builder.add_currency()
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -89,6 +118,13 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         s.is_valid(raise_exception=True)
         return s.save(package=pkg)
 
+    def _get_line(self, line_id):
+        line = (SubcontractBOQLine.objects.select_related('package')
+                .filter(pk=line_id, package__company__in=self.user_companies).first())
+        if not line:
+            raise SubcontractBOQLine.DoesNotExist(f"Subcontract BOQ line {line_id} not found.")
+        return line
+
     @transaction.atomic
     def update(self, pkg_id, payload):
         pkg = self._get_pkg(pkg_id)
@@ -112,6 +148,10 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         pkg.delete()
         return {'message': 'Subcontract package deleted.'}
 
+    def fetch_lines(self, pkg_id):
+        pkg = self._get_pkg(pkg_id)
+        return SubcontractBOQLineSerializer(pkg.boq_lines.all(), many=True).data
+
     @transaction.atomic
     def add_line(self, pkg_id, payload):
         pkg = self._get_pkg(pkg_id)
@@ -121,6 +161,37 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         self._log('UPDATE', pkg, operation="Subcontract BOQ line added",
                   additional_context={'package_no': pkg.package_no})
         return SubcontractBOQLineSerializer(line).data
+
+    @transaction.atomic
+    def update_line(self, line_id, payload):
+        line = self._get_line(line_id)
+        if line.package.status not in EDITABLE_PKG:
+            raise ValidationError("Lines can only change while the package is draft.")
+        previous = SubcontractBOQLineSerializer(line).data
+        serializer = SubcontractBOQLineWriteSerializer(line, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, SubcontractBOQLineSerializer(instance).data),
+                  operation="Subcontract BOQ line updated",
+                  additional_context={'package_no': line.package.package_no})
+        return SubcontractBOQLineSerializer(instance).data
+
+    @transaction.atomic
+    def delete_line(self, line_id):
+        line = self._get_line(line_id)
+        if line.package.status not in EDITABLE_PKG:
+            raise ValidationError("Lines can only change while the package is draft.")
+        pkg = line.package
+        line.delete()
+        self._log('UPDATE', pkg, operation="Subcontract BOQ line deleted",
+                  additional_context={'package_no': pkg.package_no})
+        return {'message': 'Subcontract BOQ line deleted.'}
+
+    def get_line_history(self, line_id):
+        line = self._get_line(line_id)
+        return build_object_history(line, {
+            'line_id': str(line.pk), 'package_id': str(line.package_id), 'amount': str(line.amount),
+        })
 
     @transaction.atomic
     def award(self, pkg_id):
