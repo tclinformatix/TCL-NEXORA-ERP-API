@@ -267,6 +267,85 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_contract(self,key='contract'):
+        from project_management.planning_and_forecasting.models.construction_contract import Contract
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=Contract.objects.filter(project__project_code=self.project_code),
+            values=["id","contract_no","title"],
+            search=self.request.query_params.get("contract_search"),
+            search_fields=["contract_no","title"],
+            limit=20
+        )
+
+    def  add_receipt(self,key='receipt'):
+        from accounting.receipt_management.models import Receipt
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Receipt.objects.filter(company__id=self.company_id),
+            values=["id","receipt_no"],
+            search=self.request.query_params.get("receipt_search"),
+            search_fields=["receipt_no"],
+            limit=20
+        )
+
+    def add_journal_entry(self,key="journal_entry"):
+        from accounting.models import JournalEntry
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=JournalEntry.objects.filter(company__id=self.company_id),
+            values=["id","doc_no"],
+            search=self.request.query_params.get("journal_entry_search"),
+            search_fields=["doc_no"],
+            limit=20
+        )
+
+    def add_bank_account(self,key="bank_account"):
+        from accounting.bank_management.models import BankAccount
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=BankAccount.objects.filter(company__id=self.company_id),
+            values=["id","account_number","account_name"],
+            search=self.request.query_params.get("bank_account_search"),
+            search_fields=["account_number","account_name"],
+            limit=20
+        )
+
+    def add_account(self,key="account"):
+        from accounting.models import Account,CompanyAccountingConfig
+        self.require_company()
+        company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
+        if company_accounting_config.coa_entity_type == 'SINGLE':
+            queryset = Account.objects.filter(company__id=self.company_id,coa_entity_type='')
+        elif company_accounting_config.coa_entity_type == 'MULTIPLE':
+            queryset = Account.objects.filter(company__id=self.company_id)
+        else:
+            queryset = None
+        
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","code","name"],
+            search=self.request.query_params.get("account_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_subsidiary_entity(self,key="subsidiary_entity"):
+        from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=SubsidiaryEntity.object_id.filter(company__id=self.company_id),
+            values=["id","code","display_name"],
+            search=self.request.query_params.get("subsidiary_entity_search"),
+            search_fields=["code","display_name"],
+            limit=20
+        )
 
     def build(self):
         return self.data

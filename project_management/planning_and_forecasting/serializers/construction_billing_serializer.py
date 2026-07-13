@@ -1,7 +1,7 @@
 """Serializers for Phase 11 client billing (IPC) and billing measurements."""
 
 from rest_framework import serializers
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from ..models import (
     InterimPaymentCertificate, BillingMeasurement, RevenueRecognitionRun, SubcontractorRABill,
 )
@@ -33,6 +33,9 @@ class IPCDetailSerializer(IPCListSerializer):
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
     receipt_no = serializers.CharField(source='client_receipt.receipt_no', read_only=True, default=None)
     receipt_status = serializers.CharField(source='client_receipt.status', read_only=True, default=None)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta(IPCListSerializer.Meta):
         fields = IPCListSerializer.Meta.fields + [
@@ -40,7 +43,22 @@ class IPCDetailSerializer(IPCListSerializer):
             'previous_cum_value', 'receipt_ref', 'client_receipt', 'receipt_no', 'receipt_status',
             'journal_entry', 'journal_doc_no',
             'certified_by', 'certified_at', 'updated_at', 'billing_measurements',
+            'can_submit',
+            'signatory_details','signatory_history'
         ]
+    
+    def get_can_submit(self,obj):
+        if obj.status in ('draft','rejected'):
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class RevenueRecognitionListSerializer(serializers.ModelSerializer):
