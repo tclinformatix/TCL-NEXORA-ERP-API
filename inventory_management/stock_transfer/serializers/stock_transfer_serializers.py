@@ -44,6 +44,8 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     source_warehouse_name = serializers.CharField(source='source_warehouse.name', read_only=True)
     destination_warehouse_name = serializers.CharField(source='destination_warehouse.name', read_only=True)
+    source_warehouse_code = serializers.CharField(source='source_warehouse.code',read_only=True)
+    destination_warehouse_code = serializers.CharField(source='destination_warehouse.code',read_only=True)
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
@@ -55,6 +57,7 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
             'id', 'transfer_no', 'company', 'status', 'status_display',
             'source_warehouse', 'source_warehouse_name',
             'destination_warehouse', 'destination_warehouse_name',
+            'source_warehouse_code','destination_warehouse_code',
             'transfer_date', 'transferred_by', 'reason',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'transfer_value_base', 'is_reversed', 'reversal_of',

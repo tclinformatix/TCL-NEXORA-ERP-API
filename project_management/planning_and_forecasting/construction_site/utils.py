@@ -49,13 +49,24 @@ class WorkMeasurementUtils(_BaseConstructionUtils):
         static = self.request.query_params.get("static","false")
         project = self.request.query_params.get("project","false")
         boq_line = self.request.query_params.get("boq_line","false")
+        schedule = self.request.query_params.get("schedule","false")
+        schedule_task = self.request.query_params.get("schedule_task","false")
+        work_order = self.request.query_params.get("work_order","false")
 
         if static == "true":
             builder.add_choices("status",WorkMeasurement.STATUS_CHOICES)
             builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
         if project == "true":
             builder.add_projects()
-        
+        if boq_line == "true":
+            builder.add_boq_lines()
+        if schedule == "true":
+            builder.add_schedule()
+        if schedule_task == "true":
+            builder.add_scehdule_task()
+        if work_order == "true":
+            builder.add_work_order()
+
         return builder.build()
 
 
