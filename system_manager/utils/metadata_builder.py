@@ -7,6 +7,7 @@ class MetadataBuilder:
     def __init__(self, request):
         self.request = request
         self.company_id = None
+        self.project_code = None
         self.data = {}
 
     def add_choices(self, key, choices):
@@ -58,6 +59,12 @@ class MetadataBuilder:
         if not self.company_id:
             raise ValidationError("Company ID is required.")
         return self.company_id
+
+    def require_project(self):
+        self.project_code = self.request.query_params.get("project_code")
+        if not self.project_code:
+            raise ValidationError("Project Code is required.")
+        return self.project_code
     
     def add_currency(self,key="currency"):
         from accounting.models import Currency
@@ -160,12 +167,10 @@ class MetadataBuilder:
 
     def add_boq_lines(self,key="boq_line"):
         from project_management.boq_management.models import BOQHeaderLineItem
-        project_code = self.request.query_params.get("project_code")
-        if not project_code:
-            raise ValidationError("Project Code is required")
+        self.require_project()
         self.add_queryset(
             key=key,
-            queryset=BOQHeaderLineItem.objects.filter(boq_header__project__project_code=project_code),
+            queryset=BOQHeaderLineItem.objects.filter(boq_header__project__project_code=self.project_code),
             values=["id","code","item_name"],
             search=self.request.query_params.get("boq_line_search"),
             search_fields=["code","item_name"],
@@ -174,12 +179,10 @@ class MetadataBuilder:
 
     def add_project_works(self,key="project_works"):
         from project_management.models import ProjectWorks
-        project_code = self.request.query_params.get("project_code")
-        if not project_code:
-            raise ValidationError("Project code is required")
+        self.require_project()
         self.add_queryset(
             key=key,
-            queryset=ProjectWorks.objects.filter(project__project_code=project_code),
+            queryset=ProjectWorks.objects.filter(project__project_code=self.project_code),
             values=["project_work_id","project_work_name"],
             search=self.request.query_params.get("project_work_search"),
             search_fields=["project_work_id","project_work_name"],
@@ -210,6 +213,45 @@ class MetadataBuilder:
             search_fields=["name"],
             limit=20
         )
+
+    def add_schedule(self,key="schedule"):
+        from project_management.planning_and_forecasting.models import ProjectSchedule
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=ProjectSchedule.objects.filter(project__project_code=self.project_code),
+            values=["id","title"],
+            search = self.request.query_params.get("schedule_search"),
+            search_fields=["title"],
+            limit=20
+        )
+
+    def add_scehdule_task(self,key="schedule_task"):
+        from project_management.planning_and_forecasting.models import ScheduleTask
+        schedule_id = self.request.query_params.get("schedule_id")
+        if not schedule_id:
+            raise ValidationError("Schedule ID is required")
+        self.add_queryset(
+            key=key,
+            queryset=ScheduleTask.objects.filter(schedule__id=schedule_id),
+            values=["id","task_name","wbs_code"],
+            search=self.request.query_params.get("schedule_task_search"),
+            search_fields=["task_name","wbs_code"],
+            limit=20
+        )
+
+    def add_work_order(self,key="work_order"):
+        from project_management.planning_and_forecasting.models import WorkOrder
+        self.require_project()
+        self.add_queryset(
+            key-key,
+            queryset=WorkOrder.objects.filter(project__project_code=self.project_code),
+            values=["id","wo_no"],
+            search=self.request.query_params.get("work_order_search"),
+            search_fields=["wo_no"],
+            limit=20
+        )
+
 
     def add_planning_template_item(self,key="planning_template_item"):
         from project_management.planning_and_forecasting.models.definition import PlanningTemplateItem

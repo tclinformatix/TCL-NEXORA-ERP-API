@@ -45,6 +45,7 @@ class MaterialIssueListSerializer(serializers.ModelSerializer):
 class MaterialIssueDetailSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+    warehouse_code = serializers.CharField(source='warehouse.code',read_only=True)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
     can_submit = serializers.SerializerMethodField()
@@ -58,7 +59,7 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
         model = MaterialIssue
         fields = [
             'id', 'issue_no', 'company', 'status', 'status_display',
-            'warehouse', 'warehouse_name', 'project', 'project_name',
+            'warehouse', 'warehouse_name', 'warehouse_code','project', 'project_name',
             'cost_center', 'cost_center_name', 'requisition','requisition_no',
             'issue_date', 'issued_by', 'purpose',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
