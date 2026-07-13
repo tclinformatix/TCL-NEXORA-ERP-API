@@ -1,8 +1,10 @@
+from uuid import UUID
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 
-from ..models import Vendor, VendorType, VendorTypeAssignment
+from ..models import Vendor, VendorType, VendorTypeAssignment, VendorCapability
 from snapshot.models import CompanyModelSnapShot
 from ..serializers.vendor_serializers import (
     VendorListSerializer,
@@ -21,6 +23,14 @@ from system_manager.utils.pagination_utils import Pagination
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _looks_like_uuid(value):
+    try:
+        UUID(str(value))
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 class VendorUtils:
@@ -86,8 +96,10 @@ class VendorUtils:
         company = self._get_user_company()
         try:
             vendor = self._base_queryset(company).prefetch_related(
-                'type_assignments__vendor_type',
+                'type_assignments__vendor_type__attributes',
                 'capabilities__item',
+                'capabilities__item_category',
+                'capabilities__item_sub_category',
                 'capabilities__uom',
             ).get(id=vendor_id)
         except Vendor.DoesNotExist:
@@ -111,7 +123,22 @@ class VendorUtils:
         company = self._get_user_company()
         serializer = VendorCreateSerializer(data=payload, context={'company': company})
         serializer.is_valid(raise_exception=True)
-        instance = Vendor.objects.create(company=company, **serializer.validated_data)
+
+        data = dict(serializer.validated_data)
+        # Nested tags are declared write-only on the serializer but are not model
+        # fields (they collide with the reverse accessors), so pop them out.
+        type_rows = data.pop('type_assignments', None)
+        capability_rows = data.pop('capabilities', None)
+
+        instance = Vendor.objects.create(company=company, **data)
+
+        # Inside the same atomic block: an invalid attribute value or capability
+        # target rolls the whole vendor back rather than leaving a half-tagged row.
+        if type_rows is not None:
+            self._sync_type_assignments(instance, company, type_rows)
+        if capability_rows is not None:
+            self._sync_capabilities(instance, company, capability_rows)
+
         self.audit_logger.log_action(request=self.request, action='CREATE', instance=instance)
         return VendorDetailSerializer(instance).data
 
@@ -122,12 +149,122 @@ class VendorUtils:
             vendor, data=payload, partial=True, context={'company': vendor.company}
         )
         serializer.is_valid(raise_exception=True)
+
+        type_rows = serializer.validated_data.pop('type_assignments', None)
+        capability_rows = serializer.validated_data.pop('capabilities', None)
+
         instance = serializer.save()
+
+        # Omitting a key leaves that set untouched; sending it syncs the set.
+        if type_rows is not None:
+            self._sync_type_assignments(instance, instance.company, type_rows)
+        if capability_rows is not None:
+            self._sync_capabilities(instance, instance.company, capability_rows)
+
+        instance.refresh_from_db()
         changes = self.audit_logger._get_changes(
             new_data=VendorDetailSerializer(instance).data, old_data=previous
         )
         self.audit_logger.log_action(request=self.request, action='UPDATE', instance=instance, changes=changes)
         return VendorDetailSerializer(instance).data
+
+    # ------------------------------------------------------------ tag syncers
+
+    def _resolve_vendor_type(self, company, ref):
+        """Resolve a vendor type by UUID or by code, company-scoped."""
+        if not ref:
+            raise ValidationError("vendor_type is required for each type assignment.")
+        vendor_type = VendorType.objects.filter(id=ref, company=company).first() \
+            if _looks_like_uuid(ref) else None
+        if vendor_type is None:
+            vendor_type = VendorType.objects.filter(code=ref, company=company).first()
+        if vendor_type is None:
+            raise ValidationError(f"Vendor type '{ref}' not found for this company.")
+        return vendor_type
+
+    def _sync_type_assignments(self, vendor, company, rows):
+        """Match-and-sync the vendor's type assignments against `rows`.
+
+        Matched by vendor_type: existing rows have their `values` refreshed,
+        new ones are created, omitted ones are deleted.
+        """
+        desired = {}
+        for row in rows or []:
+            vendor_type = self._resolve_vendor_type(company, row.get('vendor_type'))
+            desired[vendor_type.id] = (
+                vendor_type,
+                validate_values_against_schema(vendor_type, row.get('values')),
+            )
+
+        existing = {a.vendor_type_id: a for a in vendor.type_assignments.all()}
+
+        for type_id, (vendor_type, values) in desired.items():
+            VendorTypeAssignment.objects.update_or_create(
+                vendor=vendor, vendor_type=vendor_type,
+                defaults={'company': company, 'values': values},
+            )
+        for type_id, assignment in existing.items():
+            if type_id not in desired:
+                assignment.delete()
+
+    @staticmethod
+    def _capability_key(capability_type, item_id, category_id, sub_category_id, custom_label):
+        """Identity of a capability's target. ITEM and SERVICE both hang off
+        `item`, and the unique constraint is on (vendor, item), so the item id
+        alone identifies the target regardless of which of the two it is."""
+        if item_id:
+            return ('item', str(item_id))
+        if category_id:
+            return ('category', str(category_id))
+        if sub_category_id:
+            return ('sub_category', str(sub_category_id))
+        return ('custom', (custom_label or '').strip().lower())
+
+    def _sync_capabilities(self, vendor, company, rows):
+        """Match-and-sync the vendor's capability tags against `rows`.
+
+        Rows already present are **left untouched** so per-link metadata edited
+        on the detail tab (price / lead time / preferred / uom) survives a later
+        re-save from the vendor form, which only sends targets.
+        """
+        from ..serializers.vendor_capability_serializers import VendorCapabilityWriteSerializer
+        from .vendor_capability_utils import VendorCapabilityUtils
+
+        desired = {}
+        for row in rows or []:
+            serializer = VendorCapabilityWriteSerializer(data=row)
+            serializer.is_valid(raise_exception=True)
+            validated = serializer.validated_data
+            key = self._capability_key(
+                validated.get('capability_type'),
+                getattr(validated.get('item'), 'id', None),
+                getattr(validated.get('item_category'), 'id', None),
+                getattr(validated.get('item_sub_category'), 'id', None),
+                validated.get('custom_label'),
+            )
+            desired[key] = (validated, bool(row.get('sync_to_item_supplier')))
+
+        existing = {
+            self._capability_key(
+                c.capability_type, c.item_id, c.item_category_id,
+                c.item_sub_category_id, c.custom_label,
+            ): c
+            for c in vendor.capabilities.all()
+        }
+
+        capability_utils = VendorCapabilityUtils(self.request)
+        for key, (validated, sync_flag) in desired.items():
+            if key in existing:
+                continue  # preserve existing metadata
+            capability = VendorCapability.objects.create(
+                vendor=vendor, company=company, **validated
+            )
+            if sync_flag:
+                capability_utils._sync_to_item_supplier(capability)
+
+        for key, capability in existing.items():
+            if key not in desired:
+                capability.delete()
 
     @transaction.atomic
     def delete_vendor(self, vendor):
@@ -152,16 +289,7 @@ class VendorUtils:
         company = self._get_user_company()
         vendor = self._get_vendor(company, vendor_id)
 
-        type_ref = payload.get('vendor_type')
-        if not type_ref:
-            raise ValidationError("vendor_type is required.")
-        try:
-            vendor_type = VendorType.objects.get(id=type_ref, company=company)
-        except (VendorType.DoesNotExist, ValueError, TypeError):
-            vendor_type = VendorType.objects.filter(code=type_ref, company=company).first()
-            if not vendor_type:
-                raise ValidationError("vendor_type not found for this company.")
-
+        vendor_type = self._resolve_vendor_type(company, payload.get('vendor_type'))
         cleaned_values = validate_values_against_schema(vendor_type, payload.get('values'))
 
         assignment, created = VendorTypeAssignment.objects.update_or_create(
@@ -187,33 +315,85 @@ class VendorUtils:
 
     # ------------------------------------------- cross-module lookups (ORM only)
 
+    # Page size for the type-to-search item picker. The frontend dropdown runs
+    # in `serverSearch` mode, so it always re-queries rather than relying on a
+    # fully-loaded catalogue — a small page keeps the payload light.
+    ITEM_DROPDOWN_LIMIT = 50
+
     def get_items_dropdown(self, filters=None):
-        """Company-scoped item catalogue for capability tagging. Direct ORM
-        import (never a cross-module REST call)."""
+        """Company-scoped item catalogue for capability tagging, driven by
+        server-side search. Direct ORM import (never a cross-module REST call)."""
         from inventory_management.models import Item
         company = self._get_user_company()
-        qs = Item.objects.filter(company=company).select_related('sub_category')
+        qs = Item.objects.filter(company=company).select_related(
+            'base_uom', 'sub_category__category',
+        )
+
         filters = filters or {}
         if filters.get('is_service') is not None:
             val = filters['is_service']
             if isinstance(val, str):
                 val = val.lower() in ('true', '1', 'yes')
             qs = qs.filter(is_service=val)
+        if filters.get('is_active') is not None:
+            val = filters['is_active']
+            if isinstance(val, str):
+                val = val.lower() in ('true', '1', 'yes')
+            qs = qs.filter(is_active=val)
         if filters.get('search'):
             term = filters['search']
             qs = qs.filter(Q(name__icontains=term) | Q(sku__icontains=term))
-        rows = qs.values('id', 'sku', 'name', 'is_service').order_by('name')[:200]
-        return list(rows)
 
-    def get_categories_dropdown(self):
+        # `category_name` / `sub_category_name` let the picker render each item
+        # as "Category > Sub-category > Item name". Item -> ItemSubCategory ->
+        # ItemCategory (the category is only reachable via the sub-category).
+        VALUES = (
+            'id', 'sku', 'name', 'is_service', 'base_uom_id', 'base_uom__symbol',
+            'sub_category__name', 'sub_category__category__name',
+        )
+        # Ordered along the same path the label reads, so the list groups naturally.
+        ORDERING = ('sub_category__category__name', 'sub_category__name', 'name')
+
+        # Preserve any already-tagged items so the picker can label its existing
+        # capsules even when they fall outside the current search page.
+        include_ids = filters.get('include_ids') or []
+        rows = list(qs.values(*VALUES).order_by(*ORDERING)[:self.ITEM_DROPDOWN_LIMIT])
+        if include_ids:
+            seen = {str(r['id']) for r in rows}
+            extra = (
+                Item.objects.filter(company=company, id__in=include_ids)
+                .exclude(id__in=[r['id'] for r in rows])
+                .values(*VALUES).order_by(*ORDERING)
+            )
+            rows.extend(r for r in extra if str(r['id']) not in seen)
+
+        return [
+            {
+                'id': r['id'], 'sku': r['sku'], 'name': r['name'],
+                'is_service': r['is_service'],
+                'uom': r['base_uom_id'], 'uom_symbol': r['base_uom__symbol'],
+                'category_name': r['sub_category__category__name'],
+                'sub_category_name': r['sub_category__name'],
+            }
+            for r in rows
+        ]
+
+    def get_categories_dropdown(self, filters=None):
         """Company-scoped item categories + sub-categories for capability tagging."""
         from inventory_management.models import ItemCategory, ItemSubCategory
         company = self._get_user_company()
-        categories = list(
-            ItemCategory.objects.filter(company=company).values('id', 'name').order_by('name')
-        )
-        sub_categories = list(
-            ItemSubCategory.objects.filter(category__company=company)
-            .values('id', 'name', 'category_id').order_by('name')
-        )
-        return {'categories': categories, 'sub_categories': sub_categories}
+
+        cat_qs = ItemCategory.objects.filter(company=company)
+        sub_qs = ItemSubCategory.objects.filter(category__company=company)
+
+        search = (filters or {}).get('search')
+        if search:
+            cat_qs = cat_qs.filter(name__icontains=search)
+            sub_qs = sub_qs.filter(name__icontains=search)
+
+        return {
+            'categories': list(cat_qs.values('id', 'name').order_by('name')),
+            'sub_categories': list(
+                sub_qs.values('id', 'name', 'category_id').order_by('name')
+            ),
+        }

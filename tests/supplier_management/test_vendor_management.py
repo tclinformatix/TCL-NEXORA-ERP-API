@@ -341,6 +341,28 @@ class VendorCapabilityTest(TestCase):
         })
         self.assertTrue(ser.is_valid(), ser.errors)
 
+    def test_items_dropdown_separates_items_from_services(self):
+        """A "service" is just an Item with is_service=True, so the Items and
+        Services pickers must be disjoint views of the same catalogue."""
+        utils = VendorUtils(make_request(self.user, company=self.company))
+        items = utils.get_items_dropdown({'is_service': False})
+        services = utils.get_items_dropdown({'is_service': True})
+
+        item_ids = {str(r['id']) for r in items}
+        service_ids = {str(r['id']) for r in services}
+
+        self.assertIn(str(self.item.id), item_ids)
+        self.assertNotIn(str(self.service_item.id), item_ids)   # service kept OUT of Items
+        self.assertEqual(service_ids, {str(self.service_item.id)})
+        self.assertFalse(item_ids & service_ids)                # disjoint
+
+    def test_items_dropdown_accepts_string_false(self):
+        """The frontend sends the flag as the query-string 'false'."""
+        utils = VendorUtils(make_request(self.user, company=self.company))
+        rows = utils.get_items_dropdown({'is_service': 'false'})
+        ids = {str(r['id']) for r in rows}
+        self.assertNotIn(str(self.service_item.id), ids)
+
     def test_capability_util_item_supplier_sync(self):
         utils = VendorCapabilityUtils(make_request(self.user, company=self.company))
         payload = {
@@ -354,6 +376,199 @@ class VendorCapabilityTest(TestCase):
         self.assertTrue(link.is_preferred)
         self.assertEqual(link.lead_time_days, 5)
         self.assertEqual(link.last_purchase_price, Decimal('99.500'))
+
+
+class VendorNestedTagSaveTest(TestCase):
+    """Pass 2: the vendor form saves scalars + types + capabilities in ONE
+    atomic call, and re-saving from the form must not clobber per-capability
+    metadata that was set on the detail tab."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = CompanyModelSnapShot.objects.create(
+            reference_id="NT01", company_name="Nested Co", company_short_name="NT",
+        )
+        cls.user = ERPUserModel.objects.create_superuser(username="nestedadmin", password="x")
+        cls.uom = UnitOfMeasure.objects.create(company=cls.company, name="Pieces", symbol="pcs")
+        cls.inv_account = Account.objects.create(
+            company=cls.company, code="1001", name="Inventory", account_type="ASSET",
+            normal_balance="DEBIT", created_by_user_type="SYSTEM", updated_by_user_type="SYSTEM",
+        )
+        cls.category = ItemCategory.objects.create(
+            company=cls.company, code="NT-CAT", name="NT Category", inventory_account=cls.inv_account,
+        )
+        cls.sub_category = ItemSubCategory.objects.create(category=cls.category, name="NT Sub")
+        cls.item_a = Item.objects.create(
+            company=cls.company, sku="NT-A", sub_category=cls.sub_category, name="Cement OPC",
+            base_uom=cls.uom, purchase_uom=cls.uom, sale_uom=cls.uom,
+        )
+        cls.item_b = Item.objects.create(
+            company=cls.company, sku="NT-B", sub_category=cls.sub_category, name="Rebar 12mm",
+            base_uom=cls.uom, purchase_uom=cls.uom, sale_uom=cls.uom,
+        )
+        cls.vtype = VendorType.objects.create(
+            company=cls.company, code="SUBCONTRACTOR", name="Subcontractor",
+        )
+        VendorTypeAttribute.objects.create(
+            vendor_type=cls.vtype, key="trade", label="Trade",
+            data_type=VendorTypeAttribute.DataType.TEXT, is_required=True,
+        )
+
+    def setUp(self):
+        cache.clear()
+
+    def _utils(self, data=None):
+        return VendorUtils(make_request(self.user, company=self.company, data=data))
+
+    def _base_payload(self, name="Nested Vendor"):
+        return {
+            'vendor_name': name, 'office_address': 'Dhaka', 'bank_name': 'B',
+            'branch_name': 'Br', 'account_name': 'A', 'account_no': '1', 'bank_routing_no': '2',
+        }
+
+    def test_create_with_types_and_capabilities_in_one_call(self):
+        payload = {
+            **self._base_payload(),
+            'type_assignments': [
+                {'vendor_type': 'SUBCONTRACTOR', 'values': {'trade': 'Masonry'}},
+            ],
+            'capabilities': [
+                {'capability_type': 'ITEM', 'item': str(self.item_a.id)},
+                {'capability_type': 'ITEM_CATEGORY', 'item_category': str(self.category.id)},
+            ],
+        }
+        data = self._utils(payload).create_vendor(payload)
+
+        vendor = Vendor.objects.get(id=data['id'])
+        self.assertEqual(vendor.type_assignments.count(), 1)
+        self.assertEqual(vendor.type_assignments.first().values, {'trade': 'Masonry'})
+        self.assertEqual(vendor.capabilities.count(), 2)
+        # detail payload carries what the capsules need
+        self.assertEqual(len(data['capabilities']), 2)
+        self.assertEqual(len(data['type_assignments']), 1)
+
+    def test_create_rolls_back_on_bad_attribute_value(self):
+        payload = {
+            **self._base_payload(name="Rollback Vendor"),
+            # 'trade' is required and missing -> schema validation must fail
+            'type_assignments': [{'vendor_type': 'SUBCONTRACTOR', 'values': {}}],
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        with self.assertRaises(DRFValidationError):
+            self._utils(payload).create_vendor(payload)
+
+        # nothing was written — the vendor itself must be gone too
+        self.assertFalse(Vendor.objects.filter(supplier_name="Rollback Vendor").exists())
+        self.assertEqual(VendorCapability.objects.filter(item=self.item_a).count(), 0)
+
+    def test_update_preserves_capability_metadata(self):
+        """The form only sends targets; price/lead time set on the detail tab
+        must survive a re-save (proves match-and-sync, not delete-and-recreate)."""
+        create_payload = {
+            **self._base_payload(name="Metadata Vendor"),
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        data = self._utils(create_payload).create_vendor(create_payload)
+        vendor = Vendor.objects.get(id=data['id'])
+
+        # detail-tab edit: set metadata on the link
+        cap = vendor.capabilities.get()
+        cap.price = Decimal('450.000')
+        cap.lead_time_days = 7
+        cap.is_preferred = True
+        cap.save()
+
+        # re-save from the form with the SAME target (no metadata in payload)
+        update_payload = {
+            'vendor_name': 'Metadata Vendor',
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        self._utils(update_payload).update_vendor(vendor, update_payload)
+
+        cap.refresh_from_db()
+        self.assertEqual(cap.price, Decimal('450.000'))
+        self.assertEqual(cap.lead_time_days, 7)
+        self.assertTrue(cap.is_preferred)
+
+    def test_update_adds_and_removes_tags(self):
+        create_payload = {
+            **self._base_payload(name="Sync Vendor"),
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        data = self._utils(create_payload).create_vendor(create_payload)
+        vendor = Vendor.objects.get(id=data['id'])
+
+        # swap item_a out for item_b
+        update_payload = {
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_b.id)}],
+        }
+        self._utils(update_payload).update_vendor(vendor, update_payload)
+
+        targets = set(vendor.capabilities.values_list('item_id', flat=True))
+        self.assertEqual(targets, {self.item_b.id})
+
+    def test_update_without_key_leaves_tags_untouched(self):
+        create_payload = {
+            **self._base_payload(name="Untouched Vendor"),
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        data = self._utils(create_payload).create_vendor(create_payload)
+        vendor = Vendor.objects.get(id=data['id'])
+
+        # payload omits 'capabilities' entirely -> set must survive
+        self._utils({'country': 'BD'}).update_vendor(vendor, {'country': 'BD'})
+        self.assertEqual(vendor.capabilities.count(), 1)
+
+    def test_items_dropdown_search_and_uom(self):
+        rows = self._utils().get_items_dropdown({'search': 'cement'})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['name'], 'Cement OPC')
+        self.assertEqual(rows[0]['uom'], self.uom.id)
+        self.assertEqual(rows[0]['uom_symbol'], 'pcs')
+
+    def test_items_dropdown_exposes_category_path(self):
+        """The picker labels items as "Category > Sub-category > Item name",
+        so the dropdown payload must carry both names."""
+        rows = self._utils().get_items_dropdown({'search': 'cement'})
+        self.assertEqual(rows[0]['category_name'], 'NT Category')
+        self.assertEqual(rows[0]['sub_category_name'], 'NT Sub')
+
+    def test_items_dropdown_ordered_by_category_path(self):
+        rows = self._utils().get_items_dropdown({})
+        paths = [
+            (r['category_name'], r['sub_category_name'], r['name']) for r in rows
+        ]
+        self.assertEqual(paths, sorted(paths))
+
+    def test_items_dropdown_include_ids_keeps_tagged_items_resolvable(self):
+        # searching 'cement' would exclude item_b; include_ids must bring it back
+        rows = self._utils().get_items_dropdown(
+            {'search': 'cement', 'include_ids': [str(self.item_b.id)]}
+        )
+        ids = {str(r['id']) for r in rows}
+        self.assertIn(str(self.item_a.id), ids)
+        self.assertIn(str(self.item_b.id), ids)
+
+    def test_capability_serializer_exposes_category_name(self):
+        payload = {
+            **self._base_payload(name="Capsule Vendor"),
+            'capabilities': [{'capability_type': 'ITEM_CATEGORY', 'item_category': str(self.category.id)}],
+        }
+        data = self._utils(payload).create_vendor(payload)
+        cap = data['capabilities'][0]
+        self.assertEqual(cap['item_category_name'], 'NT Category')
+        self.assertEqual(cap['target_label'], 'NT Category')
+
+    def test_assignment_serializer_exposes_attribute_schema(self):
+        payload = {
+            **self._base_payload(name="Schema Vendor"),
+            'type_assignments': [{'vendor_type': 'SUBCONTRACTOR', 'values': {'trade': 'Masonry'}}],
+        }
+        data = self._utils(payload).create_vendor(payload)
+        assignment = data['type_assignments'][0]
+        self.assertEqual(len(assignment['attributes']), 1)
+        self.assertEqual(assignment['attributes'][0]['key'], 'trade')
+        self.assertEqual(assignment['attributes'][0]['label'], 'Trade')
 
 
 class SupplierDropdownBackCompatTest(TestCase):

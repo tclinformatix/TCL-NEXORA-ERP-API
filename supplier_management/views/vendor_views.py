@@ -230,9 +230,15 @@ class VendorViewSet(viewsets.ViewSet):
         try:
             filters = {
                 'is_service': request.query_params.get('is_service'),
+                'is_active': request.query_params.get('is_active'),
                 'search': request.query_params.get('search'),
             }
             filters = {k: v for k, v in filters.items() if v is not None}
+            # `?include_ids=a,b,c` keeps already-tagged items resolvable even when
+            # they fall outside the current search page.
+            include_ids = request.query_params.get('include_ids')
+            if include_ids:
+                filters['include_ids'] = [i for i in include_ids.split(',') if i.strip()]
             return Response(self.vendor_utils.get_items_dropdown(filters), status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Error fetching items dropdown", exc_info=True)
@@ -242,7 +248,9 @@ class VendorViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='categories-dropdown', permission_classes=[IsAuthenticated])
     def categories_dropdown(self, request):
         try:
-            return Response(self.vendor_utils.get_categories_dropdown(), status=STATUS.HTTP_200_OK)
+            filters = {'search': request.query_params.get('search')}
+            filters = {k: v for k, v in filters.items() if v is not None}
+            return Response(self.vendor_utils.get_categories_dropdown(filters), status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Error fetching categories dropdown", exc_info=True)
             return Response({'error': "Error fetching categories dropdown"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

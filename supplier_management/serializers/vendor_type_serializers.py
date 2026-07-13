@@ -161,6 +161,9 @@ def validate_values_against_schema(vendor_type, values):
 class VendorTypeAssignmentSerializer(serializers.ModelSerializer):
     vendor_type_code = serializers.CharField(source='vendor_type.code', read_only=True)
     vendor_type_name = serializers.CharField(source='vendor_type.name', read_only=True)
+    # The type's active attribute schema, so consumers can render `label: value`
+    # instead of the raw `key: value` held in `values`.
+    attributes = serializers.SerializerMethodField()
 
     class Meta:
         model = VendorTypeAssignment
@@ -171,7 +174,13 @@ class VendorTypeAssignmentSerializer(serializers.ModelSerializer):
             'vendor_type_code',
             'vendor_type_name',
             'values',
+            'attributes',
             'created_at',
             'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_attributes(self, obj):
+        return VendorTypeAttributeSerializer(
+            obj.vendor_type.attributes.filter(is_active=True), many=True,
+        ).data
