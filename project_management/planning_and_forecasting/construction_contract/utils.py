@@ -14,7 +14,7 @@ from django.utils.timezone import now
 
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from ..construction_common import _BaseConstructionUtils
@@ -24,6 +24,12 @@ from ..serializers.construction_contract_serializer import (
     ContractListSerializer, ContractDetailSerializer, ContractWriteSerializer,
     ContractMilestoneSerializer, ContractMilestoneWriteSerializer,
 )
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from sync_consumer.utils import HRMServiceClient
+from system_manager.utils.metadata_builder import MetadataBuilder
 
 import logging
 logger = logging.getLogger(__name__)
@@ -37,6 +43,29 @@ class ContractUtils(_BaseConstructionUtils):
     @property
     def erp_signatory_approval_utils(self):
         return ERPSignatoryApprovalUtils(self.request)
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        currency = self.request.query_params.get("currency","false")
+        cost_center = self.request.query_params.get("cost_center","false")
+
+
+        if static == "true":
+            builder.add_choices("contract_typer_choice",Contract.CONTRACT_TYPE_CHOICES)
+            builder.add_choices("status",Contract.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if currency == "true":
+            builder.add_currency()
+        if cost_center == "true":
+            builder.add_cost_center()
+        
+        return builder.build()
+        
 
     # ---- queries ----
     def _get_contract(self, contract_id):
@@ -109,24 +138,39 @@ class ContractUtils(_BaseConstructionUtils):
     @transaction.atomic
     def submit(self, contract_id):
         contract = self._get_contract(contract_id)
+        employee = self._current_employee()
         if contract.status not in EDITABLE_CONTRACT_STATUSES:
             raise ValidationError(f"Only draft/rejected contracts can be submitted (status: {contract.status}).")
         if not contract.contract_value or contract.contract_value <= 0:
             raise ValidationError("Set a positive contract value before submitting.")
 
-        content_type = SystemManager._get_content_type("Contract")
-        try:
-            engine = ERPSignatoryEngine.objects.get(company=contract.company, task_content_type=content_type)
-        except ERPSignatoryEngine.DoesNotExist:
-            raise ValidationError("No signatory engine is configured for Contract approvals for this company.")
-
         contract.status = 'submitted'
         contract.save(update_fields=['status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': contract.pk,
-            'model_name': 'Contract',
-        })
+
+        content_type = ContentType.objects.get_for_model(contract)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'Contract Approval Required: {contract.contract_no}'
+        description = f'Contract No: {contract.contract_no} requires approval.'
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(contract.pk),
+        ).exists()
+
+        if has_previous_approvals:
+            ERPSignatoryApproval.reset_all_approvals(contract)
+            ERPSignatoryApproval.notify_current_layer(contract, title, description, model_name)
+        else:
+            company_ref_id = contract.company.reference_id
+            engine = ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,
+                company__reference_id=company_ref_id,
+            )
+            context = self.erp_signatory_approval_utils._prepare_context(engine, contract,content_type)
+            context['project'] = contract.project
+            context['submitter'] = employee
+            ERPSignatoryApproval.create_approvals_for_task(contract, engine, context)
+
         self._log('UPDATE', contract, operation="Submitted for approval",
                   additional_context={'event': 'contract_submitted'})
         return {
@@ -135,6 +179,32 @@ class ContractUtils(_BaseConstructionUtils):
         }
 
     # ---- signatory hooks (called by ERPSignatoryApprovalUtils) ----
+    @staticmethod
+    def _notify(contract: Contract, title: str, description: str):
+        notified_by = contract.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get('Contracts')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=contract.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+    
     @staticmethod
     @transaction.atomic
     def post_contract_approval(contract_id):
@@ -146,6 +216,11 @@ class ContractUtils(_BaseConstructionUtils):
         if not contract.original_value:
             contract.original_value = contract.contract_value
         contract.save(update_fields=['status', 'approved_at', 'original_value', 'updated_at'])
+        ContractUtils._notify(
+            contract,
+            title=f'Contract {contract.contract_no} Approved',
+            description=f'Contract: {contract.contract_no} has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -155,6 +230,11 @@ class ContractUtils(_BaseConstructionUtils):
             return
         contract.status = 'rejected'
         contract.save(update_fields=['status', 'updated_at'])
+        ContractUtils._notify(
+            contract,
+            title=f'Contract {contract.contract_no} Rejected',
+            description=f'Contract: {contract.contract_no} has been rejected.',
+        )
 
     # ---- history ----
     def get_history(self, contract_id):

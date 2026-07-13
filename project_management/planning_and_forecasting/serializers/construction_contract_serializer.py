@@ -1,6 +1,6 @@
 """Serializers for Phase 11 construction contract administration."""
-
 from rest_framework import serializers
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from ..models import Contract, ContractMilestone, VariationOrder, VariationOrderLine
 
@@ -31,6 +31,9 @@ class ContractListSerializer(serializers.ModelSerializer):
     contract_type_display = serializers.CharField(source='get_contract_type_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     currency_code = serializers.CharField(source='currency.code', read_only=True, default=None)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = Contract
@@ -39,8 +42,22 @@ class ContractListSerializer(serializers.ModelSerializer):
             'contract_no', 'title', 'client_name', 'client_ref',
             'contract_type', 'contract_type_display', 'contract_value', 'original_value',
             'currency', 'currency_code', 'status', 'status_display',
-            'start_date', 'completion_date', 'created_at',
+            'start_date', 'completion_date', 'signatory_details',
+            'can_submit','signatory_history','created_at',
         ]
+
+    def get_can_submit(self,obj):
+        if obj.status in ('draft','rejected'):
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class ContractDetailSerializer(ContractListSerializer):
