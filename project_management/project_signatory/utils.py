@@ -109,6 +109,8 @@ class ProjectSignatoryLayerUtils:
             instance = serializer.save()
 
             signatories = payload.get('signatories', [])
+            if not signatories:
+                raise ValidationError("Atleast one signatory is required")
             if signatories:
                 employees = EmployeeModelSnapshot.objects.filter(pk__in=signatories)
                 instance.add_signatories(*employees)
