@@ -95,6 +95,27 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching rfq utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching rfq utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @action(detail=False,methods=['GET'],url_path='rfq/capable-vendors',permission_classes=[IsAuthenticated])
+    def get_rfq_capable_vendors(self,request):
+        """Vendors ranked by how much of this RFQ's items they can deliver.
+
+        ?company_id=<uuid> plus one of raised_for_po_id | po_id | rfq_id.
+        Matching is done against VendorCapability on three tiers (exact item /
+        sub-category / category) — see supplier_management.VendorMatchUtils.
+        """
+        try:
+            informations=self.rfq.capable_vendors(
+                company_id=request.query_params.get('company_id'),
+                raised_for_po_id=request.query_params.get('raised_for_po_id'),
+                po_id=request.query_params.get('po_id'),
+                rfq_id=request.query_params.get('rfq_id'),
+            )
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Error fetching rfq capable vendors: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching rfq capable vendors: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @action(detail=False,methods=['GET'],url_path='supplier-quotation-line-item/utils',permission_classes=[IsAuthenticated])
     def get_supplier_quotation_line_item_utility_informations(self,request):
         try:
