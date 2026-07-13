@@ -36,7 +36,7 @@ class ERPSignatoryEngineAdmin(admin.ModelAdmin):
     list_display = [
         'id', 'name', 'company', 'location', 'get_task_model', 
         'allow_time_limit', 'time_limit', 'allow_roles_to_override', 'allow_project_manager_override',
-        'is_active', 'allow_project_manager_first_signatory', 
+        'is_active', 'allow_project_manager_first_signatory','allow_project_signatory',
         'get_layers_count', 'created_at'
     ]
     list_filter = [
@@ -76,7 +76,7 @@ class ERPSignatoryEngineAdmin(admin.ModelAdmin):
             )
         }),
         ('Signatory Options', {
-            'fields': ('allow_project_manager_first_signatory',),
+            'fields': ('allow_project_manager_first_signatory','allow_project_signatory'),
             'description': 'Configure role-based approval options'
         }),
         ('Task Configuration', {

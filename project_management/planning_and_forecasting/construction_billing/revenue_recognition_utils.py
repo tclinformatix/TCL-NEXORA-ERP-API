@@ -33,7 +33,8 @@ from ..serializers.construction_billing_serializer import (
     RevenueRecognitionListSerializer, RevenueRecognitionDetailSerializer,
 )
 from ..common import generate_unique_code
-
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,17 @@ class RevenueRecognitionUtils(_BaseConstructionUtils):
         if not run:
             raise RevenueRecognitionRun.DoesNotExist(f"Revenue recognition run {run_id} not found or not accessible.")
         return run
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
