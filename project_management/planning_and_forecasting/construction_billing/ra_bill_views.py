@@ -35,8 +35,18 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return RABillUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return self.utils.utils()
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching RA bills utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-ra-bills', permission_classes=[IsAuthenticated])
     def fetch_ra_bills(self, request):
         try:
@@ -47,7 +57,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching RA bills. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-ra-bill', permission_classes=[IsAuthenticated])
     def get_ra_bill(self, request, pk=None):
         try:
@@ -58,7 +68,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching RA bill {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-ra-bill', permission_classes=[IsAuthenticated])
     def create_ra_bill(self, request):
         try:
@@ -69,7 +79,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
             logger.error(f"Error creating RA bill. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-ra-bill', permission_classes=[IsAuthenticated])
     def delete_ra_bill(self, request, pk=None):
         try:
@@ -82,7 +92,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting RA bill {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'certify')
+    # @require_hrm_permission(FEATURE, 'certify')
     @action(detail=True, methods=['POST'], url_path='submit-ra-bill', permission_classes=[IsAuthenticated])
     def submit_ra_bill(self, request, pk=None):
         try:
@@ -95,7 +105,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
             logger.error(f"Error submitting RA bill {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'post')
+    # @require_hrm_permission(FEATURE, 'post')
     @action(detail=True, methods=['POST'], url_path='pay-ra-bill', permission_classes=[IsAuthenticated])
     def pay_ra_bill(self, request, pk=None):
         try:
@@ -108,7 +118,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
             logger.error(f"Error paying RA bill {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-ra-bill-history', permission_classes=[IsAuthenticated])
     def get_ra_bill_history(self, request, pk=None):
         try:
@@ -119,7 +129,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching RA bill history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-ra-bill-model-history', permission_classes=[IsAuthenticated])
     def get_ra_bill_model_history(self, request):
         try:

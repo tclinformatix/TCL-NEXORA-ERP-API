@@ -317,8 +317,8 @@ class IPCUtils(_BaseConstructionUtils):
 
     # ---- signatory hooks ----
     @staticmethod
-    def _notify(contract: Contract, title: str, description: str):
-        notified_by = contract.created_by
+    def _notify(ipc: InterimPaymentCertificate, title: str, description: str):
+        notified_by = ipc.created_by
         if not notified_by:
             return
 
@@ -332,7 +332,7 @@ class IPCUtils(_BaseConstructionUtils):
         if not company_snapshot:
             return
 
-        link = path_template.format(id=contract.pk, company_id=company_snapshot.id)
+        link = path_template.format(id=ipc.pk, company_id=company_snapshot.id)
 
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
