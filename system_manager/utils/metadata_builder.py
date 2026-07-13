@@ -383,5 +383,17 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_wip_relief_document(self,key="wip_relief_document"):
+        from project_management.planning_and_forecasting.models import WIPReliefDocument
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=WIPReliefDocument.add_to_class.filter(project__project_code=self.project_code),
+            values=["id","relief_no"],
+            search=self.request.query_params.get("wip_relief_document_search"),
+            search_fields=["relief_no"],
+            limit=20
+        )
+
     def build(self):
         return self.data

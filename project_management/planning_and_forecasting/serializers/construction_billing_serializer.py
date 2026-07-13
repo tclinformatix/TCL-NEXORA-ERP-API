@@ -80,12 +80,25 @@ class RevenueRecognitionListSerializer(serializers.ModelSerializer):
 class RevenueRecognitionDetailSerializer(RevenueRecognitionListSerializer):
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
     wip_relief_no = serializers.CharField(source='wip_relief.relief_no', read_only=True, default=None)
+    can_post = serializers.SerializerMethodField()
+    can_reverse = serializers.SerializerMethodField()
 
     class Meta(RevenueRecognitionListSerializer.Meta):
         fields = RevenueRecognitionListSerializer.Meta.fields + [
             'contract_value_snapshot', 'estimated_cost_snapshot', 'cost_incurred_to_date',
             'journal_entry', 'journal_doc_no', 'wip_relief', 'wip_relief_no', 'posted_at', 'updated_at',
+            'can_post','can_reverse'
         ]
+
+    def get_can_post(self,obj):
+        if obj.status == 'draft':
+            return True
+        return False
+    
+    def get_can_reverse(self,obj):
+        if obj.status == 'posted':
+            return True
+        return False
 
 
 class RABillListSerializer(serializers.ModelSerializer):

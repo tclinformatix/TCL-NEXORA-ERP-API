@@ -64,10 +64,23 @@ class RevenueRecognitionUtils(_BaseConstructionUtils):
         builder = MetadataBuilder(self.request)
 
         static = self.request.query_params.get("static","false")
-
+        contract = self.request.query_params.get("contract","false")
+        project = self.request.query_params.get("project","false")
+        journal_entry = self.request.query_params.get("journal_entry","false")
+        wip_relief_document = self.request.query_params.get("wip_relief_document","false")
 
         if static == "true":
+            builder.add_choices("method_choice",RevenueRecognitionRun.METHOD_CHOICES)
+            builder.add_choices("status",RevenueRecognitionRun.STATUS_CHOICES)
             builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if contract == "true":
+            builder.add_contract()
+        if project == "true":
+            builder.add_projects()
+        if journal_entry == "true":
+            builder.add_journal_entry()
+        if wip_relief_document == "true":
+            builder.add_wip_relief_document()
 
         return builder.build()
 
