@@ -58,6 +58,30 @@ class MetadataBuilder:
         if not self.company_id:
             raise ValidationError("Company ID is required.")
         return self.company_id
+    
+    def add_currency(self,key="currency"):
+        from accounting.models import Currency
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Currency.objects.filter(company__id=self.company_id),
+            values=["id","code","symbol","name"],
+            search=self.request.query_params.get("currenct_search"),
+            search_fields=["code","symbol","name"],
+            limit=20
+        )
+
+    def add_cost_center(self,key="cost_center"):
+        from cost_center.models import CostCenter
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=CostCenter.objects.filter(company__id=self.company_id),
+            values=["id","cost_center_name"],
+            search=self.request.query_params.get("cost_center_search"),
+            search_fields=["cost_center_name"],
+            limit=20
+        )
 
     def add_employees(self, key="employees"):
         self.require_company()
