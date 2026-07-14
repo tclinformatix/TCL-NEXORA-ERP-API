@@ -72,10 +72,12 @@ class WorkMeasurementUtils(_BaseConstructionUtils):
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
+        project = self.request.query_params.get('project_code')
         self._require_company(company_id)
+        if not project:
+            raise ValidationError("Project Code is required")
         qs = (WorkMeasurement.objects.select_related('project', 'boq_line', 'boq_line__unit')
               .filter(company__id=company_id))
-        project = self.request.query_params.get('project_code')
         boq_line = self.request.query_params.get('boq_line')
         status_ = self.request.query_params.get('status')
         if project:

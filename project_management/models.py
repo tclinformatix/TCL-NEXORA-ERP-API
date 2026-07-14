@@ -255,6 +255,7 @@ class ProjectWorks(models.Model):
 
 class WorkType(models.Model):
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
+    project = models.ForeignKey(Project,null=True,blank=True,on_delete=models.PROTECT)
     work_type=models.CharField(null=False,blank=False,unique=True)
     
     class Meta:

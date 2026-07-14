@@ -69,7 +69,7 @@ class ProjectTypeAdmin(admin.ModelAdmin):
 class WorkTypeAdmin(admin.ModelAdmin):
     """Admin for Work Types"""
     
-    list_display = ['id', 'work_type', 'company_name', 'breakdowns_count']
+    list_display = ['id', 'work_type', 'company_name', 'project_name','breakdowns_count']
     list_filter = [('company', admin.RelatedOnlyFieldListFilter)]
     search_fields = ['work_type', 'company__company_name']
     ordering = ['work_type']
@@ -77,6 +77,10 @@ class WorkTypeAdmin(admin.ModelAdmin):
     def company_name(self, obj):
         return obj.company.company_name if obj.company else '-'
     company_name.short_description = 'Company'
+
+    def project_name(self, obj):
+        return obj.project.project_name if obj.project else '-'
+    project_name.short_description = 'Project'
     
     def breakdowns_count(self, obj):
         count = obj.workbreakdown_set.count()

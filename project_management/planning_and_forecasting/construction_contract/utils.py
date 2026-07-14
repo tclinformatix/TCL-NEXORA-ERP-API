@@ -93,7 +93,7 @@ class ContractUtils(_BaseConstructionUtils):
         return paginator.get_paginated_response(ContractListSerializer(page, many=True).data)
 
     def detail(self, contract_id):
-        return ContractDetailSerializer(self._get_contract(contract_id)).data
+        return ContractDetailSerializer(self._get_contract(contract_id),context={'request':self.request}).data
 
     # ---- writes ----
     @transaction.atomic
@@ -110,20 +110,20 @@ class ContractUtils(_BaseConstructionUtils):
         instance = serializer.save(created_by=self._current_employee())
         self._log('CREATE', instance, operation="Contract created",
                   additional_context={'event': 'contract_created', 'contract_no': instance.contract_no})
-        return ContractDetailSerializer(instance).data
+        return ContractDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def update(self, contract_id, payload):
         contract = self._get_contract(contract_id)
         if contract.status not in EDITABLE_CONTRACT_STATUSES:
             raise ValidationError(f"Only draft/rejected contracts can be edited (status: {contract.status}).")
-        previous = ContractDetailSerializer(contract).data
+        previous = ContractDetailSerializer(contract,context={'request':self.request}).data
         serializer = ContractWriteSerializer(contract, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
-        self._log('UPDATE', instance, changes=self._changes(previous, ContractDetailSerializer(instance).data),
+        self._log('UPDATE', instance, changes=self._changes(previous, ContractDetailSerializer(instance,context={'request':self.request}).data),
                   operation="Contract updated")
-        return ContractDetailSerializer(instance).data
+        return ContractDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, contract_id):

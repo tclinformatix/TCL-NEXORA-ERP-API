@@ -177,6 +177,18 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_item(self,key="key"):
+        from inventory_management.models import Item
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Item.objects.filter(company__id=self.company_id),
+            values=["id","sku","name"],
+            search=self.request.query_params.get("item_search"),
+            search_fields=["sku","name"],
+            limit=20
+        )
+
     def add_project_works(self,key="project_works"):
         from project_management.models import ProjectWorks
         self.require_project()
@@ -186,6 +198,30 @@ class MetadataBuilder:
             values=["project_work_id","project_work_name"],
             search=self.request.query_params.get("project_work_search"),
             search_fields=["project_work_id","project_work_name"],
+            limit=20
+        )
+
+    def add_work_breakdown(self,key="work_breakdown"):
+        from project_management.models import WorkBreakdown
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code),
+            values=["id","code","name"],
+            search=self.request.query_params.get("work_breakdown_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_unit_of_measure(self,key="uom"):
+        from inventory_management.models import UnitOfMeasure
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=UnitOfMeasure.objects.filter(company__id=self.company_id),
+            values=["id","symbol","name"],
+            search=self.request.query_params.get("uom_search"),
+            search_fields=["symbol","name"],
             limit=20
         )
         
@@ -244,7 +280,7 @@ class MetadataBuilder:
         from project_management.planning_and_forecasting.models import WorkOrder
         self.require_project()
         self.add_queryset(
-            key-key,
+            key=key,
             queryset=WorkOrder.objects.filter(project__project_code=self.project_code),
             values=["id","wo_no"],
             search=self.request.query_params.get("work_order_search"),
@@ -440,6 +476,33 @@ class MetadataBuilder:
             values=["id","issue_no"],
             search=self.request.query_params.get("material_issue_search"),
             search_fields=["issue_no"],
+            limit=20
+        )
+
+    def add_item_category(self,key="item_category"):
+        from inventory_management.models import ItemCategory
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=ItemCategory.objects.filter(company__id=self.company_id),
+            values=["id","code","name"],
+            search=self.request.query_params.get("item_category_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_content_type(self,key="content_type"):
+        from django.contrib.contenttypes.models import ContentType
+        queryset = ContentType.objects.all()
+        model_name = self.request.query_params.get('model_name')
+        if model_name:
+            queryset = queryset.filter(model=model_name)
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","model"],
+            search=self.request.query_params.get("content_type_search"),
+            search_fields=["model","app_label"],
             limit=20
         )
 

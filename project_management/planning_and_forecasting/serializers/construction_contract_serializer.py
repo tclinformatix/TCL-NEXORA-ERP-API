@@ -31,9 +31,6 @@ class ContractListSerializer(serializers.ModelSerializer):
     contract_type_display = serializers.CharField(source='get_contract_type_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     currency_code = serializers.CharField(source='currency.code', read_only=True, default=None)
-    can_submit = serializers.SerializerMethodField()
-    signatory_details = serializers.SerializerMethodField()
-    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = Contract
@@ -42,8 +39,23 @@ class ContractListSerializer(serializers.ModelSerializer):
             'contract_no', 'title', 'client_name', 'client_ref',
             'contract_type', 'contract_type_display', 'contract_value', 'original_value',
             'currency', 'currency_code', 'status', 'status_display',
-            'start_date', 'completion_date', 'signatory_details',
-            'can_submit','signatory_history','created_at',
+            'start_date', 'completion_date','created_at',
+        ]
+
+
+class ContractDetailSerializer(ContractListSerializer):
+    milestones = ContractMilestoneSerializer(many=True, read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
+
+    class Meta(ContractListSerializer.Meta):
+        fields = ContractListSerializer.Meta.fields + [
+            'retention_pct', 'retention_cap_pct', 'mobilization_advance_pct', 'advance_recovery_pct',
+            'has_escalation', 'escalation_formula', 'defect_liability_days',
+            'approved_at', 'approved_by', 'updated_at', 'milestones',
+            'signatory_details',
+            'can_submit','signatory_history',
         ]
 
     def get_can_submit(self,obj):
@@ -58,17 +70,6 @@ class ContractListSerializer(serializers.ModelSerializer):
     def get_signatory_history(self,obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
-
-
-class ContractDetailSerializer(ContractListSerializer):
-    milestones = ContractMilestoneSerializer(many=True, read_only=True)
-
-    class Meta(ContractListSerializer.Meta):
-        fields = ContractListSerializer.Meta.fields + [
-            'retention_pct', 'retention_cap_pct', 'mobilization_advance_pct', 'advance_recovery_pct',
-            'has_escalation', 'escalation_formula', 'defect_liability_days',
-            'approved_at', 'approved_by', 'updated_at', 'milestones',
-        ]
 
 
 class ContractWriteSerializer(serializers.ModelSerializer):

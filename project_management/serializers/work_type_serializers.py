@@ -42,7 +42,7 @@ class WorkTypeDetailSerializer(serializers.ModelSerializer):
 class WorkTypeCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkType
-        fields = ['work_type', 'company']
+        fields = ['work_type', 'company','project']
 
     def validate_work_type(self, value):
         if not value or not value.strip():
@@ -50,6 +50,11 @@ class WorkTypeCreateSerializer(serializers.ModelSerializer):
         if len(value.strip()) < 2:
             raise serializers.ValidationError("Work type name must be at least 2 characters.")
         return value.strip()
+    
+    def validate_project(self,value):
+        if not value:
+            raise serializers.ValidationError("Project is requried")
+        return value
 
     def validate_company(self, value):
         if value.health != 'active':
@@ -58,10 +63,11 @@ class WorkTypeCreateSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         company = data.get('company')
+        project = data.get('project')
         work_type = data.get('work_type', '').strip()
-        if WorkType.objects.filter(company=company, work_type__iexact=work_type).exists():
+        if WorkType.objects.filter(company=company,project=project,work_type__iexact=work_type).exists():
             raise serializers.ValidationError({
-                'work_type': f"Work type '{work_type}' already exists for this company."
+                'work_type': f"Work type '{work_type}' already exists for this company and prpject."
             })
         return data
 
@@ -69,7 +75,7 @@ class WorkTypeCreateSerializer(serializers.ModelSerializer):
 class WorkTypeUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkType
-        fields = ['work_type', 'company']
+        fields = ['work_type','project']
 
     def validate_work_type(self, value):
         if not value or not value.strip():
@@ -79,13 +85,15 @@ class WorkTypeUpdateSerializer(serializers.ModelSerializer):
     def validate(self, data):
         instance = self.instance
         company = data.get('company', instance.company)
+        project = data.get('project',instance.project)
         work_type = data.get('work_type', instance.work_type).strip()
         duplicate = WorkType.objects.filter(
             company=company,
+            project=project,
             work_type__iexact=work_type,
         ).exclude(id=instance.id)
         if duplicate.exists():
             raise serializers.ValidationError({
-                'work_type': f"Work type '{work_type}' already exists for this company."
+                'work_type': f"Work type '{work_type}' already exists for this company and project."
             })
         return data
