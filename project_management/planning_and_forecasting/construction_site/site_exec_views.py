@@ -90,16 +90,35 @@ class EquipmentLogViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return EquipmentLogUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(),status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return _500("Error fetching equipment logs utils.", e)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch_logs(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return _500("Error fetching equipment logs.", e)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get', permission_classes=[IsAuthenticated])
+    def get_log(self, request, pk=None):
+        try:
+            return Response(self.utils.detail(pk), status=STATUS.HTTP_200_OK)
+        except EquipmentLog.DoesNotExist:
+            return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _500("Error fetching equipment log.", e)
 
     # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
@@ -132,6 +151,25 @@ class EquipmentLogViewSet(viewsets.ViewSet):
             return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return _500("Error deleting equipment log.", e)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_log_history(self, request, pk=None):
+        try:
+            return Response(self.utils.get_history(pk), status=STATUS.HTTP_200_OK)
+        except EquipmentLog.DoesNotExist:
+            return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _500("Error fetching equipment log history.", e)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_log_model_history(self, request):
+        try:
+            return Response(get_model_class_history(EquipmentLog, search=request.query_params.get('search')),
+                            status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return _500("Error fetching equipment log model history.", e)
 
 
 class DailyProgressReportViewSet(viewsets.ViewSet):

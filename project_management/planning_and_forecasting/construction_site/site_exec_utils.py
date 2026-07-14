@@ -103,6 +103,29 @@ class EquipmentLogUtils(_BaseConstructionUtils):
         if not obj:
             raise EquipmentLog.DoesNotExist(f"Equipment log {lid} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        resource = self.request.query_params.get("resource","false")
+        location = self.request.query_params.get("location","false")
+        employee = self.request.query_params.get("employee","false")
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if resource == "true":
+            builder.add_resource()
+        if location == "true":
+            builder.add_location()
+        if employee == "true":
+            builder.add_employees()
+
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -114,6 +137,9 @@ class EquipmentLogUtils(_BaseConstructionUtils):
         paginator = Pagination()
         page = paginator.paginate_queryset(qs.order_by('-log_date', '-created_at'), self.request)
         return paginator.get_paginated_response(EquipmentLogSerializer(page, many=True).data)
+
+    def detail(self, lid):
+        return EquipmentLogSerializer(self._get(lid)).data
 
     @transaction.atomic
     def create(self, payload):
@@ -140,6 +166,10 @@ class EquipmentLogUtils(_BaseConstructionUtils):
         self._log('DELETE', obj, operation="Equipment log deleted")
         obj.delete()
         return {'message': 'Equipment log deleted.'}
+
+    def get_history(self, lid):
+        obj = self._get(lid)
+        return build_object_history(obj, {'log_id': str(obj.pk), 'log_date': str(obj.log_date)})
 
 
 class DailyProgressReportUtils(_BaseConstructionUtils):
