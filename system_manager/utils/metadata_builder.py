@@ -479,5 +479,32 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_item_category(self,key="item_category"):
+        from inventory_management.models import ItemCategory
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=ItemCategory.objects.filter(company__id=self.company_id),
+            values=["id","code","name"],
+            search=self.request.query_params.get("item_category_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_content_type(self,key="content_type"):
+        from django.contrib.contenttypes.models import ContentType
+        queryset = ContentType.objects.all()
+        model_name = self.request.query_params.get('model_name')
+        if model_name:
+            queryset = queryset.filter(model=model_name)
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","model"],
+            search=self.request.query_params.get("content_type_search"),
+            search_fields=["model","app_label"],
+            limit=20
+        )
+
     def build(self):
         return self.data
