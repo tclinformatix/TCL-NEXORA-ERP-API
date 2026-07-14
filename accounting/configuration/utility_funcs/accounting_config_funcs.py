@@ -357,12 +357,14 @@ class CompanyAccountingConfigUtils:
                 response_data["created_at"] = creation_log.timestamp.isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+                response_data["created_by_ip"] = creation_log.ip_address or "Unknown"
             
             # Add last modification info if available
             if last_modification:
                 response_data["last_modified_at"] = last_modification.timestamp.isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+                response_data["last_modified_by_ip"] = last_modification.ip_address or "Unknown"
             
             logger.info(f"Retrieved {len(formatted_history)} history records for company accounting configuration for the company - {accounting_config.company.company_name}")
             

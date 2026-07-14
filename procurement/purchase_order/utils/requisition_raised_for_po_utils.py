@@ -716,10 +716,12 @@ class RequisitionRaisedForPOUtils:
             if creation_log:
                 response['created_at'] = creation_log.timestamp.isoformat()
                 response['created_by'] = creation_log.user_display_name
+                response['created_by_ip'] = creation_log.ip_address or "Unknown"
 
             if last_mod:
                 response['last_modified_at'] = last_mod.timestamp.isoformat()
                 response['last_modified_by'] = last_mod.user_display_name
+                response['last_modified_by_ip'] = last_mod.ip_address or "Unknown"
 
             return response
 
