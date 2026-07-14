@@ -39,12 +39,11 @@ class SubcontractPackageListSerializer(serializers.ModelSerializer):
 
 
 class SubcontractPackageDetailSerializer(SubcontractPackageListSerializer):
-    boq_lines = SubcontractBOQLineSerializer(many=True, read_only=True)
 
     class Meta(SubcontractPackageListSerializer.Meta):
         fields = SubcontractPackageListSerializer.Meta.fields + [
             'currency', 'retention_pct', 'advance_pct', 'advance_recovery_pct',
-            'awarded_at', 'updated_at', 'boq_lines',
+            'awarded_at', 'updated_at'
         ]
 
 

@@ -200,11 +200,11 @@ class ERPSignatoryLayer(models.Model):
                 )
 
     def add_signatories(self, *employees):
-        self.validate_signatories_unique(employees)
+        # self.validate_signatories_unique(employees)
         self.signatories.add(*employees)
 
     def set_signatories(self, employees):
-        self.validate_signatories_unique(employees)
+        # self.validate_signatories_unique(employees)
         self.signatories.set(employees)
 
     @staticmethod

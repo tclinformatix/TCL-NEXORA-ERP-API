@@ -3,7 +3,7 @@ from rest_framework import serializers
 from procurement.quotation.models import RequestForQuotation, RFQStatus
 from .rfq_line_item_serializers import RFQLineItemSerializer
 from django.utils import timezone
-from procurement.quotation.models import SupplierQuotationComparison
+from procurement.quotation.models import SupplierQuotation
 
 class RFQListSerializer(serializers.ModelSerializer):
     """
@@ -77,6 +77,7 @@ class RFQDetailSerializer(RFQListSerializer):
     selected_suppliers_info = serializers.SerializerMethodField()
     active_comparison_id = serializers.SerializerMethodField()
     submitted_quotation_count = serializers.SerializerMethodField()
+    supplier_quotation = serializers.SerializerMethodField()
     requisition_no = serializers.SerializerMethodField()
     requisition_pk = serializers.SerializerMethodField()
     raised_requisition_for_po_code = serializers.SerializerMethodField()
@@ -94,8 +95,19 @@ class RFQDetailSerializer(RFQListSerializer):
             'raised_requisition_for_po_code',
             'raised_requisition_for_po_pk',
             'requisition_no',
-            'requisition_pk'
+            'requisition_pk',
+            'supplier_quotation'
         ]
+
+    def get_supplier_quotation(self,obj):
+        supplier_quotations = SupplierQuotation.objects.filter(rfq=obj)
+        data = []
+        for quotation in supplier_quotations:
+            data.append({
+                'supplier_quotation_pk':quotation.pk,
+                'supplier_name':quotation.supplier.supplier_name,   
+            })
+        return data
 
     def get_requisition_no(self,obj):
         if obj.raised_requisition_for_po.requisition_no:

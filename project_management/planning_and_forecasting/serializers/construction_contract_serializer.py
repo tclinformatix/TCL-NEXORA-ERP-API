@@ -128,14 +128,29 @@ class VariationOrderListSerializer(serializers.ModelSerializer):
 
 
 class VariationOrderDetailSerializer(VariationOrderListSerializer):
-    lines = VariationOrderLineSerializer(many=True, read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta(VariationOrderListSerializer.Meta):
         fields = VariationOrderListSerializer.Meta.fields + [
             'description', 'justification', 'scope_change_request', 'revised_contract_value',
-            'requested_by', 'decided_at', 'decided_by', 'updated_at', 'lines',
+            'requested_by', 'decided_at', 'decided_by', 'updated_at',
+            'can_submit','signatory_details','signatory_history'
         ]
 
+    def get_can_submit(self,obj):
+        if obj.status in ('draft','rejected'):
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 class VariationOrderWriteSerializer(serializers.ModelSerializer):
     class Meta:

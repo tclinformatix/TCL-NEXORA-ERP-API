@@ -315,6 +315,18 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_payment(self,key="payment"):
+        from accounting.payment_management.models import Payment
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Payment.objects.filter(company__id=self.company_id),
+            values=["id","payment_no"],
+            search=self.request.query_params.get("payment_search"),
+            search_fields=["payment_no"],
+            limit=20
+        )
+
     def add_account(self,key="account"):
         from accounting.models import Account,CompanyAccountingConfig
         self.require_company()
@@ -344,6 +356,54 @@ class MetadataBuilder:
             values=["id","code","display_name"],
             search=self.request.query_params.get("subsidiary_entity_search"),
             search_fields=["code","display_name"],
+            limit=20
+        )
+
+    def add_subcontractor_package(self,key="subcontractor_package"):
+        from project_management.planning_and_forecasting.models import SubcontractPackage
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=SubcontractPackage.objects.filter(project__project_code=self.project_code),
+            values=["id","package_no","title"],
+            search=self.request.query_params.get("subcontractor_package_search"),
+            search_fields=["package_no","title"],
+            limit=20
+        )
+
+    def add_vendor(self,key="vendor"):
+        from supplier_management.models import Vendor
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Vendor.objects.filter(company__id=self.company_id),
+            values=["id","vendor_code="],
+            search=self.request.query_params.get("vendor_search"),
+            search_fields=["vendor_code"],
+            limit=20
+        )
+
+    def add_wip_relief_document(self,key="wip_relief_document"):
+        from project_management.planning_and_forecasting.models import WIPReliefDocument
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=WIPReliefDocument.add_to_class.filter(project__project_code=self.project_code),
+            values=["id","relief_no"],
+            search=self.request.query_params.get("wip_relief_document_search"),
+            search_fields=["relief_no"],
+            limit=20
+        )
+
+    def add_scope_change_request(self,key="scope_change_request"):
+        from project_management.planning_and_forecasting.models import ScopeChangeRequest
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=ScopeChangeRequest.objects.filter(project__project_code=self.project_code),
+            values=["id","cr_number","title"],
+            search=self.request.query_params.get("scope_change_request_search"),
+            search_fields=["cr_number","title"],
             limit=20
         )
 
