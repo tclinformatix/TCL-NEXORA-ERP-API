@@ -42,6 +42,7 @@ from supplier_management.serializers.vendor_capability_serializers import (
     VendorCapabilityWriteSerializer,
 )
 from supplier_management.utils.vendor_utils import VendorUtils
+from supplier_management.utils.vendor_match_utils import VendorMatchUtils
 from supplier_management.utils.vendor_type_utils import VendorTypeUtils
 from supplier_management.utils.vendor_capability_utils import VendorCapabilityUtils
 from supplier_management.utils.supplier_utils import SupplierUtils
@@ -341,6 +342,28 @@ class VendorCapabilityTest(TestCase):
         })
         self.assertTrue(ser.is_valid(), ser.errors)
 
+    def test_items_dropdown_separates_items_from_services(self):
+        """A "service" is just an Item with is_service=True, so the Items and
+        Services pickers must be disjoint views of the same catalogue."""
+        utils = VendorUtils(make_request(self.user, company=self.company))
+        items = utils.get_items_dropdown({'is_service': False})
+        services = utils.get_items_dropdown({'is_service': True})
+
+        item_ids = {str(r['id']) for r in items}
+        service_ids = {str(r['id']) for r in services}
+
+        self.assertIn(str(self.item.id), item_ids)
+        self.assertNotIn(str(self.service_item.id), item_ids)   # service kept OUT of Items
+        self.assertEqual(service_ids, {str(self.service_item.id)})
+        self.assertFalse(item_ids & service_ids)                # disjoint
+
+    def test_items_dropdown_accepts_string_false(self):
+        """The frontend sends the flag as the query-string 'false'."""
+        utils = VendorUtils(make_request(self.user, company=self.company))
+        rows = utils.get_items_dropdown({'is_service': 'false'})
+        ids = {str(r['id']) for r in rows}
+        self.assertNotIn(str(self.service_item.id), ids)
+
     def test_capability_util_item_supplier_sync(self):
         utils = VendorCapabilityUtils(make_request(self.user, company=self.company))
         payload = {
@@ -354,6 +377,358 @@ class VendorCapabilityTest(TestCase):
         self.assertTrue(link.is_preferred)
         self.assertEqual(link.lead_time_days, 5)
         self.assertEqual(link.last_purchase_price, Decimal('99.500'))
+
+
+class VendorNestedTagSaveTest(TestCase):
+    """Pass 2: the vendor form saves scalars + types + capabilities in ONE
+    atomic call, and re-saving from the form must not clobber per-capability
+    metadata that was set on the detail tab."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = CompanyModelSnapShot.objects.create(
+            reference_id="NT01", company_name="Nested Co", company_short_name="NT",
+        )
+        cls.user = ERPUserModel.objects.create_superuser(username="nestedadmin", password="x")
+        cls.uom = UnitOfMeasure.objects.create(company=cls.company, name="Pieces", symbol="pcs")
+        cls.inv_account = Account.objects.create(
+            company=cls.company, code="1001", name="Inventory", account_type="ASSET",
+            normal_balance="DEBIT", created_by_user_type="SYSTEM", updated_by_user_type="SYSTEM",
+        )
+        cls.category = ItemCategory.objects.create(
+            company=cls.company, code="NT-CAT", name="NT Category", inventory_account=cls.inv_account,
+        )
+        cls.sub_category = ItemSubCategory.objects.create(category=cls.category, name="NT Sub")
+        cls.item_a = Item.objects.create(
+            company=cls.company, sku="NT-A", sub_category=cls.sub_category, name="Cement OPC",
+            base_uom=cls.uom, purchase_uom=cls.uom, sale_uom=cls.uom,
+        )
+        cls.item_b = Item.objects.create(
+            company=cls.company, sku="NT-B", sub_category=cls.sub_category, name="Rebar 12mm",
+            base_uom=cls.uom, purchase_uom=cls.uom, sale_uom=cls.uom,
+        )
+        cls.vtype = VendorType.objects.create(
+            company=cls.company, code="SUBCONTRACTOR", name="Subcontractor",
+        )
+        VendorTypeAttribute.objects.create(
+            vendor_type=cls.vtype, key="trade", label="Trade",
+            data_type=VendorTypeAttribute.DataType.TEXT, is_required=True,
+        )
+
+    def setUp(self):
+        cache.clear()
+
+    def _utils(self, data=None):
+        return VendorUtils(make_request(self.user, company=self.company, data=data))
+
+    def _base_payload(self, name="Nested Vendor"):
+        return {
+            'vendor_name': name, 'office_address': 'Dhaka', 'bank_name': 'B',
+            'branch_name': 'Br', 'account_name': 'A', 'account_no': '1', 'bank_routing_no': '2',
+        }
+
+    def test_create_with_types_and_capabilities_in_one_call(self):
+        payload = {
+            **self._base_payload(),
+            'type_assignments': [
+                {'vendor_type': 'SUBCONTRACTOR', 'values': {'trade': 'Masonry'}},
+            ],
+            'capabilities': [
+                {'capability_type': 'ITEM', 'item': str(self.item_a.id)},
+                {'capability_type': 'ITEM_CATEGORY', 'item_category': str(self.category.id)},
+            ],
+        }
+        data = self._utils(payload).create_vendor(payload)
+
+        vendor = Vendor.objects.get(id=data['id'])
+        self.assertEqual(vendor.type_assignments.count(), 1)
+        self.assertEqual(vendor.type_assignments.first().values, {'trade': 'Masonry'})
+        self.assertEqual(vendor.capabilities.count(), 2)
+        # detail payload carries what the capsules need
+        self.assertEqual(len(data['capabilities']), 2)
+        self.assertEqual(len(data['type_assignments']), 1)
+
+    def test_create_rolls_back_on_bad_attribute_value(self):
+        payload = {
+            **self._base_payload(name="Rollback Vendor"),
+            # 'trade' is required and missing -> schema validation must fail
+            'type_assignments': [{'vendor_type': 'SUBCONTRACTOR', 'values': {}}],
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        with self.assertRaises(DRFValidationError):
+            self._utils(payload).create_vendor(payload)
+
+        # nothing was written — the vendor itself must be gone too
+        self.assertFalse(Vendor.objects.filter(supplier_name="Rollback Vendor").exists())
+        self.assertEqual(VendorCapability.objects.filter(item=self.item_a).count(), 0)
+
+    def test_update_preserves_capability_metadata(self):
+        """The form only sends targets; price/lead time set on the detail tab
+        must survive a re-save (proves match-and-sync, not delete-and-recreate)."""
+        create_payload = {
+            **self._base_payload(name="Metadata Vendor"),
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        data = self._utils(create_payload).create_vendor(create_payload)
+        vendor = Vendor.objects.get(id=data['id'])
+
+        # detail-tab edit: set metadata on the link
+        cap = vendor.capabilities.get()
+        cap.price = Decimal('450.000')
+        cap.lead_time_days = 7
+        cap.is_preferred = True
+        cap.save()
+
+        # re-save from the form with the SAME target (no metadata in payload)
+        update_payload = {
+            'vendor_name': 'Metadata Vendor',
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        self._utils(update_payload).update_vendor(vendor, update_payload)
+
+        cap.refresh_from_db()
+        self.assertEqual(cap.price, Decimal('450.000'))
+        self.assertEqual(cap.lead_time_days, 7)
+        self.assertTrue(cap.is_preferred)
+
+    def test_update_adds_and_removes_tags(self):
+        create_payload = {
+            **self._base_payload(name="Sync Vendor"),
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        data = self._utils(create_payload).create_vendor(create_payload)
+        vendor = Vendor.objects.get(id=data['id'])
+
+        # swap item_a out for item_b
+        update_payload = {
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_b.id)}],
+        }
+        self._utils(update_payload).update_vendor(vendor, update_payload)
+
+        targets = set(vendor.capabilities.values_list('item_id', flat=True))
+        self.assertEqual(targets, {self.item_b.id})
+
+    def test_update_without_key_leaves_tags_untouched(self):
+        create_payload = {
+            **self._base_payload(name="Untouched Vendor"),
+            'capabilities': [{'capability_type': 'ITEM', 'item': str(self.item_a.id)}],
+        }
+        data = self._utils(create_payload).create_vendor(create_payload)
+        vendor = Vendor.objects.get(id=data['id'])
+
+        # payload omits 'capabilities' entirely -> set must survive
+        self._utils({'country': 'BD'}).update_vendor(vendor, {'country': 'BD'})
+        self.assertEqual(vendor.capabilities.count(), 1)
+
+    def test_items_dropdown_search_and_uom(self):
+        rows = self._utils().get_items_dropdown({'search': 'cement'})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['name'], 'Cement OPC')
+        self.assertEqual(rows[0]['uom'], self.uom.id)
+        self.assertEqual(rows[0]['uom_symbol'], 'pcs')
+
+    def test_items_dropdown_exposes_category_path(self):
+        """The picker labels items as "Category > Sub-category > Item name",
+        so the dropdown payload must carry both names."""
+        rows = self._utils().get_items_dropdown({'search': 'cement'})
+        self.assertEqual(rows[0]['category_name'], 'NT Category')
+        self.assertEqual(rows[0]['sub_category_name'], 'NT Sub')
+
+    def test_items_dropdown_ordered_by_category_path(self):
+        rows = self._utils().get_items_dropdown({})
+        paths = [
+            (r['category_name'], r['sub_category_name'], r['name']) for r in rows
+        ]
+        self.assertEqual(paths, sorted(paths))
+
+    def test_items_dropdown_include_ids_keeps_tagged_items_resolvable(self):
+        # searching 'cement' would exclude item_b; include_ids must bring it back
+        rows = self._utils().get_items_dropdown(
+            {'search': 'cement', 'include_ids': [str(self.item_b.id)]}
+        )
+        ids = {str(r['id']) for r in rows}
+        self.assertIn(str(self.item_a.id), ids)
+        self.assertIn(str(self.item_b.id), ids)
+
+    def test_capability_serializer_exposes_category_name(self):
+        payload = {
+            **self._base_payload(name="Capsule Vendor"),
+            'capabilities': [{'capability_type': 'ITEM_CATEGORY', 'item_category': str(self.category.id)}],
+        }
+        data = self._utils(payload).create_vendor(payload)
+        cap = data['capabilities'][0]
+        self.assertEqual(cap['item_category_name'], 'NT Category')
+        self.assertEqual(cap['target_label'], 'NT Category')
+
+    def test_assignment_serializer_exposes_attribute_schema(self):
+        payload = {
+            **self._base_payload(name="Schema Vendor"),
+            'type_assignments': [{'vendor_type': 'SUBCONTRACTOR', 'values': {'trade': 'Masonry'}}],
+        }
+        data = self._utils(payload).create_vendor(payload)
+        assignment = data['type_assignments'][0]
+        self.assertEqual(len(assignment['attributes']), 1)
+        self.assertEqual(assignment['attributes'][0]['key'], 'trade')
+        self.assertEqual(assignment['attributes'][0]['label'], 'Trade')
+
+
+class VendorCapabilityMatchTest(TestCase):
+    """The RFQ supplier picker asks: "who can deliver THESE items?"
+
+    Matching runs on three tiers — exact item, the item's sub-category, and the
+    item's category — so a vendor tagged only with a category still counts.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = CompanyModelSnapShot.objects.create(
+            reference_id="MT01", company_name="Match Co", company_short_name="MT",
+        )
+        cls.other_company = CompanyModelSnapShot.objects.create(
+            reference_id="MT02", company_name="Other Co", company_short_name="OT",
+        )
+        cls.user = ERPUserModel.objects.create_superuser(username="matchadmin", password="x")
+        cls.uom = UnitOfMeasure.objects.create(company=cls.company, name="Pieces", symbol="pcs")
+        cls.acct = Account.objects.create(
+            company=cls.company, code="1001", name="Inventory", account_type="ASSET",
+            normal_balance="DEBIT", created_by_user_type="SYSTEM", updated_by_user_type="SYSTEM",
+        )
+        # Category "Cement" > sub-category "Bagged" > items OPC / PCC
+        cls.cat = ItemCategory.objects.create(
+            company=cls.company, code="MT-CAT", name="Cement", inventory_account=cls.acct,
+        )
+        cls.sub = ItemSubCategory.objects.create(category=cls.cat, name="Bagged")
+        # A second category tree, to prove matches don't leak across categories
+        cls.cat2 = ItemCategory.objects.create(
+            company=cls.company, code="MT-CAT2", name="Steel", inventory_account=cls.acct,
+        )
+        cls.sub2 = ItemSubCategory.objects.create(category=cls.cat2, name="Bars")
+
+        def _item(sku, name, sub, is_service=False):
+            return Item.objects.create(
+                company=cls.company, sku=sku, sub_category=sub, name=name,
+                base_uom=cls.uom, purchase_uom=cls.uom, sale_uom=cls.uom, is_service=is_service,
+            )
+
+        cls.opc = _item("MT-1", "Cement OPC 53", cls.sub)
+        cls.pcc = _item("MT-2", "Cement PCC", cls.sub)
+        cls.rebar = _item("MT-3", "Rebar 12mm", cls.sub2)
+        cls.haulage = _item("MT-4", "Haulage", cls.sub2, is_service=True)
+
+        # Vendors: exact-item / sub-category / category / service / none
+        cls.v_exact = make_vendor(cls.company, name="Exact Vendor")
+        cls.v_sub = make_vendor(cls.company, name="Subcat Vendor")
+        cls.v_cat = make_vendor(cls.company, name="Category Vendor")
+        cls.v_service = make_vendor(cls.company, name="Service Vendor")
+        cls.v_none = make_vendor(cls.company, name="Untagged Vendor")
+
+        def _cap(vendor, ctype, **targets):
+            return VendorCapability.objects.create(
+                vendor=vendor, company=cls.company, capability_type=ctype, **targets,
+            )
+
+        _cap(cls.v_exact, 'ITEM', item=cls.opc, is_preferred=True)
+        _cap(cls.v_sub, 'ITEM_SUBCATEGORY', item_sub_category=cls.sub)
+        _cap(cls.v_cat, 'ITEM_CATEGORY', item_category=cls.cat)
+        _cap(cls.v_service, 'SERVICE', item=cls.haulage)
+
+        # A vendor in ANOTHER company tagged with the same item must never appear
+        cls.v_other = Vendor.objects.create(
+            company=cls.other_company, supplier_name="Foreign Vendor", office_address="X",
+            bank_name="B", branch_name="B", account_name="A", account_no="1", bank_routing_no="2",
+        )
+        VendorCapability.objects.create(
+            vendor=cls.v_other, company=cls.other_company,
+            capability_type='ITEM', item=cls.opc,
+        )
+
+    def setUp(self):
+        cache.clear()
+
+    def _match(self, item_ids):
+        utils = VendorMatchUtils(make_request(self.user, company=self.company))
+        return utils.match_vendors_for_items(self.company, [str(i) for i in item_ids])
+
+    def _by_name(self, result):
+        return {v['vendor_name']: v for v in result['suppliers']}
+
+    def test_exact_item_capability_matches(self):
+        res = self._by_name(self._match([self.opc.id]))
+        v = res['Exact Vendor']
+        self.assertEqual(v['matched_count'], 1)
+        self.assertEqual(v['match_level'], 'full')
+        self.assertEqual(v['matched_items'][0]['via'], 'ITEM')
+        self.assertTrue(v['is_preferred_any'])
+
+    def test_subcategory_capability_covers_item_in_it(self):
+        res = self._by_name(self._match([self.opc.id]))
+        v = res['Subcat Vendor']
+        self.assertEqual(v['matched_count'], 1)
+        self.assertEqual(v['matched_items'][0]['via'], 'SUBCATEGORY')
+
+    def test_category_capability_covers_item_in_it(self):
+        """The payoff of category tagging: tagged 'Cement' -> can deliver 'Cement OPC 53'."""
+        res = self._by_name(self._match([self.opc.id]))
+        v = res['Category Vendor']
+        self.assertEqual(v['matched_count'], 1)
+        self.assertEqual(v['matched_items'][0]['via'], 'CATEGORY')
+
+    def test_match_does_not_leak_across_categories(self):
+        # Rebar is in the Steel tree; the cement-tagged vendors must NOT cover it.
+        res = self._by_name(self._match([self.rebar.id]))
+        self.assertEqual(res['Category Vendor']['matched_count'], 0)
+        self.assertEqual(res['Subcat Vendor']['matched_count'], 0)
+        self.assertEqual(res['Exact Vendor']['matched_count'], 0)
+
+    def test_service_capability_matches_service_item(self):
+        res = self._by_name(self._match([self.haulage.id]))
+        v = res['Service Vendor']
+        self.assertEqual(v['matched_count'], 1)
+        self.assertEqual(v['matched_items'][0]['via'], 'ITEM')  # SERVICE reuses the item FK
+
+    def test_coverage_full_vs_partial(self):
+        # Both cement items: the category vendor covers both; the exact vendor only OPC.
+        res = self._by_name(self._match([self.opc.id, self.pcc.id]))
+        self.assertEqual(res['Category Vendor']['matched_count'], 2)
+        self.assertEqual(res['Category Vendor']['match_level'], 'full')
+        self.assertEqual(res['Category Vendor']['coverage_pct'], 100)
+
+        self.assertEqual(res['Exact Vendor']['matched_count'], 1)
+        self.assertEqual(res['Exact Vendor']['match_level'], 'partial')
+        self.assertEqual(res['Exact Vendor']['coverage_pct'], 50)
+
+    def test_unmatched_vendors_still_returned(self):
+        res = self._by_name(self._match([self.opc.id]))
+        v = res['Untagged Vendor']
+        self.assertEqual(v['matched_count'], 0)
+        self.assertEqual(v['match_level'], 'none')
+        self.assertEqual(v['matched_items'], [])
+
+    def test_ordering_full_then_partial_then_none(self):
+        result = self._match([self.opc.id, self.pcc.id])
+        levels = [v['match_level'] for v in result['suppliers']]
+        rank = {'full': 0, 'partial': 1, 'none': 2}
+        self.assertEqual(levels, sorted(levels, key=lambda l: rank[l]))
+        # the full-coverage category vendor must be first
+        self.assertEqual(result['suppliers'][0]['vendor_name'], 'Category Vendor')
+
+    def test_company_scoping(self):
+        names = {v['vendor_name'] for v in self._match([self.opc.id])['suppliers']}
+        self.assertNotIn('Foreign Vendor', names)
+
+    def test_strongest_via_wins_when_multiple_capabilities_hit(self):
+        """Tagging both the exact item AND its category should report the exact match."""
+        VendorCapability.objects.create(
+            vendor=self.v_cat, company=self.company,
+            capability_type='ITEM', item=self.opc,
+        )
+        res = self._by_name(self._match([self.opc.id]))
+        self.assertEqual(res['Category Vendor']['matched_items'][0]['via'], 'ITEM')
+
+    def test_no_items_returns_all_vendors_unmatched(self):
+        result = self._match([])
+        self.assertEqual(result['items'], [])
+        self.assertTrue(all(v['match_level'] == 'none' for v in result['suppliers']))
 
 
 class SupplierDropdownBackCompatTest(TestCase):

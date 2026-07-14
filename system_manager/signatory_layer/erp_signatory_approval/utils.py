@@ -781,8 +781,29 @@ class ERPSignatoryApprovalUtils:
             for approval in approvals:
                 sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
             
+            # A superuser is allowed through above without an employee profile, but
+            # can_employee_action() then looks that employee up and raises DoesNotExist —
+            # which 500s every record carrying signatories. Such a user simply has no
+            # per-employee capability; the superuser overrides below already force these
+            # flags to True, so no permission is granted here that wasn't already.
+            has_employee_profile = bool(employee_id) and EmployeeModelSnapshot.objects.filter(
+                employee_id=employee_id
+            ).exists()
+            no_employee_capability = {
+                'can_approve': False,
+                'can_reject': False,
+                'can_override_approve': False,
+                'can_override_reject': False,
+            }
+
             for approval in approvals:
-                approval_data = ERPSignatoryApprovalUtils.can_employee_action(employee_id,approval.pk,approval.task_content_type.id,approval.task_object_id)
+                approval_data = (
+                    ERPSignatoryApprovalUtils.can_employee_action(
+                        employee_id, approval.pk, approval.task_content_type.id, approval.task_object_id
+                    )
+                    if has_employee_profile
+                    else no_employee_capability
+                )
                 approver = approval.role_approvers.first()
                 layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
                     sequence_approvals_map[approval.sequence]

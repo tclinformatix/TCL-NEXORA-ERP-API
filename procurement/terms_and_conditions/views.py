@@ -6,6 +6,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from audit.utils import get_model_class_history
 from system_manager.error_flattener import flatten_error
 from .models import TermsandConditions
@@ -30,6 +31,7 @@ class TermsandConditionsViewset(viewsets.ViewSet):
             logger.error(f"Error fetching terms and conditions utility informations: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('terms-and-conditions', 'view')
     @action(detail=False, methods=["GET"], url_path="list", permission_classes=[IsAuthenticated])
     def list_terms(self, request):
         try:
@@ -41,6 +43,7 @@ class TermsandConditionsViewset(viewsets.ViewSet):
             logger.error(f"Error listing terms and conditions: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('terms-and-conditions', 'view')
     @action(detail=True, methods=["GET"], url_path="details", permission_classes=[IsAuthenticated])
     def get_terms(self, request, pk=None):
         try:
@@ -52,6 +55,7 @@ class TermsandConditionsViewset(viewsets.ViewSet):
             logger.error(f"Error getting terms and conditions pk={pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('terms-and-conditions', 'create')
     @action(detail=False, methods=["POST"], url_path="create", permission_classes=[IsAuthenticated])
     def create_terms(self, request):
         try:
@@ -63,6 +67,7 @@ class TermsandConditionsViewset(viewsets.ViewSet):
             logger.error(f"Error creating terms and conditions: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('terms-and-conditions', 'update')
     @action(detail=True, methods=["PATCH"], url_path="update", permission_classes=[IsAuthenticated])
     def update_terms(self, request, pk=None):
         try:
@@ -74,6 +79,7 @@ class TermsandConditionsViewset(viewsets.ViewSet):
             logger.error(f"Error updating terms and conditions pk={pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('terms-and-conditions', 'delete')
     @action(detail=True, methods=["DELETE"], url_path="delete", permission_classes=[IsAuthenticated])
     def delete_terms(self, request, pk=None):
         try:
@@ -88,6 +94,7 @@ class TermsandConditionsViewset(viewsets.ViewSet):
             logger.error(f"Error deleting terms and conditions pk={pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('terms-and-conditions', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="history", permission_classes=[IsAuthenticated])
     def get_terms_history(self, request, pk=None):
         try:
@@ -110,6 +117,7 @@ class TermsandConditionsViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @require_hrm_permission('terms-and-conditions', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="model-history", permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:
