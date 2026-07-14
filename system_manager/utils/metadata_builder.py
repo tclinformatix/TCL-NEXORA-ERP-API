@@ -200,6 +200,30 @@ class MetadataBuilder:
             search_fields=["project_work_id","project_work_name"],
             limit=20
         )
+
+    def add_work_breakdown(self,key="work_breakdown"):
+        from project_management.models import WorkBreakdown
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code),
+            values=["id","code","name"],
+            search=self.request.query_params.get("work_breakdown_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_unit_of_measure(self,key="uom"):
+        from inventory_management.models import UnitOfMeasure
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=UnitOfMeasure.objects.filter(company__id=self.company_id),
+            values=["id","symbol","name"],
+            search=self.request.query_params.get("uom_search"),
+            search_fields=["symbol","name"],
+            limit=20
+        )
         
 
     def add_project_categories(self,key="project_categories"):

@@ -400,6 +400,28 @@ class ProductivityNormUtils(_BaseConstructionUtils):
         if not obj:
             raise ProductivityNorm.DoesNotExist(f"Productivity norm {nid} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        boq_line = self.request.query_params.get("boq_line","false")
+        work_breakdown = self.request.query_params.get("work_breakdown","false")
+        uom = self.request.query_params.get("uom","false")
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if boq_line == "true":
+            builder.add_boq_lines()
+        if work_breakdown == "true":
+            builder.add_work_breakdown()
+        if uom == "true":
+            builder.add_unit_of_measure()
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -436,3 +458,7 @@ class ProductivityNormUtils(_BaseConstructionUtils):
         self._log('DELETE', obj, operation="Productivity norm deleted")
         obj.delete()
         return {'message': 'Productivity norm deleted.'}
+
+    def get_history(self, nid):
+        obj = self._get(nid)
+        return build_object_history(obj, {'id': str(obj.pk), 'expected_output_per_day': str(obj.expected_output_per_day)})
