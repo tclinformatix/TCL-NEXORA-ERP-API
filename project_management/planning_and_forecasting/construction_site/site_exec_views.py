@@ -42,12 +42,21 @@ class MaterialReconciliationViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return MaterialReconciliationUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(),status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return _500("Error fetching reconciliations utils.", e)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch_recs(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -73,6 +82,18 @@ class MaterialReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return _500("Error creating reconciliation.", e)
 
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
+    def update_rec(self, request, pk=None):
+        try:
+            return Response(self.utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except MaterialReconciliation.DoesNotExist:
+            return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return _500("Error updating reconciliation.", e)
+
     # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_rec(self, request, pk=None):
@@ -82,6 +103,25 @@ class MaterialReconciliationViewSet(viewsets.ViewSet):
             return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return _500("Error deleting reconciliation.", e)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_rec_history(self, request, pk=None):
+        try:
+            return Response(self.utils.get_history(pk), status=STATUS.HTTP_200_OK)
+        except MaterialReconciliation.DoesNotExist:
+            return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _500("Error fetching reconciliation history.", e)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_rec_model_history(self, request):
+        try:
+            return Response(get_model_class_history(MaterialReconciliation, search=request.query_params.get('search')),
+                            status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return _500("Error fetching reconciliation model history.", e)
 
 
 class EquipmentLogViewSet(viewsets.ViewSet):

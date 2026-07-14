@@ -177,6 +177,18 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_item(self,key="key"):
+        from inventory_management.models import Item
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Item.objects.filter(company__id=self.company_id),
+            values=["id","sku","name"],
+            search=self.request.query_params.get("item_search"),
+            search_fields=["sku","name"],
+            limit=20
+        )
+
     def add_project_works(self,key="project_works"):
         from project_management.models import ProjectWorks
         self.require_project()

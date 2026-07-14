@@ -40,6 +40,26 @@ class MaterialReconciliationUtils(_BaseConstructionUtils):
         if not obj:
             raise MaterialReconciliation.DoesNotExist(f"Material reconciliation {rid} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        boq_line = self.request.query_params.get("boq_line","false")
+        item = self.request.query_params.get("item","false")
+
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if boq_line == "true":
+            builder.add_boq_lines()
+        if item == "true":
+            builder.add_item()
+
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -88,11 +108,34 @@ class MaterialReconciliationUtils(_BaseConstructionUtils):
         return MaterialReconciliationSerializer(obj).data
 
     @transaction.atomic
+    def update(self, rid, payload):
+        obj = self._get(rid)
+        previous = MaterialReconciliationSerializer(obj).data
+        serializer = MaterialReconciliationSerializer(obj, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        wq, wp, wv = self._compute_wastage(
+            instance.issued_qty, instance.consumed_qty, instance.measured_output_qty, instance.theoretical_qty,
+            payload.get('rate', 0),
+        )
+        instance.wastage_qty, instance.wastage_pct = wq, wp
+        if not instance.wastage_value:
+            instance.wastage_value = wv
+        instance.save(update_fields=['wastage_qty', 'wastage_pct', 'wastage_value', 'updated_at'])
+        self._log('UPDATE', instance, changes=self._changes(previous, MaterialReconciliationSerializer(instance).data),
+                  operation="Material reconciliation updated")
+        return MaterialReconciliationSerializer(instance).data
+
+    @transaction.atomic
     def delete(self, rid):
         obj = self._get(rid)
         self._log('DELETE', obj, operation="Material reconciliation deleted")
         obj.delete()
         return {'message': 'Material reconciliation deleted.'}
+
+    def get_history(self, rid):
+        obj = self._get(rid)
+        return build_object_history(obj, {'id': str(obj.pk), 'wastage_qty': str(obj.wastage_qty)})
 
 
 class EquipmentLogUtils(_BaseConstructionUtils):
