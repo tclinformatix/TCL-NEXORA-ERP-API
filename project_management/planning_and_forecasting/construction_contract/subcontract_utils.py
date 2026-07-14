@@ -31,7 +31,7 @@ from ..serializers.construction_subcontract_serializer import (
 )
 from system_manager.utils.metadata_builder import MetadataBuilder
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 logger = logging.getLogger(__name__)
 
@@ -226,6 +226,36 @@ class WorkOrderUtils(_BaseConstructionUtils):
         if not wo:
             raise WorkOrder.DoesNotExist(f"Work order {wo_id} not found or not accessible.")
         return wo
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        subcontractor_package = self.request.query_params.get("subcontractor_package","false")
+        vendor = self.request.query_params.get("vendor","false")
+        team = self.request.query_params.get("team","false")
+        schedule = self.request.query_params.get("schedule","false")
+        scehdule_task = self.request.query_params.get("schedule_task","false")
+
+        if static == "true":
+            builder.add_choices("issued_to_choices",WorkOrder.ISSUED_TO_CHOICES)
+            builder.add_choices("status",WorkOrder.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if subcontractor_package == "true":
+            builder.add_subcontractor_package()
+        if vendor == "true":
+            builder.add_vendor()
+        if team == "true":
+            builder.add_team()
+        if schedule == "true":
+            builder.add_schedule()
+        if scehdule_task == "true":
+            builder.add_scehdule_task()
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')

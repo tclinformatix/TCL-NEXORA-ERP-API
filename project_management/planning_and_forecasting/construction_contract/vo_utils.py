@@ -111,7 +111,7 @@ class VariationOrderUtils(_BaseConstructionUtils):
         return paginator.get_paginated_response(VariationOrderListSerializer(page, many=True).data)
 
     def detail(self, vo_id):
-        return VariationOrderDetailSerializer(self._get_vo(vo_id)).data
+        return VariationOrderDetailSerializer(self._get_vo(vo_id),context={'request':self.request}).data
 
     def _next_vo_no(self, contract):
         seq = VariationOrder.objects.filter(contract=contract).count() + 1
@@ -134,7 +134,7 @@ class VariationOrderUtils(_BaseConstructionUtils):
         self._log('CREATE', vo, operation="Variation order created",
                   additional_context={'event': 'vo_created', 'vo_no': vo.vo_no,
                                       'impact': str(vo.contract_value_impact)})
-        return VariationOrderDetailSerializer(vo).data
+        return VariationOrderDetailSerializer(vo,context={'request':self.request}).data
 
     def _create_line(self, vo, payload):
         s = VariationOrderLineWriteSerializer(data=payload)
@@ -146,13 +146,13 @@ class VariationOrderUtils(_BaseConstructionUtils):
         vo = self._get_vo(vo_id)
         if vo.status not in EDITABLE_VO_STATUSES:
             raise ValidationError(f"Only draft/rejected variation orders can be edited (status: {vo.status}).")
-        previous = VariationOrderDetailSerializer(vo).data
+        previous = VariationOrderDetailSerializer(vo,context={'request':self.request}).data
         serializer = VariationOrderWriteSerializer(vo, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
-        self._log('UPDATE', instance, changes=self._changes(previous, VariationOrderDetailSerializer(instance).data),
+        self._log('UPDATE', instance, changes=self._changes(previous, VariationOrderDetailSerializer(instance,context={'request':self.request}).data),
                   operation="Variation order updated")
-        return VariationOrderDetailSerializer(instance).data
+        return VariationOrderDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, vo_id):

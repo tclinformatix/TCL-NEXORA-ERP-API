@@ -121,7 +121,7 @@ class IPCUtils(_BaseConstructionUtils):
         return paginator.get_paginated_response(IPCListSerializer(page, many=True).data)
 
     def detail(self, ipc_id):
-        return IPCDetailSerializer(self._get_ipc(ipc_id)).data
+        return IPCDetailSerializer(self._get_ipc(ipc_id),context={'request':self.request}).data
 
     def _next_ipc_no(self, contract):
         seq = InterimPaymentCertificate.objects.filter(contract=contract).count() + 1
@@ -194,7 +194,7 @@ class IPCUtils(_BaseConstructionUtils):
         self._log('CREATE', ipc, operation="IPC created",
                   additional_context={'event': 'ipc_created', 'ipc_no': ipc.ipc_no,
                                       'gross': str(gross), 'net': str(amounts['net_certified_amount'])})
-        return IPCDetailSerializer(ipc).data
+        return IPCDetailSerializer(ipc,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, ipc_id):
@@ -306,7 +306,7 @@ class IPCUtils(_BaseConstructionUtils):
         self._log('UPDATE', ipc, operation="IPC client receipt posted",
                   additional_context={'event': 'ipc_receipt', 'receipt_no': receipt.receipt_no,
                                        'receipt_id': str(receipt.pk), 'amount': str(amount)})
-        return IPCDetailSerializer(ipc).data
+        return IPCDetailSerializer(ipc,context={'request':self.request}).data
 
     def get_history(self, ipc_id):
         ipc = self._get_ipc(ipc_id)

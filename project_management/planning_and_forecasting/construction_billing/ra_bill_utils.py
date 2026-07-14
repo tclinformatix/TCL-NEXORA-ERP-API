@@ -123,7 +123,7 @@ class RABillUtils(_BaseConstructionUtils):
         return paginator.get_paginated_response(RABillListSerializer(page, many=True).data)
 
     def detail(self, ra_id):
-        return RABillDetailSerializer(self._get_ra(ra_id)).data
+        return RABillDetailSerializer(self._get_ra(ra_id),context={'request':self.request}).data
 
     def _next_ra_no(self, package):
         seq = SubcontractorRABill.objects.filter(package=package).count() + 1
@@ -185,7 +185,7 @@ class RABillUtils(_BaseConstructionUtils):
             raise ValidationError("No subcontractor on the package or payload — cannot raise an RA bill.")
         self._log('CREATE', ra, operation="RA bill created",
                   additional_context={'ra_no': ra.ra_no, 'net': str(ra.net_payable_amount)})
-        return RABillDetailSerializer(ra).data
+        return RABillDetailSerializer(ra,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, ra_id):
@@ -386,7 +386,7 @@ class RABillUtils(_BaseConstructionUtils):
         self._log('UPDATE', ra, operation="RA bill paid",
                   additional_context={'event': 'ra_paid', 'payment_no': payment.payment_no})
         RABillUtils._log_procurement_txn(ra, 'SUBCONTRACT_RA_PAID', f"RA bill {ra.ra_no} paid")
-        return RABillDetailSerializer(ra).data
+        return RABillDetailSerializer(ra,context={'request':self.request}).data
 
     def get_history(self, ra_id):
         ra = self._get_ra(ra_id)

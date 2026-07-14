@@ -50,7 +50,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-ra-bills', permission_classes=[IsAuthenticated])
     def fetch_ra_bills(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:

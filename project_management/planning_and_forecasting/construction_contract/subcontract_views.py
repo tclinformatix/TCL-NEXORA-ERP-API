@@ -56,7 +56,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-packages', permission_classes=[IsAuthenticated])
     def fetch_packages(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -209,12 +209,21 @@ class WorkOrderViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return WorkOrderUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(),status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return _err("Error fetching work orders utils.", e)
 
     # @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-work-orders', permission_classes=[IsAuthenticated])
     def fetch_work_orders(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -275,6 +284,16 @@ class WorkOrderViewSet(viewsets.ViewSet):
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return _err(f"Error issuing work order {pk}.", e)
+
+    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-work-order-history', permission_classes=[IsAuthenticated])
+    def get_work_order_history(self, request, pk=None):
+        try:
+            return Response(self.utils.get_history(pk), status=STATUS.HTTP_200_OK)
+        except WorkOrder.DoesNotExist:
+            return Response({'error': f"Work order not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _err(f"Error fetching work order history {pk}.", e)
 
     # @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-work-order-model-history', permission_classes=[IsAuthenticated])

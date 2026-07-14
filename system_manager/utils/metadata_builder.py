@@ -383,6 +383,18 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_team(self,key="team"):
+        from project_management.planning_and_forecasting.models import Team
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Team.objects.filter(company__id=self.company_id),
+            values=["id","code","name"],
+            search=self.request.query_params.get("team_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
     def add_wip_relief_document(self,key="wip_relief_document"):
         from project_management.planning_and_forecasting.models import WIPReliefDocument
         self.require_project()
