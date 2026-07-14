@@ -31,7 +31,7 @@ from ..serializers.construction_subcontract_serializer import (
 )
 from system_manager.utils.metadata_builder import MetadataBuilder
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 logger = logging.getLogger(__name__)
 
@@ -226,6 +226,36 @@ class WorkOrderUtils(_BaseConstructionUtils):
         if not wo:
             raise WorkOrder.DoesNotExist(f"Work order {wo_id} not found or not accessible.")
         return wo
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        subcontractor_package = self.request.query_params.get("subcontractor_package","false")
+        vendor = self.request.query_params.get("vendor","false")
+        team = self.request.query_params.get("team","false")
+        schedule = self.request.query_params.get("schedule","false")
+        scehdule_task = self.request.query_params.get("schedule_task","false")
+
+        if static == "true":
+            builder.add_choices("issued_to_choices",WorkOrder.ISSUED_TO_CHOICES)
+            builder.add_choices("status",WorkOrder.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if subcontractor_package == "true":
+            builder.add_subcontractor_package()
+        if vendor == "true":
+            builder.add_vendor()
+        if team == "true":
+            builder.add_team()
+        if schedule == "true":
+            builder.add_schedule()
+        if scehdule_task == "true":
+            builder.add_scehdule_task()
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -311,6 +341,28 @@ class MaterialIssueToSubcontractorUtils(_BaseConstructionUtils):
         if not m:
             raise MaterialIssueToSubcontractor.DoesNotExist(f"Material-issue-to-SC {mid} not found.")
         return m
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        subcontractor_package = self.request.query_params.get("subcontractor_package","false")
+        work_order = self.request.query_params.get("work_order","false")
+        vendor = self.request.query_params.get("vendor","false")
+        material_issue = self.request.query_params.get("material_issue","false")
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if subcontractor_package == "true":
+            builder.add_subcontractor_package()
+        if work_order == "true":
+            builder.add_work_order()
+        if vendor == "true":
+            builder.add_vendor()
+        if material_issue == "true":
+            builder.add_materia_issue()
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -322,6 +374,9 @@ class MaterialIssueToSubcontractorUtils(_BaseConstructionUtils):
         paginator = Pagination()
         page = paginator.paginate_queryset(qs.order_by('-created_at'), self.request)
         return paginator.get_paginated_response(MaterialIssueToSubcontractorSerializer(page, many=True).data)
+
+    def detail(self, mid):
+        return MaterialIssueToSubcontractorSerializer(self._get(mid)).data
 
     @transaction.atomic
     def create(self, payload):
@@ -335,6 +390,19 @@ class MaterialIssueToSubcontractorUtils(_BaseConstructionUtils):
         return MaterialIssueToSubcontractorSerializer(instance).data
 
     @transaction.atomic
+    def update(self, mid, payload):
+        m = self._get(mid)
+        if (m.recovered_value or _ZERO) > _ZERO:
+            raise ValidationError("Cannot edit — value already recovered on an RA bill.")
+        previous = MaterialIssueToSubcontractorSerializer(m).data
+        serializer = MaterialIssueToSubcontractorSerializer(m, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, MaterialIssueToSubcontractorSerializer(instance).data),
+                  operation="Material-issue-to-SC updated")
+        return MaterialIssueToSubcontractorSerializer(instance).data
+
+    @transaction.atomic
     def delete(self, mid):
         m = self._get(mid)
         if (m.recovered_value or _ZERO) > _ZERO:
@@ -342,3 +410,9 @@ class MaterialIssueToSubcontractorUtils(_BaseConstructionUtils):
         self._log('DELETE', m, operation="Material-issue-to-SC deleted")
         m.delete()
         return {'message': 'Material issue to subcontractor deleted.'}
+
+    def get_history(self, mid):
+        m = self._get(mid)
+        return build_object_history(m, {
+            'id': str(m.pk), 'material_issue_ref': m.material_issue_ref, 'issue_value': str(m.issue_value),
+        })

@@ -56,7 +56,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-packages', permission_classes=[IsAuthenticated])
     def fetch_packages(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -209,12 +209,21 @@ class WorkOrderViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return WorkOrderUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(),status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return _err("Error fetching work orders utils.", e)
 
     # @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-work-orders', permission_classes=[IsAuthenticated])
     def fetch_work_orders(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -277,6 +286,16 @@ class WorkOrderViewSet(viewsets.ViewSet):
             return _err(f"Error issuing work order {pk}.", e)
 
     # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-work-order-history', permission_classes=[IsAuthenticated])
+    def get_work_order_history(self, request, pk=None):
+        try:
+            return Response(self.utils.get_history(pk), status=STATUS.HTTP_200_OK)
+        except WorkOrder.DoesNotExist:
+            return Response({'error': f"Work order not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _err(f"Error fetching work order history {pk}.", e)
+
+    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-work-order-model-history', permission_classes=[IsAuthenticated])
     def get_work_order_model_history(self, request):
         try:
@@ -292,16 +311,35 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return MaterialIssueToSubcontractorUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(),status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return _err("Error fetching material-to-SC utils.", e)
 
     # @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-records', permission_classes=[IsAuthenticated])
     def fetch_records(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return _err("Error fetching material-to-SC.", e)
+
+    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-record', permission_classes=[IsAuthenticated])
+    def get_record(self, request, pk=None):
+        try:
+            return Response(self.utils.detail(pk), status=STATUS.HTTP_200_OK)
+        except MaterialIssueToSubcontractor.DoesNotExist:
+            return Response({'error': f"Record not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _err(f"Error fetching material-to-SC {pk}.", e)
 
     # @require_hrm_permission(CONTRACT_FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-record', permission_classes=[IsAuthenticated])
@@ -312,6 +350,18 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return _err("Error recording material-to-SC.", e)
+
+    # @require_hrm_permission(CONTRACT_FEATURE, 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-record', permission_classes=[IsAuthenticated])
+    def update_record(self, request, pk=None):
+        try:
+            return Response(self.utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except MaterialIssueToSubcontractor.DoesNotExist:
+            return Response({'error': f"Record not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            return _err(f"Error updating material-to-SC {pk}.", e)
 
     # @require_hrm_permission(CONTRACT_FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-record', permission_classes=[IsAuthenticated])
@@ -324,3 +374,22 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return _err(f"Error deleting material-to-SC {pk}.", e)
+
+    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-record-history', permission_classes=[IsAuthenticated])
+    def get_record_history(self, request, pk=None):
+        try:
+            return Response(self.utils.get_history(pk), status=STATUS.HTTP_200_OK)
+        except MaterialIssueToSubcontractor.DoesNotExist:
+            return Response({'error': f"Record not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _err(f"Error fetching material-to-SC history {pk}.", e)
+
+    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-record-model-history', permission_classes=[IsAuthenticated])
+    def get_record_model_history(self, request):
+        try:
+            return Response(get_model_class_history(MaterialIssueToSubcontractor, search=request.query_params.get('search')),
+                            status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return _err("Error fetching material-to-SC model history.", e)

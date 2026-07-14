@@ -383,6 +383,18 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_team(self,key="team"):
+        from project_management.planning_and_forecasting.models import Team
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Team.objects.filter(company__id=self.company_id),
+            values=["id","code","name"],
+            search=self.request.query_params.get("team_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
     def add_wip_relief_document(self,key="wip_relief_document"):
         from project_management.planning_and_forecasting.models import WIPReliefDocument
         self.require_project()
@@ -404,6 +416,18 @@ class MetadataBuilder:
             values=["id","cr_number","title"],
             search=self.request.query_params.get("scope_change_request_search"),
             search_fields=["cr_number","title"],
+            limit=20
+        )
+
+    def add_materia_issue(self,key="material_issue"):
+        from inventory_management.material_issue.models import MaterialIssue
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=MaterialIssue.objects.filter(company__id=self.company_id),
+            values=["id","issue_no"],
+            search=self.request.query_params.get("material_issue_search"),
+            search_fields=["issue_no"],
             limit=20
         )
 
