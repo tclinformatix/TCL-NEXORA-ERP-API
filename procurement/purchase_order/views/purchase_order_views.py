@@ -5,10 +5,12 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from requisition_management.pagination import CustomPageNumberPagination
 
 from procurement.purchase_order.models import PurchaseOrder
 from procurement.purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
+from procurement.purchase_order.utils.po_analytics_utils import PurchaseOrderAnalyticsUtils
 from procurement.purchase_order.serializers.purchase_order_serializers import (
     POListSerializer, PODetailSerializer
 )
@@ -43,6 +45,10 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
         return PurchaseOrderUtils(self.request)
 
     @property
+    def analytics(self):
+        return PurchaseOrderAnalyticsUtils(self.request)
+
+    @property
     def paginator(self):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
@@ -61,6 +67,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('purchase-order', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',
             permission_classes=[IsAuthenticated])
     def fetch_pos(self, request):
@@ -103,6 +110,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('purchase-order', 'view')
     @action(detail=True, methods=['GET'], url_path='detail',
             permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
@@ -120,6 +128,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
 
     # ── Create PO ──────────────────────────────────────────────────────
 
+    @require_hrm_permission('purchase-order', 'create')
     @action(detail=False, methods=['POST'], url_path='create',
             permission_classes=[IsAuthenticated])
     def create_po(self, request):
@@ -127,6 +136,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
 
     # ── Update ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('purchase-order', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',
             permission_classes=[IsAuthenticated])
     def update_po(self, request, pk=None):
@@ -138,6 +148,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
 
     # ── Submit ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('purchase-order', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit',
             permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
@@ -149,6 +160,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
 
     # ── Assign Supplier (Flow 3) ──────────────────────────────────────────────
 
+    @require_hrm_permission('purchase-order', 'update')
     @action(detail=True, methods=['POST'], url_path='assign-supplier',
             permission_classes=[IsAuthenticated])
     def assign_supplier(self, request, pk=None):
@@ -166,6 +178,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
 
     # ── Cancel ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('purchase-order', 'cancel')
     @action(detail=True, methods=['POST'], url_path='cancel',
             permission_classes=[IsAuthenticated])
     def cancel(self, request, pk=None):
@@ -175,14 +188,37 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.cancel_po(po)
 
+    # ── Budget comparison ─────────────────────────────────────────────────────
+
+    @require_hrm_permission('purchase-order', 'view')
+    @action(detail=True, methods=['GET'], url_path='budget-comparison',
+            permission_classes=[IsAuthenticated])
+    def budget_comparison(self, request, pk=None):
+        """Planned BOQ rate vs actual purchase rate, per line.
+
+        Lines with no budget baseline (direct POs, GENERAL_ITEMS requisition lines)
+        come back with has_budget=false — that is a real answer, not an error.
+        """
+        try:
+            return Response(self.analytics.budget_comparison(pk), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error building PO budget comparison: {message}", exc_info=True)
+            return Response(
+                {'error': f"Error building budget comparison. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     # ── Status History ────────────────────────────────────────────────────────
 
+    @require_hrm_permission('purchase-order', 'view')
     @action(detail=True, methods=['GET'], url_path='status-history',
             permission_classes=[IsAuthenticated])
     def status_history(self, request, pk=None):
         """Return CRUDLog + TransactionLog history for this PO."""
         return self.utils.get_po_status_history(pk)
     
+    @require_hrm_permission('purchase-order', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-po-history", permission_classes=[IsAuthenticated])
     def get_po_history(self, request, pk=None):
         try:
@@ -203,6 +239,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('purchase-order', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-po-model-history', permission_classes=[IsAuthenticated])
     def get_po_model_history(self,request):
         try:

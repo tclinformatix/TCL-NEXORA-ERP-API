@@ -4,9 +4,16 @@ from ..models import VendorCapability
 
 
 class VendorCapabilityListSerializer(serializers.ModelSerializer):
-    """Read serializer resolving the target's human-friendly label."""
+    """Read serializer resolving the target's human-friendly label.
+
+    The `*_name` fields exist so a capsule can label itself from any payload —
+    the raw FK fields are bare UUIDs.
+    """
     target_label = serializers.SerializerMethodField()
     item_sku = serializers.CharField(source='item.sku', read_only=True)
+    item_name = serializers.CharField(source='item.name', read_only=True)
+    item_category_name = serializers.CharField(source='item_category.name', read_only=True)
+    item_sub_category_name = serializers.CharField(source='item_sub_category.name', read_only=True)
     uom_symbol = serializers.CharField(source='uom.symbol', read_only=True)
 
     class Meta:
@@ -17,8 +24,11 @@ class VendorCapabilityListSerializer(serializers.ModelSerializer):
             'capability_type',
             'item',
             'item_sku',
+            'item_name',
             'item_category',
+            'item_category_name',
             'item_sub_category',
+            'item_sub_category_name',
             'custom_label',
             'target_label',
             'uom',

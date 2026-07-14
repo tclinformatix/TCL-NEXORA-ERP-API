@@ -65,6 +65,59 @@ class RFQUtils:
         except Exception:
             raise
 
+    def capable_vendors(self, company_id, raised_for_po_id=None, po_id=None, rfq_id=None):
+        """Which vendors can deliver the items of this RFQ source?
+
+        Resolves the item ids from whichever source the RFQ is being raised
+        against, then delegates the actual matching to `supplier_management`
+        (which owns VendorCapability). Cross-module ORM import, never REST.
+        """
+        from snapshot.models import CompanyModelSnapShot
+        from supplier_management.utils.vendor_match_utils import VendorMatchUtils
+
+        if not company_id:
+            raise ValidationError("company_id is required.")
+        SystemManager._check_user_company_permission(self.user_companies, company_id)
+        company = CompanyModelSnapShot.objects.get(id=company_id)
+
+        item_ids = self._resolve_source_item_ids(
+            raised_for_po_id=raised_for_po_id, po_id=po_id, rfq_id=rfq_id,
+        )
+        return VendorMatchUtils(self.request).match_vendors_for_items(company, item_ids)
+
+    def _resolve_source_item_ids(self, raised_for_po_id=None, po_id=None, rfq_id=None):
+        """Catalogue Item ids behind an RFQ source.
+
+        Note `RFQLineItem` has no direct Item FK — the item hangs off whichever
+        source line is tagged, so the two paths must be coalesced.
+        """
+        from requisition_management.models import RequisitionLineItem
+        from procurement.purchase_order.models import PurchaseOrderLineItems
+
+        if raised_for_po_id:
+            # reverse of RequisitionRaisedForPO.requisition_line_items (related_name='purchase_orders')
+            return list(
+                RequisitionLineItem.objects
+                .filter(purchase_orders__id=raised_for_po_id)
+                .values_list('requisition_item_id', flat=True)
+            )
+
+        if po_id:
+            return list(
+                PurchaseOrderLineItems.objects
+                .filter(purchase_order_id=po_id)
+                .values_list('item_id', flat=True)
+            )
+
+        if rfq_id:
+            rows = RFQLineItem.objects.filter(rfq_id=rfq_id).values_list(
+                'tagged_requisition_line__requisition_item_id',
+                'tagged_po_line__item_id',
+            )
+            return [req_item or po_item for req_item, po_item in rows if (req_item or po_item)]
+
+        return []
+
     def _get_raised_requisitions_for_po(self,company_id):
         try:
             data = []

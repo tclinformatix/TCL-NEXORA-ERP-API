@@ -14,6 +14,7 @@ from permission_manager.decorators import require_hrm_permission
 from ..models import Vendor
 from ..utils.vendor_utils import VendorUtils
 from ..utils.vendor_capability_utils import VendorCapabilityUtils
+from ..utils.vendor_match_utils import VendorMatchUtils
 
 import logging
 
@@ -230,19 +231,49 @@ class VendorViewSet(viewsets.ViewSet):
         try:
             filters = {
                 'is_service': request.query_params.get('is_service'),
+                'is_active': request.query_params.get('is_active'),
                 'search': request.query_params.get('search'),
             }
             filters = {k: v for k, v in filters.items() if v is not None}
+            # `?include_ids=a,b,c` keeps already-tagged items resolvable even when
+            # they fall outside the current search page.
+            include_ids = request.query_params.get('include_ids')
+            if include_ids:
+                filters['include_ids'] = [i for i in include_ids.split(',') if i.strip()]
             return Response(self.vendor_utils.get_items_dropdown(filters), status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Error fetching items dropdown", exc_info=True)
             return Response({'error': "Error fetching items dropdown"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @require_hrm_permission('supplier', 'view')
+    @action(detail=False, methods=['GET'], url_path='capability-match', permission_classes=[IsAuthenticated])
+    def capability_match(self, request):
+        """Which vendors can deliver these items? `?item_ids=a,b,c`
+
+        Matches on three tiers (exact item / sub-category / category) so a vendor
+        tagged only with an item's category still counts. Generic on purpose —
+        procurement's RFQ endpoint resolves its own item ids and delegates here.
+        """
+        try:
+            raw = request.query_params.get('item_ids') or ''
+            item_ids = [i.strip() for i in raw.split(',') if i.strip()]
+            company = self.vendor_utils._get_user_company()
+            data = VendorMatchUtils(request).match_vendors_for_items(company, item_ids)
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _flatten_django_validation_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error matching vendor capabilities: {flatten_error(e)}", exc_info=True)
+            return Response({'error': "Error matching vendor capabilities"},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('supplier', 'view')
     @action(detail=False, methods=['GET'], url_path='categories-dropdown', permission_classes=[IsAuthenticated])
     def categories_dropdown(self, request):
         try:
-            return Response(self.vendor_utils.get_categories_dropdown(), status=STATUS.HTTP_200_OK)
+            filters = {'search': request.query_params.get('search')}
+            filters = {k: v for k, v in filters.items() if v is not None}
+            return Response(self.vendor_utils.get_categories_dropdown(filters), status=STATUS.HTTP_200_OK)
         except Exception:
             logger.error("Error fetching categories dropdown", exc_info=True)
             return Response({'error': "Error fetching categories dropdown"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

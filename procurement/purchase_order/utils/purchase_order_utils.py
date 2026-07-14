@@ -519,9 +519,16 @@ class PurchaseOrderUtils:
         remarks=payload.get('remarks', '')
         terms_and_conditions_id=payload.get('terms_and_conditions_id')
         terms_and_conditions_text = payload.get('terms_and_conditions_text')
-        terms_and_condition = TermsandConditions.objects.get(id=terms_and_conditions_id)
-        if not terms_and_conditions_text:
-            terms_and_conditions_text = terms_and_condition.terms_and_conditions
+        terms_and_condition = None
+        if terms_and_conditions_id:
+            terms_and_condition = TermsandConditions.objects.filter(id=terms_and_conditions_id).first()
+            if not terms_and_condition:
+                return Response(
+                    {'error': f'Terms and conditions template {terms_and_conditions_id} does not exist.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            if not terms_and_conditions_text:
+                terms_and_conditions_text = terms_and_condition.terms_and_conditions
 
         exchange_rate=Decimal(str(payload.get('exchange_rate', '1')))
         if not expected_delivery_date:
