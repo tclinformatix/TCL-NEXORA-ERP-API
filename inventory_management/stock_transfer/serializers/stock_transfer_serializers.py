@@ -50,6 +50,8 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    created_by = serializers.SerializerMethodField()
+    updated_by = serializers.SerializerMethodField()
 
     class Meta:
         model = StockTransfer
@@ -61,10 +63,24 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
             'transfer_date', 'transferred_by', 'reason',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'transfer_value_base', 'is_reversed', 'reversal_of',
-            'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
+            'remarks','created_by', 'updated_by',
             'can_submit','can_reverse',
             'signatory_details','signatory_history'
         ]
+    
+    def get_created_by(self,obj):
+        return {
+            'created_at':obj.created_at,
+            'created_by_name':obj.created_by.employee_full_name,
+            'created_by_employee_id':obj.created_by.employee_id
+        }
+    
+    def get_updated_by(self,obj):
+        return {
+            'updated_at':obj.last_updated_at,
+            'updated_by_name':obj.last_updated_by.employee_full_name,
+            'updated_by_employee_id':obj.last_updated_by.employee_id
+        }
 
     def get_can_reverse(self,obj):
         if obj.status ==  StockTransferStatus.APPROVED:

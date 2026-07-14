@@ -35,16 +35,32 @@ class PhysicalCountDetailSerializer(serializers.ModelSerializer):
     warehouse_code = serializers.CharField(source='warehouse.code',read_only=True)
     line_items = PhysicalCountLineSerializer(many=True, read_only=True)
     can_generate = serializers.SerializerMethodField()
+    created_by = serializers.SerializerMethodField()
+    updated_by = serializers.SerializerMethodField()
 
     class Meta:
         model = PhysicalCount
         fields = [
             'id', 'count_no', 'company', 'status', 'status_display',
             'warehouse', 'warehouse_name', 'warehouse_code','count_date', 'counted_by', 'remarks',
-            'created_at', 'created_by', 'line_items','can_generate'
+            'created_by','updated_by', 'line_items','can_generate'
         ]
 
     def get_can_generate(self,obj):
         if obj.status == 'COUNTED':
             return True
         return False
+    
+    def get_created_by(self,obj):
+        return {
+            'created_at':obj.created_at,
+            'created_by_name':obj.created_by.employee_full_name,
+            'created_by_employee_id':obj.created_by.employee_id
+        }
+    
+    def get_updated_by(self,obj):
+        return {
+            'updated_at':obj.last_updated_at,
+            'updated_by_name':obj.last_updated_by.employee_full_name,
+            'updated_by_employee_id':obj.last_updated_by.employee_id
+        }

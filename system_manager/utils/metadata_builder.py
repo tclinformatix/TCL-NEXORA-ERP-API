@@ -419,6 +419,18 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_resource(self,key="resource"):
+        from project_management.planning_and_forecasting.models import Resource
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Resource.objects.filter(company__id=self.company_id),
+            values=["id",'code','name'],
+            search=self.request.query_params.get("resource_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
     def add_materia_issue(self,key="material_issue"):
         from inventory_management.material_issue.models import MaterialIssue
         self.require_company()
