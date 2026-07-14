@@ -157,13 +157,17 @@ class DailyProgressReportUtils(_BaseConstructionUtils):
 
         static = self.request.query_params.get("static","false")
         project = self.request.query_params.get("project","false")
-        
+        boq_line = self.request.query_params.get("boq_line","false")
+
         if static == "true":
+            builder.add_choices("line_type_choice",DPRLine.LINE_TYPE_CHOICES)
             builder.add_choices("weather_choice",DailyProgressReport.WEATHER_CHOICES)
             builder.add_choices("status",DailyProgressReport.STATUS_CHOICES)
             builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
         if project == "true":
             builder.add_projects()
+        if boq_line == "true":
+            builder.add_boq_lines()
         
         return builder.build()
 
