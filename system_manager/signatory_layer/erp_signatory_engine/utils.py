@@ -168,7 +168,6 @@ class ERPSignatoryEngineUtils:
         """Update an existing erp signatory engine"""
         try:
             previous_data = ERPSignatoryEngineDetailsSerializer(erp_signatory_engine).data
-            
             serializer = ERPSignatoryEngineUpdateSerializer(erp_signatory_engine, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()

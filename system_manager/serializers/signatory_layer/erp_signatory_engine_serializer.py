@@ -46,6 +46,7 @@ class ERPSignatoryEngineDetailsSerializer(serializers.ModelSerializer):
             'is_active',
             'allow_project_manager_first_signatory',
             'allow_roles_to_override',
+            'allow_project_signatory',
             'allow_time_limit',
             'time_limit',
             'created_at',
