@@ -280,7 +280,7 @@ class MetadataBuilder:
         from project_management.planning_and_forecasting.models import WorkOrder
         self.require_project()
         self.add_queryset(
-            key-key,
+            key=key,
             queryset=WorkOrder.objects.filter(project__project_code=self.project_code),
             values=["id","wo_no"],
             search=self.request.query_params.get("work_order_search"),
