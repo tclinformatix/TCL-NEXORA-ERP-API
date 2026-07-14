@@ -2,9 +2,11 @@ from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from authentication.permissions import (IsAuthenticated)
+from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from ..purchase_order.utils.requisition_raised_for_po_utils import RequisitionRaisedForPOUtils
 from ..purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
+from ..purchase_order.utils.po_analytics_utils import PurchaseOrderAnalyticsUtils
 from ..terms_and_conditions.utils import TermsandConditionsUtils
 from ..rfq.utils.rfq_utils import RFQUtils
 from ..rfq.utils.supplier_quotation_utils import SupplierQuotationUtils
@@ -22,7 +24,38 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
     @property
     def po(self):
         return PurchaseOrderUtils(self.request)
-    
+
+    @property
+    def po_analytics(self):
+        return PurchaseOrderAnalyticsUtils(self.request)
+
+    @require_hrm_permission('purchase-order', 'view')
+    @action(detail=False, methods=['GET'], url_path='item/price-history',
+            permission_classes=[IsAuthenticated])
+    def get_item_price_history(self, request):
+        """Committed purchase prices for one item, grouped by supplier, plus a trend series.
+
+        Query params: item_id (required), exclude_po_id, limit (default 10).
+        """
+        try:
+            item_id = request.query_params.get('item_id')
+            if not item_id:
+                return Response({'error': 'item_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            informations = self.po_analytics.item_price_history(
+                item_id=item_id,
+                exclude_po_id=request.query_params.get('exclude_po_id'),
+                limit=request.query_params.get('limit', 10),
+            )
+            return Response(data=informations, status=status.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching item price history: {message}", exc_info=True)
+            return Response(
+                {'error': f"Error while fetching item price history: {message}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @property
     def terms_and_conditions(self):
         return TermsandConditionsUtils(self.request)

@@ -94,6 +94,10 @@ class PODetailSerializer(POListSerializer):
     terms_and_conditions_id = serializers.IntegerField(
         read_only=True, allow_null=True
     )
+    terms_and_conditions_title = serializers.CharField(
+        source='terms_and_conditions.title', read_only=True, allow_null=True
+    )
+    terms_and_conditions_template_text = serializers.SerializerMethodField()
     delivery_contact_person_name = serializers.CharField(
         source='delivery_contact_person.employee_full_name', read_only=True, allow_null=True
     )
@@ -125,7 +129,9 @@ class PODetailSerializer(POListSerializer):
             'delivery_contact_person_contact_no',
             # terms
             'terms_and_conditions_id',
+            'terms_and_conditions_title',
             'terms_and_conditions_text',
+            'terms_and_conditions_template_text',
             'remarks',
             # purchaser
             'purchaser', 'purchaser_name',
@@ -160,9 +166,16 @@ class PODetailSerializer(POListSerializer):
     
     def get_can_resubmit(self, obj):
         return obj.status in (
-            PurchaseOrderStatusChoices.REJECTED
+            PurchaseOrderStatusChoices.REJECTED,
         )
-    
+
+    def get_terms_and_conditions_template_text(self, obj):
+        """Pristine template body, so the client can detect drift from the PO's own snapshot."""
+        if not obj.terms_and_conditions_id:
+            return None
+        return obj.terms_and_conditions.terms_and_conditions
+
+
     def get_requisition_detail(self, obj):
         if obj.po_creation_mode == 'from_raised_po':
             if not obj.requisition.requisition_no:
