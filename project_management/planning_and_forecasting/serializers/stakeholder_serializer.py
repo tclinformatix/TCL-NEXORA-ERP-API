@@ -6,7 +6,7 @@ from ..models import (
     Meeting, MeetingAttendee, MeetingActionItem, DecisionLog,
     DocumentReview, DocumentSignature, StakeholderEscalation,
 )
-
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 # ----------------- Stakeholder -----------------
 class StakeholderListSerializer(serializers.ModelSerializer):
@@ -221,6 +221,9 @@ class DecisionLogListSerializer(serializers.ModelSerializer):
 class DecisionLogDetailSerializer(serializers.ModelSerializer):
     decided_by_name = serializers.CharField(source='decided_by.employee_full_name', read_only=True)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
+    can_submit = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = DecisionLog
@@ -230,7 +233,22 @@ class DecisionLogDetailSerializer(serializers.ModelSerializer):
             'decided_by', 'decided_by_name', 'decision_date', 'status',
             'linked_meeting', 'superseded_by', 'impact',
             'created_by', 'created_at', 'updated_at',
+            'can_submit',
+            'signatory_details', 'signatory_history',
         ]
+
+    def get_can_submit(self, obj):
+        if obj.status == 'proposed':
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
 
 
 class DecisionLogWriteSerializer(serializers.ModelSerializer):

@@ -19,7 +19,7 @@ from django.utils.timezone import now
 
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from ..construction_common import _BaseConstructionUtils
@@ -34,6 +34,13 @@ from .ra_bill_posting_service import RABillPostingService
 from ..serializers.construction_billing_serializer import (
     RABillListSerializer, RABillDetailSerializer,
 )
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from sync_consumer.utils import HRMServiceClient
+from system_manager.utils.metadata_builder import MetadataBuilder
+from accounting.payment_management.models import PaymentMethod
 
 import logging
 logger = logging.getLogger(__name__)
@@ -47,6 +54,45 @@ class RABillUtils(_BaseConstructionUtils):
     @property
     def erp_signatory_approval_utils(self):
         return ERPSignatoryApprovalUtils(self.request)
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        subcontractor_package = self.request.query_params.get("subcontractor_package","false")
+        work_order = self.request.query_params.get("work_order","false")
+        vendor = self.request.query_params.get("vendor","false")
+        journal_entry = self.request.query_params.get("journal_entry","false")
+        payment = self.request.query_params.get("payment")
+        bank_account = self.request.query_params.get("bank_account")
+        account = self.request.query_params.get("account")
+        currency = self.request.query_params.get("currency")
+        cost_center = self.request.query_params.get("cost_center")
+
+        if static == "true":
+            builder.add_choices("payment_method",PaymentMethod.choices)
+            builder.add_choices("status",SubcontractorRABill.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if subcontractor_package == "true":
+            builder.add_subcontractor_package()
+        if work_order == "true":
+            builder.add_work_order()
+        if vendor == "true":
+            builder.add_vendor()
+        if journal_entry == "true":
+            builder.add_journal_entry()
+        if payment == "true":
+            builder.add_payment()
+        if bank_account == "true":
+            builder.add_bank_account()
+        if account == "true":
+            builder.add_account()
+        if currency == "true":
+            builder.add_currency()
+        if cost_center == "true":
+            builder.add_cost_center()
+
+        return builder.build()
 
     # ---- queries ----
     def _get_ra(self, ra_id):
@@ -77,7 +123,7 @@ class RABillUtils(_BaseConstructionUtils):
         return paginator.get_paginated_response(RABillListSerializer(page, many=True).data)
 
     def detail(self, ra_id):
-        return RABillDetailSerializer(self._get_ra(ra_id)).data
+        return RABillDetailSerializer(self._get_ra(ra_id),context={'request':self.request}).data
 
     def _next_ra_no(self, package):
         seq = SubcontractorRABill.objects.filter(package=package).count() + 1
@@ -139,7 +185,7 @@ class RABillUtils(_BaseConstructionUtils):
             raise ValidationError("No subcontractor on the package or payload — cannot raise an RA bill.")
         self._log('CREATE', ra, operation="RA bill created",
                   additional_context={'ra_no': ra.ra_no, 'net': str(ra.net_payable_amount)})
-        return RABillDetailSerializer(ra).data
+        return RABillDetailSerializer(ra,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, ra_id):
@@ -155,22 +201,62 @@ class RABillUtils(_BaseConstructionUtils):
         ra = self._get_ra(ra_id)
         if ra.status not in EDITABLE_RA_STATUSES:
             raise ValidationError(f"Only draft/rejected RA bills can be submitted (status: {ra.status}).")
-        content_type = SystemManager._get_content_type("SubcontractorRABill")
-        try:
-            engine = ERPSignatoryEngine.objects.get(company=ra.company, task_content_type=content_type)
-        except ERPSignatoryEngine.DoesNotExist:
-            raise ValidationError("No signatory engine configured for RA-bill certification for this company.")
         ra.status = 'submitted'
         ra.save(update_fields=['status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk, 'task_object_id': ra.pk, 'model_name': 'SubcontractorRABill',
-        })
+
+        content_type = ContentType.objects.get_for_model(ra)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'Subcontractor Running Account Bill Approval Required: {ra.ra_no}'
+        description = f'Subcontractor Running Account Bill: {ra.ra_no} requires approval.'
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(ra.pk),
+        ).exists()
+
+        if has_previous_approvals:
+            ERPSignatoryApproval.reset_all_approvals(ra)
+            ERPSignatoryApproval.notify_current_layer(ra, title, description, model_name)
+        else:
+            company_ref_id = ra.company.reference_id
+            engine = ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,
+                company__reference_id=company_ref_id,
+            )
+            context = self.erp_signatory_approval_utils._prepare_context(engine, ra,content_type)
+            ERPSignatoryApproval.create_approvals_for_task(ra, engine, context)
         self._log('UPDATE', ra, operation="RA bill submitted for certification",
                   additional_context={'event': 'ra_submitted'})
         return {'ra_id': str(ra.pk), 'status': ra.status,
                 'approval_status': ERPSignatoryApproval.get_task_status(ra)}
 
     # ---- signatory hooks ----
+    @staticmethod
+    def _notify(ra: SubcontractorRABill, title: str, description: str):
+        notified_by = ra.certified_by if ra.certified_by else ra.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get('Subcontractor RA Bill')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=ra.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+
     @staticmethod
     @transaction.atomic
     def post_ra_approval(ra_id):
@@ -223,6 +309,11 @@ class RABillUtils(_BaseConstructionUtils):
                 remaining -= take
         # Procurement transaction log (best-effort; goods FKs left null).
         RABillUtils._log_procurement_txn(ra, 'SUBCONTRACT_RA_POSTED', f"RA bill {ra.ra_no} posted to AP")
+        RABillUtils._notify(
+            ra,
+            title=f'Subcontractor Running Account Bill {ra.ra_no} Approved',
+            description=f'Subcontractor Running Account Bill: {ra.ra_no} has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -232,6 +323,11 @@ class RABillUtils(_BaseConstructionUtils):
             return
         ra.status = 'rejected'
         ra.save(update_fields=['status', 'updated_at'])
+        RABillUtils._notify(
+            ra,
+            title=f'Subcontractor Running Account Bill {ra.ra_no} Rejected',
+            description=f'Subcontractor Running Account Bill: {ra.ra_no} has been rejected.',
+        )
 
     @staticmethod
     def _log_procurement_txn(ra, txn_type, description):
@@ -290,7 +386,7 @@ class RABillUtils(_BaseConstructionUtils):
         self._log('UPDATE', ra, operation="RA bill paid",
                   additional_context={'event': 'ra_paid', 'payment_no': payment.payment_no})
         RABillUtils._log_procurement_txn(ra, 'SUBCONTRACT_RA_PAID', f"RA bill {ra.ra_no} paid")
-        return RABillDetailSerializer(ra).data
+        return RABillDetailSerializer(ra,context={'request':self.request}).data
 
     def get_history(self, ra_id):
         ra = self._get_ra(ra_id)

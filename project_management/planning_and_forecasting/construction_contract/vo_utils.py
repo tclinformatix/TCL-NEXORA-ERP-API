@@ -16,7 +16,7 @@ from django.utils.timezone import now
 
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from ..construction_common import _BaseConstructionUtils
@@ -26,7 +26,12 @@ from ..serializers.construction_contract_serializer import (
     VariationOrderListSerializer, VariationOrderDetailSerializer, VariationOrderWriteSerializer,
     VariationOrderLineSerializer, VariationOrderLineWriteSerializer,
 )
-
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from sync_consumer.utils import HRMServiceClient
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 logger = logging.getLogger(__name__)
 
@@ -42,6 +47,32 @@ class VariationOrderUtils(_BaseConstructionUtils):
         return ERPSignatoryApprovalUtils(self.request)
 
     # ---- queries ----
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        contract = self.request.query_params.get("contract","false")
+        project = self.request.query_params.get("project","false")
+        scope_change_request = self.request.query_params.get("scope_change_request","false")
+        boq_line = self.request.query_params.get("boq_line","false")
+
+        if static == "true":
+            builder.add_choices("action",VariationOrderLine.ACTION_CHOICES)
+            builder.add_choices("vo_type_choice",VariationOrder.VO_TYPE_CHOICES)
+            builder.add_choices("status",VariationOrder.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if contract == "true":
+            builder.add_contract()
+        if project == "true":
+            builder.add_projects()
+        if scope_change_request == "true":
+            builder.add_scope_change_request()
+        if boq_line == "true":
+            builder.add_boq_lines()
+        
+        return builder.build()
+
+
     def _get_vo(self, vo_id):
         vo = (VariationOrder.objects.select_related('contract', 'company', 'project')
               .filter(pk=vo_id, company__in=self.user_companies).first())
@@ -80,7 +111,7 @@ class VariationOrderUtils(_BaseConstructionUtils):
         return paginator.get_paginated_response(VariationOrderListSerializer(page, many=True).data)
 
     def detail(self, vo_id):
-        return VariationOrderDetailSerializer(self._get_vo(vo_id)).data
+        return VariationOrderDetailSerializer(self._get_vo(vo_id),context={'request':self.request}).data
 
     def _next_vo_no(self, contract):
         seq = VariationOrder.objects.filter(contract=contract).count() + 1
@@ -103,7 +134,7 @@ class VariationOrderUtils(_BaseConstructionUtils):
         self._log('CREATE', vo, operation="Variation order created",
                   additional_context={'event': 'vo_created', 'vo_no': vo.vo_no,
                                       'impact': str(vo.contract_value_impact)})
-        return VariationOrderDetailSerializer(vo).data
+        return VariationOrderDetailSerializer(vo,context={'request':self.request}).data
 
     def _create_line(self, vo, payload):
         s = VariationOrderLineWriteSerializer(data=payload)
@@ -115,13 +146,13 @@ class VariationOrderUtils(_BaseConstructionUtils):
         vo = self._get_vo(vo_id)
         if vo.status not in EDITABLE_VO_STATUSES:
             raise ValidationError(f"Only draft/rejected variation orders can be edited (status: {vo.status}).")
-        previous = VariationOrderDetailSerializer(vo).data
+        previous = VariationOrderDetailSerializer(vo,context={'request':self.request}).data
         serializer = VariationOrderWriteSerializer(vo, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
-        self._log('UPDATE', instance, changes=self._changes(previous, VariationOrderDetailSerializer(instance).data),
+        self._log('UPDATE', instance, changes=self._changes(previous, VariationOrderDetailSerializer(instance,context={'request':self.request}).data),
                   operation="Variation order updated")
-        return VariationOrderDetailSerializer(instance).data
+        return VariationOrderDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, vo_id):
@@ -133,6 +164,10 @@ class VariationOrderUtils(_BaseConstructionUtils):
         return {'message': 'Variation order deleted.'}
 
     # ---- line management (draft/rejected only) ----
+    def fetch_lines(self, vo_id):
+        vo = self._get_vo(vo_id)
+        return VariationOrderLineSerializer(vo.lines.all(), many=True).data
+
     @transaction.atomic
     def add_line(self, vo_id, payload):
         vo = self._get_vo(vo_id)
@@ -144,6 +179,20 @@ class VariationOrderUtils(_BaseConstructionUtils):
         return VariationOrderLineSerializer(line).data
 
     @transaction.atomic
+    def update_line(self, line_id, payload):
+        line = self._get_line(line_id)
+        if line.variation_order.status not in EDITABLE_VO_STATUSES:
+            raise ValidationError("Lines can only change before approval.")
+        previous = VariationOrderLineSerializer(line).data
+        serializer = VariationOrderLineWriteSerializer(line, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, VariationOrderLineSerializer(instance).data),
+                  operation="Variation order line updated",
+                  additional_context={'vo_no': line.variation_order.vo_no})
+        return VariationOrderLineSerializer(instance).data
+
+    @transaction.atomic
     def delete_line(self, line_id):
         line = self._get_line(line_id)
         if line.variation_order.status not in EDITABLE_VO_STATUSES:
@@ -153,29 +202,77 @@ class VariationOrderUtils(_BaseConstructionUtils):
         self._log('UPDATE', vo, operation="Variation order line deleted", additional_context={'vo_no': vo.vo_no})
         return {'message': 'Variation order line deleted.'}
 
+    def get_line_history(self, line_id):
+        line = self._get_line(line_id)
+        return build_object_history(line, {
+            'line_id': str(line.pk), 'vo_id': str(line.variation_order_id),
+            'action': line.action, 'amount': str(line.amount),
+        })
+
     @transaction.atomic
     def submit(self, vo_id):
         vo = self._get_vo(vo_id)
+        employee = self._current_employee()
         if vo.status not in EDITABLE_VO_STATUSES:
             raise ValidationError(f"Only draft/rejected variation orders can be submitted (status: {vo.status}).")
-        content_type = SystemManager._get_content_type("VariationOrder")
-        try:
-            engine = ERPSignatoryEngine.objects.get(company=vo.company, task_content_type=content_type)
-        except ERPSignatoryEngine.DoesNotExist:
-            raise ValidationError("No signatory engine configured for Variation Order approval for this company.")
         vo.status = 'submitted'
         vo.save(update_fields=['status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': vo.pk,
-            'model_name': 'VariationOrder',
-        })
+
+        content_type = ContentType.objects.get_for_model(vo)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'Variation Order Approval Required: {vo.vo_no}'
+        description = f'Variation Order: {vo.vo_no} requires approval.'
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(vo.pk),
+        ).exists()
+
+        if has_previous_approvals:
+            ERPSignatoryApproval.reset_all_approvals(vo)
+            ERPSignatoryApproval.notify_current_layer(vo, title, description, model_name)
+        else:
+            company_ref_id = vo.company.reference_id
+            engine = ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,
+                company__reference_id=company_ref_id,
+            )
+            context = self.erp_signatory_approval_utils._prepare_context(engine, vo,content_type)
+            context['submitter'] = employee
+            ERPSignatoryApproval.create_approvals_for_task(vo, engine, context)
+
         self._log('UPDATE', vo, operation="Variation order submitted for approval",
                   additional_context={'event': 'vo_submitted'})
         return {'vo_id': str(vo.pk), 'status': vo.status,
                 'approval_status': ERPSignatoryApproval.get_task_status(vo)}
 
     # ---- signatory hooks ----
+    @staticmethod
+    def _notify(vo: VariationOrder, title: str, description: str):
+        notified_by = vo.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get('Variation Order')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=vo.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+
     @staticmethod
     @transaction.atomic
     def post_vo_approval(vo_id):
@@ -200,6 +297,11 @@ class VariationOrderUtils(_BaseConstructionUtils):
         vo.revised_contract_value = new_value
         vo.decided_at = now()
         vo.save(update_fields=['status', 'revised_contract_value', 'decided_at', 'updated_at'])
+        VariationOrderUtils._notify(
+            vo,
+            title=f'Variation Order {vo.vo_no} Approved',
+            description=f'Variation Order: {vo.vo_no} has been approved.',
+        )
 
     @staticmethod
     def _apply_line_to_boq(line, contract):
@@ -251,6 +353,11 @@ class VariationOrderUtils(_BaseConstructionUtils):
         vo.status = 'rejected'
         vo.decided_at = now()
         vo.save(update_fields=['status', 'decided_at', 'updated_at'])
+        VariationOrderUtils._notify(
+            vo,
+            title=f'Variation Order {vo.vo_no} Rejected',
+            description=f'Variation Order: {vo.vo_no} has been rejected.',
+        )
 
     # ---- history ----
     def get_history(self, vo_id):

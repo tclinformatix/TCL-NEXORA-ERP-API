@@ -17,18 +17,25 @@ from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-
+from django.utils.text import capfirst
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from project_management.models import Project
-
+from sync_consumer.utils import HRMServiceClient
 from ..models import (
     Stakeholder, Comment, Mention, Notification,
     CommunicationPlan, CommunicationActivity,
     Meeting, MeetingAttendee, MeetingActionItem, DecisionLog,
     DocumentReview, DocumentSignature, StakeholderEscalation,
+    Portfolio, Program
 )
+from ..models.stakeholder import (STAKEHOLDER_KIND_CHOICES,STAKEHOLDER_LEVEL_CHOICES,STAKEHOLDER_ROLE_CHOICES,INFLUENCE_INTEREST_CHOICES,
+                                  QUADRANT_CHOICES,ENGAGEMENT_CHOICES,SENTIMENT_CHOICES,
+                                  MEETING_STATUS_CHOICES,MEETING_TYPE_CHOICES,ACTION_ITEM_STATUS_CHOICES,
+                                  DECISION_STATUS_CHOICES,DECISION_TYPE_CHOICES,
+                                  ESCALATION_SEVERITY_CHOICES,ESCALATION_STATUS_CHOICES)
+from ..models.risk import (RISK_LEVEL_CHOICES)
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.stakeholder import matrix as stakeholder_matrix
 from ..serializers.stakeholder_serializer import (
@@ -42,6 +49,7 @@ from ..serializers.stakeholder_serializer import (
     DocumentSignatureSerializer, StakeholderEscalationSerializer,
 )
 from .notify import dispatch_notification
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import hashlib
 
@@ -141,18 +149,36 @@ class StakeholderUtils(_BaseStakeholderUtils):
         stakeholder.quadrant = stakeholder_matrix.derive_quadrant(
             stakeholder.influence, stakeholder.interest)
         return stakeholder
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project')
+            information['stakeholder_kind'] = dict(STAKEHOLDER_KIND_CHOICES)
+            information['stakeholder_role'] = dict(STAKEHOLDER_ROLE_CHOICES)
+            information['stakeholder_influence'] = dict(INFLUENCE_INTEREST_CHOICES)
+            information['stakeholder_interest'] = dict(INFLUENCE_INTEREST_CHOICES)
+            information['stakeholder_engagement'] = dict(ENGAGEMENT_CHOICES)
+            information['stakeholder_sentiment'] = dict(SENTIMENT_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
+                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
+                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (Stakeholder.objects.select_related('company', 'employee', 'project')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in ('level', 'stakeholder_kind', 'role', 'influence', 'interest',
                       'quadrant', 'sentiment'):
             value = params.get(field)
@@ -168,6 +194,32 @@ class StakeholderUtils(_BaseStakeholderUtils):
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         return paginator.get_paginated_response(StakeholderListSerializer(page, many=True).data)
+
+    def fetch_all_metrics(self):
+        """Same filters as `fetch`, but returns the full unpaginated set (id/influence/interest/display_name)."""
+        qs = (Stakeholder.objects.select_related('employee')
+              .filter(company__in=self.user_companies))
+        params = self.request.query_params
+        project = params.get('project')
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        for field in ('level', 'stakeholder_kind', 'role', 'influence', 'interest',
+                      'quadrant', 'sentiment'):
+            value = params.get(field)
+            if value and value != 'All':
+                qs = qs.filter(**{field: value})
+        search = params.get('search')
+        if search:
+            term = search.strip()
+            qs = qs.filter(
+                Q(external_name__icontains=term) | Q(external_org__icontains=term)
+                | Q(employee__employee_full_name__icontains=term))
+        qs = qs.order_by('-created_at')
+        return [
+            {'id': s.id, 'influence': s.influence, 'interest': s.interest, 'display_name': s.display_name}
+            for s in qs
+        ]
 
     def detail(self, stakeholder_id):
         return StakeholderDetailSerializer(self._get(stakeholder_id)).data
@@ -579,19 +631,32 @@ class MeetingUtils(_BaseStakeholderUtils):
         if not obj:
             raise Meeting.DoesNotExist(f"Meeting {meeting_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project')
+            information['meeting_type'] = dict(MEETING_TYPE_CHOICES)
+            information['meeting_status'] = dict(MEETING_STATUS_CHOICES)
+            information['risk_level'] = dict(RISK_LEVEL_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
+                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (Meeting.objects.select_related('company', 'project', 'organizer')
               .prefetch_related('attendees', 'action_items')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in ('level', 'meeting_type', 'status'):
             value = params.get(field)
             if value and value != 'All':
@@ -707,6 +772,19 @@ class MeetingActionItemUtils(_BaseStakeholderUtils):
         if not meeting:
             raise ValidationError("Meeting not found or not accessible.")
         return meeting
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project')
+            information['action_item_status'] = dict(ACTION_ITEM_STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
+            return information
+        except Exception:
+            raise
 
     def _get(self, item_id):
         obj = (MeetingActionItem.objects.select_related('meeting__company', 'owner', 'linked_risk', 'linked_issue')
@@ -753,6 +831,10 @@ class MeetingActionItemUtils(_BaseStakeholderUtils):
         obj.delete()
         return "Meeting action item deleted successfully."
 
+    def history(self, item_id):
+        obj = self._get(item_id)
+        return build_object_history(obj, {'id': str(obj.id), 'description': obj.description, 'status': obj.status})
+
 
 # ===================== Decision log =====================
 class DecisionLogUtils(_BaseStakeholderUtils):
@@ -767,18 +849,31 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         if not obj:
             raise DecisionLog.DoesNotExist(f"Decision {decision_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project')
+            information['decision_type_choice'] = dict(DECISION_TYPE_CHOICES)
+            information['decision_status_choice'] = dict(DECISION_STATUS_CHOICES)
+            information['risk_level'] = dict(RISK_LEVEL_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['meetings'] = list(Meeting.objects.filter(company=company)
+                                               .values('id','title'))
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (DecisionLog.objects.select_related('company', 'project', 'decided_by')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in ('level', 'decision_type', 'status'):
             value = params.get(field)
             if value and value != 'All':
@@ -792,7 +887,7 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         return paginator.get_paginated_response(DecisionLogListSerializer(page, many=True).data)
 
     def detail(self, decision_id):
-        return DecisionLogDetailSerializer(self._get(decision_id)).data
+        return DecisionLogDetailSerializer(self._get(decision_id),context={'request':self.request}).data
 
     @transaction.atomic
     def create(self, payload):
@@ -807,20 +902,20 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         instance = serializer.save(company=company, decision_ref=decision_ref)
         self._log('CREATE', instance, operation=f"Decision logged ({instance.decision_ref})",
                   additional_context={'event': 'decision_created', 'decision_type': instance.decision_type})
-        return DecisionLogDetailSerializer(instance).data
+        return DecisionLogDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def update(self, decision_id, payload):
         obj = self._get(decision_id)
-        previous = DecisionLogDetailSerializer(obj).data
+        previous = DecisionLogDetailSerializer(obj,context={'request':self.request}).data
         data = dict(payload)
         if data.get('project'):
             data['project'] = self._resolve_project(data['project']).pk
         serializer = DecisionLogWriteSerializer(obj, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
-        self._log('UPDATE', instance, changes=self._changes(previous, DecisionLogDetailSerializer(instance).data))
-        return DecisionLogDetailSerializer(instance).data
+        self._log('UPDATE', instance, changes=self._changes(previous, DecisionLogDetailSerializer(instance,context={'request':self.request}).data))
+        return DecisionLogDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, decision_id):
@@ -836,23 +931,62 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         if decision.status != 'proposed':
             raise ValidationError(f"Only a 'proposed' decision can be submitted (currently '{decision.status}').")
 
+        decision.status = 'pending'
+        decision.save()
         content_type = SystemManager._get_content_type("DecisionLog")
         try:
             engine = ERPSignatoryEngine.objects.get(company=decision.company, task_content_type=content_type)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for Decision approval for this company.")
 
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': decision.pk,
-            'model_name': 'DecisionLog',
-        })
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type, task_object_id=str(decision.pk),
+        ).exists()
+        if has_previous_approvals:
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Decision Log Approval Required for the Risk: {decision.decision_ref}'
+            description = f'Decision Log for the Risk: "{decision.decision_ref}" requires approval.'
+            ERPSignatoryApproval.reset_all_approvals(decision)
+            ERPSignatoryApproval.notify_current_layer(decision, title, description, model_name)
+        else:
+            self.erp_signatory_approval_utils.create_approvals_for_task({
+                'signatory_engine_id': engine.pk,
+                'task_object_id': decision.pk,
+                'model_name': 'DecisionLog',
+            })
         self._log('UPDATE', decision, operation="Decision submitted for approval",
                   additional_context={'event': 'decision_submitted'})
         return {
             'decision_id': str(decision.pk), 'status': decision.status,
             'approval_status': ERPSignatoryApproval.get_task_status(decision),
         }
+    
+    @staticmethod
+    def get_main_status(task_object_id):
+        dlog = DecisionLog.objects.get(pk=task_object_id)
+        return dlog.status.lower()
+    
+    @staticmethod
+    def _notify_requester(instance, notified_by, model_name, title, description):
+        """Best-effort HRM notification to the employee who should hear about a decision."""
+        if not notified_by:
+            return
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
+        if not path_template:
+            return
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+        link = path_template.format(project_code=instance.project.project_code, id=instance.pk)
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
 
     @transaction.atomic
     def supersede(self, decision_id, payload):
@@ -871,7 +1005,7 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         decision.save(update_fields=['superseded_by', 'status', 'updated_at'])
         self._log('UPDATE', decision, operation=f"Decision superseded by {new_decision.decision_ref}",
                   additional_context={'event': 'decision_superseded', 'superseded_by': str(new_decision.pk)})
-        return DecisionLogDetailSerializer(decision).data
+        return DecisionLogDetailSerializer(decision,context={'request':self.request}).data
 
     def history(self, decision_id):
         obj = self._get(decision_id)
@@ -880,6 +1014,11 @@ class DecisionLogUtils(_BaseStakeholderUtils):
 
     # ---- signatory post-resolution hooks (system-triggered) ----
     @staticmethod
+    def get_main_status(task_object_id):
+        decision_log = DecisionLog.objects.get(pk=task_object_id)
+        return decision_log.status.lower()
+    
+    @staticmethod
     @transaction.atomic
     def post_decision_approval(decision_id):
         decision = DecisionLog.objects.filter(pk=decision_id).first()
@@ -887,6 +1026,11 @@ class DecisionLogUtils(_BaseStakeholderUtils):
             return
         decision.status = 'approved'
         decision.save(update_fields=['status', 'updated_at'])
+        DecisionLogUtils._notify_requester(
+            decision, decision.created_by, 'Decision Log',
+            title=f'Decision Log Approved: {decision.title}',
+            description=f'Decision Log "{decision.title}" has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -896,7 +1040,11 @@ class DecisionLogUtils(_BaseStakeholderUtils):
             return
         decision.status = 'rejected'
         decision.save(update_fields=['status', 'updated_at'])
-
+        DecisionLogUtils._notify_requester(
+            decision, decision.created_by, 'Decision Log',
+            title=f'Decision Log Rejected: {decision.title}',
+            description=f'Decision Log "{decision.title}" has been rejected.',
+        )
 
 # ===================== Document review & per-document signatures =====================
 class DocumentReviewUtils(_BaseStakeholderUtils):
@@ -1084,18 +1232,38 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
         if not obj:
             raise StakeholderEscalation.DoesNotExist(f"Escalation {escalation_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project')
+            meeting_id = self.request.query_params.get('meeting_id')
+            information['risk_level'] = dict(RISK_LEVEL_CHOICES)
+            information['escalation_severity_choice'] = dict(ESCALATION_SEVERITY_CHOICES)
+            information['escalation_status_choice'] = dict(ESCALATION_STATUS_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
+                information['meeting'] = list(Meeting.objects.filter(company=company)
+                                              .values('id','title'))
+                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
+                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
+            if meeting_id:
+                information['decision_logs'] = list(DecisionLog.objects.filter(linked_meeting__id=meeting_id)
+                                                    .values('id','title'))
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (StakeholderEscalation.objects.select_related('company', 'project', 'raised_by', 'escalated_to')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in ('level', 'severity', 'status'):
             value = params.get(field)
             if value and value != 'All':

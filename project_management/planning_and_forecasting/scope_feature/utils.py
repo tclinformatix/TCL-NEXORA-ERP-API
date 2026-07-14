@@ -46,7 +46,7 @@ class ScopeUtils:
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             information['deliverables'] = dict(Deliverable.DELIVERABLE_TYPE_CHOICES)
             information['baseline_status'] = dict(ScopeBaseline.STATUS_CHOICES)
             information['change_request_status'] = dict(ScopeChangeRequest.STATUS_CHOICES)
@@ -54,8 +54,9 @@ class ScopeUtils:
             information['scope_change_requests'] = dict(ScopeChangeRequest.CHANGE_TYPE_CHOICES)
             information['scope_change_line_actions'] = dict(ScopeChangeLine.ACTION_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_company).data
-            if company_id:
-                information['scope_items'] = list(ScopeItem.objects.filter(scope_baseline__project__project_type__company__id=company_id).values('id','code','name'))
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['scope_items'] = list(ScopeItem.objects.filter(scope_baseline__project__project_type__company=company).values('id','code','name'))
 
             return information
         except Exception:
@@ -438,7 +439,7 @@ class ScopeUtils:
         ).first()
         if not company_snapshot:
             return
-        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        link = path_template.format(project_code=instance.project.project_code, id=instance.pk)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,

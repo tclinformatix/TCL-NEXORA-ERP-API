@@ -70,7 +70,6 @@ class SubsidiaryEntityCreateSerializer(serializers.ModelSerializer):
             'content_type_app_label',
             'content_type_model',
             'object_id',
-            'code',
             'display_name',
             'is_active',
         ]
@@ -117,7 +116,7 @@ class SubsidiaryEntityUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = SubsidiaryEntity
         fields = [
-            'code',
+            'entity_type',
             'display_name',
             'is_active',
         ]

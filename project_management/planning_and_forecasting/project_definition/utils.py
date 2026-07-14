@@ -24,6 +24,7 @@ from ..serializers.definition_serializer import (
 )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from project_management.serializers.project_serializers import ProjectListSerializer
+from system_manager.utils.metadata_builder import MetadataBuilder
 
 import logging
 logger = logging.getLogger(__name__)
@@ -61,6 +62,20 @@ class PortfolioUtils(_BasePlanningUtils):
         if not obj:
             raise Portfolio.DoesNotExist(f"Portfolio {portfolio_id} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        employee = self.request.query_params.get("employee","false")
+
+        if static == "true":
+            builder.add_choices("status",Portfolio.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if employee == "true":
+            builder.add_employees()
+
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -146,6 +161,26 @@ class PortfolioUtils(_BasePlanningUtils):
 # ===================== Program =====================
 class ProgramUtils(_BasePlanningUtils):
 
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        portfolio = self.request.query_params.get("portfolio","false")
+        employee = self.request.query_params.get("employee","false")
+        project = self.request.query_params.get("project","false")
+
+        if static == "true":
+            builder.add_choices("status",Program.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if portfolio == "true":
+            builder.add_portfolios()
+        if employee == "true":
+            builder.add_employees()
+        if project == "true":
+            builder.add_projects()
+
+        return builder.build()
+
     def _get(self, program_id):
         obj = SystemManager.validate_user_access(Program, program_id, self.user_companies, {"company__in": self.user_companies})
         if not obj:
@@ -181,6 +216,7 @@ class ProgramUtils(_BasePlanningUtils):
             from snapshot.models import CompanyModelSnapShot
             company = CompanyModelSnapShot.objects.get(id=company_id)
             payload['code'] = generate_unique_code(Program, company, 'PRG')
+        payload['created_by'] = self.request.user.username
         serializer = ProgramWriteSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -313,12 +349,47 @@ class BusinessUnitUtils(_ReferenceDataUtils):
     code_prefix = 'BU'
     label = "Business unit"
 
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static", "false")
+        employee = self.request.query_params.get("employee", "false")
+
+        if static == "true":
+            builder.add_serializer("companies", self.user_companies, CompanyModelSnapshotListSerializer)
+
+        if employee == "true":
+            builder.add_employees()
+
+        return builder.build()
+
+    def history(self, pk):
+        obj = self._get(pk)
+        return build_object_history(obj, {'business_unit_id': str(obj.id), 'name': obj.name, 'code': obj.code, 'is_active': obj.is_active})
+
 
 class ProjectCategoryUtils(_ReferenceDataUtils):
     model = ProjectCategory
     serializer = ProjectCategorySerializer
     code_prefix = 'CAT'
     label = "Project category"
+
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static", "false")
+        project_category = self.request.query_params.get("project_category","false")
+
+        if static == "true":
+            builder.add_serializer("companies", self.user_companies, CompanyModelSnapshotListSerializer)
+        if project_category == "true":
+            builder.add_project_categories()
+
+        return builder.build()
+
+    def history(self, pk):
+        obj = self._get(pk)
+        return build_object_history(obj, {'category_id': str(obj.id), 'name': obj.name, 'code': obj.code, 'is_active': obj.is_active})
 
 
 class StrategicGoalUtils(_ReferenceDataUtils):
@@ -327,10 +398,48 @@ class StrategicGoalUtils(_ReferenceDataUtils):
     code_prefix = None
     label = "Strategic goal"
 
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static", "false")
+        portfolio = self.request.query_params.get("portfolio", "false")
+        if static == "true":
+            builder.add_choices("status", StrategicGoal.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if portfolio == "true":
+            builder.add_portfolios()
+
+        return builder.build()
+
+    def history(self, pk):
+        obj = self._get(pk)
+        return build_object_history(obj, {'goal_id': str(obj.id), 'title': obj.title, 'status': obj.status})
+
 
 # ===================== Planning profile & goal alignment =====================
 class PlanningTemplateUtils(_BasePlanningUtils):
     """Authoring of reusable WBS/schedule templates and their items."""
+
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static", "false")
+        category = self.request.query_params.get("category", "false")
+        planning_template = self.request.query_params.get("planning_template","false")
+        planning_template_item = self.request.query_params.get("plannig_template_item","false")
+
+        if static == "true":
+            builder.add_choices("template_type", PlanningTemplate.TEMPLATE_TYPE_CHOICES)
+            builder.add_choices("item_type", PlanningTemplateItem.ITEM_TYPE_CHOICES)
+            builder.add_serializer("companies", self.user_companies, CompanyModelSnapshotListSerializer)
+        if category == "true":
+            builder.add_project_categories()
+        if planning_template == "true":
+            builder.add_planning_template()
+        if planning_template_item == "true":
+            builder.add_planning_template_item()
+
+        return builder.build()
 
     def _get(self, template_id):
         obj = SystemManager.validate_user_access(PlanningTemplate, template_id, self.user_companies, {"company__in": self.user_companies})
@@ -360,6 +469,7 @@ class PlanningTemplateUtils(_BasePlanningUtils):
     def create(self, payload):
         company_id = payload.get('company')
         self._require_company(company_id)
+        payload['created_by'] = self.request.user.username
         serializer = PlanningTemplateWriteSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
@@ -410,21 +520,26 @@ class PlanningTemplateUtils(_BasePlanningUtils):
                   additional_context={'event': 'template_item_removed'})
         return "Template item removed successfully."
 
+    def history(self, template_id):
+        obj = self._get(template_id)
+        return build_object_history(obj, {'template_id': str(obj.id), 'name': obj.name, 'template_type': obj.template_type})
+
 
 class PlanningProfileUtils(_BasePlanningUtils):
 
     def utility_information(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             information['priority_levels'] = dict(ProjectPlanningProfile.PRIORITY_CHOICES)
             information['health_statuses'] = dict(ProjectPlanningProfile.HEALTH_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['programs'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
-                information['business_units'] = list(BusinessUnit.objects.filter(company__id=company_id).values('id','code','name'))
-                information['categories'] = list(ProjectCategory.objects.filter(company__id=company_id).values('id','code','name'))
-                information['strategic_goals'] = list(StrategicGoal.objects.filter(company__id=company_id).values('id','title'))
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['programs'] = list(Program.objects.filter(company=company).values('id','code','name'))
+                information['business_units'] = list(BusinessUnit.objects.filter(company=company).values('id','code','name'))
+                information['categories'] = list(ProjectCategory.objects.filter(company=company).values('id','code','name'))
+                information['strategic_goals'] = list(StrategicGoal.objects.filter(company=company).values('id','title'))
             return information
         except Exception:
             raise

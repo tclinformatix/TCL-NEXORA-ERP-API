@@ -32,6 +32,7 @@ class PhysicalCountListSerializer(serializers.ModelSerializer):
 class PhysicalCountDetailSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+    warehouse_code = serializers.CharField(source='warehouse.code',read_only=True)
     line_items = PhysicalCountLineSerializer(many=True, read_only=True)
     can_generate = serializers.SerializerMethodField()
 
@@ -39,7 +40,7 @@ class PhysicalCountDetailSerializer(serializers.ModelSerializer):
         model = PhysicalCount
         fields = [
             'id', 'count_no', 'company', 'status', 'status_display',
-            'warehouse', 'warehouse_name', 'count_date', 'counted_by', 'remarks',
+            'warehouse', 'warehouse_name', 'warehouse_code','count_date', 'counted_by', 'remarks',
             'created_at', 'created_by', 'line_items','can_generate'
         ]
 

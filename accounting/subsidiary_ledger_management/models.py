@@ -2,7 +2,7 @@ import uuid
 
 from snapshot.models import CompanyModelSnapShot
 
-from django.db import models
+from django.db import models, transaction
 from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
@@ -64,6 +64,46 @@ class SubsidiaryEntity(models.Model):
     def __str__(self) -> str:
         label = self.display_name or self.code or str(self.id)
         return f"Subsidiary Entity: {self.entity_type}: {label} | Company: {self.company.company_name}"
+
+    _CODE_PREFIXES = {
+        SubsidiaryEntityType.SUPPLIER: "SUP",
+        SubsidiaryEntityType.CUSTOMER: "CUST",
+        SubsidiaryEntityType.EMPLOYEE: "EMP",
+        SubsidiaryEntityType.PROJECT: "PRJ",
+        SubsidiaryEntityType.EQUIPMENT: "EQP",
+        SubsidiaryEntityType.FIXED_ASSET: "FAS",
+    }
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.code:
+            self.code = self.generate_code(self.company, self.entity_type)
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def generate_code(cls, company, entity_type: str) -> str:
+        """
+        Returns the next unique code, e.g. "SUP-0001", scoped per company + entity_type.
+        Thread-safe: select_for_update prevents duplicates on concurrent creates.
+        """
+        with transaction.atomic():
+            prefix = cls._CODE_PREFIXES.get(entity_type, entity_type[:3])
+            full_prefix = f"{prefix}-"
+
+            last = (
+                cls.objects.select_for_update()
+                .filter(company=company, entity_type=entity_type, code__startswith=full_prefix)
+                .order_by("-code")
+                .first()
+            )
+            if last:
+                try:
+                    seq = int(last.code.rsplit("-", 1)[-1]) + 1
+                except (ValueError, IndexError):
+                    seq = 1
+            else:
+                seq = 1
+
+            return f"{full_prefix}{seq:04d}"
 
 class SubLedgerStrictness(models.TextChoices):
     OPTIONAL = "OPTIONAL", "Optional"

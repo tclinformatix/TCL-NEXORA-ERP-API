@@ -901,9 +901,14 @@ class InventoryUtils:
 
     def get_item_suppliers(self, item: Item):
         """List the suppliers linked to an item."""
+        search = self.request.query_params.get('search')
         SystemManager._check_user_company_permission(self.user_companies,item.company.id)
         qs = ItemSupplier.objects.select_related('supplier', 'item').filter(item=item)
 
+        if search:
+            qs = qs.filter(Q(item__name__icontains=search)|
+                           Q(item__sku__icontains=search)|
+                           Q(supplier__supplier_name__icontains=search))
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         serializer = ItemSupplierListSerializer(page, many=True)

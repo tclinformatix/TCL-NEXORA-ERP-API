@@ -169,8 +169,10 @@ class RequisitionRaisedForPOUtils:
                 if params.get('search'):
                     search = params.get('search')
                     queryset = queryset.filter(
-                        Q(requisition_no__requisition_no__icontains=search)|
-                        Q(status__icontains=search)
+                        Q(raise_no__icontains=search)|
+                        Q(requisition_no__project__project_name__icontains=search)| 
+                        Q(requisition_no__project__project_code__icontains=search)| 
+                        Q(requisition_no__requisition_no__icontains=search)
                     )
 
             return queryset.order_by('-created_at')
@@ -231,6 +233,8 @@ class RequisitionRaisedForPOUtils:
             • If raise_entire=False, all supplied IDs must belong to that requisition.
             • Requisition.raised_for_purchase_order is set to True.
             • Created record defaults to PENDING status.
+            • Only line items with quantity > 0 are raised; items with quantity <= 0 are
+              skipped and reported back via `skipped_line_items_message`.
 
         Returns:
             dict: Serialized RequisitionRaisedForPO detail data
@@ -287,6 +291,17 @@ class RequisitionRaisedForPOUtils:
                     raise ValidationError(
                         f"The following line item IDs do not belong to this requisition: {missing}"
                     )
+
+            # Only line items with quantity > 0 are eligible to be raised for PO
+            skipped_line_items = [li for li in line_items if li.requisition_quantity <= 0]
+            line_items = [li for li in line_items if li.requisition_quantity > 0]
+            skipped_line_nos = sorted(li.line_no for li in skipped_line_items)
+
+            if not line_items:
+                raise ValidationError(
+                    "No line items were raised for PO because the following line item(s) "
+                    f"have quantity <= 0: {skipped_line_nos}"
+                )
 
             requested_ids = {li.id for li in line_items}
 
@@ -412,9 +427,17 @@ class RequisitionRaisedForPOUtils:
                 f"requisition {requisition.requisition_no}"
             )
 
-            return RequisitionRaisedForPODetailSerializer(
+            result = RequisitionRaisedForPODetailSerializer(
                 instance, context={'request': self.request}
             ).data
+
+            if skipped_line_nos:
+                result['skipped_line_items_message'] = (
+                    "The following line item(s) were not raised for PO because their "
+                    f"quantity is <= 0: {skipped_line_nos}"
+                )
+
+            return result
 
         except ValidationError:
             raise

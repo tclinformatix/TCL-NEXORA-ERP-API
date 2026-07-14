@@ -32,6 +32,7 @@ from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.models import CompanyModelSnapShot
 from sync_consumer.utils import HRMServiceClient
+from django.db.models import Q
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +140,11 @@ class QuotationComparisonUtils:
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
             qs = qs.filter(created_at__date__lte=params['date_to'])
+        search = params.get('search')
+        if search:
+            qs = qs.filter(Q(comparison_no__icontains=search)|
+                           Q(comparison_status__icontains=search)|
+                           Q(rfq__rfq_no__icontains=search))
 
         return qs.order_by('-created_at')
 
@@ -729,6 +735,17 @@ class QuotationComparisonUtils:
                                 pk=award.rfq_line_item.tagged_po_line_id
                             ).update(source_comparison_award=award)
 
+                    AuditLogMixin().log_action(
+                        request=request,
+                        action='UPDATE',
+                        instance=existing_po,
+                        changes={
+                            'supplier': supplier.supplier_name,
+                            'source_rfq': rfq.rfq_no,
+                            'po_creation_mode': existing_po.po_creation_mode,
+                        },
+                        operation=f'Supplier assigned to PO {existing_po.po_no} via CS {comparison.comparison_no}.',
+                    )
                     TransactionLogUtils.log(
                         transaction_type=TransactionType.PO_SUPPLIER_ASSIGNED,
                         description=f'Supplier {supplier.supplier_name} assigned to PO {existing_po.po_no} via CS {comparison.comparison_no}.',
@@ -758,6 +775,17 @@ class QuotationComparisonUtils:
                                 PurchaseOrderLineItems.objects.filter(
                                     pk=award.rfq_line_item.tagged_po_line_id
                                 ).update(source_comparison_award=award)
+                        AuditLogMixin().log_action(
+                            request=request,
+                            action='UPDATE',
+                            instance=existing_po,
+                            changes={
+                                'supplier': supplier.supplier_name,
+                                'source_rfq': rfq.rfq_no,
+                                'po_creation_mode': existing_po.po_creation_mode,
+                            },
+                            operation=f'Supplier assigned to existing PO {existing_po.po_no} via CS {comparison.comparison_no} (split award).',
+                        )
                         TransactionLogUtils.log(
                             transaction_type=TransactionType.PO_SUPPLIER_ASSIGNED,
                             description=f'Supplier {supplier.supplier_name} assigned to existing PO {existing_po.po_no}.',
@@ -819,7 +847,7 @@ class QuotationComparisonUtils:
                 "purchaser": employee,
                 "purchase_currency": purchase_currency,
                 "exchange_currency": exchange_currency,
-                "exchange_rate": Decimal("1.000000"),
+                "exchange_rate": Decimal("1.000"),
                 "expected_delivery_date": (
                     rfq.item_required_delivery_date
                     or (timezone.now().date() + timezone.timedelta(days=30))
@@ -835,7 +863,7 @@ class QuotationComparisonUtils:
             po.purchaser = employee
             po.purchase_currency = purchase_currency
             po.exchange_currency = exchange_currency
-            po.exchange_rate = Decimal("1.000000")
+            po.exchange_rate = Decimal("1.000")
             po.expected_delivery_date = (
                 rfq.item_required_delivery_date
                 or (timezone.now().date() + timezone.timedelta(days=30))
@@ -887,6 +915,18 @@ class QuotationComparisonUtils:
         recalculate_po_totals(po)
         
         action = "created" if created else "updated"
+        AuditLogMixin().log_action(
+            request=request,
+            action='CREATE' if created else 'UPDATE',
+            instance=po,
+            changes={
+                'po_no': po.po_no,
+                'supplier': supplier.supplier_name,
+                'source_rfq': rfq.rfq_no,
+                'line_count': line_no - 1,
+            },
+            operation=f'PO {po.po_no} {action} for supplier {supplier.supplier_name} from CS {comparison.comparison_no}.',
+        )
         TransactionLogUtils.log(
             transaction_type=TransactionType.PO_CREATED_FROM_CS,
             description=f'PO {po.po_no} {action} for supplier {supplier.supplier_name} from CS {comparison.comparison_no}.',

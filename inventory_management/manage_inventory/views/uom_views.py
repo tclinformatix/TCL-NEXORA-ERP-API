@@ -37,6 +37,7 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
+    @require_hrm_permission('unit-of-measurement', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
@@ -49,6 +50,7 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('unit-of-measurement', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-uoms', permission_classes=[IsAuthenticated])
     def fetch_uoms(self, request):
         try:
@@ -82,6 +84,7 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('unit-of-measurement', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-uom', permission_classes=[IsAuthenticated])
     def update_uom(self, request, pk):
         try:
@@ -108,6 +111,7 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('unit-of-measurement', 'view')
     @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
     def get_uom_detail(self, request, pk=None):
         try:
@@ -126,6 +130,7 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('unit-of-measurement', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-uom', permission_classes=[IsAuthenticated])
     def delete_uom(self, request, pk):
         """Delete a unit of measure"""
@@ -153,7 +158,8 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 {'error': f"Error deleting unit of measure: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+
+    @require_hrm_permission('unit-of-measurement', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-uom-history", permission_classes=[IsAuthenticated])
     def get_uom_history(self, request, pk=None):
         try:
@@ -186,6 +192,7 @@ class UnitOfMeasureViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('unit-of-measurement', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-uom-model-history", permission_classes=[IsAuthenticated])
     def get_uom_model_history(self, request):
         try:

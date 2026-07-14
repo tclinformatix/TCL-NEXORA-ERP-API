@@ -15,6 +15,7 @@ from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 logger = logging.getLogger(__name__)
 
@@ -34,27 +35,7 @@ class ProjectUtils:
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
-
-    def _get_project_types(self,company_id):
-        project_types = ProjectType.objects.filter(company__id=company_id).order_by('type_name')
-        return ProjectTypeListSerializer(project_types,many=True).data
-
-    def _get_locations(self,company_id):
-        try:
-            company = CompanyModelSnapShot.objects.get(id=company_id)
-            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-            return LocationModelSnapshotListSerializer(locations,many=True).data
-        except Exception:
-            raise
     
-    def _get_employees(self,company_id,location_id):
-        try:
-            location = LocationModelSnapshot.objects.get(id=location_id)
-            company = CompanyModelSnapShot.objects.get(id=company_id)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,working_location_id=location.reference_id)
-            return EmployeeModelSnapshotListSerializer(employees,many=True).data
-        except Exception:
-            raise
 
     def search_employees(self):
         """
@@ -115,34 +96,30 @@ class ProjectUtils:
             raise
 
     def utility_informations(self):
-        try:
-            informations = {}
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['project_types'] = []
-            informations['location'] = []
-            informations['employees'] = []
+        builder = MetadataBuilder(self.request)
 
-            company_id = self.request.query_params.get('company_id')
-            location_id = self.request.query_params.get('location_id')
-            project_code = self.request.query_params.get('project_code')
+        static = self.request.query_params.get("static","false")
+        project_types = self.request.query_params.get("project_types","false")
+        location = self.request.query_params.get("location","false")
+        project = self.request.query_params.get("project","false")
+        project_work = self.request.query_params.get("project_work","false")
+        employee = self.request.query_params.get("employee","false")
 
-            if company_id:
-                informations['project_types'] = self._get_project_types(company_id)
-                informations['location'] = self._get_locations(company_id)
-                informations['projects'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-                if project_code:
-                    informations['project_works'] = list(ProjectWorks.objects.filter(project__project_type__company__id=company_id,
-                                                                                    project__project_code=project_code).values('project_work_id','project_work_name'))
-            
-            if location_id:
-                informations['employees'] = self._get_employees(company_id,location_id)
-
-
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from Project Type Utils: {str(e)}",exc_info=True)
-            raise
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project_types == "true":
+            builder.add_project_types()
+        if location == "true":
+            builder.add_location()
+        if project == "true":
+            builder.add_projects()
+        if project_work == "true":
+            builder.add_project_works()
+        if employee == "true":
+            builder.add_employees_location_specific()
+        
+        return builder.build()
+        
     
     def fetch_projects(self, filters=None):
         """Fetch all projects with optional filters"""

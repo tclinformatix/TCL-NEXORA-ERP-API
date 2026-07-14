@@ -12,6 +12,8 @@ from permission_manager.decorators import require_hrm_permission
 from ..utils.inventory_utils import InventoryUtils
 from ..serializers import ItemSubCategoryDetailSerializer
 from ...models import ItemSubCategory
+from permission_manager.decorators import require_hrm_permission
+
 import logging
 
 logger = logging.getLogger(__name__)
@@ -36,6 +38,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
+    @require_hrm_permission('item-sub-category', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utils(self, request):
         try:
@@ -48,6 +51,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-sub-category', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-subcategories', permission_classes=[IsAuthenticated])
     def fetch_subcategories(self, request):
         try:
@@ -59,7 +63,8 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 {'error': f"Error fetching item sub-categories: {flatten_error(e)}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-        
+    
+    @require_hrm_permission('item-sub-category', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-items', permission_classes=[IsAuthenticated])
     def fetch_items(self, request):
         try:
@@ -91,6 +96,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-sub-category', 'update')
     @action(detail=True, methods=['PATCH'], url_path='update-subcategory', permission_classes=[IsAuthenticated])
     def update_subcategory(self, request, pk):
         try:
@@ -117,6 +123,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-sub-category', 'view')
     @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
     def get_subcategory_detail(self, request, pk=None):
         try:
@@ -137,6 +144,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-sub-category', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-subcategory', permission_classes=[IsAuthenticated])
     def delete_subcategory(self, request, pk):
         try:
@@ -164,6 +172,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item-sub-category', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-item-subcategory-history", permission_classes=[IsAuthenticated])
     def get_item_subcategory_history(self, request, pk=None):
         try:
@@ -195,7 +204,8 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 {'error': f"An unexpected error occurred. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
+    
+    @require_hrm_permission('item-sub-category', 'auidit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-item-subcategory-model-history", permission_classes=[IsAuthenticated])
     def get_item_subcategory_model_history(self, request):
         try:

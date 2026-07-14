@@ -15,6 +15,7 @@ from django.utils.timezone import localtime
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from django.db.models import Q
 
 logger=logging.getLogger(__name__)
 
@@ -106,6 +107,11 @@ class JournalUtils:
             SystemManager._check_user_company_permission(user_companies,company_id)
             queryset = self.get_queryset().filter(company__pk=company_id).order_by('-created_at')
 
+            search = self.request.query_params.get('search')
+            if search:
+                queryset = queryset.filter(Q(code__icontains=search)|
+                                           Q(name__icontains=search)|
+                                           Q(category__icontains=search))
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer=JournalSerializer(page,many=True,context={'request':self.request})

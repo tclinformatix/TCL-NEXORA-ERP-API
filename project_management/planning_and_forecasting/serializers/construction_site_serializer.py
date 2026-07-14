@@ -11,6 +11,7 @@ class WorkMeasurementListSerializer(serializers.ModelSerializer):
     boq_description = serializers.CharField(source='boq_line.description', read_only=True, default=None)
     unit_name = serializers.CharField(source='boq_line.unit.unit_name', read_only=True, default=None)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
+    can_verify = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkMeasurement
@@ -19,8 +20,13 @@ class WorkMeasurementListSerializer(serializers.ModelSerializer):
             'schedule_task', 'measurement_no', 'location_ref', 'period_from', 'period_to',
             'previous_cum_qty', 'current_qty', 'cumulative_qty', 'rate_snapshot', 'measured_value',
             'is_joint_measurement', 'status', 'status_display', 'created_at',
+            'can_verify'
         ]
 
+    def get_can_verify(self,obj):
+        if obj.status in ('draft', 'submitted'):
+            return True
+        return False
 
 class WorkMeasurementDetailSerializer(WorkMeasurementListSerializer):
     boq_quantity = serializers.DecimalField(source='boq_line.quantity', max_digits=18, decimal_places=3, read_only=True)

@@ -35,7 +35,7 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
     def inventory_utils(self):
         return InventoryUtils(self.request)
     
-
+    @require_hrm_permission('item', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -48,6 +48,7 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'view')
     @action(detail=False, methods=['GET'], url_path='analytics/low-stock', permission_classes=[IsAuthenticated])
     def low_stock_items(self, request):
         """Get items with low stock levels"""
@@ -61,6 +62,7 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'view')
     @action(detail=False, methods=['GET'], url_path='analytics/reorder-suggestions', permission_classes=[IsAuthenticated])
     def reorder_suggestions(self, request):
         """Get low-stock items with a positive suggested order quantity"""
@@ -74,6 +76,7 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('item', 'view')
     @action(detail=False, methods=['GET'], url_path='analytics/category-summary', permission_classes=[IsAuthenticated])
     def category_summary(self, request):
         """Get summary statistics by category"""
@@ -87,6 +90,7 @@ class ItemAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('item', 'view')
     @action(detail=False, methods=['GET'], url_path='analytics/item-type-distribution', permission_classes=[IsAuthenticated])
     def item_type_distribution(self, request):
         """Get distribution of items by type"""

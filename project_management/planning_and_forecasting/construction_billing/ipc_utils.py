@@ -18,7 +18,7 @@ from accounting.receipt_management.utils.receipt_service import ReceiptService
 
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from ..construction_common import _BaseConstructionUtils
@@ -33,6 +33,13 @@ from .ipc_posting_service import IPCPostingService
 from ..serializers.construction_billing_serializer import (
     IPCListSerializer, IPCDetailSerializer,
 )
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from snapshot.models import CompanyModelSnapShot
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from sync_consumer.utils import HRMServiceClient
+from system_manager.utils.metadata_builder import MetadataBuilder
+from accounting.receipt_management.models import ReceiptMethod
 
 import logging
 logger = logging.getLogger(__name__)
@@ -60,6 +67,44 @@ class IPCUtils(_BaseConstructionUtils):
         if not contract:
             raise ValidationError("Contract not found or not accessible.")
         return contract
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        contract = self.request.query_params.get("contract","false")
+        receipt = self.request.query_params.get("receipt","false")
+        journal_entry = self.request.query_params.get("journal_entry","false")
+        bank_account = self.request.query_params.get("bank_account","false")
+        account = self.request.query_params.get("account","false")
+        currency = self.request.query_params.get("currency","false")
+        cost_center = self.request.query_params.get("cost_center","false")
+        subsidiary_entity = self.request.query_params.get("subsidiary_entity","false")
+
+        
+        if static == "true":
+            builder.add_choices("receipt_method",ReceiptMethod.choices)
+            builder.add_choices("status",InterimPaymentCertificate.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if contract == "true":
+            builder.add_contract()
+        if receipt == "true":
+            builder.add_receipt()
+        if journal_entry == "true":
+            builder.add_journal_entry()
+        if bank_account == "true":
+            builder.add_bank_account()
+        if account == "true":
+            builder.add_account()
+        if currency == "true":
+            builder.add_currency()
+        if cost_center == "true":
+            builder.add_cost_center()
+        if subsidiary_entity == "true":
+            builder.add_subsidiary_entity()
+        
+
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -76,7 +121,7 @@ class IPCUtils(_BaseConstructionUtils):
         return paginator.get_paginated_response(IPCListSerializer(page, many=True).data)
 
     def detail(self, ipc_id):
-        return IPCDetailSerializer(self._get_ipc(ipc_id)).data
+        return IPCDetailSerializer(self._get_ipc(ipc_id),context={'request':self.request}).data
 
     def _next_ipc_no(self, contract):
         seq = InterimPaymentCertificate.objects.filter(contract=contract).count() + 1
@@ -149,7 +194,7 @@ class IPCUtils(_BaseConstructionUtils):
         self._log('CREATE', ipc, operation="IPC created",
                   additional_context={'event': 'ipc_created', 'ipc_no': ipc.ipc_no,
                                       'gross': str(gross), 'net': str(amounts['net_certified_amount'])})
-        return IPCDetailSerializer(ipc).data
+        return IPCDetailSerializer(ipc,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, ipc_id):
@@ -165,18 +210,31 @@ class IPCUtils(_BaseConstructionUtils):
         ipc = self._get_ipc(ipc_id)
         if ipc.status not in EDITABLE_IPC_STATUSES:
             raise ValidationError(f"Only draft/rejected IPCs can be submitted (status: {ipc.status}).")
-        content_type = SystemManager._get_content_type("InterimPaymentCertificate")
-        try:
-            engine = ERPSignatoryEngine.objects.get(company=ipc.company, task_content_type=content_type)
-        except ERPSignatoryEngine.DoesNotExist:
-            raise ValidationError("No signatory engine configured for IPC certification for this company.")
         ipc.status = 'submitted'
         ipc.save(update_fields=['status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': ipc.pk,
-            'model_name': 'InterimPaymentCertificate',
-        })
+
+        content_type = ContentType.objects.get_for_model(ipc)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'Iterim Payment Certificate Approval Required: {ipc.ipc_no}'
+        description = f'Iterim Payment Certificate: {ipc.ipc_no} requires approval.'
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(ipc.pk),
+        ).exists()
+
+        if has_previous_approvals:
+            ERPSignatoryApproval.reset_all_approvals(ipc)
+            ERPSignatoryApproval.notify_current_layer(ipc, title, description, model_name)
+        else:
+            company_ref_id = ipc.company.reference_id
+            engine = ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,
+                company__reference_id=company_ref_id,
+            )
+            context = self.erp_signatory_approval_utils._prepare_context(engine, ipc,content_type)
+            ERPSignatoryApproval.create_approvals_for_task(ipc, engine, context)
+
         self._log('UPDATE', ipc, operation="IPC submitted for certification",
                   additional_context={'event': 'ipc_submitted'})
         return {'ipc_id': str(ipc.pk), 'status': ipc.status,
@@ -248,7 +306,7 @@ class IPCUtils(_BaseConstructionUtils):
         self._log('UPDATE', ipc, operation="IPC client receipt posted",
                   additional_context={'event': 'ipc_receipt', 'receipt_no': receipt.receipt_no,
                                        'receipt_id': str(receipt.pk), 'amount': str(amount)})
-        return IPCDetailSerializer(ipc).data
+        return IPCDetailSerializer(ipc,context={'request':self.request}).data
 
     def get_history(self, ipc_id):
         ipc = self._get_ipc(ipc_id)
@@ -258,6 +316,32 @@ class IPCUtils(_BaseConstructionUtils):
         })
 
     # ---- signatory hooks ----
+    @staticmethod
+    def _notify(ipc: InterimPaymentCertificate, title: str, description: str):
+        notified_by = ipc.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get('Interim Payment Certificate')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=ipc.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+
     @staticmethod
     @transaction.atomic
     def post_ipc_approval(ipc_id):
@@ -302,6 +386,12 @@ class IPCUtils(_BaseConstructionUtils):
                     advance.status = 'partially_recovered'
                 advance.save(update_fields=['balance', 'status', 'updated_at'])
 
+        IPCUtils._notify(
+            ipc,
+            title=f'Interim Payment Certificate {ipc.ipc_no} Approved',
+            description=f'Interim Payment Certificate: {ipc.ipc_no} has been approved.',
+        )
+
     @staticmethod
     @transaction.atomic
     def post_ipc_rejection(ipc_id):
@@ -310,3 +400,9 @@ class IPCUtils(_BaseConstructionUtils):
             return
         ipc.status = 'rejected'
         ipc.save(update_fields=['status', 'updated_at'])
+
+        IPCUtils._notify(
+            ipc,
+            title=f'Interim Payment Certificate {ipc.ipc_no} Rejected',
+            description=f'Interim Payment Certificate: {ipc.ipc_no} has been rejected.',
+        )

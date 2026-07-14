@@ -30,7 +30,7 @@ from ..models import (
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
     Defect, NonConformanceReport, AuditFinding, Portfolio, Program
 )
-from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES
+from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES,EFFECTIVENESS_CHOICES,RESPONSE_STATUS_CHOICES
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.risk_scoring.scoring import score_risk, residual_score, bucket_priority
 from ..engine_core.risk_scoring import analytics as risk_analytics
@@ -38,7 +38,8 @@ from ..engine_core.risk_scoring.impact import should_inject, build_delay_event_d
 from ..serializers.risk_serializer import (
     RiskMatrixConfigSerializer, RiskCategorySerializer,
     RiskListSerializer, RiskDetailSerializer, RiskWriteSerializer,
-    RiskResponseSerializer, RiskResponseWriteSerializer, RiskEscalationSerializer,
+    RiskResponseSerializer, RiskResponseWriteSerializer, RiskResponseDetailSerializer,
+    RiskEscalationSerializer,
     IssueListSerializer, IssueDetailSerializer, IssueWriteSerializer,
     AssumptionSerializer, ConstraintSerializer, PlanningDependencySerializer,
     RootCauseAnalysisSerializer, LessonLearnedSerializer,
@@ -253,9 +254,8 @@ class RiskUtils(_BaseRiskUtils):
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
             portfolio_id = self.request.query_params.get('portfolio_id')
-            project_code = self.request.query_params.get('project_code')
+            project_code = self.request.query_params.get('project')
             project_schedule_id = self.request.query_params.get('project_schedule_id')
             information['threat_type'] = dict(RISK_TYPE_CHOICES)
             information['response_strategy'] = dict(RESPONSE_STRATEGY_CHOICES)
@@ -275,17 +275,14 @@ class RiskUtils(_BaseRiskUtils):
                 '5':'5'
             }
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(pk=company_id)
-                information['portfolio'] = list(Portfolio.objects.filter(company__id=company_id).values('id','code','name'))
-                information['program'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
-                information['risk_categories'] = list(RiskCategory.objects.filter(company__id=company_id).values('id','code','name'))
-                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-                if portfolio_id:
-                    information['program'] = information['program'].filter(portfolio__id=portfolio_id)
             if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
+                information['risk_categories'] = list(RiskCategory.objects.filter(company=company).values('id','code','name'))
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
                 information['project_schedules'] = list(ProjectSchedule.objects.filter(project__project_code=project_code).values('id','title'))
+            if portfolio_id:
+                information['program'] = list(Program.objects.filter(portfolio__id=portfolio_id).values('id','code','name'))
             if project_schedule_id:
                 information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=project_schedule_id).values('id','task_name'))
 
@@ -297,8 +294,9 @@ class RiskUtils(_BaseRiskUtils):
         qs = (Risk.objects.select_related('company', 'category', 'owner', 'project')
               .filter(company__in=self.user_companies))
         company_id = self.request.query_params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
+        if company_id:
+            self._require_company(company_id)
+            qs = qs.filter(company__id=company_id)
         params = self.request.query_params
         project = params.get('project')
         if project:
@@ -444,7 +442,7 @@ class RiskUtils(_BaseRiskUtils):
             raise ValidationError(f"Risk is already {risk.status}.")
         
         company = risk.company 
-        content_type = SystemManager._get_content_type("BudgetVersion")
+        content_type = SystemManager._get_content_type("Risk")
         try:
             engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
         except ERPSignatoryEngine.DoesNotExist:
@@ -485,7 +483,10 @@ class RiskUtils(_BaseRiskUtils):
         ).first()
         if not company_snapshot:
             return
-        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        if model_name == 'Risk':
+            link = path_template.format(project_code=instance.project.project_code, id=instance.pk)
+        else:
+            link = path_template.format(project_code=instance.risk.project.project_code, risk_id=instance.risk.pk,id=instance.pk)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,
@@ -528,7 +529,7 @@ class RiskUtils(_BaseRiskUtils):
             HRMServiceClient().post('sync_provider/send-notification/', {
                 'employee_id': target.employee_id,
                 'company_id': target.company_reference_id,
-                'link': f"project-management/risk-management/register/{risk.pk}?company_id={risk.company_id}",
+                'link': f"planning-forecasting/projects/{risk.project.project_code}/risks/{risk.id}",
                 'title': f"Risk escalated: {risk.risk_ref}",
                 'description': escalation.reason or f"Risk {risk.risk_ref} ({risk.priority}) has been escalated to you.",
             })
@@ -638,8 +639,14 @@ class RiskResponseUtils(_BaseRiskUtils):
     def utils(self):
         try:
             information = {}
+            project_code = self.request.query_params.get('project_code')
             information['response_kinds'] = dict(RESPONSE_KIND_CHOICES)
+            information['effectiveness'] = dict(EFFECTIVENESS_CHOICES)
+            information['status'] = dict(RESPONSE_STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
             return information
         except Exception:
             raise
@@ -663,7 +670,7 @@ class RiskResponseUtils(_BaseRiskUtils):
         return RiskResponseSerializer(qs, many=True,context={'request': self.request}).data
 
     def detail(self, response_id):
-        return RiskResponseSerializer(self._get(response_id),context={'request': self.request}).data
+        return RiskResponseDetailSerializer(self._get(response_id),context={'request': self.request}).data
 
     @transaction.atomic
     def create(self, payload):
@@ -737,6 +744,12 @@ class RiskResponseUtils(_BaseRiskUtils):
                                           'status': obj.status, 'approval_status': obj.approval_status})
 
     # ---- signatory post-resolution hooks (system-triggered) ----
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        risk_responses = RiskResponse.objects.get(pk=task_object_id)
+        return risk_responses.approval_status.lower()
+    
     @staticmethod
     @transaction.atomic
     def post_response_approval(response_id):
@@ -780,14 +793,11 @@ class RiskAnalyticsUtils(_BaseRiskUtils):
     def _scoped_risks(self):
         """Filter the register by company + optional scope/ref (portfolio/program/project/task)."""
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if not company_id:
-            raise ValidationError("company_id is required.")
-        self._require_company(company_id)
-        company = CompanyModelSnapShot.objects.filter(pk=company_id).first()
-        if not company:
-            raise ValidationError(f"Company {company_id} not found.")
+        project_code = params.get('project')
+        if not project_code:
+            raise ValidationError("Project Code is required.")
 
+        company = Project.objects.get(project_code=project_code).project_type.company
         qs = Risk.objects.filter(company=company)
         scope = params.get('scope')
         ref = params.get('ref')
@@ -830,8 +840,13 @@ class IssueUtils(_BaseRiskUtils):
     def utils(self):
         try:
             information = {}
+            project_code = self.request.query_params.get('project')
             information['issue_levels'] = dict(Issue.SEVERITY_CHOICES)
+            information['status'] = dict(Issue.STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
             return information
         except Exception:
             raise
@@ -852,8 +867,9 @@ class IssueUtils(_BaseRiskUtils):
               .filter(company__in=self.user_companies))
         params = self.request.query_params
         company_id = params.get('company_id')
-        self._require_company(company_id)
-        qs = qs.filter(company__id=company_id)
+        if company_id:
+            self._require_company(company_id)
+            qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
             qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
@@ -933,16 +949,21 @@ class _ScopedLogUtils(_BaseRiskUtils):
             raise self.model.DoesNotExist(f"{self.noun} {obj_id} not found.")
         return obj
 
+    def utils(self):
+        information = {}
+        for field_name in self.filter_fields:
+            field = self.model._meta.get_field(field_name)
+            information[field_name] = dict(field.choices) if field.choices else {}
+        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+        return information
+
     def fetch(self):
         qs = self.model.objects.filter(company__in=self.user_companies)
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         for field in self.filter_fields:
             value = params.get(field)
             if value and value != 'All':
@@ -1095,21 +1116,34 @@ class LessonLearnedUtils(_BaseRiskUtils):
         if not obj:
             raise LessonLearned.DoesNotExist(f"Lesson {lesson_id} not found.")
         return obj
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project')
+            information['source_type'] = dict(LessonLearned.SOURCE_TYPE_CHOICES)
+            information['visibility'] = dict(LessonLearned.VISIBILITY_CHOICES)
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['risk_categories'] = list(RiskCategory.objects.filter(company=company)
+                                                      .values('id','code','name'))
+
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = LessonLearned.objects.select_related('category', 'project').filter(company__in=self.user_companies)
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
         for field in ('source_type', 'visibility', 'category'):
             value = params.get(field)
             if value and value != 'All':
                 qs = qs.filter(**{field: value})
         project = params.get('project')
-        if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        if not project:
+            raise ValidationError("Project is required")
+        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
         q = params.get('q') or params.get('search')
         if q:
             term = q.strip()

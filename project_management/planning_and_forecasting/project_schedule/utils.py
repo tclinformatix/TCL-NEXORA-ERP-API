@@ -63,19 +63,19 @@ class ProjectScheduleUtils:
     def utils(self):
         try:
             information = {}
-            company_id = self.request.query_params.get('company_id')
+            project_code = self.request.query_params.get('project')
             project_schedule_id = self.request.query_params.get('project_schedule_id')
             information['status'] = dict(ProjectSchedule.SCHEDULE_STATUS_CHOICES)
             information['dependency_type'] = dict(TaskDependency.DEPENDENCY_TYPE_CHOICES)
             information['milestone_type'] = dict(Milestone.MILESTONE_TYPE_CHOICES)
             information['task_type_choice'] = dict(ScheduleTask.TASK_TYPE_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_company).data
-            if company_id:
-                information['calendars'] = list(Calendar.objects.filter(company__id=company_id).values('id','name'))
-                information['programs'] = list(Program.objects.filter(company__id=company_id).values('id','code','name'))
-                if project_schedule_id:
-                    information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__project__project_type__company__id=company_id,
-                                                                                    schedule__id=project_schedule_id).values('id','task_name'))
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['calendars'] = list(Calendar.objects.filter(company=company).values('id','name'))
+                information['programs'] = list(Program.objects.filter(company=company).values('id','code','name'))
+            if project_schedule_id:
+                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=project_schedule_id).values('id','task_name'))
             return information
         except Exception:
             raise

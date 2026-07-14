@@ -5,6 +5,7 @@ from .project_type.views import ProjectTypeViewSet
 from .work_type.views import WorkTypeViewSet
 from .work_breakdown.views import WorkBreakdownViewSet
 from .project_work.views import ProjectWorksViewSet
+from .project_signatory.views import ProjectSignatoryLayerViewSet
 from .dashboard.views import DashboardViewSet
 from .boq_management.boq_header.views import BOQHeaderViewSet
 from .boq_management.boq_header_lineitem.views import BOQHeaderLineItemViewSet
@@ -13,6 +14,7 @@ from .budgeting_and_estimation.boq_budgeting_version.views import BOQBudgetVersi
 from .budgeting_and_estimation.boq_budgeting_line.views import BOQBudgetingLineViewSet
 from .utility_funcs.utility_views import ProjectManagementUtilityViewset
 from .reports.boq_budgeting_header.views import BOQBudgetingHeaderReportViewSet
+from .reports.boq_item.views import BOQItemStatementReportViewSet
 from .planning_and_forecasting.calendar_feature.views import CalendarViewSet
 from .planning_and_forecasting.project_definition.views import (
     PortfolioViewSet, ProgramViewSet, BusinessUnitViewSet,
@@ -93,6 +95,7 @@ router.register(r'work-types', WorkTypeViewSet, basename='work-type')
 router.register(r'work-breakdowns', WorkBreakdownViewSet, basename='work-breakdown')
 router.register(r'projects', ProjectViewSet, basename='project')
 router.register(r'project-works', ProjectWorksViewSet, basename='project-work')
+router.register(r'project-signatory-layers', ProjectSignatoryLayerViewSet, basename='project-signatory-layer')
 router.register(r'dashboard', DashboardViewSet, basename='dashboard')
 router.register(r'boq-management/boq-header',BOQHeaderViewSet,basename='boq-header')
 router.register(r'boq-management/boq-header-line-items',BOQHeaderLineItemViewSet,basename='boq-header-line-items')
@@ -102,6 +105,7 @@ router.register(r'budgeting-and-estimation/boq-budgeting-line',BOQBudgetingLineV
 
 router.register(r'project-management-utils',ProjectManagementUtilityViewset,basename='project-management-utils')
 router.register(r'reports/boq-budgeting-header', BOQBudgetingHeaderReportViewSet, basename='report-boq-budgeting-header')
+router.register(r'reports/boq-item-statement', BOQItemStatementReportViewSet, basename='report-boq-item-statement')
 
 # ---- Planning & Forecasting (Phase 1) ----
 router.register(r'planning/calendars', CalendarViewSet, basename='planning-calendar')

@@ -365,7 +365,7 @@ class AccountingMovementReportUtils:
     def _format_currency(self, value) -> str:
         """Format number as currency"""
         try:
-            return f"{float(value):,.2f}"
+            return f"{float(value):,.3f}"
         except (ValueError, TypeError):
             return "0.00"
 

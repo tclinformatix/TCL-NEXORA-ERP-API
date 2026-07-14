@@ -35,19 +35,29 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
     @property
     def utils(self):
         return RevenueRecognitionUtils(self.request)
+    
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.utils.utils(),status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching POC runs utils. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-runs', permission_classes=[IsAuthenticated])
     def fetch_runs(self, request):
         try:
-            return self.utils.fetch()
+            return Response(self.utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error fetching POC runs. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-run', permission_classes=[IsAuthenticated])
     def get_run(self, request, pk=None):
         try:
@@ -58,7 +68,7 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching POC run {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['POST'], url_path='preview', permission_classes=[IsAuthenticated])
     def preview(self, request):
         try:
@@ -69,7 +79,7 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
             logger.error(f"Error previewing POC. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-run', permission_classes=[IsAuthenticated])
     def create_run(self, request):
         try:
@@ -80,7 +90,7 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
             logger.error(f"Error creating POC run. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-run', permission_classes=[IsAuthenticated])
     def delete_run(self, request, pk=None):
         try:
@@ -93,7 +103,7 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting POC run {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'post')
+    # @require_hrm_permission(FEATURE, 'post')
     @action(detail=True, methods=['POST'], url_path='post-run', permission_classes=[IsAuthenticated])
     def post_run(self, request, pk=None):
         try:
@@ -106,7 +116,7 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
             logger.error(f"Error posting POC run {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'post')
+    # @require_hrm_permission(FEATURE, 'post')
     @action(detail=True, methods=['POST'], url_path='reverse-run', permission_classes=[IsAuthenticated])
     def reverse_run(self, request, pk=None):
         try:
@@ -119,7 +129,7 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
             logger.error(f"Error reversing POC run {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-run-history', permission_classes=[IsAuthenticated])
     def get_run_history(self, request, pk=None):
         try:
@@ -130,7 +140,7 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching POC run history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-run-model-history', permission_classes=[IsAuthenticated])
     def get_run_model_history(self, request):
         try:

@@ -62,7 +62,7 @@ class WIPViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-balances', permission_classes=[IsAuthenticated])
     def fetch_balances(self, request):
         try:
@@ -76,7 +76,7 @@ class WIPViewSet(viewsets.ViewSet):
             return Response({'error': f'Error fetching WIP balances: {flatten_error(e)}'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-ledger', permission_classes=[IsAuthenticated])
     def fetch_ledger(self, request):
         try:
@@ -90,7 +90,7 @@ class WIPViewSet(viewsets.ViewSet):
             return Response({'error': f'Error fetching WIP ledger: {flatten_error(e)}'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='analytics', permission_classes=[IsAuthenticated])
     def analytics(self, request):
         try:
@@ -100,7 +100,7 @@ class WIPViewSet(viewsets.ViewSet):
             return Response({'error': f'Error building WIP analytics: {flatten_error(e)}'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='wip-report', permission_classes=[IsAuthenticated])
     def wip_report(self, request):
         """Full construction WIP report for a contract/project (filter: contract or project_code)."""
@@ -115,7 +115,7 @@ class WIPViewSet(viewsets.ViewSet):
 
     # ── WIP relief documents (Dr COGS / Cr WIP) ────────────────────────────────
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-reliefs', permission_classes=[IsAuthenticated])
     def fetch_reliefs(self, request):
         try:
@@ -126,7 +126,7 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error('WIP relief fetch failed', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-relief', permission_classes=[IsAuthenticated])
     def get_relief(self, request, pk=None):
         try:
@@ -137,7 +137,7 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error(f'WIP relief detail failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-relief', permission_classes=[IsAuthenticated])
     def create_relief(self, request):
         try:
@@ -148,7 +148,7 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error('WIP relief create failed', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'delete')
+    # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-relief', permission_classes=[IsAuthenticated])
     def delete_relief(self, request, pk=None):
         try:
@@ -161,7 +161,7 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error(f'WIP relief delete failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=True, methods=['POST'], url_path='submit-relief', permission_classes=[IsAuthenticated])
     def submit_relief(self, request, pk=None):
         try:
@@ -174,7 +174,7 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error(f'WIP relief submit failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'create')
+    # @require_hrm_permission(FEATURE, 'create')
     @action(detail=True, methods=['POST'], url_path='reverse-relief', permission_classes=[IsAuthenticated])
     def reverse_relief(self, request, pk=None):
         try:
@@ -187,7 +187,7 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error(f'WIP relief reverse failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-relief-history', permission_classes=[IsAuthenticated])
     def get_relief_history(self, request, pk=None):
         try:
@@ -198,7 +198,7 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error(f'WIP relief history failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission(FEATURE, 'view')
+    # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='get-relief-model-history', permission_classes=[IsAuthenticated])
     def get_relief_model_history(self, request):
         try:

@@ -1,0 +1,423 @@
+# utils/metadata.py
+from django.db.models import Q
+from django.core.exceptions import ValidationError
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot,LocationModelSnapshot
+
+class MetadataBuilder:
+    def __init__(self, request):
+        self.request = request
+        self.company_id = None
+        self.project_code = None
+        self.data = {}
+
+    def add_choices(self, key, choices):
+        self.data[key] = dict(choices)
+
+    def add_serializer(self, key, queryset, serializer):
+        self.data[key] = serializer(queryset, many=True).data
+
+    def add_queryset(
+        self,
+        key,
+        queryset,
+        values,
+        search=None,
+        search_fields=None,
+        limit=20,
+    ):
+        if search and search_fields:
+            q = Q()
+            for field in search_fields:
+                q |= Q(**{f"{field}__icontains": search})
+            queryset = queryset.filter(q)
+
+        page_param = f"{key}_page"
+        try:
+            page = int(self.request.query_params.get(page_param, 1))
+        except (TypeError, ValueError):
+            page = 1
+        page = max(page, 1)
+
+        count = queryset.count()
+        offset = (page - 1) * limit
+        results = list(queryset.values(*values)[offset:offset + limit])
+
+        next_url = None
+        if offset + limit < count:
+            params = self.request.query_params.copy()
+            params[page_param] = page + 1
+            next_url = f"{self.request.build_absolute_uri(self.request.path)}?{params.urlencode()}"
+
+        self.data[key] = {
+            "count": count,
+            "next": next_url,
+            "results": results,
+        }
+
+    def require_company(self):
+        self.company_id = self.request.query_params.get("company_id")
+        if not self.company_id:
+            raise ValidationError("Company ID is required.")
+        return self.company_id
+
+    def require_project(self):
+        self.project_code = self.request.query_params.get("project_code")
+        if not self.project_code:
+            raise ValidationError("Project Code is required.")
+        return self.project_code
+    
+    def add_currency(self,key="currency"):
+        from accounting.models import Currency
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Currency.objects.filter(company__id=self.company_id),
+            values=["id","code","symbol","name"],
+            search=self.request.query_params.get("currenct_search"),
+            search_fields=["code","symbol","name"],
+            limit=20
+        )
+
+    def add_cost_center(self,key="cost_center"):
+        from cost_center.models import CostCenter
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=CostCenter.objects.filter(company__id=self.company_id),
+            values=["id","cost_center_name"],
+            search=self.request.query_params.get("cost_center_search"),
+            search_fields=["cost_center_name"],
+            limit=20
+        )
+
+    def add_employees(self, key="employees"):
+        self.require_company()
+        company = CompanyModelSnapShot.objects.get(pk=self.company_id)
+        self.add_queryset(
+            key=key,
+            queryset=EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id),
+            values=["employee_id", "employee_full_name"],
+            search=self.request.query_params.get("employee_search"),
+            search_fields=["employee_id", "employee_full_name"],
+            limit=20,
+        )
+
+    def add_employees_location_specific(self, key="employees"):
+        location_id = self.request.query_params.get("location_id")
+        if not location_id:
+            raise ValidationError("Location ID is required")
+        location = LocationModelSnapshot.objects.get(id=location_id)
+        self.add_queryset(
+            key=key,
+            queryset=EmployeeModelSnapshot.objects.filter(working_location_id=location.reference_id),
+            values=["employee_id", "employee_full_name"],
+            search=self.request.query_params.get("employee_search"),
+            search_fields=["employee_id", "employee_full_name"],
+            limit=20,
+        )
+
+    def add_portfolios(self, key="portfolios"):
+        from project_management.planning_and_forecasting.models import Portfolio
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Portfolio.objects.filter(company__id=self.company_id),
+            values=["id", "name", "code"],
+            search=self.request.query_params.get("portfolio_search"),
+            search_fields=["name", "code"],
+            limit=20,
+        )
+
+    def add_project_types(self,key="project_types"):
+        from project_management.models import ProjectType
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=ProjectType.objects.filter(company__id=self.company_id).order_by('type_name'),
+            values=["id","type_name"],
+            search=self.request.query_params.get("project_types_search"),
+            search_fields=['type_name'],
+            limit=20
+        )
+
+    def add_location(self,key="location"):
+        from snapshot.models import LocationModelSnapshot
+        self.require_company()
+        company = CompanyModelSnapShot.objects.get(id=self.company_id)
+        self.add_queryset(
+            key=key,
+            queryset=LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id),
+            values=["id","location_name"],
+            search=self.request.query_params.get("location_search"),
+            search_fields=["id","location_name"],
+            limit=20
+        )
+
+    def add_projects(self, key="projects"):
+        from project_management.models import Project
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Project.objects.filter(project_type__company__id=self.company_id),
+            values=["project_code", "project_name"],
+            search=self.request.query_params.get("project_search"),
+            search_fields=["project_code", "project_name"],
+            limit=20,
+        )
+
+    def add_boq_lines(self,key="boq_line"):
+        from project_management.boq_management.models import BOQHeaderLineItem
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=BOQHeaderLineItem.objects.filter(boq_header__project__project_code=self.project_code),
+            values=["id","code","item_name"],
+            search=self.request.query_params.get("boq_line_search"),
+            search_fields=["code","item_name"],
+            limit=20
+        )
+
+    def add_project_works(self,key="project_works"):
+        from project_management.models import ProjectWorks
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=ProjectWorks.objects.filter(project__project_code=self.project_code),
+            values=["project_work_id","project_work_name"],
+            search=self.request.query_params.get("project_work_search"),
+            search_fields=["project_work_id","project_work_name"],
+            limit=20
+        )
+        
+
+    def add_project_categories(self,key="project_categories"):
+        from project_management.planning_and_forecasting.models.definition import ProjectCategory
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=ProjectCategory.objects.filter(company__id=self.company_id),
+            values=["id","name","code"],
+            search=self.request.query_params.get("category_search"),
+            search_fields=["name","code"],
+            limit=20,
+        )
+
+    def add_planning_template(self,key="planning_template"):
+        from project_management.planning_and_forecasting.models.definition import PlanningTemplate
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=PlanningTemplate.objects.filter(company__id=self.company_id),
+            values=["id","name"],
+            search=self.request.query_params.get("planning_template_search"),
+            search_fields=["name"],
+            limit=20
+        )
+
+    def add_schedule(self,key="schedule"):
+        from project_management.planning_and_forecasting.models import ProjectSchedule
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=ProjectSchedule.objects.filter(project__project_code=self.project_code),
+            values=["id","title"],
+            search = self.request.query_params.get("schedule_search"),
+            search_fields=["title"],
+            limit=20
+        )
+
+    def add_scehdule_task(self,key="schedule_task"):
+        from project_management.planning_and_forecasting.models import ScheduleTask
+        schedule_id = self.request.query_params.get("schedule_id")
+        if not schedule_id:
+            raise ValidationError("Schedule ID is required")
+        self.add_queryset(
+            key=key,
+            queryset=ScheduleTask.objects.filter(schedule__id=schedule_id),
+            values=["id","task_name","wbs_code"],
+            search=self.request.query_params.get("schedule_task_search"),
+            search_fields=["task_name","wbs_code"],
+            limit=20
+        )
+
+    def add_work_order(self,key="work_order"):
+        from project_management.planning_and_forecasting.models import WorkOrder
+        self.require_project()
+        self.add_queryset(
+            key-key,
+            queryset=WorkOrder.objects.filter(project__project_code=self.project_code),
+            values=["id","wo_no"],
+            search=self.request.query_params.get("work_order_search"),
+            search_fields=["wo_no"],
+            limit=20
+        )
+
+
+    def add_planning_template_item(self,key="planning_template_item"):
+        from project_management.planning_and_forecasting.models.definition import PlanningTemplateItem
+        planning_template_id = self.request.query_params.get("planning_template_id")
+        if not planning_template_id:
+            raise ValidationError("Planning Template ID is required")
+        self.add_queryset(
+            key=key,
+            queryset=PlanningTemplateItem.objects.filter(template__id=planning_template_id),
+            values=["id","name"],
+            search=self.request.query_params.get("planning_template_item_search"),
+            search_fields=["name"],
+            limit=20
+        )
+
+    def add_contract(self,key='contract'):
+        from project_management.planning_and_forecasting.models.construction_contract import Contract
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=Contract.objects.filter(project__project_code=self.project_code),
+            values=["id","contract_no","title"],
+            search=self.request.query_params.get("contract_search"),
+            search_fields=["contract_no","title"],
+            limit=20
+        )
+
+    def  add_receipt(self,key='receipt'):
+        from accounting.receipt_management.models import Receipt
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Receipt.objects.filter(company__id=self.company_id),
+            values=["id","receipt_no"],
+            search=self.request.query_params.get("receipt_search"),
+            search_fields=["receipt_no"],
+            limit=20
+        )
+
+    def add_journal_entry(self,key="journal_entry"):
+        from accounting.models import JournalEntry
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=JournalEntry.objects.filter(company__id=self.company_id),
+            values=["id","doc_no"],
+            search=self.request.query_params.get("journal_entry_search"),
+            search_fields=["doc_no"],
+            limit=20
+        )
+
+    def add_bank_account(self,key="bank_account"):
+        from accounting.bank_management.models import BankAccount
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=BankAccount.objects.filter(company__id=self.company_id),
+            values=["id","account_number","account_name"],
+            search=self.request.query_params.get("bank_account_search"),
+            search_fields=["account_number","account_name"],
+            limit=20
+        )
+
+    def add_payment(self,key="payment"):
+        from accounting.payment_management.models import Payment
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Payment.objects.filter(company__id=self.company_id),
+            values=["id","payment_no"],
+            search=self.request.query_params.get("payment_search"),
+            search_fields=["payment_no"],
+            limit=20
+        )
+
+    def add_account(self,key="account"):
+        from accounting.models import Account,CompanyAccountingConfig
+        self.require_company()
+        company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
+        if company_accounting_config.coa_entity_type == 'SINGLE':
+            queryset = Account.objects.filter(company__id=self.company_id,coa_entity_type='')
+        elif company_accounting_config.coa_entity_type == 'MULTIPLE':
+            queryset = Account.objects.filter(company__id=self.company_id)
+        else:
+            queryset = None
+        
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","code","name"],
+            search=self.request.query_params.get("account_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_subsidiary_entity(self,key="subsidiary_entity"):
+        from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=SubsidiaryEntity.object_id.filter(company__id=self.company_id),
+            values=["id","code","display_name"],
+            search=self.request.query_params.get("subsidiary_entity_search"),
+            search_fields=["code","display_name"],
+            limit=20
+        )
+
+    def add_subcontractor_package(self,key="subcontractor_package"):
+        from project_management.planning_and_forecasting.models import SubcontractPackage
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=SubcontractPackage.objects.filter(project__project_code=self.project_code),
+            values=["id","package_no","title"],
+            search=self.request.query_params.get("subcontractor_package_search"),
+            search_fields=["package_no","title"],
+            limit=20
+        )
+
+    def add_vendor(self,key="vendor"):
+        from supplier_management.models import Vendor
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Vendor.objects.filter(company__id=self.company_id),
+            values=["id","vendor_code="],
+            search=self.request.query_params.get("vendor_search"),
+            search_fields=["vendor_code"],
+            limit=20
+        )
+
+    def add_team(self,key="team"):
+        from project_management.planning_and_forecasting.models import Team
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Team.objects.filter(company__id=self.company_id),
+            values=["id","code","name"],
+            search=self.request.query_params.get("team_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_wip_relief_document(self,key="wip_relief_document"):
+        from project_management.planning_and_forecasting.models import WIPReliefDocument
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=WIPReliefDocument.add_to_class.filter(project__project_code=self.project_code),
+            values=["id","relief_no"],
+            search=self.request.query_params.get("wip_relief_document_search"),
+            search_fields=["relief_no"],
+            limit=20
+        )
+
+    def add_scope_change_request(self,key="scope_change_request"):
+        from project_management.planning_and_forecasting.models import ScopeChangeRequest
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=ScopeChangeRequest.objects.filter(project__project_code=self.project_code),
+            values=["id","cr_number","title"],
+            search=self.request.query_params.get("scope_change_request_search"),
+            search_fields=["cr_number","title"],
+            limit=20
+        )
+
+    def build(self):
+        return self.data

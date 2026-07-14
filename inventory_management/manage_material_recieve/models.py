@@ -50,7 +50,7 @@ class GoodsReceiptNote(models.Model):
     )
 
     # Supplier delivery document
-    challan_no = models.CharField(null=False, blank=False, max_length=50)
+    challan_no = models.CharField(null=False, blank=False, max_length=50, unique=True)
 
     # Receipt details
     receive_date = models.DateField(null=False, blank=False)

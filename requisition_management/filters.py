@@ -48,7 +48,7 @@ class RequisitionFilter:
         - created_by: Filter by creator employee ID
         - search: Fuzzy search on requisition_no and description (pg_trgm),
                   plus icontains on requisition_no, description,
-                  and project_name.
+                  project_name, and requisition item name.
         - date_from: Filter by created_at >= date
         - date_to: Filter by created_at <= date
         - required_by_from: Filter by required_by_date >= date
@@ -186,8 +186,8 @@ class RequisitionFilter:
         in at least one searchable field via icontains.
 
         Example: "JLB 333"
-          → token "JLB"  must match requisition_no / description / project
-          → token "333"  must match requisition_no / description / project
+          → token "JLB"  must match requisition_no / description / project / item name
+          → token "333"  must match requisition_no / description / project / item name
           → result: only records that contain BOTH parts are returned.
 
         This is intentionally strict so structured searches on requisition
@@ -195,11 +195,15 @@ class RequisitionFilter:
         ordering is preserved (no relevance annotation needed).
 
         ── Single-token mode (no spaces) ────────────────────────────────────
-        icontains on requisition_no / description / project_name, plus
-        TrigramWordSimilarity on requisition_no for one-character typo
+        icontains on requisition_no / description / project_name / item name,
+        plus TrigramWordSimilarity on requisition_no for one-character typo
         tolerance in project codes (e.g. JLP → JLB ≈ 0.50).
         TrigramWordSimilarity on description is annotated only for ordering.
         Results are annotated with _relevance and ordered best-match-first.
+
+        Item name is matched through the line_items reverse relation, so both
+        modes finish with .distinct() to collapse the row-per-line-item
+        duplication the join introduces.
         """
         tokens = search_term.split()
 
@@ -209,8 +213,10 @@ class RequisitionFilter:
                 self.queryset = self.queryset.filter(
                     Q(requisition_no__icontains=token) |
                     Q(description__icontains=token) |
-                    Q(project__project_name__icontains=token)
+                    Q(project__project_code__icontains=token) |
+                    Q(line_items__requisition_item__name__icontains=token)
                 )
+            self.queryset = self.queryset.distinct()
             # fuzzy_search_applied stays False → caller uses default ordering.
 
         else:
@@ -236,7 +242,8 @@ class RequisitionFilter:
             ).filter(
                 Q(requisition_no__icontains=token) |
                 Q(description__icontains=token) |
-                Q(project__project_name__icontains=token) |
+                Q(project__project_code__icontains=token) |
+                Q(line_items__requisition_item__name__icontains=token) |
                 Q(_req_no_sim__gte=_FUZZY_THRESHOLD)
             ).annotate(
                 _relevance=Greatest(
@@ -244,7 +251,7 @@ class RequisitionFilter:
                     '_desc_word_sim',
                     output_field=FloatField(),
                 )
-            )
+            ).distinct()
 
             self.fuzzy_search_applied = True
 

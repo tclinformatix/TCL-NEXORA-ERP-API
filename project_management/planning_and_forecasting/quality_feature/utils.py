@@ -15,22 +15,29 @@ from django.db import transaction
 from django.db.models import Q, Sum, Count
 from django.utils.timezone import now, localdate
 from django.contrib.contenttypes.models import ContentType
-
+from django.utils.text import capfirst
 from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-
+from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from project_management.models import Project
-
+from project_management.planning_and_forecasting.engine_core.quality.defect_state import ALLOWED_TRANSITIONS
 from ..models import (
     QualityStandard, QualityPlan, AcceptanceCriterion, Defect,
     InspectionPlan, InspectionItem, TestPlan, TestCase, Inspection,
     Checklist, ChecklistItem, ChecklistRun, ChecklistResult,
     NonConformanceReport, CorrectivePreventiveAction, AuditFinding, QualityKPISnapshot,
+    RootCauseAnalysis
+)
+from ..models.quality import (
+    DEFECT_SEVERITY_CHOICES,DEFECT_TYPE_CHOICES,
+    DEFECT_STATUS_CHOICES,DEFECT_FOUND_IN_CHOICES,
+    NCR_DISPOSITION_CHOICES, NCR_STATUS_CHOICES
+
 )
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.quality.acceptance import acceptance_gate
@@ -54,6 +61,7 @@ from ..serializers.quality_serializer import (
     AuditFindingListSerializer, AuditFindingDetailSerializer, AuditFindingWriteSerializer,
     QualityKPISnapshotSerializer,
 )
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -418,15 +426,48 @@ class DefectUtils(_BaseQualityUtils):
         if not ct:
             raise ValidationError(f"Unknown entity_type '{entity_type}'.")
         return ct
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project')
+            information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
+            information['defect_type'] = dict(DEFECT_TYPE_CHOICES)
+            information['defect_found_in'] = dict(DEFECT_FOUND_IN_CHOICES)
+            information['allowed_transition'] = ALLOWED_TRANSITIONS
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            contents = []
+            for content in ContentType.objects.all():
+                model_class = content.model_class()
+
+                contents.append({
+                    'id': content.id,
+                    'model_name': content.model,  # lowercase name
+                    'display_name': (
+                        model_class._meta.verbose_name.title()
+                        if model_class else content.model.replace('_', ' ').title()
+                    )
+                })
+            information['contents'] = contents
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                                                .values('employee_id','employee_full_name'))
+                information['rca'] = list(RootCauseAnalysis.objects.filter(company=company)
+                                          .values('id','root_cause'))
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (Defect.objects.select_related('company', 'assigned_to', 'reported_by')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        project_code = params.get('project')
+        if not project_code:
+            raise ValidationError("Project is required")
+        company = Project.objects.get(project_code=project_code).project_type.company
+        qs = qs.filter(company=company)
         entity_type = params.get('entity_type')
         entity_id = params.get('entity_id')
         if entity_type and entity_id:
@@ -443,9 +484,10 @@ class DefectUtils(_BaseQualityUtils):
             qs = qs.filter(Q(title__icontains=search.strip()) | Q(defect_ref__icontains=search.strip())
                            | Q(description__icontains=search.strip()))
         qs = qs.order_by('-created_at')
-        paginator = Pagination()
-        page = paginator.paginate_queryset(qs, self.request)
-        return paginator.get_paginated_response(DefectListSerializer(page, many=True).data)
+        # paginator = Pagination()
+        # page = paginator.paginate_queryset(qs, self.request)
+        return DefectListSerializer(qs,many=True).data
+        #return paginator.get_paginated_response(DefectListSerializer(page, many=True).data)
 
     def detail(self, defect_id):
         return DefectDetailSerializer(self._get(defect_id)).data
@@ -1159,15 +1201,49 @@ class NCRUtils(_BaseQualityUtils):
         ct = ContentType.objects.get_for_model(NonConformanceReport)
         from ..models import RootCauseAnalysis
         return RootCauseAnalysis.objects.filter(content_type=ct, object_id=str(ncr.pk)).exists()
+    
+    def utils(self):
+        try:
+            information = {}
+            project_code = self.request.query_params.get('project_code')
+            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            contents = []
+            for content in ContentType.objects.all():
+                model_class = content.model_class()
+
+                contents.append({
+                    'id': content.id,
+                    'model_name': content.model,  # lowercase name
+                    'display_name': (
+                        model_class._meta.verbose_name.title()
+                        if model_class else content.model.replace('_', ' ').title()
+                    )
+                })
+            information['contents'] = contents
+            information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
+            information['disposition_choice'] = dict(NCR_DISPOSITION_CHOICES)
+            if project_code:
+                company = Project.objects.get(project_code=project_code).project_type.company
+                information['quality_standard'] = list(QualityStandard.objects.filter(company=company)
+                                                       .values('id','code','name'))
+                information['rca'] = list(RootCauseAnalysis.objects.filter(company=company)
+                                          .values('id','root_cause'))
+                information['defects'] = list(Defect.objects.filter(company=company)
+                                              .values('id','title'))
+                
+            return information
+        except Exception:
+            raise
 
     def fetch(self):
         qs = (NonConformanceReport.objects.select_related('company', 'raised_by')
               .filter(company__in=self.user_companies))
         params = self.request.query_params
-        company_id = params.get('company_id')
-        if company_id:
-            self._require_company(company_id)
-            qs = qs.filter(company__id=company_id)
+        project_code = params.get('project')
+        if not project_code:
+            raise ValidationError("Project is required")
+        company = Project.objects.get(project_code=project_code).project_type.company
+        qs = qs.filter(company=company)
         entity_type, entity_id = params.get('entity_type'), params.get('entity_id')
         if entity_type and entity_id:
             qs = qs.filter(content_type=self._resolve_target_content_type(entity_type), object_id=str(entity_id))
@@ -1184,7 +1260,7 @@ class NCRUtils(_BaseQualityUtils):
         return paginator.get_paginated_response(NCRListSerializer(page, many=True).data)
 
     def detail(self, ncr_id):
-        return NCRDetailSerializer(self._get(ncr_id)).data
+        return NCRDetailSerializer(self._get(ncr_id),context={'request':self.request}).data
 
     @transaction.atomic
     def create(self, payload):
@@ -1202,19 +1278,19 @@ class NCRUtils(_BaseQualityUtils):
                                    raised_by=raised_by, created_by=self._current_employee())
         self._log('CREATE', instance, operation=f"NCR raised ({instance.ncr_ref})",
                   additional_context={'event': 'ncr_created', 'severity': instance.severity})
-        return NCRDetailSerializer(instance).data
+        return NCRDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def update(self, ncr_id, payload):
         obj = self._get(ncr_id)
         if obj.status in ('closed', 'void'):
             raise ValidationError(f"NCR is {obj.status}; it cannot be edited.")
-        previous = NCRDetailSerializer(obj).data
+        previous = NCRDetailSerializer(obj,context={'request':self.request}).data
         serializer = NCRWriteSerializer(obj, data=payload, partial=True)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
-        self._log('UPDATE', instance, changes=self._changes(previous, NCRDetailSerializer(instance).data))
-        return NCRDetailSerializer(instance).data
+        self._log('UPDATE', instance, changes=self._changes(previous, NCRDetailSerializer(instance,context={'request':self.request}).data))
+        return NCRDetailSerializer(instance,context={'request':self.request}).data
 
     @transaction.atomic
     def submit_disposition(self, ncr_id, payload):
@@ -1237,15 +1313,48 @@ class NCRUtils(_BaseQualityUtils):
         ncr.disposition = disposition
         ncr.status = 'under_review'
         ncr.save(update_fields=['disposition', 'status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': ncr.pk,
-            'model_name': 'Non-Conformance Report',
-        })
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type, task_object_id=str(ncr.pk),
+        ).exists()
+        if has_previous_approvals:
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            title = f'Non Conformance Report Approval Required: {ncr.ncr_ref}'
+            description = f'Non Conformance Report "{ncr.ncr_ref}" requires approval.'
+            ERPSignatoryApproval.reset_all_approvals(ncr)
+            ERPSignatoryApproval.notify_current_layer(ncr, title, description, model_name)
+        else:
+            self.erp_signatory_approval_utils.create_approvals_for_task({
+                'signatory_engine_id': engine.pk,
+                'task_object_id': ncr.pk,
+                'model_name': 'NonConformanceReport',
+            })
+
         self._log('UPDATE', ncr, operation="NCR disposition submitted for approval",
                   additional_context={'event': 'ncr_disposition_submitted', 'disposition': disposition})
         return {'ncr_id': str(ncr.pk), 'status': ncr.status,
                 'approval_status': ERPSignatoryApproval.get_task_status(ncr)}
+    
+    @staticmethod
+    def _notify_requester(instance, notified_by, model_name, title, description):
+        if not notified_by:
+            return
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
+        if not path_template:
+            return
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
 
     @transaction.atomic
     def close(self, ncr_id, payload):
@@ -1277,6 +1386,12 @@ class NCRUtils(_BaseQualityUtils):
         return build_object_history(obj, {'id': str(obj.id), 'ncr_ref': obj.ncr_ref, 'status': obj.status})
 
     # ---- signatory post-resolution hooks (system-triggered) ----
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        ncr = NonConformanceReport.objects.get(pk=task_object_id)
+        return ncr.status.lower()
+
     @staticmethod
     @transaction.atomic
     def post_disposition_approval(ncr_id):
@@ -1286,6 +1401,11 @@ class NCRUtils(_BaseQualityUtils):
         # Rework/repair dispositions need a CAPA before closure.
         ncr.status = 'capa_pending' if ncr.disposition in NCR_CAPA_DISPOSITIONS else 'disposition_approved'
         ncr.save(update_fields=['status', 'updated_at'])
+        NCRUtils._notify_requester(
+            ncr, ncr.created_by, 'Non Conformance Report',
+            title=f'Non Conformance Report Approved: {ncr.ncr_ref}',
+            description=f'Non Conformance Report: "{ncr.ncr_ref}" has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -1295,6 +1415,11 @@ class NCRUtils(_BaseQualityUtils):
             return
         ncr.status = 'open'
         ncr.save(update_fields=['status', 'updated_at'])
+        NCRUtils._notify_requester(
+            ncr, ncr.created_by, 'Non Conformance Report',
+            title=f'Non Conformance Report Rejected: {ncr.ncr_ref}',
+            description=f'Non Conformance Report: "{ncr.ncr_ref}" has been rejected.',
+        )
 
 
 # ===================== Corrective/Preventive Action (CAPA) =====================
@@ -1481,7 +1606,7 @@ class AuditFindingUtils(_BaseQualityUtils):
         self.erp_signatory_approval_utils.create_approvals_for_task({
             'signatory_engine_id': engine.pk,
             'task_object_id': finding.pk,
-            'model_name': 'Audit Finding',
+            'model_name': 'AuditFinding',
         })
         self._log('UPDATE', finding, operation="Audit finding submitted for approval",
                   additional_context={'event': 'audit_finding_submitted'})

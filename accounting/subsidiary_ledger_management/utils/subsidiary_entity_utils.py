@@ -12,7 +12,6 @@ from snapshot.models import CompanyModelSnapShot
 from audit.mixins import AuditLogMixin
 
 from accounting.subsidiary_ledger_management.serializers import (
-    SubsidiaryEntityListSerializer,
     SubsidiaryEntityDetailSerializer,
     SubsidiaryEntityCreateSerializer,
     SubsidiaryEntityUpdateSerializer,
@@ -50,8 +49,9 @@ class SubsidiaryEntityUtils:
     
     def fetch_subsidiary_entities(self, filters: Optional[dict] = None):
         """
-        Fetch all subsidiary entities with optional filters.
+        Build the (unpaginated) subsidiary entity queryset with optional filters.
         Filters: entity_type, code, display_name, is_active, search
+        Pagination is applied by the caller (view) via CustomPageNumberPagination.
         """
         try:
             company = self._get_user_company()
@@ -64,19 +64,19 @@ class SubsidiaryEntityUtils:
             if filters:
                 if filters.get('entity_type'):
                     queryset = queryset.filter(entity_type=filters['entity_type'])
-                
+
                 if filters.get('code'):
                     queryset = queryset.filter(code__icontains=filters['code'])
-                
+
                 if filters.get('display_name'):
                     queryset = queryset.filter(display_name__icontains=filters['display_name'])
-                
+
                 if filters.get('is_active') is not None:
                     is_active = filters['is_active']
                     if isinstance(is_active, str):
                         is_active = is_active.lower() in ('true', '1', 'yes')
                     queryset = queryset.filter(is_active=is_active)
-                
+
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(
@@ -84,9 +84,7 @@ class SubsidiaryEntityUtils:
                         Q(display_name__icontains=search_term)
                     )
 
-            queryset = queryset.order_by('entity_type', 'code', '-created_at')
-            serializer = SubsidiaryEntityListSerializer(queryset, many=True)
-            return serializer.data
+            return queryset.order_by('entity_type', 'code', '-created_at')
 
         except Exception:
             raise

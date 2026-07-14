@@ -15,7 +15,7 @@ from accounting.bank_reconciliation.models import LineMatchStatus
 
 def _fmt(amount):
     try:
-        return f"{Decimal(str(amount)):,.2f}"
+        return f"{Decimal(str(amount)):,.3f}"
     except Exception:
         return str(amount)
 

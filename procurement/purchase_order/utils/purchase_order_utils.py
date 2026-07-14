@@ -14,8 +14,9 @@ from audit.mixins import AuditLogMixin
 
 from procurement.purchase_order.models import (
     PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices,
-    RequisitionRaisedForPO,
+    RequisitionRaisedForPO
 )
+from procurement.quotation.models import RequestForQuotation
 from requisition_management.models import (Requisition)
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
@@ -259,7 +260,7 @@ class PurchaseOrderUtils:
                 informations['employees'] = self._get_employees(company_id)
                 informations['currencies'] = self._get_currency(company_id)
                 informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
-                informations['rfq'] = [] # TODO
+                informations['rfq'] = self._get_rfqs(company_id)
                 if po_creation_type:
                     if po_creation_type == 'from_requisition':
                         if requisition_pk:
@@ -274,6 +275,14 @@ class PurchaseOrderUtils:
             return informations
         except Exception as e:
             logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
+            raise
+
+    def _get_rfqs(self,company_id):
+        try:
+            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
+                        .values('id','rfq_no'))
+            return rfqs
+        except Exception:
             raise
 
     def _get_po_supplier_detail(self,raised_for_po):
