@@ -24,7 +24,8 @@ from ..serializers.construction_site_exec_serializer import (
     DPRListSerializer, DPRDetailSerializer, DPRWriteSerializer, DPRLineWriteSerializer, DPRLineSerializer,
     ProductivityNormSerializer,
 )
-
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,21 @@ class DailyProgressReportUtils(_BaseConstructionUtils):
         if not obj:
             raise DailyProgressReport.DoesNotExist(f"DPR {did} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        
+        if static == "true":
+            builder.add_choices("weather_choice",DailyProgressReport.WEATHER_CHOICES)
+            builder.add_choices("status",DailyProgressReport.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -181,10 +197,30 @@ class DailyProgressReportUtils(_BaseConstructionUtils):
                   additional_context={'event': 'dpr_created', 'report_date': str(dpr.report_date)})
         return DPRDetailSerializer(dpr).data
 
+    @transaction.atomic
+    def update(self, did, payload):
+        dpr = self._get(did)
+        if dpr.status == 'approved':
+            raise ValidationError("Cannot edit an approved DPR.")
+        previous = DPRDetailSerializer(dpr).data
+        serializer = DPRWriteSerializer(dpr, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, DPRDetailSerializer(instance).data),
+                  operation="DPR updated")
+        return DPRDetailSerializer(instance).data
+
     def _create_line(self, dpr, payload):
         s = DPRLineWriteSerializer(data=payload)
         s.is_valid(raise_exception=True)
         return s.save(dpr=dpr)
+
+    def _get_line(self, line_id):
+        line = (DPRLine.objects.select_related('dpr')
+                .filter(pk=line_id, dpr__company__in=self.user_companies).first())
+        if not line:
+            raise DPRLine.DoesNotExist(f"DPR line {line_id} not found.")
+        return line
 
     @transaction.atomic
     def add_line(self, did, payload):
@@ -194,6 +230,35 @@ class DailyProgressReportUtils(_BaseConstructionUtils):
         line = self._create_line(dpr, payload)
         self._log('UPDATE', dpr, operation="DPR line added")
         return DPRLineSerializer(line).data
+
+    @transaction.atomic
+    def update_line(self, line_id, payload):
+        line = self._get_line(line_id)
+        if line.dpr.status == 'approved':
+            raise ValidationError("Cannot change lines on an approved DPR.")
+        previous = DPRLineSerializer(line).data
+        serializer = DPRLineWriteSerializer(line, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, DPRLineSerializer(instance).data),
+                  operation="DPR line updated")
+        return DPRLineSerializer(instance).data
+
+    @transaction.atomic
+    def delete_line(self, line_id):
+        line = self._get_line(line_id)
+        if line.dpr.status == 'approved':
+            raise ValidationError("Cannot change lines on an approved DPR.")
+        dpr = line.dpr
+        line.delete()
+        self._log('UPDATE', dpr, operation="DPR line deleted")
+        return {'message': 'DPR line deleted.'}
+
+    def get_line_history(self, line_id):
+        line = self._get_line(line_id)
+        return build_object_history(line, {
+            'line_id': str(line.pk), 'dpr_id': str(line.dpr_id), 'line_type': line.line_type,
+        })
 
     @transaction.atomic
     def submit(self, did):

@@ -65,11 +65,10 @@ class DPRListSerializer(serializers.ModelSerializer):
 
 
 class DPRDetailSerializer(DPRListSerializer):
-    lines = DPRLineSerializer(many=True, read_only=True)
 
     class Meta(DPRListSerializer.Meta):
         fields = DPRListSerializer.Meta.fields + ['summary', 'issues', 'delay_event_ref',
-                                                  'prepared_by', 'updated_at', 'lines']
+                                                  'prepared_by', 'updated_at']
 
 
 class DPRWriteSerializer(serializers.ModelSerializer):

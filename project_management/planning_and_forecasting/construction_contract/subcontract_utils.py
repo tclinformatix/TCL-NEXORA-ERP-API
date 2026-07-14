@@ -31,7 +31,6 @@ from ..serializers.construction_subcontract_serializer import (
 )
 from system_manager.utils.metadata_builder import MetadataBuilder
 from snapshot.serializers import CompanyModelSnapshotListSerializer
-from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 logger = logging.getLogger(__name__)
 
