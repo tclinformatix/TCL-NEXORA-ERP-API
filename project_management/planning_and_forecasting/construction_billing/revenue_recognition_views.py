@@ -90,6 +90,19 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
             logger.error(f"Error creating POC run. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    # @require_hrm_permission(FEATURE, 'edit')
+    @action(detail=True, methods=['PATCH'], url_path='update-run', permission_classes=[IsAuthenticated])
+    def update_run(self, request, pk=None):
+        try:
+            return Response(self.utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except RevenueRecognitionRun.DoesNotExist:
+            return Response({'error': f"Run not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating POC run {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-run', permission_classes=[IsAuthenticated])
     def delete_run(self, request, pk=None):
