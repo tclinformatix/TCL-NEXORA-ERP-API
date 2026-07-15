@@ -226,11 +226,16 @@ class MetadataBuilder:
         )
     
     def add_measurement(self,key="measurement"):
-        from project_management.planning_and_forecasting.models import WorkMeasurement
+        from project_management.planning_and_forecasting.models import WorkMeasurement,Contract
         self.require_company()
+        contract_id = self.request.query_params.get("contract_id")
+        queryset = WorkMeasurement.objects.filter(company__id=self.company_id)
+        if contract_id:
+            project= Contract.objects.get(id=contract_id).project
+            queryset = queryset.filter(project=project)
         self.add_queryset(
             key=key,
-            queryset=WorkMeasurement.objects.filter(company__id=self.company_id),
+            queryset=queryset,
             values=["id","measurement_no"],
             search=self.request.query_params.get("measurement_search"),
             search_fields=["measurement_no"],
