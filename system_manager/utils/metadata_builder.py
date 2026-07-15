@@ -236,7 +236,7 @@ class MetadataBuilder:
         self.add_queryset(
             key=key,
             queryset=queryset,
-            values=["id","measurement_no"],
+            values=["id","measurement_no","measured_value"],
             search=self.request.query_params.get("measurement_search"),
             search_fields=["measurement_no"],
             limit=20
