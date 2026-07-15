@@ -26,7 +26,7 @@ from audit.utils import get_model_class_history
 
 from .utils.wip_report_utils import WIPReportUtils
 from .utils.wip_relief_utils import WIPReliefUtils
-from ..models import WIPReliefDocument
+from ..models import WIPReliefDocument, WIPReliefLine
 from ..serializers.wip_serializer import WIPEntrySerializer, WIPBalanceSerializer
 
 logger = logging.getLogger(__name__)
@@ -235,4 +235,25 @@ class WIPViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(WIPReliefDocument, search=search), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('WIP relief model history failed', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-relief-line-history', permission_classes=[IsAuthenticated])
+    def get_relief_line_history(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.get_line_history(pk), status=STATUS.HTTP_200_OK)
+        except WIPReliefLine.DoesNotExist:
+            return Response({'error': f"WIP relief line not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f'WIP relief line history failed {pk}', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-relief-line-model-history', permission_classes=[IsAuthenticated])
+    def get_relief_line_model_history(self, request):
+        try:
+            search = request.query_params.get('search')
+            return Response(get_model_class_history(WIPReliefLine, search=search), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('WIP relief line model history failed', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

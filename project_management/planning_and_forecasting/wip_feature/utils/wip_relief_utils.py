@@ -105,6 +105,19 @@ class WIPReliefUtils(_BaseConstructionUtils):
         qs = WIPReliefLine.objects.select_related('cost_center', 'item_category').filter(document=doc)
         return WIPReliefLineSerializer(qs, many=True).data
 
+    def _get_line(self, line_id):
+        line = (WIPReliefLine.objects.select_related('document')
+                .filter(pk=line_id, document__company__in=self.user_companies).first())
+        if not line:
+            raise WIPReliefLine.DoesNotExist(f"WIP relief line {line_id} not found.")
+        return line
+
+    def get_line_history(self, line_id):
+        line = self._get_line(line_id)
+        return build_object_history(line, {
+            'line_id': str(line.pk), 'document_id': str(line.document_id), 'amount_base': str(line.amount_base),
+        })
+
     # ---- writes ----
     @transaction.atomic
     def create(self, payload):
