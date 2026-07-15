@@ -383,12 +383,12 @@ class MetadataBuilder:
         from accounting.models import Account,CompanyAccountingConfig
         self.require_company()
         company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
-        if company_accounting_config.coa_entity_type == 'SINGLE':
+        if company_accounting_config.coa_type == 'SINGLE':
             queryset = Account.objects.filter(company__id=self.company_id,coa_entity_type='')
-        elif company_accounting_config.coa_entity_type == 'MULTIPLE':
+        elif company_accounting_config.coa_type == 'MULTIPLE':
             queryset = Account.objects.filter(company__id=self.company_id)
         else:
-            queryset = None
+            queryset = []
         
         self.add_queryset(
             key=key,
