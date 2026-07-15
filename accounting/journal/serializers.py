@@ -56,8 +56,11 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
         model = JournalLine
         fields = [
             'entry', 'account', 'cost_center', 'description',
-            'debit', 'credit'
+            'debit', 'credit', 'subsidiary_entity'
         ]
+        extra_kwargs = {
+            'subsidiary_entity': {'required': False, 'allow_null': True},
+        }
     def validate(self, data):
         debit = data.get('debit') or 0
         credit = data.get('credit') or 0
@@ -79,8 +82,11 @@ class JournalLineUpdateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = JournalLine
-        fields = ['account', 'cost_center', 'description', 'debit', 'credit']
-    
+        fields = ['account', 'cost_center', 'description', 'debit', 'credit', 'subsidiary_entity']
+        extra_kwargs = {
+            'subsidiary_entity': {'required': False, 'allow_null': True},
+        }
+
     def validate(self, data):
         """Validate debit/credit amounts."""
         # Get current or new values
@@ -126,9 +132,14 @@ class JournalLineSerializer(serializers.ModelSerializer):
         model = JournalLine
         fields = [
             'id', 'line_no', 'account', 'account_code', 'account_name',
-            'cost_center', 'cost_center_name', 'description', 'debit', 'credit'
+            'cost_center', 'cost_center_name', 'description', 'debit', 'credit',
+            # Subsidiary (sub-ledger / party) tag
+            'subsidiary_entity', 'subsidiary_entity_type', 'subsidiary_code', 'subsidiary_name',
         ]
-        read_only_fields = ['id', 'account_code', 'account_name', 'cost_center_name']
+        read_only_fields = [
+            'id', 'account_code', 'account_name', 'cost_center_name',
+            'subsidiary_entity_type', 'subsidiary_code', 'subsidiary_name',
+        ]
 
 ################################## JournalDetailSerializer ############################################
 
@@ -142,6 +153,8 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
     total_debit = serializers.SerializerMethodField()
     total_credit = serializers.SerializerMethodField()
     external_model_name = serializers.SerializerMethodField()
+    source_document = serializers.SerializerMethodField()
+    related_documents = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
@@ -154,9 +167,18 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
             'currency_code','external_model_content_type',
             'external_id','external_object_display','external_model_name','reversal_of','coa_entity_type',
             'coa_entity_id','coa_entity_name','reference_id',
+            'is_system_generated','system_source','source_document','related_documents',
             'total_debit','total_credit','can_resubmit',
             'lines','signatory_details','signatory_history',
         ]
+
+    def get_source_document(self, obj):
+        from accounting.utility_funcs.source_link_resolver import resolve_source_document
+        return resolve_source_document(obj)
+
+    def get_related_documents(self, obj):
+        from accounting.utility_funcs.source_link_resolver import resolve_related_documents
+        return resolve_related_documents(obj)
 
     def get_can_resubmit(self,obj):
         try:
@@ -319,7 +341,8 @@ class JournalEntryListSerializer(serializers.ModelSerializer):
             'id', 'company', 'journal', 'journal_code', 'journal_name',
             'date', 'period', 'period_name','doc_no', 'status',
             'status_display','currency_code',
-            'line_count','total_debit','total_credit','can_be_resubmitted'
+            'line_count','total_debit','total_credit','can_be_resubmitted',
+            'is_system_generated','system_source',
         ]
     def get_status_display(self,obj):
         return obj.get_status_display()
@@ -352,6 +375,8 @@ class JournalEntrySerializer(serializers.ModelSerializer):
 
     # Add display field for external model  # NEW
     external_model_name = serializers.SerializerMethodField(read_only=True)
+    source_document = serializers.SerializerMethodField(read_only=True)
+    related_documents = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = JournalEntry
@@ -361,6 +386,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'doc_no', 'status', 'reference', 'narration',
             'currency', 'currency_code',
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
+            'is_system_generated', 'system_source', 'source_document', 'related_documents',
             'reversal_of',
             'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
             'can_submit','can_resubmit',
@@ -369,8 +395,16 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         read_only_fields = [
             'id', 'doc_no', 'status',
             'journal_code', 'journal_name', 'currency_code', 'period_name',
-            'external_model_name',  
+            'external_model_name', 'is_system_generated', 'system_source',
         ]
+
+    def get_source_document(self, obj):
+        from accounting.utility_funcs.source_link_resolver import resolve_source_document
+        return resolve_source_document(obj)
+
+    def get_related_documents(self, obj):
+        from accounting.utility_funcs.source_link_resolver import resolve_related_documents
+        return resolve_related_documents(obj)
 
     def get_can_submit(self,obj):
         if obj.status.lower() == 'draft':

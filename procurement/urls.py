@@ -24,6 +24,7 @@ from procurement.rfq.views.quotation_comparison_views import QuotationComparison
 # ── Reports ───────────────────────────────────────────────────────────────────
 from procurement.reports.comparative_statement.views import ComparativeStatementExportViewSet
 from procurement.reports.purchase_order.views import PurchaseOrderExportViewSet
+from procurement.reports.payables.views import PayablesReportViewSet
 
 # ── Transaction Log ───────────────────────────────────────────────────────────
 from procurement.transaction_log.views.transaction_log_views import TransactionLogViewSet
@@ -91,6 +92,12 @@ router.register(
     r'reports/purchase-order-export',
     PurchaseOrderExportViewSet,
     basename='purchase-order-export',
+)
+
+router.register(
+    r'reports/payables-report',
+    PayablesReportViewSet,
+    basename='payables-report',
 )
 
 # Transaction log
