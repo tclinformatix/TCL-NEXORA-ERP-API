@@ -59,6 +59,7 @@ class RABillUtils(_BaseConstructionUtils):
         builder = MetadataBuilder(self.request)
 
         static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
         subcontractor_package = self.request.query_params.get("subcontractor_package","false")
         work_order = self.request.query_params.get("work_order","false")
         vendor = self.request.query_params.get("vendor","false")
@@ -91,6 +92,8 @@ class RABillUtils(_BaseConstructionUtils):
             builder.add_currency()
         if cost_center == "true":
             builder.add_cost_center()
+        if project == "true":
+            builder.add_projects()
 
         return builder.build()
 
