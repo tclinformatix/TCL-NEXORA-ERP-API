@@ -429,7 +429,7 @@ class MetadataBuilder:
         self.add_queryset(
             key=key,
             queryset=Vendor.objects.filter(company__id=self.company_id),
-            values=["id","vendor_code="],
+            values=["id","vendor_code"],
             search=self.request.query_params.get("vendor_search"),
             search_fields=["vendor_code"],
             limit=20
