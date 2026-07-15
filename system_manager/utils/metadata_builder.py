@@ -460,7 +460,7 @@ class MetadataBuilder:
         self.require_project()
         self.add_queryset(
             key=key,
-            queryset=WIPReliefDocument.add_to_class.filter(project__project_code=self.project_code),
+            queryset=WIPReliefDocument.objects.filter(project__project_code=self.project_code),
             values=["id","relief_no"],
             search=self.request.query_params.get("wip_relief_document_search"),
             search_fields=["relief_no"],
