@@ -308,6 +308,7 @@ class JournalEntryListSerializer(serializers.ModelSerializer):
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     period_name   = serializers.CharField(source='period.name', read_only=True)
     line_count = serializers.SerializerMethodField()
+    status_display = serializers.SerializerMethodField()
     can_be_resubmitted = serializers.SerializerMethodField()
     total_debit = serializers.SerializerMethodField()
     total_credit = serializers.SerializerMethodField()
@@ -316,9 +317,12 @@ class JournalEntryListSerializer(serializers.ModelSerializer):
         model = JournalEntry
         fields = [
             'id', 'company', 'journal', 'journal_code', 'journal_name',
-            'date', 'period', 'period_name','doc_no', 'status','currency_code',
+            'date', 'period', 'period_name','doc_no', 'status',
+            'status_display','currency_code',
             'line_count','total_debit','total_credit','can_be_resubmitted'
         ]
+    def get_status_display(self,obj):
+        return obj.get_status_display()
 
     def get_line_count(self, obj):
         return obj.lines.count()
