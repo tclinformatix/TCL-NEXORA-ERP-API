@@ -345,6 +345,11 @@ class VariationOrderUtils(_BaseConstructionUtils):
         )
 
     @staticmethod
+    def get_main_status(task_object_id):
+        vo = VariationOrder.objects.get(pk=task_object_id)
+        return vo.status.lower()
+
+    @staticmethod
     @transaction.atomic
     def post_vo_rejection(vo_id):
         vo = VariationOrder.objects.filter(pk=vo_id).first()

@@ -386,6 +386,11 @@ class RABillUtils(_BaseConstructionUtils):
         )
 
     @staticmethod
+    def get_main_status(task_object_id):
+        ra = SubcontractorRABill.objects.get(pk=task_object_id)
+        return ra.status.lower()
+
+    @staticmethod
     @transaction.atomic
     def post_ra_rejection(ra_id):
         ra = SubcontractorRABill.objects.filter(pk=ra_id).first()

@@ -245,6 +245,11 @@ class WIPReliefUtils(_BaseConstructionUtils):
             'description': description,
         })
 
+    @staticmethod
+    def get_main_status(task_object_id):
+        doc = WIPReliefDocument.objects.get(pk=task_object_id)
+        return doc.status.lower()
+
     
     @staticmethod
     @transaction.atomic

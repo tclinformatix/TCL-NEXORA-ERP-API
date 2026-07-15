@@ -417,6 +417,11 @@ class IPCUtils(_BaseConstructionUtils):
         })
 
     @staticmethod
+    def get_main_status(task_object_id):
+        ipc = InterimPaymentCertificate.objects.get(pk=task_object_id)
+        return ipc.status.lower()
+
+    @staticmethod
     @transaction.atomic
     def post_ipc_approval(ipc_id):
         """On final certification: post GL, mark measurements billed, write retention/advance."""

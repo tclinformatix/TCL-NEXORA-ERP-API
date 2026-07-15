@@ -204,6 +204,11 @@ class ContractUtils(_BaseConstructionUtils):
             'title': title,
             'description': description,
         })
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        contract = Contract.objects.get(pk=task_object_id)
+        return contract.status.lower()
     
     @staticmethod
     @transaction.atomic
