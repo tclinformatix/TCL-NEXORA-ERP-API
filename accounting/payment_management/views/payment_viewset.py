@@ -4,9 +4,13 @@ from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from django.core.exceptions import ValidationError
+
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 from procurement.purchase_payable.models import PurchasePayableRecord, PayableStatus
 
@@ -22,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 class PaymentViewSet(viewsets.ViewSet):
     pagination_class = CustomPageNumberPagination
-    permission_classes = [IsAuthenticated]
 
     @property
     def paginator(self):
@@ -34,10 +37,37 @@ class PaymentViewSet(viewsets.ViewSet):
     def _service(self):
         return PaymentService()
 
+    @property
+    def _user_companies(self):
+        """Companies this user may act in (all of them, for a superuser)."""
+        _, user_companies = UserAccessServiceUtils(self.request).get_user_company()
+        return user_companies
+
+    def _get_payment(self, pk):
+        """Fetch a payment scoped to the caller's companies.
+
+        A permission grant is company-scoped, so the lookup has to be too — otherwise
+        anyone holding payment-management.approve could approve another company's
+        payment simply by knowing its id.
+
+        Deliberately NOT using SystemManager.validate_user_access(): that helper raises
+        on a cross-company hit and then swallows its own exception, falling back to an
+        unscoped `filter(pk=pk)` — so it hands back the very record it just refused.
+        Money movement can't be built on that.
+        """
+        payment = Payment.objects.filter(pk=pk, company__in=self._user_companies).first()
+        if not payment:
+            raise ValidationError('Payment not found, or not accessible for your company.')
+        return payment
+
     # ── reads ──────────────────────────────────────────────────────────────
-    @action(detail=False, methods=['GET'], url_path='fetch')
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):
-        qs = Payment.objects.select_related('bank_account', 'supplier', 'currency').order_by('-created_at')
+        # Scope first, then let the client narrow within what they may already see.
+        qs = Payment.objects.select_related(
+            'bank_account', 'supplier', 'currency'
+        ).filter(company__in=self._user_companies).order_by('-created_at')
         p = request.query_params
         for field in ('company', 'status', 'payment_type', 'supplier', 'bank_account'):
             if p.get(field):
@@ -49,21 +79,25 @@ class PaymentViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(PaymentListSerializer(page, many=True).data)
 
-    @action(detail=True, methods=['GET'], url_path='get')
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=True, methods=['GET'], url_path='get', permission_classes=[IsAuthenticated])
     def get_one(self, request, pk=None):
         try:
-            payment = Payment.objects.prefetch_related('allocations', 'status_history').get(pk=pk)
+            payment = self._get_payment(pk)
             return Response(PaymentDetailSerializer(payment, context={'request': request}).data)
-        except Payment.DoesNotExist:
-            return Response({'error': 'Payment not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_404_NOT_FOUND)
 
-    @action(detail=False, methods=['GET'], url_path='fetch-open-payables')
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-open-payables',
+            permission_classes=[IsAuthenticated])
     def fetch_open_payables(self, request):
         """Open (BILLED / PARTIALLY_PAID) payables for a supplier, each with its source-doc trace."""
         supplier = request.query_params.get('supplier')
         company = request.query_params.get('company')
         qs = PurchasePayableRecord.objects.filter(
             status__in=[PayableStatus.BILLED, PayableStatus.PARTIALLY_PAID],
+            company__in=self._user_companies,
         ).select_related(
             'supplier', 'grn', 'purchase_order', 'requisition__requisition_no',
         ).prefetch_related('vendor_bills')
@@ -83,7 +117,8 @@ class PaymentViewSet(viewsets.ViewSet):
         return Response({'results': data})
 
     # ── lifecycle ──────────────────────────────────────────────────────────
-    @action(detail=False, methods=['POST'], url_path='create')
+    @require_hrm_permission('payment-management', 'create')
+    @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_payment(self, request):
         try:
             payment = self._service.create_payment(request.data.copy(), get_acting_employee(request))
@@ -92,59 +127,60 @@ class PaymentViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    @action(detail=True, methods=['POST'], url_path='submit')
+    @require_hrm_permission('payment-management', 'submit')
+    @action(detail=True, methods=['POST'], url_path='submit', permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
         try:
-            payment = Payment.objects.get(pk=pk)
+            payment = self._get_payment(pk)
             self._service.submit(payment, employee=get_acting_employee(request), request=request)
-            return Response(PaymentDetailSerializer(Payment.objects.get(pk=pk),
+            return Response(PaymentDetailSerializer(self._get_payment(pk),
                                                     context={'request': request}).data)
-        except Payment.DoesNotExist:
-            return Response({'error': 'Payment not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    @action(detail=True, methods=['POST'], url_path='approve')
+    @require_hrm_permission('payment-management', 'approve')
+    @action(detail=True, methods=['POST'], url_path='approve', permission_classes=[IsAuthenticated])
     def approve(self, request, pk=None):
         return self._transition(request, pk, 'approve')
 
-    @action(detail=True, methods=['POST'], url_path='release')
+    @require_hrm_permission('payment-management', 'release')
+    @action(detail=True, methods=['POST'], url_path='release', permission_classes=[IsAuthenticated])
     def release(self, request, pk=None):
         return self._transition(request, pk, 'release')
 
-    @action(detail=True, methods=['POST'], url_path='post')
+    @require_hrm_permission('payment-management', 'post')
+    @action(detail=True, methods=['POST'], url_path='post', permission_classes=[IsAuthenticated])
     def post_payment(self, request, pk=None):
         return self._transition(request, pk, 'post')
 
-    @action(detail=True, methods=['POST'], url_path='reject')
+    @require_hrm_permission('payment-management', 'reject')
+    @action(detail=True, methods=['POST'], url_path='reject', permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
         return self._transition(request, pk, 'reject', reason=request.data.get('rejection_reason', ''))
 
-    @action(detail=True, methods=['POST'], url_path='cancel')
+    @require_hrm_permission('payment-management', 'cancel')
+    @action(detail=True, methods=['POST'], url_path='cancel', permission_classes=[IsAuthenticated])
     def cancel(self, request, pk=None):
         return self._transition(request, pk, 'cancel', reason=request.data.get('reason', ''))
 
-    @action(detail=True, methods=['POST'], url_path='reverse')
+    @require_hrm_permission('payment-management', 'reverse')
+    @action(detail=True, methods=['POST'], url_path='reverse', permission_classes=[IsAuthenticated])
     def reverse(self, request, pk=None):
         try:
-            payment = Payment.objects.get(pk=pk)
+            payment = self._get_payment(pk)
             reversal_date = request.data.get('reversal_date') or payment.payment_date
             self._service.reverse(payment, reversal_date, reason=request.data.get('reason', ''),
                                   employee=get_acting_employee(request))
-            return Response(PaymentDetailSerializer(Payment.objects.get(pk=pk),
+            return Response(PaymentDetailSerializer(self._get_payment(pk),
                                                     context={'request': request}).data)
-        except Payment.DoesNotExist:
-            return Response({'error': 'Payment not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     def _transition(self, request, pk, method, **kwargs):
         try:
-            payment = Payment.objects.get(pk=pk)
+            payment = self._get_payment(pk)
             getattr(self._service, method)(payment, employee=get_acting_employee(request), **kwargs)
-            return Response(PaymentDetailSerializer(Payment.objects.get(pk=pk),
+            return Response(PaymentDetailSerializer(self._get_payment(pk),
                                                     context={'request': request}).data)
-        except Payment.DoesNotExist:
-            return Response({'error': 'Payment not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
