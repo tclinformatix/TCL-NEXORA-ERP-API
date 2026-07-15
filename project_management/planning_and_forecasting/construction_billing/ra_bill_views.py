@@ -79,6 +79,19 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
             logger.error(f"Error creating RA bill. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['PATCH'], url_path='update-ra-bill', permission_classes=[IsAuthenticated])
+    def update_ra_bill(self, request, pk=None):
+        try:
+            return Response(self.utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except SubcontractorRABill.DoesNotExist:
+            return Response({'error': f"RA bill not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error updating RA bill {pk}. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-ra-bill', permission_classes=[IsAuthenticated])
     def delete_ra_bill(self, request, pk=None):
