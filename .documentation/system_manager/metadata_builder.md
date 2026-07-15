@@ -63,7 +63,7 @@ identical everywhere:
 
 ## Lookup methods
 
-| Method | Response key (default) | Required query params | Optional query params | Fields returned |
+| Method | Query Param (default) | Required query params | Optional query params | Fields returned |
 |---|---|---|---|---|
 | `add_currency` | `currency` | `company_id` | `currenct_search` *(sic — typo in backend param name)*, `currency_page` | `id`, `code`, `symbol`, `name` |
 | `add_cost_center` | `cost_center` | `company_id` | `cost_center_search`, `cost_center_page` | `id`, `cost_center_name` |
