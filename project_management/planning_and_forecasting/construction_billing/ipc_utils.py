@@ -199,6 +199,77 @@ class IPCUtils(_BaseConstructionUtils):
                                       'gross': str(gross), 'net': str(amounts['net_certified_amount'])})
         return IPCDetailSerializer(ipc,context={'request':self.request}).data
 
+    # ---- edit (recompute the certificate) ----
+    @transaction.atomic
+    def update(self, ipc_id, payload):
+        ipc = self._get_ipc(ipc_id)
+        if ipc.status not in EDITABLE_IPC_STATUSES:
+            raise ValidationError(f"Only draft/rejected IPCs can be edited (status: {ipc.status}).")
+        contract = ipc.contract
+
+        measurement_ids = payload.get('measurements') or []
+        if not measurement_ids:
+            raise ValidationError("Select at least one verified measurement to bill.")
+
+        measurements = list(
+            WorkMeasurement.objects.filter(
+                pk__in=measurement_ids, project=contract.project, status='verified',
+            )
+        )
+        if len(measurements) != len(set(str(m) for m in measurement_ids)):
+            raise ValidationError("Some measurements are missing, not verified, or not on this contract's project.")
+
+        gross = sum((m.measured_value or _ZERO for m in measurements), _ZERO)
+        escalation = Decimal(str(payload.get('escalation_amount') or 0))
+        vat = Decimal(str(payload.get('vat_amount') or 0))
+        tax = Decimal(str(payload.get('tax_amount') or 0))  # client-withheld tax at source (AIT/TDS)
+
+        prior = InterimPaymentCertificate.objects.filter(
+            contract=contract, status__in=['certified', 'invoiced', 'received'],
+        ).exclude(pk=ipc.pk)
+        previous_cum_value = prior.aggregate(s=Sum('gross_work_value'))['s'] or _ZERO
+        prior_retention = prior.aggregate(s=Sum('retention_amount'))['s'] or _ZERO
+
+        retention = retention_for_bill(
+            gross, contract.retention_pct,
+            prior_cumulative_retention=prior_retention,
+            contract_value=contract.contract_value, retention_cap_pct=contract.retention_cap_pct,
+        )
+
+        advance = (AdvancePayment.objects.filter(contract=contract, advance_type='mobilization')
+                   .exclude(status='recovered').order_by('created_at').first())
+        advance_recovery = _ZERO
+        if advance and contract.advance_recovery_pct:
+            advance_recovery = advance_recovery_for_bill(
+                gross, contract.advance_recovery_pct, outstanding_balance=advance.balance,
+            )
+
+        amounts = compute_ipc(gross, escalation=escalation, retention=retention,
+                              advance_recovery=advance_recovery, vat=vat, tax=tax)
+
+        ipc.period_from = payload.get('period_from', ipc.period_from)
+        ipc.period_to = payload.get('period_to', ipc.period_to)
+        ipc.gross_work_value = amounts['gross_work_value']
+        ipc.escalation_amount = amounts['escalation_amount']
+        ipc.retention_amount = amounts['retention_amount']
+        ipc.advance_recovery_amount = amounts['advance_recovery_amount']
+        ipc.vat_amount = amounts['vat_amount']
+        ipc.tax_amount = amounts['tax_amount']
+        ipc.previous_cum_value = previous_cum_value
+        ipc.net_certified_amount = amounts['net_certified_amount']
+        ipc.save()
+
+        ipc.billing_measurements.all().delete()
+        for m in measurements:
+            BillingMeasurement.objects.create(
+                work_measurement=m, ipc=ipc,
+                billed_qty=m.current_qty or _ZERO, billed_value=m.measured_value or _ZERO,
+            )
+        self._log('UPDATE', ipc, operation="IPC updated",
+                  additional_context={'event': 'ipc_updated', 'ipc_no': ipc.ipc_no,
+                                      'gross': str(gross), 'net': str(amounts['net_certified_amount'])})
+        return IPCDetailSerializer(ipc,context={'request':self.request}).data
+
     @transaction.atomic
     def delete(self, ipc_id):
         ipc = self._get_ipc(ipc_id)
