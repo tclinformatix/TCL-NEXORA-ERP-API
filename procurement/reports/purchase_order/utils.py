@@ -184,11 +184,6 @@ class ExportPurchaseOrderUtils:
         supplier = f'{supplier_name} ({supplier_code})' if supplier_code else supplier_name
 
         contact_name = _attr(po, 'delivery_contact_person', 'employee_full_name')
-        contact = (
-            f'{contact_name} ({po.delivery_contact_person_contact_no})'
-            if contact_name and po.delivery_contact_person_contact_no
-            else contact_name
-        )
 
         exchange_code = _attr(po, 'exchange_currency', 'code') or ''
         info_data = {
@@ -205,8 +200,13 @@ class ExportPurchaseOrderUtils:
                 f'{currency_code} (1 {currency_code} = {_fmt_amount(po.exchange_rate)} {exchange_code})'
                 if exchange_code else currency_code
             ),
-            'delivery_contact_person': contact,
+            # These three sit side by side on one row; the contact number gets its own
+            # field rather than being tacked onto the name, where it went missing when
+            # either half was blank.
+            'contact_person': contact_name,
+            'contact_no': po.delivery_contact_person_contact_no or '',
             'delivery_address': po.delivery_address or '',
+            # Last, spanning the full width.
             'remarks': po.remarks or '',
         }
 
