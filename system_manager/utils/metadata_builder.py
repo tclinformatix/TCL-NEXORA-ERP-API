@@ -295,9 +295,13 @@ class MetadataBuilder:
     def add_work_order(self,key="work_order"):
         from project_management.planning_and_forecasting.models import WorkOrder
         self.require_project()
+        queryset = WorkOrder.objects.filter(project__project_code=self.project_code)
+        subcontractor_package_id = self.request.query_params.get("subcontractor_package_id")
+        if subcontractor_package_id:
+            queryset = queryset.filter(package__id=subcontractor_package_id)
         self.add_queryset(
             key=key,
-            queryset=WorkOrder.objects.filter(project__project_code=self.project_code),
+            queryset=queryset,
             values=["id","wo_no"],
             search=self.request.query_params.get("work_order_search"),
             search_fields=["wo_no"],
