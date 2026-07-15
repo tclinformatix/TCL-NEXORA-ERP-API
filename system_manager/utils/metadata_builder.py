@@ -224,7 +224,18 @@ class MetadataBuilder:
             search_fields=["symbol","name"],
             limit=20
         )
-        
+    
+    def add_measurement(self,key="measurement"):
+        from project_management.planning_and_forecasting.models import WorkMeasurement
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=WorkMeasurement.objects.filter(company__id=self.company_id),
+            values=["id","measurement_no"],
+            search=self.request.query_params.get("measurement_search"),
+            search_fields=["measurement_no"],
+            limit=20
+        )
 
     def add_project_categories(self,key="project_categories"):
         from project_management.planning_and_forecasting.models.definition import ProjectCategory

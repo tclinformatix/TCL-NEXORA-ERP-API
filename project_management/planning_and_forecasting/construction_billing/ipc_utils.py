@@ -80,6 +80,7 @@ class IPCUtils(_BaseConstructionUtils):
         currency = self.request.query_params.get("currency","false")
         cost_center = self.request.query_params.get("cost_center","false")
         subsidiary_entity = self.request.query_params.get("subsidiary_entity","false")
+        measurement = self.request.query_params.get("measurement","false")
 
         
         if static == "true":
@@ -102,6 +103,8 @@ class IPCUtils(_BaseConstructionUtils):
             builder.add_cost_center()
         if subsidiary_entity == "true":
             builder.add_subsidiary_entity()
+        if measurement == "true":
+            builder.add_measurement()
         
 
         return builder.build()
