@@ -80,8 +80,8 @@ class InterimPaymentCertificateViewSet(viewsets.ViewSet):
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'create')
-    @action(detail=True, methods=['PUT'], url_path='edit-ipc', permission_classes=[IsAuthenticated])
-    def edit_ipc(self, request, pk=None):
+    @action(detail=True, methods=['PUT'], url_path='update-ipc', permission_classes=[IsAuthenticated])
+    def update_ipc(self, request, pk=None):
         try:
             return Response(self.utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
         except InterimPaymentCertificate.DoesNotExist:
