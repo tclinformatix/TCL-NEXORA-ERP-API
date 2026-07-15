@@ -77,7 +77,6 @@ class RFQDetailSerializer(RFQListSerializer):
     selected_suppliers_info = serializers.SerializerMethodField()
     active_comparison_id = serializers.SerializerMethodField()
     submitted_quotation_count = serializers.SerializerMethodField()
-    supplier_quotation = serializers.SerializerMethodField()
     requisition_no = serializers.SerializerMethodField()
     requisition_pk = serializers.SerializerMethodField()
     raised_requisition_for_po_code = serializers.SerializerMethodField()
@@ -96,18 +95,7 @@ class RFQDetailSerializer(RFQListSerializer):
             'raised_requisition_for_po_pk',
             'requisition_no',
             'requisition_pk',
-            'supplier_quotation'
         ]
-
-    def get_supplier_quotation(self,obj):
-        supplier_quotations = SupplierQuotation.objects.filter(rfq=obj)
-        data = []
-        for quotation in supplier_quotations:
-            data.append({
-                'supplier_quotation_pk':quotation.pk,
-                'supplier_name':quotation.supplier.supplier_name,   
-            })
-        return data
 
     def get_requisition_no(self,obj):
         if obj.raised_requisition_for_po.requisition_no:
@@ -140,11 +128,16 @@ class RFQDetailSerializer(RFQListSerializer):
         return False
 
     def get_selected_suppliers_info(self, obj):
+        quotations_by_supplier = {
+            q.supplier_id: q.pk
+            for q in SupplierQuotation.objects.filter(rfq=obj)
+        }
         return [
             {
                 'id': str(s.id),
                 'supplier_name': s.supplier_name,
                 'supplier_code': getattr(s, 'supplier_code', None),
+                'supplier_quotation_pk': quotations_by_supplier.get(s.id)
             }
             for s in obj.selected_suppliers.all()
         ]

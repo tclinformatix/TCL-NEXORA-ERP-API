@@ -236,7 +236,7 @@ class MetadataBuilder:
         self.add_queryset(
             key=key,
             queryset=queryset,
-            values=["id","measurement_no"],
+            values=["id","measurement_no","measured_value"],
             search=self.request.query_params.get("measurement_search"),
             search_fields=["measurement_no"],
             limit=20
@@ -383,12 +383,12 @@ class MetadataBuilder:
         from accounting.models import Account,CompanyAccountingConfig
         self.require_company()
         company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
-        if company_accounting_config.coa_entity_type == 'SINGLE':
+        if company_accounting_config.coa_type == 'SINGLE':
             queryset = Account.objects.filter(company__id=self.company_id,coa_entity_type='')
-        elif company_accounting_config.coa_entity_type == 'MULTIPLE':
+        elif company_accounting_config.coa_type == 'MULTIPLE':
             queryset = Account.objects.filter(company__id=self.company_id)
         else:
-            queryset = None
+            queryset = []
         
         self.add_queryset(
             key=key,
@@ -429,7 +429,7 @@ class MetadataBuilder:
         self.add_queryset(
             key=key,
             queryset=Vendor.objects.filter(company__id=self.company_id),
-            values=["id","vendor_code="],
+            values=["id","vendor_code"],
             search=self.request.query_params.get("vendor_search"),
             search_fields=["vendor_code"],
             limit=20
