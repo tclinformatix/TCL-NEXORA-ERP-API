@@ -673,10 +673,16 @@ class PurchaseOrderUtils:
                 'others_additional_particulars', 'others_additional_particulars_amount',
                 'value_added_tax_percentage', 'advance_income_tax_percentage',
                 'discount_amount',
+                'delivery_contact_person_contact_no',
             ]
             for field in updatable:
                 if field in payload:
                     setattr(instance, field, payload[field])
+
+            # The FK's to_field is employee_id, so the column holds the employee id
+            # directly. Blanking it is a legitimate edit, hence the explicit `in payload`.
+            if 'delivery_contact_person' in payload:
+                instance.delivery_contact_person_id = payload.get('delivery_contact_person') or None
 
             instance.last_updated_by = employee
             instance.save()

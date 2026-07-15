@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from requisition_management.pagination import CustomPageNumberPagination
 
 from procurement.vendor_bill.utils.vendor_bill_request_utils import VendorBillRequestUtils
@@ -43,6 +44,7 @@ class VendorBillViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
+    @require_hrm_permission('vendor-bill', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',
             permission_classes=[IsAuthenticated])
     def fetch(self, request):
@@ -66,6 +68,7 @@ class VendorBillViewSet(viewsets.ViewSet):
             logger.error('vendor bill fetch failed: %s', e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('vendor-bill', 'view')
     @action(detail=False, methods=['GET'], url_path='billable-grns',
             permission_classes=[IsAuthenticated])
     def billable_grns(self, request):
@@ -75,6 +78,7 @@ class VendorBillViewSet(viewsets.ViewSet):
         }
         return Response({'data': self.utils.billable_grns(params)})
 
+    @require_hrm_permission('vendor-bill', 'view')
     @action(detail=False, methods=['GET'], url_path='billable-landed-grns',
             permission_classes=[IsAuthenticated])
     def billable_landed_grns(self, request):
@@ -84,6 +88,7 @@ class VendorBillViewSet(viewsets.ViewSet):
         }
         return Response({'data': self.utils.billable_landed_grns(params)})
 
+    @require_hrm_permission('vendor-bill', 'view')
     @action(detail=True, methods=['GET'], url_path='detail',
             permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
@@ -92,6 +97,7 @@ class VendorBillViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return Response({'data': VendorBillDetailSerializer(bill, context={'request': request}).data})
 
+    @require_hrm_permission('vendor-bill', 'create')
     @action(detail=False, methods=['POST'], url_path='create',
             permission_classes=[IsAuthenticated])
     def create_bill(self, request):
@@ -104,6 +110,7 @@ class VendorBillViewSet(viewsets.ViewSet):
             status=STATUS.HTTP_201_CREATED,
         )
 
+    @require_hrm_permission('vendor-bill', 'update')
     @action(detail=True, methods=['PUT'], url_path='update',
             permission_classes=[IsAuthenticated])
     def update_bill(self, request, pk=None):
@@ -116,6 +123,7 @@ class VendorBillViewSet(viewsets.ViewSet):
         return Response({'message': f'Vendor Bill {updated.bill_no} updated.',
                          'data': VendorBillDetailSerializer(updated).data})
 
+    @require_hrm_permission('vendor-bill', 'view')
     @action(detail=True, methods=['GET'], url_path='match',
             permission_classes=[IsAuthenticated])
     def match(self, request, pk=None):
@@ -124,6 +132,7 @@ class VendorBillViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.match(bill)
 
+    @require_hrm_permission('vendor-bill', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-approval',
             permission_classes=[IsAuthenticated])
     def submit_approval(self, request, pk=None):
@@ -132,6 +141,7 @@ class VendorBillViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.submit_for_approval(bill)
 
+    @require_hrm_permission('vendor-bill', 'reject')
     @action(detail=True, methods=['POST'], url_path='reject',
             permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
@@ -140,6 +150,7 @@ class VendorBillViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.reject(bill, request.data)
 
+    @require_hrm_permission('vendor-bill', 'reverse')
     @action(detail=True, methods=['POST'], url_path='reverse',
             permission_classes=[IsAuthenticated])
     def reverse(self, request, pk=None):

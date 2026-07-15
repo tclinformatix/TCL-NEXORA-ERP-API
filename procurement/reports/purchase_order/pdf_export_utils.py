@@ -246,26 +246,30 @@ class PurchaseOrderPDFExportUtil(RequisitionPDFExportUtil):
 
         return elements
 
-    # ── info grid: long free-text fields get a full-width row ───────────────
+    # ── info grid ───────────────────────────────────────────────────────────
 
-    # Free-text fields that would be unreadable squeezed into a quarter-width cell.
-    INFO_FULL_WIDTH_KEYS = ('delivery_address', 'remarks')
+    # Laid out on a 12-column grid so one table can mix row shapes:
+    #   normal   -> two key/value pairs   (key 3 cols, value 3 cols)
+    #   3-up     -> three key/value pairs (key 2 cols, value 2 cols)
+    #   full     -> one key + full-width value
+    INFO_GRID_COLS = 12
+    INFO_ROW_3UP_KEYS = ('contact_person', 'contact_no', 'delivery_address')
+    INFO_FULL_WIDTH_KEYS = ('remarks',)
 
     def _build_info_table_element(self, info_data, header_name):
-        """Override: the base packs two key/value pairs per row, which strangles a
-        long delivery address or remark. Those keys get a row to themselves, with the
-        value spanning the remaining three columns.
+        """Override: the base packs two key/value pairs per row with a hairline grid.
+
+        A PO needs the delivery details sitting side by side, remarks spanning the full
+        width at the end, and borders that match the line-items table rather than a
+        lighter, weaker grid.
         """
         if not info_data:
             return []
 
         elements = [self._build_section_header_table(header_name), Spacer(1, 0.05 * inch)]
 
-        available_width = self._get_available_width()
-        col_w = available_width / 4
-
-        narrow = [(k, v) for k, v in info_data.items() if k not in self.INFO_FULL_WIDTH_KEYS]
-        wide = [(k, v) for k, v in info_data.items() if k in self.INFO_FULL_WIDTH_KEYS]
+        cols = self.INFO_GRID_COLS
+        unit_w = self._get_available_width() / cols
 
         def _label(key):
             return escape(key.replace('_', ' ').title()) + ':'
@@ -273,49 +277,69 @@ class PurchaseOrderPDFExportUtil(RequisitionPDFExportUtil):
         def _value(val):
             return escape('' if val is None else str(val))
 
-        table_data = []
-        extra_styles = []
+        pairs = [(k, v) for k, v in info_data.items()
+                 if k not in self.INFO_ROW_3UP_KEYS and k not in self.INFO_FULL_WIDTH_KEYS]
+        three_up = [(k, info_data[k]) for k in self.INFO_ROW_3UP_KEYS if k in info_data]
+        full = [(k, info_data[k]) for k in self.INFO_FULL_WIDTH_KEYS if k in info_data]
 
-        for i in range(0, len(narrow), 2):
-            k1, v1 = narrow[i]
-            row = [
-                Paragraph(_label(k1), self.info_key_style),
-                Paragraph(_value(v1), self.info_value_style),
-            ]
-            if i + 1 < len(narrow):
-                k2, v2 = narrow[i + 1]
-                row += [
-                    Paragraph(_label(k2), self.info_key_style),
-                    Paragraph(_value(v2), self.info_value_style),
-                ]
-            else:
-                row += ['', '']
+        table_data = []
+        spans = []
+
+        def _blank_row():
+            return [''] * cols
+
+        # Two pairs per row: key 3 cols, value 3 cols.
+        for i in range(0, len(pairs), 2):
+            r = len(table_data)
+            row = _blank_row()
+            k1, v1 = pairs[i]
+            row[0] = Paragraph(_label(k1), self.info_key_style)
+            row[3] = Paragraph(_value(v1), self.info_value_style)
+            spans += [('SPAN', (0, r), (2, r)), ('SPAN', (3, r), (5, r))]
+            if i + 1 < len(pairs):
+                k2, v2 = pairs[i + 1]
+                row[6] = Paragraph(_label(k2), self.info_key_style)
+                row[9] = Paragraph(_value(v2), self.info_value_style)
+            spans += [('SPAN', (6, r), (8, r)), ('SPAN', (9, r), (11, r))]
             table_data.append(row)
 
-        for key, val in wide:
+        # Delivery details, three across: key 2 cols, value 2 cols.
+        if three_up:
             r = len(table_data)
-            table_data.append([
-                Paragraph(_label(key), self.info_key_style),
-                Paragraph(_value(val), self.info_value_style),
-                '', '',
-            ])
-            extra_styles.append(('SPAN', (1, r), (3, r)))
-            # Long text should start at the top of its cell, not float in the middle.
-            extra_styles.append(('VALIGN', (0, r), (-1, r), 'TOP'))
+            row = _blank_row()
+            for n, (key, val) in enumerate(three_up):
+                kc = n * 4
+                vc = kc + 2
+                row[kc] = Paragraph(_label(key), self.info_key_style)
+                row[vc] = Paragraph(_value(val), self.info_value_style)
+                spans += [('SPAN', (kc, r), (kc + 1, r)), ('SPAN', (vc, r), (vc + 1, r))]
+            spans.append(('VALIGN', (0, r), (-1, r), 'TOP'))
+            table_data.append(row)
 
-        table = Table(table_data, colWidths=[col_w] * 4)
+        # Remarks last, value spanning everything after the label.
+        for key, val in full:
+            r = len(table_data)
+            row = _blank_row()
+            row[0] = Paragraph(_label(key), self.info_key_style)
+            row[2] = Paragraph(_value(val), self.info_value_style)
+            spans += [
+                ('SPAN', (0, r), (1, r)),
+                ('SPAN', (2, r), (cols - 1, r)),
+                ('VALIGN', (0, r), (-1, r), 'TOP'),
+            ]
+            table_data.append(row)
+
+        table = Table(table_data, colWidths=[unit_w] * cols)
         table.setStyle(TableStyle([
-            ('ALIGN', (0, 0), (0, -1), 'RIGHT'),
-            ('ALIGN', (2, 0), (2, -1), 'RIGHT'),
-            ('ALIGN', (1, 0), (1, -1), 'LEFT'),
-            ('ALIGN', (3, 0), (3, -1), 'LEFT'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CCCCCC')),
+            # Match the line-items table: same grid weight/colour, plus an outer box.
+            ('GRID', (0, 0), (-1, -1), 0.25, colors.HexColor('#bfbfbf')),
+            ('BOX', (0, 0), (-1, -1), 0.6, colors.HexColor('#8c8c8c')),
             ('TOPPADDING', (0, 0), (-1, -1), 3),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
             ('LEFTPADDING', (0, 0), (-1, -1), 5),
             ('RIGHTPADDING', (0, 0), (-1, -1), 5),
-        ] + extra_styles))
+        ] + spans))
 
         elements.append(table)
         elements.append(Spacer(1, 0.15 * inch))

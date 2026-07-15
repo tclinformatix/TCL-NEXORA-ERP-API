@@ -26,7 +26,7 @@ from sync_consumer.utils import HRMServiceClient
 from ..posting_engine import PostingEngine
 from django.utils.timezone import localtime, now
 from system_manager.utils.pagination_utils import Pagination
-from django.db.models import Q
+from django.db.models import Q, Case, When, IntegerField
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from ...accounting_movement.utils.account_balance_utils import AccountBalanceUtils
 from ...reports.accounting_movement.utils.accounting_movement_report_journal_entry_utils import AccountingMovementJournalEntryReportUtils
@@ -305,6 +305,14 @@ class JournalEntryUtils:
             search = search.strip()
             qs = qs.filter(Q(doc_no__icontains = search)| Q(journal__name__icontains=search))
 
+        qs = qs.annotate(
+            status_priority=Case(
+                When(status='DRAFT', then=0),
+                When(status='SUBMITTED', then=1),
+                default=2,
+                output_field=IntegerField()
+            )
+        ).order_by('status_priority', '-created_at', '-doc_no', '-date')
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         serializer=JournalEntryListSerializer(page,many=True,context={'request':self.request})
@@ -587,7 +595,7 @@ class JournalEntryUtils:
             journal_entry = SystemManager.validate_user_access(JournalEntry,journal_entry_pk,self.user_companies)
             self.request._request.GET = self.request._request.GET.copy()
             self.request._request.GET['company_reference_id'] = journal_entry.company.reference_id
-            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.reference_id)
+            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.id)
             journal_entry = accounting_balance_utils._get_journal_entry_information(journal_entry)
             report_generation = AccountingMovementJournalEntryReportUtils(request=self.request,inline_pdf=True)
             return report_generation._generate_pdf(journal_entry)

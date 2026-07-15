@@ -18,18 +18,23 @@ from django.utils.timezone import now
 
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from project_management.planning_and_forecasting.construction_common import _BaseConstructionUtils
 from project_management.planning_and_forecasting.common import build_object_history, generate_unique_code
 from project_management.planning_and_forecasting.models import WIPReliefDocument, WIPReliefLine
 from project_management.planning_and_forecasting.serializers.wip_serializer import (
-    WIPReliefListSerializer, WIPReliefDetailSerializer,
+    WIPReliefListSerializer, WIPReliefDetailSerializer, WIPReliefLineSerializer,
 )
 from .wip_posting_service import WIPPostingService
 from .wip_relief_posting_service import WIPReliefPostingService
-
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from django.contrib.contenttypes.models import ContentType
+from django.utils.text import capfirst
+from snapshot.models import CompanyModelSnapShot
+from sync_consumer.utils import HRMServiceClient
 import logging
 logger = logging.getLogger(__name__)
 
@@ -43,6 +48,32 @@ class WIPReliefUtils(_BaseConstructionUtils):
     @property
     def erp_signatory_approval_utils(self):
         return ERPSignatoryApprovalUtils(self.request)
+    
+    def utils(self):
+
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        contract = self.request.query_params.get("contract","false")
+        journal_entry = self.request.query_params.get("journal_entry","false")
+        content_type = self.request.query_params.get("content_type","false")
+
+
+        if static == "true":
+            builder.add_choices("status",WIPReliefDocument.STATUS_CHOICES)
+            builder.add_choices("trigger_choice",WIPReliefDocument.TRIGGER_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if contract == "true":
+            builder.add_contract()
+        if journal_entry == "true":
+            builder.add_journal_entry()
+        if content_type == "true":
+            builder.add_content_type()
+        
+        return builder.build()
 
     # ---- queries ----
     def _get_doc(self, doc_id):
@@ -67,7 +98,25 @@ class WIPReliefUtils(_BaseConstructionUtils):
         return paginator.get_paginated_response(WIPReliefListSerializer(page, many=True).data)
 
     def detail(self, doc_id):
-        return WIPReliefDetailSerializer(self._get_doc(doc_id)).data
+        return WIPReliefDetailSerializer(self._get_doc(doc_id),context={'request':self.request}).data
+
+    def lines(self, doc_id):
+        doc = self._get_doc(doc_id)
+        qs = WIPReliefLine.objects.select_related('cost_center', 'item_category').filter(document=doc)
+        return WIPReliefLineSerializer(qs, many=True).data
+
+    def _get_line(self, line_id):
+        line = (WIPReliefLine.objects.select_related('document')
+                .filter(pk=line_id, document__company__in=self.user_companies).first())
+        if not line:
+            raise WIPReliefLine.DoesNotExist(f"WIP relief line {line_id} not found.")
+        return line
+
+    def get_line_history(self, line_id):
+        line = self._get_line(line_id)
+        return build_object_history(line, {
+            'line_id': str(line.pk), 'document_id': str(line.document_id), 'amount_base': str(line.amount_base),
+        })
 
     # ---- writes ----
     @transaction.atomic
@@ -107,7 +156,7 @@ class WIPReliefUtils(_BaseConstructionUtils):
         self._log('CREATE', doc, operation="WIP relief created",
                   additional_context={'event': 'wip_relief_created', 'relief_no': doc.relief_no,
                                       'total': str(total)})
-        return WIPReliefDetailSerializer(doc).data
+        return WIPReliefDetailSerializer(doc,context={'request':self.request}).data
 
     @transaction.atomic
     def delete(self, doc_id):
@@ -123,18 +172,31 @@ class WIPReliefUtils(_BaseConstructionUtils):
         doc = self._get_doc(doc_id)
         if doc.status not in EDITABLE_RELIEF_STATUSES:
             raise ValidationError(f"Only draft/rejected relief documents can be submitted (status: {doc.status}).")
-        content_type = SystemManager._get_content_type("WIPReliefDocument")
-        try:
-            engine = ERPSignatoryEngine.objects.get(company=doc.company, task_content_type=content_type)
-        except ERPSignatoryEngine.DoesNotExist:
-            raise ValidationError("No signatory engine configured for WIP relief approval for this company.")
         doc.status = 'submitted'
         doc.save(update_fields=['status', 'updated_at'])
-        self.erp_signatory_approval_utils.create_approvals_for_task({
-            'signatory_engine_id': engine.pk,
-            'task_object_id': doc.pk,
-            'model_name': 'WIPReliefDocument',
-        })
+
+        content_type = ContentType.objects.get_for_model(doc)
+        model_name = capfirst(content_type.model_class()._meta.verbose_name)
+        title = f'WIP Relief Document Approval Required: {doc.relief_no}'
+        description = f'WIP Relief Document: {doc.relief_no} requires approval.'
+
+        has_previous_approvals = ERPSignatoryApproval.all_objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(doc.pk),
+        ).exists()
+
+        if has_previous_approvals:
+            ERPSignatoryApproval.reset_all_approvals(doc)
+            ERPSignatoryApproval.notify_current_layer(doc, title, description, model_name)
+        else:
+            company_ref_id = doc.company.reference_id
+            engine = ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,
+                company__reference_id=company_ref_id,
+            )
+            context = self.erp_signatory_approval_utils._prepare_context(engine, doc,content_type)
+            ERPSignatoryApproval.create_approvals_for_task(doc, engine, context)
+
         self._log('UPDATE', doc, operation="WIP relief submitted for approval",
                   additional_context={'event': 'wip_relief_submitted'})
         return {'relief_id': str(doc.pk), 'status': doc.status,
@@ -153,9 +215,37 @@ class WIPReliefUtils(_BaseConstructionUtils):
         doc.save(update_fields=['status', 'updated_at'])
         self._log('UPDATE', doc, operation="WIP relief reversed",
                   additional_context={'event': 'wip_relief_reversed', 'relief_no': doc.relief_no})
-        return WIPReliefDetailSerializer(doc).data
+        return WIPReliefDetailSerializer(doc,context={'request':self.request}).data
 
     # ---- signatory hooks ----
+
+    @staticmethod
+    def _notify(doc: WIPReliefDocument, title: str, description: str):
+        notified_by = doc.created_by
+        if not notified_by:
+            return
+
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get('WIP Relief Document')
+        if not path_template:
+            return
+
+        company_snapshot = CompanyModelSnapShot.objects.filter(
+            reference_id=notified_by.company_reference_id
+        ).first()
+        if not company_snapshot:
+            return
+
+        link = path_template.format(id=doc.pk, company_id=company_snapshot.id)
+
+        HRMServiceClient().post('sync_provider/send-notification/', {
+            'employee_id': notified_by.employee_id,
+            'company_id': notified_by.company_reference_id,
+            'link': link,
+            'title': title,
+            'description': description,
+        })
+
+    
     @staticmethod
     @transaction.atomic
     def post_relief_approval(doc_id):
@@ -170,6 +260,11 @@ class WIPReliefUtils(_BaseConstructionUtils):
         doc.status = 'approved'
         doc.approved_at = now()
         doc.save(update_fields=['journal_entry', 'status', 'approved_at', 'updated_at'])
+        WIPReliefUtils._notify(
+            doc,
+            title=f'WIP Relief Document {doc.relief_no} Approved',
+            description=f'WIP Relief Document: {doc.relief_no} has been approved.',
+        )
 
     @staticmethod
     @transaction.atomic
@@ -179,6 +274,11 @@ class WIPReliefUtils(_BaseConstructionUtils):
             return
         doc.status = 'rejected'
         doc.save(update_fields=['status', 'updated_at'])
+        WIPReliefUtils._notify(
+            doc,
+            title=f'WIP Relief Document {doc.relief_no} Rejected',
+            description=f'WIP Relief Document: {doc.relief_no} has been rejected.',
+        )
 
     # ---- history ----
     def get_history(self, doc_id):

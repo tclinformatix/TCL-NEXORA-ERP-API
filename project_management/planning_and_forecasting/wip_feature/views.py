@@ -26,7 +26,7 @@ from audit.utils import get_model_class_history
 
 from .utils.wip_report_utils import WIPReportUtils
 from .utils.wip_relief_utils import WIPReliefUtils
-from ..models import WIPReliefDocument
+from ..models import WIPReliefDocument, WIPReliefLine
 from ..serializers.wip_serializer import WIPEntrySerializer, WIPBalanceSerializer
 
 logger = logging.getLogger(__name__)
@@ -62,14 +62,23 @@ class WIPViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
     
-    # @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
-    # def utility_information(self, request):
-    #     try:
-    #         return Response(self., status=STATUS.HTTP_200_OK)
-    #     except Exception as e:
-    #         logger.error('WIP balances fetch failed', exc_info=True)
-    #         return Response({'error': f'Error fetching WIP balances: {flatten_error(e)}'},
-    #                         status=STATUS.HTTP_400_BAD_REQUEST)
+    @action(detail=False, methods=['GET'], url_path='wip-relief-utils', permission_classes=[IsAuthenticated])
+    def utility_information_wip_relief(self, request):
+        try:
+            return Response(self.relief_utils.utils(), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('WIP relief utils failed to fetch', exc_info=True)
+            return Response({'error': f'Error fetching WIP relief utils: {flatten_error(e)}'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=False, methods=['GET'], url_path='wip-report-utils', permission_classes=[IsAuthenticated])
+    def utility_information_wip_report(self, request):
+        try:
+            return Response(self.report_utils.utils(), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('WIP report utils failed to fetch', exc_info=True)
+            return Response({'error': f'Error fetching WIP report utils: {flatten_error(e)}'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-balances', permission_classes=[IsAuthenticated])
@@ -146,6 +155,17 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error(f'WIP relief detail failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-relief-lines', permission_classes=[IsAuthenticated])
+    def get_relief_lines(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.lines(pk), status=STATUS.HTTP_200_OK)
+        except WIPReliefDocument.DoesNotExist:
+            return Response({'error': f"WIP relief not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f'WIP relief lines fetch failed {pk}', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-relief', permission_classes=[IsAuthenticated])
     def create_relief(self, request):
@@ -215,4 +235,25 @@ class WIPViewSet(viewsets.ViewSet):
             return Response(get_model_class_history(WIPReliefDocument, search=search), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('WIP relief model history failed', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-relief-line-history', permission_classes=[IsAuthenticated])
+    def get_relief_line_history(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.get_line_history(pk), status=STATUS.HTTP_200_OK)
+        except WIPReliefLine.DoesNotExist:
+            return Response({'error': f"WIP relief line not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f'WIP relief line history failed {pk}', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-relief-line-model-history', permission_classes=[IsAuthenticated])
+    def get_relief_line_model_history(self, request):
+        try:
+            search = request.query_params.get('search')
+            return Response(get_model_class_history(WIPReliefLine, search=search), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('WIP relief line model history failed', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

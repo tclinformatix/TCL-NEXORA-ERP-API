@@ -224,7 +224,23 @@ class MetadataBuilder:
             search_fields=["symbol","name"],
             limit=20
         )
-        
+    
+    def add_measurement(self,key="measurement"):
+        from project_management.planning_and_forecasting.models import WorkMeasurement,Contract
+        self.require_company()
+        contract_id = self.request.query_params.get("contract_id")
+        queryset = WorkMeasurement.objects.filter(company__id=self.company_id)
+        if contract_id:
+            project= Contract.objects.get(id=contract_id).project
+            queryset = queryset.filter(project=project)
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","measurement_no"],
+            search=self.request.query_params.get("measurement_search"),
+            search_fields=["measurement_no"],
+            limit=20
+        )
 
     def add_project_categories(self,key="project_categories"):
         from project_management.planning_and_forecasting.models.definition import ProjectCategory
@@ -305,10 +321,10 @@ class MetadataBuilder:
 
     def add_contract(self,key='contract'):
         from project_management.planning_and_forecasting.models.construction_contract import Contract
-        self.require_project()
+        self.require_company()
         self.add_queryset(
             key=key,
-            queryset=Contract.objects.filter(project__project_code=self.project_code),
+            queryset=Contract.objects.filter(company__id=self.company_id),
             values=["id","contract_no","title"],
             search=self.request.query_params.get("contract_search"),
             search_fields=["contract_no","title"],
@@ -388,7 +404,7 @@ class MetadataBuilder:
         self.require_company()
         self.add_queryset(
             key=key,
-            queryset=SubsidiaryEntity.object_id.filter(company__id=self.company_id),
+            queryset=SubsidiaryEntity.objects.filter(company__id=self.company_id),
             values=["id","code","display_name"],
             search=self.request.query_params.get("subsidiary_entity_search"),
             search_fields=["code","display_name"],

@@ -1,4 +1,4 @@
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from requisition_management.reports.requisition.excel_export_utils import RequisitionExcelExportUtil
@@ -45,34 +45,87 @@ class PurchaseOrderExcelExportUtil(RequisitionExcelExportUtil):
     TOTAL_FILL = PatternFill('solid', fgColor='D9E2F3')
     GRAND_TOTAL_FILL = PatternFill('solid', fgColor='FFF2CC')
 
-    # Free-text fields that need the whole row rather than a quarter of one.
-    INFO_FULL_WIDTH_KEYS = ('delivery_address', 'remarks')
+    # Delivery details sit side by side on one row; remarks span the full width last.
+    INFO_ROW_3UP_KEYS = ('contact_person', 'contact_no', 'delivery_address')
+    INFO_FULL_WIDTH_KEYS = ('remarks',)
+
+    THIN = Side(style='thin', color='BFBFBF')
+    BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
     def __init__(self, title, sub_header):
         super().__init__(title=title, sub_header=sub_header)
         self.ws.title = 'Purchase Order'
 
+    def _info_cell(self, row, col, value, font, alignment):
+        cell = self._write_cell(row, col, value, font=font, alignment=alignment)
+        cell.border = self.BORDER
+        return cell
+
+    def _border_range(self, row, col_start, col_end):
+        for c in range(col_start, col_end + 1):
+            self.ws.cell(row=row, column=c).border = self.BORDER
+
     def _write_info_table(self, info_data, header_name, total_cols):
-        """Override: give long free-text fields a full-width row of their own."""
-        narrow = {k: v for k, v in info_data.items() if k not in self.INFO_FULL_WIDTH_KEYS}
-        wide = {k: v for k, v in info_data.items() if k in self.INFO_FULL_WIDTH_KEYS}
+        """Override: bordered like a table, delivery details three across, remarks last."""
+        self._write_section_header(header_name, total_cols)
 
-        super()._write_info_table(narrow, header_name, total_cols)
+        pairs = [(k, v) for k, v in info_data.items()
+                 if k not in self.INFO_ROW_3UP_KEYS and k not in self.INFO_FULL_WIDTH_KEYS]
+        three_up = [(k, info_data[k]) for k in self.INFO_ROW_3UP_KEYS if k in info_data]
+        full = [(k, info_data[k]) for k in self.INFO_FULL_WIDTH_KEYS if k in info_data]
 
-        # The base method leaves a blank spacer row after itself; step back onto it.
-        self._current_row -= 1
+        def label(key):
+            return key.replace('_', ' ').title()
 
-        for key, value in wide.items():
+        def text(val):
+            return str(val) if val is not None else ''
+
+        # Two key/value pairs per row, split down the middle of the sheet.
+        half = max(total_cols // 2, 2)
+        for i in range(0, len(pairs), 2):
             r = self._current_row
-            self._write_cell(r, 1, key.replace('_', ' ').title(),
-                             font=self.INFO_KEY_FONT, alignment=self.RIGHT)
+            k1, v1 = pairs[i]
+            self._info_cell(r, 1, label(k1), self.INFO_KEY_FONT, self.RIGHT)
+            self.ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=half)
+            self._info_cell(r, 2, text(v1), self.INFO_VALUE_FONT, self.LEFT)
+            self._border_range(r, 2, half)
+
+            if i + 1 < len(pairs):
+                k2, v2 = pairs[i + 1]
+                self._info_cell(r, half + 1, label(k2), self.INFO_KEY_FONT, self.RIGHT)
+                self.ws.merge_cells(start_row=r, start_column=half + 2,
+                                    end_row=r, end_column=total_cols)
+                self._info_cell(r, half + 2, text(v2), self.INFO_VALUE_FONT, self.LEFT)
+                self._border_range(r, half + 2, total_cols)
+            else:
+                self._border_range(r, half + 1, total_cols)
+
+            self.ws.row_dimensions[r].height = 14
+            self._current_row += 1
+
+        # Delivery contact person | contact no | delivery address, side by side.
+        if three_up:
+            r = self._current_row
+            width = total_cols // 3          # 4 columns per block on a 13-col sheet
+            for n, (key, val) in enumerate(three_up):
+                kc = n * width + 1
+                vc = kc + 1
+                end = kc + width - 1 if n < len(three_up) - 1 else total_cols
+                self._info_cell(r, kc, label(key), self.INFO_KEY_FONT, self.RIGHT)
+                self.ws.merge_cells(start_row=r, start_column=vc, end_row=r, end_column=end)
+                self._info_cell(r, vc, text(val), self.INFO_VALUE_FONT, self.WRAP_TOP)
+                self._border_range(r, vc, end)
+            self.ws.row_dimensions[r].height = 26
+            self._current_row += 1
+
+        # Remarks last, spanning every column after the label.
+        for key, val in full:
+            r = self._current_row
+            self._info_cell(r, 1, label(key), self.INFO_KEY_FONT, self.RIGHT)
             self.ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=total_cols)
-            cell = self._write_cell(r, 2, str(value) if value is not None else '',
-                                    font=self.INFO_VALUE_FONT,
-                                    alignment=Alignment(horizontal='left', vertical='top',
-                                                        wrap_text=True))
-            # Grow the row so a long remark is actually readable rather than clipped.
-            length = len(str(value or ''))
+            self._info_cell(r, 2, text(val), self.INFO_VALUE_FONT, self.WRAP_TOP)
+            self._border_range(r, 2, total_cols)
+            length = len(text(val))
             self.ws.row_dimensions[r].height = max(14, min(90, 14 * (length // 110 + 1)))
             self._current_row += 1
 

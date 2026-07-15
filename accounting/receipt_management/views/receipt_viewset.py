@@ -4,9 +4,13 @@ from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from django.core.exceptions import ValidationError
+
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 from accounting.receipt_management.models import Receipt
 from accounting.receipt_management.serializers.receipt_serializers import (
@@ -20,7 +24,6 @@ logger = logging.getLogger(__name__)
 
 class ReceiptViewSet(viewsets.ViewSet):
     pagination_class = CustomPageNumberPagination
-    permission_classes = [IsAuthenticated]
 
     @property
     def paginator(self):
@@ -32,9 +35,36 @@ class ReceiptViewSet(viewsets.ViewSet):
     def _service(self):
         return ReceiptService()
 
-    @action(detail=False, methods=['GET'], url_path='fetch')
+    @property
+    def _user_companies(self):
+        """Companies this user may act in (all of them, for a superuser)."""
+        _, user_companies = UserAccessServiceUtils(self.request).get_user_company()
+        return user_companies
+
+    def _get_receipt(self, pk):
+        """Fetch a receipt scoped to the caller's companies.
+
+        Receipt approval has no signatory-engine gate (unlike Payment), so this and the
+        permission decorator are the only things standing between a user and another
+        company's AR cash.
+
+        Deliberately NOT using SystemManager.validate_user_access(): that helper raises
+        on a cross-company hit and then swallows its own exception, falling back to an
+        unscoped `filter(pk=pk)` — so it hands back the very record it just refused.
+        """
+        receipt = Receipt.objects.filter(pk=pk, company__in=self._user_companies).first()
+        if not receipt:
+            raise ValidationError('Receipt not found, or not accessible for your company.')
+        return receipt
+
+    # ── reads ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('receipt-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):
-        qs = Receipt.objects.select_related('bank_account', 'currency').order_by('-created_at')
+        # Scope first, then let the client narrow within what they may already see.
+        qs = Receipt.objects.select_related(
+            'bank_account', 'currency'
+        ).filter(company__in=self._user_companies).order_by('-created_at')
         p = request.query_params
         if p.get('company'):
             qs = qs.filter(company_id=p['company'])
@@ -51,15 +81,18 @@ class ReceiptViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(ReceiptListSerializer(page, many=True).data)
 
-    @action(detail=True, methods=['GET'], url_path='get')
+    @require_hrm_permission('receipt-management', 'view')
+    @action(detail=True, methods=['GET'], url_path='get', permission_classes=[IsAuthenticated])
     def get_one(self, request, pk=None):
         try:
-            receipt = Receipt.objects.prefetch_related('allocations', 'status_history').get(pk=pk)
+            receipt = self._get_receipt(pk)
             return Response(ReceiptDetailSerializer(receipt).data)
-        except Receipt.DoesNotExist:
-            return Response({'error': 'Receipt not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_404_NOT_FOUND)
 
-    @action(detail=False, methods=['POST'], url_path='create')
+    # ── lifecycle ──────────────────────────────────────────────────────────
+    @require_hrm_permission('receipt-management', 'create')
+    @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_receipt(self, request):
         try:
             receipt = self._service.create_receipt(request.data.copy(), get_acting_employee(request))
@@ -67,56 +100,57 @@ class ReceiptViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    @action(detail=True, methods=['POST'], url_path='allocate')
+    @require_hrm_permission('receipt-management', 'allocate')
+    @action(detail=True, methods=['POST'], url_path='allocate', permission_classes=[IsAuthenticated])
     def allocate(self, request, pk=None):
         try:
-            receipt = Receipt.objects.get(pk=pk)
+            receipt = self._get_receipt(pk)
             self._service.add_allocation(receipt, request.data.copy(), get_acting_employee(request))
-            return Response(ReceiptDetailSerializer(Receipt.objects.get(pk=pk)).data)
-        except Receipt.DoesNotExist:
-            return Response({'error': 'Receipt not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+            return Response(ReceiptDetailSerializer(self._get_receipt(pk)).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-    @action(detail=True, methods=['POST'], url_path='submit')
+    @require_hrm_permission('receipt-management', 'submit')
+    @action(detail=True, methods=['POST'], url_path='submit', permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
         return self._transition(request, pk, 'submit')
 
-    @action(detail=True, methods=['POST'], url_path='approve')
+    @require_hrm_permission('receipt-management', 'approve')
+    @action(detail=True, methods=['POST'], url_path='approve', permission_classes=[IsAuthenticated])
     def approve(self, request, pk=None):
         return self._transition(request, pk, 'approve')
 
-    @action(detail=True, methods=['POST'], url_path='post')
+    @require_hrm_permission('receipt-management', 'post')
+    @action(detail=True, methods=['POST'], url_path='post', permission_classes=[IsAuthenticated])
     def post_receipt(self, request, pk=None):
         return self._transition(request, pk, 'post')
 
-    @action(detail=True, methods=['POST'], url_path='reject')
+    @require_hrm_permission('receipt-management', 'reject')
+    @action(detail=True, methods=['POST'], url_path='reject', permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
         return self._transition(request, pk, 'reject', reason=request.data.get('rejection_reason', ''))
 
-    @action(detail=True, methods=['POST'], url_path='cancel')
+    @require_hrm_permission('receipt-management', 'cancel')
+    @action(detail=True, methods=['POST'], url_path='cancel', permission_classes=[IsAuthenticated])
     def cancel(self, request, pk=None):
         return self._transition(request, pk, 'cancel', reason=request.data.get('reason', ''))
 
-    @action(detail=True, methods=['POST'], url_path='reverse')
+    @require_hrm_permission('receipt-management', 'reverse')
+    @action(detail=True, methods=['POST'], url_path='reverse', permission_classes=[IsAuthenticated])
     def reverse(self, request, pk=None):
         try:
-            receipt = Receipt.objects.get(pk=pk)
+            receipt = self._get_receipt(pk)
             reversal_date = request.data.get('reversal_date') or receipt.receipt_date
             self._service.reverse(receipt, reversal_date, reason=request.data.get('reason', ''),
                                   employee=get_acting_employee(request))
-            return Response(ReceiptDetailSerializer(Receipt.objects.get(pk=pk)).data)
-        except Receipt.DoesNotExist:
-            return Response({'error': 'Receipt not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+            return Response(ReceiptDetailSerializer(self._get_receipt(pk)).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     def _transition(self, request, pk, method, **kwargs):
         try:
-            receipt = Receipt.objects.get(pk=pk)
+            receipt = self._get_receipt(pk)
             getattr(self._service, method)(receipt, employee=get_acting_employee(request), **kwargs)
-            return Response(ReceiptDetailSerializer(Receipt.objects.get(pk=pk)).data)
-        except Receipt.DoesNotExist:
-            return Response({'error': 'Receipt not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+            return Response(ReceiptDetailSerializer(self._get_receipt(pk)).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
