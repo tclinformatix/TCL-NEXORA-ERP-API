@@ -180,6 +180,10 @@ class MetadataBuilder:
     def add_item(self,key="key"):
         from inventory_management.models import Item
         self.require_company()
+        queryset = Item.objects.filter(company__id=self.company_id)
+        sub_category_id = self.request.query_params.get("sub_category_id")
+        if sub_category_id:
+            queryset = queryset.filter(sub_category__id=sub_category_id)
         self.add_queryset(
             key=key,
             queryset=Item.objects.filter(company__id=self.company_id),

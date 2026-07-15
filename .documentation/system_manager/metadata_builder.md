@@ -74,7 +74,7 @@ identical everywhere:
 | `add_location` | `location` | `company_id` | `location_search`, `location_page` | `id`, `location_name` |
 | `add_projects` | `projects` | `company_id` | `project_search`, `projects_page` | `project_code`, `project_name` |
 | `add_boq_lines` | `boq_line` | `project_code` | `boq_line_search`, `boq_line_page` | `id`, `code`, `item_name` |
-| `add_item` | `key` *(sic — response key literally `"key"`, not `"item"`)* | `company_id` | `item_search`, `key_page` | `id`, `sku`, `name` |
+| `add_item` | `key` *(sic — response key literally `"key"`, not `"item"`)* | `company_id` | `item_search`,`sub_category_id`, `key_page` | `id`, `sku`, `name` |
 | `add_project_works` | `project_works` | `project_code` | `project_work_search`, `project_works_page` | `project_work_id`, `project_work_name` |
 | `add_work_breakdown` | `work_breakdown` | `project_code` | `work_breakdown_search`, `work_breakdown_page` | `id`, `code`, `name` |
 | `add_unit_of_measure` | `uom` | `company_id` | `uom_search`, `uom_page` | `id`, `symbol`, `name` |
