@@ -39,7 +39,8 @@ class GRNJournalPostingService:
                                pre-computed by GRNStockPostingService so costs are consistent
 
         Returns:
-            JournalEntry (status will be SUBMITTED after PostingEngine runs)
+            JournalEntry (status=DRAFT, is_system_generated=True — deferred to the
+            normal journal submit -> post workflow; not posted here)
         """
         config = self._get_accounting_config(grn)
         journal = config.default_grn_journal
@@ -148,8 +149,17 @@ class GRNJournalPostingService:
 
     def _build_and_post_entry(self, journal, grn, period, currency, narration, reference, lines_data):
         """
-        Mirror of accounting/asset_management/utils/event_utils._build_and_post_entry().
-        Creates entry with status=SUBMITTED, bulk creates lines, calls PostingEngine.
+        Create the GRN voucher as a DRAFT, system-generated entry.
+
+        The voucher is intentionally NOT posted here: GRN approval updates stock and
+        the payable record immediately (procurement side), while the GL voucher is left
+        in DRAFT so it flows through the normal journal submit -> post workflow. It is
+        flagged is_system_generated=True and system_source='GRN' so the UI/reports can
+        show it was auto-created from a GRN. The originating GRN is identified by
+        external_model_content_type / external_id.
+
+        Mirror of accounting/asset_management/utils/event_utils._build_and_post_entry(),
+        minus the PostingEngine.post_entry() call (deferred to the journal workflow).
         """
         from inventory_management.manage_material_recieve.models import GoodsReceiptNote
 
@@ -163,7 +173,9 @@ class GRNJournalPostingService:
             currency=currency,
             narration=narration,
             reference=reference,
-            status='SUBMITTED',
+            status='DRAFT',
+            is_system_generated=True,
+            system_source='GRN',
             external_model_content_type=ct,
             external_id=str(grn.pk),
         )
@@ -193,7 +205,17 @@ class GRNJournalPostingService:
             line_objs.append(line)
 
         JournalLine.objects.bulk_create(line_objs)
-        PostingEngine().post_entry(entry, create=True)
+
+        # Balance sanity check (PostingEngine's Dr==Cr validation is deferred until the
+        # draft is submitted/posted, so guard against building an unbalanced draft here).
+        total_debit = sum((l.debit or _ZERO) for l in line_objs)
+        total_credit = sum((l.credit or _ZERO) for l in line_objs)
+        if total_debit.quantize(_THREE) != total_credit.quantize(_THREE):
+            raise ValidationError(
+                f'GRN {grn.grn_no} journal is unbalanced: '
+                f'debit {total_debit} != credit {total_credit}.'
+            )
+
         return entry
 
     def _get_accounting_config(self, grn):
@@ -255,16 +277,38 @@ class GRNJournalPostingService:
 
     def _get_supplier_subsidiary(self, supplier, grn):
         """
-        Fetch or return None for the SubsidiaryEntity linked to this supplier.
-        Subsidiary entity tagging is optional — AP line will post without it if not configured.
+        Return the SubsidiaryEntity for this supplier, creating it if missing so the
+        AP / GR-IR line is ALWAYS sub-ledger tagged (a supplier payable must be traceable
+        to the party). Post_save signals normally auto-register vendors, but this closes
+        the hole for pre-existing suppliers / missed signals. Company-scoped.
         """
-        from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
+        if not supplier:
+            return None
+        from accounting.subsidiary_ledger_management.models import (
+            SubsidiaryEntity, SubsidiaryEntityType,
+        )
+        from accounting.subsidiary_ledger_management.utils.sub_ledger_resolvers import (
+            ResolversAndValidators,
+        )
         from django.contrib.contenttypes.models import ContentType
+
+        company = self._get_company_snapshot(grn)
         try:
             ct = ContentType.objects.get_for_model(supplier.__class__)
-            return SubsidiaryEntity.objects.filter(
+            existing = SubsidiaryEntity.objects.filter(
+                company=company,
                 content_type=ct,
                 object_id=str(supplier.pk),
             ).first()
+            if existing:
+                return existing
+            # Auto-create so the payable is always tagged to the supplier sub-ledger.
+            return ResolversAndValidators().resolve_subsidiary_entity(
+                company=company,
+                entity_type=SubsidiaryEntityType.SUPPLIER,
+                obj=supplier,
+                display_name=getattr(supplier, 'supplier_name', '') or str(supplier),
+            )
         except Exception:
+            # Never block GRN posting on sub-ledger resolution; fall back to untagged.
             return None

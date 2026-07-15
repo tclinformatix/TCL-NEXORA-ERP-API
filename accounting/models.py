@@ -1201,6 +1201,17 @@ class JournalEntry(models.Model):
     # field to track resubmit
     can_resubmit = models.BooleanField(default=False)
 
+    # System-generated origin marker (e.g. auto-created from a GRN approval).
+    # The origin document itself is identified by external_model_content_type/external_id.
+    is_system_generated = models.BooleanField(
+        default=False,
+        help_text='True when this voucher was auto-created by the system (e.g. from a GRN approval) rather than entered manually.'
+    )
+    system_source = models.CharField(
+        max_length=30, blank=True, null=True, default='',
+        help_text="Short code of the automated source that created this voucher, e.g. 'GRN', 'VENDOR_BILL', 'PAYMENT'."
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
         
     class Meta:

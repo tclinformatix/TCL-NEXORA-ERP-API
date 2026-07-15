@@ -54,7 +54,7 @@ class VendorBillJournalPostingService:
         currency = self._get_base_currency(bill)
         supplier = bill.supplier
         rate = Decimal(bill.exchange_rate or Decimal('1'))
-        subsidiary = self._get_supplier_subsidiary(supplier)
+        subsidiary = self._get_supplier_subsidiary(supplier, company=bill.company)
         landed_account = config.landed_cost_clearing_account or config.default_ap_account
 
         from decimal import ROUND_HALF_UP as _RH
@@ -297,12 +297,34 @@ class VendorBillJournalPostingService:
             raise ValidationError('Could not determine base currency from accounting config.')
         return config.currency
 
-    def _get_supplier_subsidiary(self, supplier):
-        from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
+    def _get_supplier_subsidiary(self, supplier, company=None):
+        """
+        Return the supplier SubsidiaryEntity, creating it if missing so the AP line is
+        always sub-ledger tagged. Company-scoped when available.
+        """
+        if not supplier:
+            return None
+        from accounting.subsidiary_ledger_management.models import (
+            SubsidiaryEntity, SubsidiaryEntityType,
+        )
+        from accounting.subsidiary_ledger_management.utils.sub_ledger_resolvers import (
+            ResolversAndValidators,
+        )
         try:
             ct = ContentType.objects.get_for_model(supplier.__class__)
-            return SubsidiaryEntity.objects.filter(
-                content_type=ct, object_id=str(supplier.pk),
-            ).first()
+            qs = SubsidiaryEntity.objects.filter(content_type=ct, object_id=str(supplier.pk))
+            if company is not None:
+                qs = qs.filter(company=company)
+            existing = qs.first()
+            if existing:
+                return existing
+            if company is None:
+                return None
+            return ResolversAndValidators().resolve_subsidiary_entity(
+                company=company,
+                entity_type=SubsidiaryEntityType.SUPPLIER,
+                obj=supplier,
+                display_name=getattr(supplier, 'supplier_name', '') or str(supplier),
+            )
         except Exception:
             return None

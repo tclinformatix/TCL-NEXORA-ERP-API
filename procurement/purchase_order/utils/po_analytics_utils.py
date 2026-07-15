@@ -305,3 +305,71 @@ class PurchaseOrderAnalyticsUtils:
                 'avg_price_base': 0.0,
             },
         }
+
+    # ── Accounting linkage summary (GRNs / Bills / vouchers / payment progress) ──
+    def accounting_summary(self, purchase_order_id):
+        """
+        The PO's full procurement→accounting trail: each GRN and its (draft/posted)
+        voucher, each Vendor Bill and its posted voucher, and the aggregate payment
+        progress derived from the PO's payable records. Powers the PO detail
+        "Accounting" panel so a buyer can click straight through to the GL.
+        """
+        from procurement.purchase_payable.models import PurchasePayableRecord, PayableStatus
+
+        po = PurchaseOrder.objects.select_related('supplier').filter(pk=purchase_order_id).first()
+        if not po:
+            return {'grns': [], 'vendor_bills': [], 'payment_progress': None}
+
+        grns = []
+        for grn in po.goods_receipt_notes.select_related('journal_entry').all():
+            je = grn.journal_entry
+            grns.append({
+                'grn_id': str(grn.pk),
+                'grn_no': grn.grn_no,
+                'status': grn.status,
+                'receive_date': grn.receive_date.isoformat() if grn.receive_date else None,
+                'grn_value_base': _f(grn.grn_value_base),
+                'journal_entry_id': str(je.pk) if je else None,
+                'journal_doc_no': getattr(je, 'doc_no', None),
+                'journal_status': getattr(je, 'status', None),
+            })
+
+        bills = []
+        for bill in po.vendor_bills.select_related('journal_entry').all():
+            je = bill.journal_entry
+            bills.append({
+                'bill_id': str(bill.pk),
+                'bill_no': bill.bill_no,
+                'supplier_invoice_no': bill.supplier_invoice_no,
+                'status': bill.status,
+                'payment_status': bill.payment_status,
+                'total_payable_base': _f(bill.total_payable_base),
+                'settled_amount': _f(bill.settled_amount),
+                'journal_entry_id': str(je.pk) if je else None,
+                'journal_doc_no': getattr(je, 'doc_no', None),
+            })
+
+        # Payment progress from payable records (GR-IR → billed → settled).
+        records = PurchasePayableRecord.objects.filter(
+            purchase_order=po,
+        ).exclude(status=PayableStatus.REVERSED)
+        total = _ZERO
+        billed = _ZERO
+        settled = _ZERO
+        for r in records:
+            total += (r.total_amount_base or _ZERO)
+            billed += (r.billed_amount or _ZERO)
+            settled += (r.settled_amount or _ZERO)
+
+        return {
+            'po_no': po.po_no,
+            'supplier_name': getattr(po.supplier, 'supplier_name', ''),
+            'grns': grns,
+            'vendor_bills': bills,
+            'payment_progress': {
+                'total_payable_base': _f(total),
+                'billed_amount': _f(billed),
+                'settled_amount': _f(settled),
+                'outstanding': _f(total - settled),
+            },
+        }

@@ -210,15 +210,31 @@ class GRNApprovalService:
         # A. Reverse stock entries + update balances
         self._stock_service.post_reversal(grn, employee=reversed_by)
 
-        # B. Reverse journal entry
+        # B. Reverse journal entry.
+        #    The GRN voucher is created as a DRAFT and only posted later via the normal
+        #    journal workflow. PostingEngine.reverse_entry() requires a POSTED entry, so
+        #    branch on status: if the voucher was already POSTED, create a proper reversing
+        #    entry; if it is still an unposted draft (DRAFT/SUBMITTED/RESUBMITTED), simply
+        #    void it (delete) since it never affected the GL.
+        reversal_entry = None
         if grn.journal_entry_id:
-            reversal_entry = PostingEngine().reverse_entry(
-                original=grn.journal_entry,
-                reversal_date=timezone.now().date(),
-                reason=f'Reversal of GRN {grn.grn_no}: {reason}',
-            )
-        else:
-            reversal_entry = None
+            journal_entry = grn.journal_entry
+            if journal_entry.status == 'POSTED':
+                reversal_entry = PostingEngine().reverse_entry(
+                    original=journal_entry,
+                    reversal_date=timezone.now().date(),
+                    reason=f'Reversal of GRN {grn.grn_no}: {reason}',
+                )
+            else:
+                # Unposted draft — void it. Detach from the GRN first to satisfy the FK,
+                # then delete the entry (lines cascade).
+                GoodsReceiptNote.objects.filter(pk=grn.pk).update(journal_entry=None)
+                grn.journal_entry = None
+                journal_entry.delete()
+                logger.info(
+                    'GRN %s reversal: voided unposted draft voucher (status was %s).',
+                    grn.grn_no, journal_entry.status,
+                )
 
         # C. Revert PO fulfillment counters
         self._revert_po_fulfillment(grn)
