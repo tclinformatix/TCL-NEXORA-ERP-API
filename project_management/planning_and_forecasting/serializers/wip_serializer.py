@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from ..models.wip import WIPEntry, WIPBalance, WIPReliefDocument, WIPReliefLine
+from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 
 class WIPEntrySerializer(serializers.ModelSerializer):
@@ -67,8 +68,33 @@ class WIPReliefListSerializer(serializers.ModelSerializer):
 class WIPReliefDetailSerializer(WIPReliefListSerializer):
     lines = WIPReliefLineSerializer(many=True, read_only=True)
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+    can_submit = serializers.SerializerMethodField()
+    can_reverse = serializers.SerializerMethodField()
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
+
 
     class Meta(WIPReliefListSerializer.Meta):
         fields = WIPReliefListSerializer.Meta.fields + [
             'narration', 'journal_entry', 'journal_doc_no', 'approved_at', 'updated_at', 'lines',
+            'can_submit',
+            'signatory_details','signatory_history'
         ]
+
+    def can_reverse(self,obj):
+        if obj.status == "approved":
+            return True
+        return False
+
+    def get_can_submit(self,obj):
+        if obj.status in ('draft','rejected'):
+            return True
+        return False
+
+    def get_signatory_details(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
+
+    def get_signatory_history(self,obj):
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)

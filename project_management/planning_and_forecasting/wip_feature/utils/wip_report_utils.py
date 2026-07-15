@@ -53,7 +53,7 @@ class WIPReportUtils:
 
         if static == "true":
             builder.add_choices("entry_direction",WIPEntry.ENTRY_DIRECTION)
-            builder.add_choices("status",WIPEntryStatus.choices)
+            builder.add_choices("wip_entry_status",WIPEntryStatus.choices)
             builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
         if project == "true":
             builder.add_projects()

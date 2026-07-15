@@ -62,14 +62,14 @@ class WIPViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
     
-    # @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
-    # def utility_information(self, request):
-    #     try:
-    #         return Response(self., status=STATUS.HTTP_200_OK)
-    #     except Exception as e:
-    #         logger.error('WIP balances fetch failed', exc_info=True)
-    #         return Response({'error': f'Error fetching WIP balances: {flatten_error(e)}'},
-    #                         status=STATUS.HTTP_400_BAD_REQUEST)
+    @action(detail=False, methods=['GET'], url_path='wip-report-utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        try:
+            return Response(self.report_utils.utils(), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('WIP report utils failed to fetch', exc_info=True)
+            return Response({'error': f'Error fetching WIP report utils: {flatten_error(e)}'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
 
     # @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-balances', permission_classes=[IsAuthenticated])
