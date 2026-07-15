@@ -25,7 +25,7 @@ from project_management.planning_and_forecasting.construction_common import _Bas
 from project_management.planning_and_forecasting.common import build_object_history, generate_unique_code
 from project_management.planning_and_forecasting.models import WIPReliefDocument, WIPReliefLine
 from project_management.planning_and_forecasting.serializers.wip_serializer import (
-    WIPReliefListSerializer, WIPReliefDetailSerializer,
+    WIPReliefListSerializer, WIPReliefDetailSerializer, WIPReliefLineSerializer,
 )
 from .wip_posting_service import WIPPostingService
 from .wip_relief_posting_service import WIPReliefPostingService
@@ -99,6 +99,11 @@ class WIPReliefUtils(_BaseConstructionUtils):
 
     def detail(self, doc_id):
         return WIPReliefDetailSerializer(self._get_doc(doc_id),context={'request':self.request}).data
+
+    def lines(self, doc_id):
+        doc = self._get_doc(doc_id)
+        qs = WIPReliefLine.objects.select_related('cost_center', 'item_category').filter(document=doc)
+        return WIPReliefLineSerializer(qs, many=True).data
 
     # ---- writes ----
     @transaction.atomic

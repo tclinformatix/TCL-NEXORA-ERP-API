@@ -388,7 +388,7 @@ class MetadataBuilder:
         self.require_company()
         self.add_queryset(
             key=key,
-            queryset=SubsidiaryEntity.object_id.filter(company__id=self.company_id),
+            queryset=SubsidiaryEntity.objects.filter(company__id=self.company_id),
             values=["id","code","display_name"],
             search=self.request.query_params.get("subsidiary_entity_search"),
             search_fields=["code","display_name"],

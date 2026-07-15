@@ -62,8 +62,17 @@ class WIPViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
     
+    @action(detail=False, methods=['GET'], url_path='wip-relief-utils', permission_classes=[IsAuthenticated])
+    def utility_information_wip_relief(self, request):
+        try:
+            return Response(self.relief_utils.utils(), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('WIP relief utils failed to fetch', exc_info=True)
+            return Response({'error': f'Error fetching WIP relief utils: {flatten_error(e)}'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+    
     @action(detail=False, methods=['GET'], url_path='wip-report-utils', permission_classes=[IsAuthenticated])
-    def utility_information(self, request):
+    def utility_information_wip_report(self, request):
         try:
             return Response(self.report_utils.utils(), status=STATUS.HTTP_200_OK)
         except Exception as e:
@@ -144,6 +153,17 @@ class WIPViewSet(viewsets.ViewSet):
             return Response({'error': f"WIP relief not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             logger.error(f'WIP relief detail failed {pk}', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-relief-lines', permission_classes=[IsAuthenticated])
+    def get_relief_lines(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.lines(pk), status=STATUS.HTTP_200_OK)
+        except WIPReliefDocument.DoesNotExist:
+            return Response({'error': f"WIP relief not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f'WIP relief lines fetch failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'create')

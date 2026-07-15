@@ -66,7 +66,6 @@ class WIPReliefListSerializer(serializers.ModelSerializer):
 
 
 class WIPReliefDetailSerializer(WIPReliefListSerializer):
-    lines = WIPReliefLineSerializer(many=True, read_only=True)
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
@@ -76,7 +75,7 @@ class WIPReliefDetailSerializer(WIPReliefListSerializer):
 
     class Meta(WIPReliefListSerializer.Meta):
         fields = WIPReliefListSerializer.Meta.fields + [
-            'narration', 'journal_entry', 'journal_doc_no', 'approved_at', 'updated_at', 'lines',
+            'narration', 'journal_entry', 'journal_doc_no', 'approved_at', 'updated_at',
             'can_submit',
             'signatory_details','signatory_history'
         ]
