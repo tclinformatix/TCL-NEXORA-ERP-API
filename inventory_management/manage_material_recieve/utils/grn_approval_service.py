@@ -153,11 +153,16 @@ class GRNApprovalService:
         grn = GoodsReceiptNote.objects.select_related(
             'purchase_order__purchaser', 'created_by',
         ).get(pk=task_object_id)
+
+        if grn.status == GoodsReceiptNoteStatus.APPROVED:
+            GRNApprovalService().reverse(
+                grn, reversed_by=None,
+                reason='GRN approval overridden to rejection via signatory workflow.',
+            )
         GoodsReceiptNote.objects.filter(pk=grn.pk).update(
             status=GoodsReceiptNoteStatus.REJECTED,
         )
         logger.info('GRN %s rejected via signatory workflow.', grn.grn_no)
-
         GRNApprovalService._notify_receiver(
             grn,
             title=f'GRN {grn.grn_no} Rejected',

@@ -1,5 +1,6 @@
 """Serializers for Phase 11 subcontract packages, BOQ lines, and work orders."""
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from ..models import (
@@ -141,6 +142,18 @@ class WorkOrderWriteSerializer(serializers.ModelSerializer):
         model = WorkOrder
         fields = ['company', 'project', 'package', 'issued_to_type', 'subcontractor', 'team',
                   'wo_no', 'scope_description', 'schedule_task', 'start_date', 'due_date', 'value']
+
+    def validate_start_date(self, value):
+        if value <= timezone.localdate():
+            raise serializers.ValidationError('Start date must be greater than today.')
+        return value
+
+    def validate(self, attrs):
+        start_date = attrs.get('start_date', getattr(self.instance, 'start_date', None))
+        due_date = attrs.get('due_date', getattr(self.instance, 'due_date', None))
+        if start_date and due_date and due_date < start_date:
+            raise serializers.ValidationError({'due_date': 'Due date must be on or after the start date.'})
+        return attrs
 
 
 class MaterialIssueToSubcontractorSerializer(serializers.ModelSerializer):
