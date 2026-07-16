@@ -25,7 +25,8 @@ from project_management.planning_and_forecasting.models.wip import (
     WIPEntry, WIPBalance, WIPEntryStatus,
 )
 from project_management.planning_and_forecasting.engine_core.wip.report import build_wip_report
-
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
@@ -39,6 +40,33 @@ class WIPReportUtils:
         self.request = request
 
     # ── filters ───────────────────────────────────────────────────────────────
+
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        cost_center = self.request.query_params.get("cost_center","false")
+        item_category = self.request.query_params.get("item_category","false")
+        content_type = self.request.query_params.get("content_type","false")
+        journal_entry = self.request.query_params.get("journal_entry","false")
+
+        if static == "true":
+            builder.add_choices("entry_direction",WIPEntry.ENTRY_DIRECTION)
+            builder.add_choices("wip_entry_status",WIPEntryStatus.choices)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if cost_center == "true":
+            builder.add_cost_center()
+        if item_category == "true":
+            builder.add_item_category()
+        if content_type == "true":
+            builder.add_content_type()
+        if journal_entry == "true":
+            builder.add_journal_entry()
+        
+        return builder.build()
 
     def _company_id(self):
         company_id = self.request.query_params.get('company_id')

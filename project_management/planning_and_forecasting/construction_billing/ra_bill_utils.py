@@ -59,6 +59,7 @@ class RABillUtils(_BaseConstructionUtils):
         builder = MetadataBuilder(self.request)
 
         static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
         subcontractor_package = self.request.query_params.get("subcontractor_package","false")
         work_order = self.request.query_params.get("work_order","false")
         vendor = self.request.query_params.get("vendor","false")
@@ -91,6 +92,8 @@ class RABillUtils(_BaseConstructionUtils):
             builder.add_currency()
         if cost_center == "true":
             builder.add_cost_center()
+        if project == "true":
+            builder.add_projects()
 
         return builder.build()
 
@@ -186,6 +189,73 @@ class RABillUtils(_BaseConstructionUtils):
         self._log('CREATE', ra, operation="RA bill created",
                   additional_context={'ra_no': ra.ra_no, 'net': str(ra.net_payable_amount)})
         return RABillDetailSerializer(ra,context={'request':self.request}).data
+
+    # ---- update (recompute a draft/rejected bill) ----
+    @transaction.atomic
+    def update(self, ra_id, payload):
+        ra = self._get_ra(ra_id)
+        if ra.status not in EDITABLE_RA_STATUSES:
+            raise ValidationError(f"Only draft/rejected RA bills can be updated (status: {ra.status}).")
+
+        package = ra.package
+        if payload.get('package') and str(payload['package']) != str(package.pk):
+            package = self._get_package(payload.get('package'))
+
+        gross = Decimal(str(payload.get('gross_work_value') or ra.gross_work_value or 0))
+        if gross <= _ZERO:
+            raise ValidationError("gross_work_value must be greater than zero.")
+        escalation = Decimal(str(payload.get('escalation_amount') or 0))
+        material_recovery = Decimal(str(payload.get('material_recovery_amount') or 0))
+        ait = Decimal(str(payload.get('ait_amount') or 0))
+        vat = Decimal(str(payload.get('vat_amount') or 0))
+
+        prior = SubcontractorRABill.objects.filter(
+            package=package, status__in=['certified', 'posted_to_ap', 'paid'],
+        ).exclude(pk=ra.pk)
+        previous_cum_value = prior.aggregate(s=Sum('gross_work_value'))['s'] or _ZERO
+        prior_retention = prior.aggregate(s=Sum('retention_amount'))['s'] or _ZERO
+
+        retention = retention_for_bill(
+            gross, package.retention_pct, prior_cumulative_retention=prior_retention,
+            contract_value=package.package_value, retention_cap_pct=None,
+        )
+
+        advance = (AdvancePayment.objects.filter(package=package).exclude(status='recovered')
+                   .order_by('created_at').first())
+        advance_recovery = _ZERO
+        if advance and package.advance_recovery_pct:
+            advance_recovery = advance_recovery_for_bill(
+                gross, package.advance_recovery_pct, outstanding_balance=advance.balance,
+            )
+
+        amounts = compute_ra_bill(gross, escalation=escalation, material_recovery=material_recovery,
+                                  retention=retention, advance_recovery=advance_recovery, ait=ait, vat=vat)
+
+        ra.package = package
+        if payload.get('work_order') is not None:
+            ra.work_order_id = payload.get('work_order') or None
+        if payload.get('subcontractor'):
+            ra.subcontractor_id = payload.get('subcontractor')
+        if 'period_from' in payload:
+            ra.period_from = payload.get('period_from') or None
+        if 'period_to' in payload:
+            ra.period_to = payload.get('period_to') or None
+        ra.previous_cum_value = previous_cum_value
+        ra.gross_work_value = amounts['gross_work_value']
+        ra.escalation_amount = amounts['escalation_amount']
+        ra.material_recovery_amount = amounts['material_recovery_amount']
+        ra.retention_amount = amounts['retention_amount']
+        ra.advance_recovery_amount = amounts['advance_recovery_amount']
+        ra.ait_amount = amounts['ait_amount']
+        ra.vat_amount = amounts['vat_amount']
+        ra.net_payable_amount = amounts['net_payable_amount']
+        ra.save()
+
+        if not ra.subcontractor_id:
+            raise ValidationError("No subcontractor on the package or payload — cannot update the RA bill.")
+        self._log('UPDATE', ra, operation="RA bill updated",
+                  additional_context={'ra_no': ra.ra_no, 'net': str(ra.net_payable_amount)})
+        return RABillDetailSerializer(ra, context={'request': self.request}).data
 
     @transaction.atomic
     def delete(self, ra_id):
@@ -314,6 +384,11 @@ class RABillUtils(_BaseConstructionUtils):
             title=f'Subcontractor Running Account Bill {ra.ra_no} Approved',
             description=f'Subcontractor Running Account Bill: {ra.ra_no} has been approved.',
         )
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        ra = SubcontractorRABill.objects.get(pk=task_object_id)
+        return ra.status.lower()
 
     @staticmethod
     @transaction.atomic

@@ -19,6 +19,7 @@ from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.metadata_builder import MetadataBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +36,17 @@ class WorkTypeUtils:
         return UserAccessServiceUtils(self.request)
 
     def utility_informations(self):
-        try:
-            return {
-                'companies': CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-            }
-        except Exception as e:
-            logger.error(f"Error getting utility informations from WorkTypeUtils: {str(e)}", exc_info=True)
-            raise
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        
+        return builder.build()
+
 
     def fetch_work_types(self):
         try:
@@ -49,15 +54,20 @@ class WorkTypeUtils:
             if not company_id:
                 raise ValidationError("Company ID is required.")
 
+            project_code = self.request.query_params.get("project_code")
             search = self.request.query_params.get('search', None)
 
             queryset = WorkType.objects.filter(
                 company__id=company_id
             ).select_related('company').order_by('work_type')
 
+            if project_code:
+                queryset = queryset.filter(project__project_code = project_code)
+
             if search:
                 queryset = queryset.filter(
-                    Q(work_type__icontains=search)
+                    Q(work_type__icontains=search)|
+                    Q(project__project_code=search)
                 )
 
             paginator = Pagination()
@@ -220,11 +230,13 @@ class WorkTypeUtils:
                 response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+                response_data["created_by_ip"] = creation_log.ip_address or "Unknown"
 
             if last_modification:
                 response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+                response_data["last_modified_by_ip"] = last_modification.ip_address or "Unknown"
 
             return response_data
 

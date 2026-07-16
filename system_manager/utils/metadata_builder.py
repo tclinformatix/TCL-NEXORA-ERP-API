@@ -177,6 +177,22 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_item(self,key="key"):
+        from inventory_management.models import Item
+        self.require_company()
+        queryset = Item.objects.filter(company__id=self.company_id)
+        sub_category_id = self.request.query_params.get("sub_category_id")
+        if sub_category_id:
+            queryset = queryset.filter(sub_category__id=sub_category_id)
+        self.add_queryset(
+            key=key,
+            queryset=Item.objects.filter(company__id=self.company_id),
+            values=["id","sku","name"],
+            search=self.request.query_params.get("item_search"),
+            search_fields=["sku","name"],
+            limit=20
+        )
+
     def add_project_works(self,key="project_works"):
         from project_management.models import ProjectWorks
         self.require_project()
@@ -188,7 +204,47 @@ class MetadataBuilder:
             search_fields=["project_work_id","project_work_name"],
             limit=20
         )
-        
+
+    def add_work_breakdown(self,key="work_breakdown"):
+        from project_management.models import WorkBreakdown
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset=WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code),
+            values=["id","code","name"],
+            search=self.request.query_params.get("work_breakdown_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_unit_of_measure(self,key="uom"):
+        from inventory_management.models import UnitOfMeasure
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=UnitOfMeasure.objects.filter(company__id=self.company_id),
+            values=["id","symbol","name"],
+            search=self.request.query_params.get("uom_search"),
+            search_fields=["symbol","name"],
+            limit=20
+        )
+    
+    def add_measurement(self,key="measurement"):
+        from project_management.planning_and_forecasting.models import WorkMeasurement,Contract
+        self.require_company()
+        contract_id = self.request.query_params.get("contract_id")
+        queryset = WorkMeasurement.objects.filter(company__id=self.company_id)
+        if contract_id:
+            project= Contract.objects.get(id=contract_id).project
+            queryset = queryset.filter(project=project)
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","measurement_no","measured_value"],
+            search=self.request.query_params.get("measurement_search"),
+            search_fields=["measurement_no"],
+            limit=20
+        )
 
     def add_project_categories(self,key="project_categories"):
         from project_management.planning_and_forecasting.models.definition import ProjectCategory
@@ -243,9 +299,13 @@ class MetadataBuilder:
     def add_work_order(self,key="work_order"):
         from project_management.planning_and_forecasting.models import WorkOrder
         self.require_project()
+        queryset = WorkOrder.objects.filter(project__project_code=self.project_code)
+        subcontractor_package_id = self.request.query_params.get("subcontractor_package_id")
+        if subcontractor_package_id:
+            queryset = queryset.filter(package__id=subcontractor_package_id)
         self.add_queryset(
-            key-key,
-            queryset=WorkOrder.objects.filter(project__project_code=self.project_code),
+            key=key,
+            queryset=queryset,
             values=["id","wo_no"],
             search=self.request.query_params.get("work_order_search"),
             search_fields=["wo_no"],
@@ -269,10 +329,10 @@ class MetadataBuilder:
 
     def add_contract(self,key='contract'):
         from project_management.planning_and_forecasting.models.construction_contract import Contract
-        self.require_project()
+        self.require_company()
         self.add_queryset(
             key=key,
-            queryset=Contract.objects.filter(project__project_code=self.project_code),
+            queryset=Contract.objects.filter(company__id=self.company_id),
             values=["id","contract_no","title"],
             search=self.request.query_params.get("contract_search"),
             search_fields=["contract_no","title"],
@@ -331,12 +391,12 @@ class MetadataBuilder:
         from accounting.models import Account,CompanyAccountingConfig
         self.require_company()
         company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
-        if company_accounting_config.coa_entity_type == 'SINGLE':
+        if company_accounting_config.coa_type == 'SINGLE':
             queryset = Account.objects.filter(company__id=self.company_id,coa_entity_type='')
-        elif company_accounting_config.coa_entity_type == 'MULTIPLE':
+        elif company_accounting_config.coa_type == 'MULTIPLE':
             queryset = Account.objects.filter(company__id=self.company_id)
         else:
-            queryset = None
+            queryset = []
         
         self.add_queryset(
             key=key,
@@ -352,7 +412,7 @@ class MetadataBuilder:
         self.require_company()
         self.add_queryset(
             key=key,
-            queryset=SubsidiaryEntity.object_id.filter(company__id=self.company_id),
+            queryset=SubsidiaryEntity.objects.filter(company__id=self.company_id),
             values=["id","code","display_name"],
             search=self.request.query_params.get("subsidiary_entity_search"),
             search_fields=["code","display_name"],
@@ -377,7 +437,7 @@ class MetadataBuilder:
         self.add_queryset(
             key=key,
             queryset=Vendor.objects.filter(company__id=self.company_id),
-            values=["id","vendor_code="],
+            values=["id","vendor_code"],
             search=self.request.query_params.get("vendor_search"),
             search_fields=["vendor_code"],
             limit=20
@@ -400,7 +460,7 @@ class MetadataBuilder:
         self.require_project()
         self.add_queryset(
             key=key,
-            queryset=WIPReliefDocument.add_to_class.filter(project__project_code=self.project_code),
+            queryset=WIPReliefDocument.objects.filter(project__project_code=self.project_code),
             values=["id","relief_no"],
             search=self.request.query_params.get("wip_relief_document_search"),
             search_fields=["relief_no"],
@@ -416,6 +476,57 @@ class MetadataBuilder:
             values=["id","cr_number","title"],
             search=self.request.query_params.get("scope_change_request_search"),
             search_fields=["cr_number","title"],
+            limit=20
+        )
+
+    def add_resource(self,key="resource"):
+        from project_management.planning_and_forecasting.models import Resource
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=Resource.objects.filter(company__id=self.company_id),
+            values=["id",'code','name'],
+            search=self.request.query_params.get("resource_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_materia_issue(self,key="material_issue"):
+        from inventory_management.material_issue.models import MaterialIssue
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=MaterialIssue.objects.filter(company__id=self.company_id),
+            values=["id","issue_no"],
+            search=self.request.query_params.get("material_issue_search"),
+            search_fields=["issue_no"],
+            limit=20
+        )
+
+    def add_item_category(self,key="item_category"):
+        from inventory_management.models import ItemCategory
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=ItemCategory.objects.filter(company__id=self.company_id),
+            values=["id","code","name"],
+            search=self.request.query_params.get("item_category_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
+    def add_content_type(self,key="content_type"):
+        from django.contrib.contenttypes.models import ContentType
+        queryset = ContentType.objects.all()
+        model_name = self.request.query_params.get('model_name')
+        if model_name:
+            queryset = queryset.filter(model=model_name)
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","model"],
+            search=self.request.query_params.get("content_type_search"),
+            search_fields=["model","app_label"],
             limit=20
         )
 

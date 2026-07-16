@@ -11,6 +11,12 @@ from ..serializers.procurement_accounting_config_serializer import (
     ProcurementAccountingConfigDetailSerializer,
     ProcurementAccountingConfigCreateSerializer,
     ProcurementAccountingConfigUpdateSerializer,
+    ProcurementAccountingConfigCoreCreateSerializer,
+    ProcurementAccountingConfigCoreUpdateSerializer,
+    ProcurementAccountingConfigInventoryUpdateSerializer,
+    ProcurementAccountingConfigInventoryCreateSerializer,
+    ProcurementAccountingConfigTaxUpdateSerializer,
+    ProcurementAccountingConfigTaxCreateSerializer,
 )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from accounting.models import Account, Journal, CompanyAccountingConfig
@@ -45,7 +51,7 @@ class ProcurementAccountingConfigUtils:
             if company_id:
                 company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
                 if company_accounting_config:
-                    if company_accounting_config.coa_entity_type == 'SINGLE':
+                    if company_accounting_config.coa_type == 'SINGLE':
                         information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
                     else:
                         information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
@@ -115,3 +121,90 @@ class ProcurementAccountingConfigUtils:
             raise
         except Exception:
             raise
+
+    def _resolve_company(self, data):
+        company_id = data.get('company')
+        if not company_id:
+            raise DjangoValidationError("company is required.")
+
+        from snapshot.models import CompanyModelSnapShot
+        try:
+            company = CompanyModelSnapShot.objects.get(id=company_id)
+        except CompanyModelSnapShot.DoesNotExist:
+            raise DjangoValidationError(f"Company with ID {company_id} not found.")
+
+        SystemManager._check_user_company_permission(self.user_companies, company_id)
+        return company
+
+    def _get_existing_config_or_raise(self, company):
+        existing = self.get_queryset().filter(company=company).first()
+        if not existing:
+            raise ProcurementAccountingConfig.DoesNotExist(
+                f"No procurement accounting config found for company {company.id}."
+            )
+        return existing
+
+    @transaction.atomic
+    def _apply_partial_update(self, serializer_class, allow_create=False, create_serializer_class=None):
+        """Shared create-or-update flow for a partial (grouped) config serializer."""
+        try:
+            data = self.request.data.copy()
+            company = self._resolve_company(data)
+            existing = self.get_queryset().filter(company=company).first()
+
+            if existing:
+                old_data = ProcurementAccountingConfigDetailSerializer(existing).data
+                serializer = serializer_class(existing, data=data, partial=True)
+                serializer.is_valid(raise_exception=True)
+                updated_instance = serializer.save()
+                new_data = ProcurementAccountingConfigDetailSerializer(
+                    self.get_queryset().get(pk=updated_instance.pk)
+                ).data
+                changes = self.audit_logger._get_changes(old_data=old_data, new_data=new_data)
+                self.audit_logger.log_action(
+                    request=self.request, action='UPDATE', instance=updated_instance, changes=changes
+                )
+                return new_data, False
+
+            if not allow_create:
+                raise ProcurementAccountingConfig.DoesNotExist(
+                    f"No procurement accounting config found for company {company.id}. "
+                    "Set the core procurement config first."
+                )
+
+            serializer = create_serializer_class(data=data)
+            serializer.is_valid(raise_exception=True)
+            instance = serializer.save()
+            self.audit_logger.log_action(request=self.request, action='CREATE', instance=instance)
+            return ProcurementAccountingConfigDetailSerializer(self.get_queryset().get(pk=instance.pk)).data, True
+
+        except (DjangoValidationError, DRFValidationError, IntegrityError, ProcurementAccountingConfig.DoesNotExist):
+            raise
+        except Exception:
+            raise
+
+    def set_procurement_config(self):
+        """Create or update the core procurement fields (AP account, journals, PPV/landed cost, price tolerance)."""
+        return self._apply_partial_update(
+            ProcurementAccountingConfigCoreUpdateSerializer,
+            allow_create=True,
+            create_serializer_class=ProcurementAccountingConfigCoreCreateSerializer,
+        )
+
+    def set_inventory_config(self):
+        """Create or update the inventory fields (rejected goods loss account, GRNI AP account).
+        Creates a new config for the company if one doesn't exist yet."""
+        return self._apply_partial_update(
+            ProcurementAccountingConfigInventoryUpdateSerializer,
+            allow_create=True,
+            create_serializer_class=ProcurementAccountingConfigInventoryCreateSerializer,
+        )
+
+    def set_tax_config(self):
+        """Create or update the tax fields (input VAT account, AIT payable account).
+        Creates a new config for the company if one doesn't exist yet."""
+        return self._apply_partial_update(
+            ProcurementAccountingConfigTaxUpdateSerializer,
+            allow_create=True,
+            create_serializer_class=ProcurementAccountingConfigTaxCreateSerializer,
+        )

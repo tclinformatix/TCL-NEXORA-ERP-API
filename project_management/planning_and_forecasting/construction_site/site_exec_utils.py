@@ -24,7 +24,8 @@ from ..serializers.construction_site_exec_serializer import (
     DPRListSerializer, DPRDetailSerializer, DPRWriteSerializer, DPRLineWriteSerializer, DPRLineSerializer,
     ProductivityNormSerializer,
 )
-
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,26 @@ class MaterialReconciliationUtils(_BaseConstructionUtils):
         if not obj:
             raise MaterialReconciliation.DoesNotExist(f"Material reconciliation {rid} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        boq_line = self.request.query_params.get("boq_line","false")
+        item = self.request.query_params.get("item","false")
+
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if boq_line == "true":
+            builder.add_boq_lines()
+        if item == "true":
+            builder.add_item()
+
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -87,11 +108,34 @@ class MaterialReconciliationUtils(_BaseConstructionUtils):
         return MaterialReconciliationSerializer(obj).data
 
     @transaction.atomic
+    def update(self, rid, payload):
+        obj = self._get(rid)
+        previous = MaterialReconciliationSerializer(obj).data
+        serializer = MaterialReconciliationSerializer(obj, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        wq, wp, wv = self._compute_wastage(
+            instance.issued_qty, instance.consumed_qty, instance.measured_output_qty, instance.theoretical_qty,
+            payload.get('rate', 0),
+        )
+        instance.wastage_qty, instance.wastage_pct = wq, wp
+        if not instance.wastage_value:
+            instance.wastage_value = wv
+        instance.save(update_fields=['wastage_qty', 'wastage_pct', 'wastage_value', 'updated_at'])
+        self._log('UPDATE', instance, changes=self._changes(previous, MaterialReconciliationSerializer(instance).data),
+                  operation="Material reconciliation updated")
+        return MaterialReconciliationSerializer(instance).data
+
+    @transaction.atomic
     def delete(self, rid):
         obj = self._get(rid)
         self._log('DELETE', obj, operation="Material reconciliation deleted")
         obj.delete()
         return {'message': 'Material reconciliation deleted.'}
+
+    def get_history(self, rid):
+        obj = self._get(rid)
+        return build_object_history(obj, {'id': str(obj.pk), 'wastage_qty': str(obj.wastage_qty)})
 
 
 class EquipmentLogUtils(_BaseConstructionUtils):
@@ -102,6 +146,29 @@ class EquipmentLogUtils(_BaseConstructionUtils):
         if not obj:
             raise EquipmentLog.DoesNotExist(f"Equipment log {lid} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        resource = self.request.query_params.get("resource","false")
+        location = self.request.query_params.get("location","false")
+        employee = self.request.query_params.get("employee","false")
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if resource == "true":
+            builder.add_resource()
+        if location == "true":
+            builder.add_location()
+        if employee == "true":
+            builder.add_employees()
+
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -113,6 +180,9 @@ class EquipmentLogUtils(_BaseConstructionUtils):
         paginator = Pagination()
         page = paginator.paginate_queryset(qs.order_by('-log_date', '-created_at'), self.request)
         return paginator.get_paginated_response(EquipmentLogSerializer(page, many=True).data)
+
+    def detail(self, lid):
+        return EquipmentLogSerializer(self._get(lid)).data
 
     @transaction.atomic
     def create(self, payload):
@@ -140,6 +210,10 @@ class EquipmentLogUtils(_BaseConstructionUtils):
         obj.delete()
         return {'message': 'Equipment log deleted.'}
 
+    def get_history(self, lid):
+        obj = self._get(lid)
+        return build_object_history(obj, {'log_id': str(obj.pk), 'log_date': str(obj.log_date)})
+
 
 class DailyProgressReportUtils(_BaseConstructionUtils):
     """DPR / site diary + lines; weather lost-hours → Phase 4 DelayEvent on submit."""
@@ -150,6 +224,25 @@ class DailyProgressReportUtils(_BaseConstructionUtils):
         if not obj:
             raise DailyProgressReport.DoesNotExist(f"DPR {did} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        boq_line = self.request.query_params.get("boq_line","false")
+
+        if static == "true":
+            builder.add_choices("line_type_choice",DPRLine.LINE_TYPE_CHOICES)
+            builder.add_choices("weather_choice",DailyProgressReport.WEATHER_CHOICES)
+            builder.add_choices("status",DailyProgressReport.STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if boq_line == "true":
+            builder.add_boq_lines()
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -181,10 +274,30 @@ class DailyProgressReportUtils(_BaseConstructionUtils):
                   additional_context={'event': 'dpr_created', 'report_date': str(dpr.report_date)})
         return DPRDetailSerializer(dpr).data
 
+    @transaction.atomic
+    def update(self, did, payload):
+        dpr = self._get(did)
+        if dpr.status == 'approved':
+            raise ValidationError("Cannot edit an approved DPR.")
+        previous = DPRDetailSerializer(dpr).data
+        serializer = DPRWriteSerializer(dpr, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, DPRDetailSerializer(instance).data),
+                  operation="DPR updated")
+        return DPRDetailSerializer(instance).data
+
     def _create_line(self, dpr, payload):
         s = DPRLineWriteSerializer(data=payload)
         s.is_valid(raise_exception=True)
         return s.save(dpr=dpr)
+
+    def _get_line(self, line_id):
+        line = (DPRLine.objects.select_related('dpr')
+                .filter(pk=line_id, dpr__company__in=self.user_companies).first())
+        if not line:
+            raise DPRLine.DoesNotExist(f"DPR line {line_id} not found.")
+        return line
 
     @transaction.atomic
     def add_line(self, did, payload):
@@ -194,6 +307,35 @@ class DailyProgressReportUtils(_BaseConstructionUtils):
         line = self._create_line(dpr, payload)
         self._log('UPDATE', dpr, operation="DPR line added")
         return DPRLineSerializer(line).data
+
+    @transaction.atomic
+    def update_line(self, line_id, payload):
+        line = self._get_line(line_id)
+        if line.dpr.status == 'approved':
+            raise ValidationError("Cannot change lines on an approved DPR.")
+        previous = DPRLineSerializer(line).data
+        serializer = DPRLineWriteSerializer(line, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        self._log('UPDATE', instance, changes=self._changes(previous, DPRLineSerializer(instance).data),
+                  operation="DPR line updated")
+        return DPRLineSerializer(instance).data
+
+    @transaction.atomic
+    def delete_line(self, line_id):
+        line = self._get_line(line_id)
+        if line.dpr.status == 'approved':
+            raise ValidationError("Cannot change lines on an approved DPR.")
+        dpr = line.dpr
+        line.delete()
+        self._log('UPDATE', dpr, operation="DPR line deleted")
+        return {'message': 'DPR line deleted.'}
+
+    def get_line_history(self, line_id):
+        line = self._get_line(line_id)
+        return build_object_history(line, {
+            'line_id': str(line.pk), 'dpr_id': str(line.dpr_id), 'line_type': line.line_type,
+        })
 
     @transaction.atomic
     def submit(self, did):
@@ -258,6 +400,28 @@ class ProductivityNormUtils(_BaseConstructionUtils):
         if not obj:
             raise ProductivityNorm.DoesNotExist(f"Productivity norm {nid} not found.")
         return obj
+    
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        boq_line = self.request.query_params.get("boq_line","false")
+        work_breakdown = self.request.query_params.get("work_breakdown","false")
+        uom = self.request.query_params.get("uom","false")
+
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if boq_line == "true":
+            builder.add_boq_lines()
+        if work_breakdown == "true":
+            builder.add_work_breakdown()
+        if uom == "true":
+            builder.add_unit_of_measure()
+        
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -294,3 +458,7 @@ class ProductivityNormUtils(_BaseConstructionUtils):
         self._log('DELETE', obj, operation="Productivity norm deleted")
         obj.delete()
         return {'message': 'Productivity norm deleted.'}
+
+    def get_history(self, nid):
+        obj = self._get(nid)
+        return build_object_history(obj, {'id': str(obj.pk), 'expected_output_per_day': str(obj.expected_output_per_day)})

@@ -188,6 +188,32 @@ class RevenueRecognitionUtils(_BaseConstructionUtils):
         return RevenueRecognitionDetailSerializer(run).data
 
     @transaction.atomic
+    def update(self, run_id, payload):
+        run = self._get_run(run_id)
+        if run.status != 'draft':
+            raise ValidationError(f"Only draft runs can be updated (status: {run.status}).")
+        r = self._compute(run.contract, payload)
+        run.method = r['method']
+        run.as_of_date = payload.get('as_of_date', run.as_of_date)
+        run.period_label = payload.get('period_label', run.period_label)
+        run.percent_complete = r['percent_complete']
+        run.contract_value_snapshot = r['contract_value']
+        run.estimated_cost_snapshot = r['estimated_cost']
+        run.cost_incurred_to_date = r['cost_incurred_to_date']
+        run.recognised_revenue_to_date = r['recognised_revenue_to_date']
+        run.recognised_cost_to_date = r['recognised_cost_to_date']
+        run.period_revenue = r['period_revenue']
+        run.period_cost = r['period_cost']
+        run.billed_to_date = r['billed_to_date']
+        run.unbilled_amount = r['unbilled_amount']
+        run.deferred_amount = r['deferred_amount']
+        run.save()
+        self._log('UPDATE', run, operation="POC recognition run updated",
+                  additional_context={'event': 'revrec_updated', 'run_no': run.run_no,
+                                      'percent_complete': str(run.percent_complete)})
+        return RevenueRecognitionDetailSerializer(run).data
+
+    @transaction.atomic
     def delete(self, run_id):
         run = self._get_run(run_id)
         if run.status != 'draft':

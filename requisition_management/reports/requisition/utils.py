@@ -152,13 +152,22 @@ class ExportRequisitionUtils:
         except Exception:
             raise
 
+    @staticmethod
+    def _build_export_file_name(context, requisition_id):
+        company_name = context.get('title') or 'Company'
+        project_name = context.get('project_name') or ''
+        requisition_no = context.get('table_data', {}).get('requisition_no') or requisition_id
+        parts = [company_name, project_name, 'Requisition', str(requisition_no)]
+        file_name = '_'.join(str(part).strip() for part in parts if str(part).strip())
+        return file_name.replace(' ', '_')
+
     def generate_pdf(self, requisition_id):
         try:
             context = self._build_context(requisition_id)
 
             company_reference_id = context.get('company_reference_id')
-            project_name = context.get('project_name', '').replace(' ', '-')
             title = context.get('title', 'Requisition')
+            file_name = self._build_export_file_name(context, requisition_id)
             sub_header = context.get('sub_header', '')
             info_data = context.get('table_data', {})
             column_names = context.get('column_names', [])
@@ -179,7 +188,7 @@ class ExportRequisitionUtils:
             )
 
             return pdf_util.generate_requisition_pdf(
-                file_name=f'{project_name}-Requisition-No-{requisition_id}',
+                file_name=file_name,
                 info_data=info_data,
                 info_table_header=self.first_table_header_name,
                 column_names=column_names,
@@ -196,7 +205,7 @@ class ExportRequisitionUtils:
             context = self._build_context(requisition_id)
 
             title = context.get('title', 'Requisition')
-            project_name = context.get('project_name', '').replace(' ', '-')
+            file_name = self._build_export_file_name(context, requisition_id)
             sub_header = context.get('sub_header', '')
             info_data = context.get('table_data', {})
             column_names = context.get('column_names', [])
@@ -216,6 +225,6 @@ class ExportRequisitionUtils:
                 line_items_table_header=self.second_table_header_name,
                 totals=totals,
             )
-            return util.generate_excel(file_name=f'{project_name}-Requisition-No-{requisition_id}')
+            return util.generate_excel(file_name=file_name)
         except Exception:
             raise

@@ -168,7 +168,6 @@ class ERPSignatoryEngineUtils:
         """Update an existing erp signatory engine"""
         try:
             previous_data = ERPSignatoryEngineDetailsSerializer(erp_signatory_engine).data
-            
             serializer = ERPSignatoryEngineUpdateSerializer(erp_signatory_engine, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
@@ -300,12 +299,14 @@ class ERPSignatoryEngineUtils:
                 response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
                 response_data["created_by_type"] = creation_log.get_user_type_display_verbose()
+                response_data["created_by_ip"] = creation_log.ip_address or "Unknown"
             
             # Add last modification info if available
             if last_modification:
                 response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
                 response_data["last_modified_by_type"] = last_modification.get_user_type_display_verbose()
+                response_data["last_modified_by_ip"] = last_modification.ip_address or "Unknown"
             
             logger.info(f"Retrieved {len(formatted_history)} history records for {MODEL_NAME}")
             

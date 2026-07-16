@@ -729,10 +729,12 @@ class ERPSignatoryApprovalUtils:
             if creation_log:
                 response_data["created_at"] = localtime(creation_log.timestamp).isoformat()
                 response_data["created_by"] = creation_log.user_display_name
+                response_data["created_by_ip"] = creation_log.ip_address or "Unknown"
             
             if last_modification:
                 response_data["last_modified_at"] = localtime(last_modification.timestamp).isoformat()
                 response_data["last_modified_by"] = last_modification.user_display_name
+                response_data["last_modified_by_ip"] = last_modification.ip_address or "Unknown"
             
             return response_data
         
@@ -1272,6 +1274,21 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == DECISION_LOG:
             from project_management.planning_and_forecasting.stakeholder_feature.utils import DecisionLogUtils
             return DecisionLogUtils.get_main_status(task_object_id)
+        elif task_content_type.model == CONTRACT:
+            from project_management.planning_and_forecasting.construction_contract.utils import ContractUtils
+            return ContractUtils.get_main_status(task_object_id)
+        elif task_content_type.model == INTERIM_PAYMENT_CERTIFICATE:
+            from project_management.planning_and_forecasting.construction_billing.ipc_utils import IPCUtils
+            return IPCUtils.get_main_status(task_object_id)
+        elif task_content_type.model == WIP_RELIEF_DOCUMENT:
+            from project_management.planning_and_forecasting.wip_feature.utils.wip_relief_utils import WIPReliefUtils
+            return WIPReliefUtils.get_main_status(task_object_id)
+        elif task_content_type.model == VARIATION_ORDER:
+            from project_management.planning_and_forecasting.construction_contract.vo_utils import VariationOrderUtils
+            return VariationOrderUtils.get_main_status(task_object_id)
+        elif task_content_type.model == SUBCONTRACTOR_RA_BILL:
+            from project_management.planning_and_forecasting.construction_billing.ra_bill_utils import RABillUtils
+            return RABillUtils.get_main_status(task_object_id)
 
     @staticmethod
     def get_content_type_list_details(task_content_type: ContentType,task_object_id):

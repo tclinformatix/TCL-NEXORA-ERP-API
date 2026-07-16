@@ -107,6 +107,123 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    # @require_hrm_permission('procurement-accounting-config', 'create')
+    @action(detail=False, methods=['POST'], url_path='set-procurement-config', permission_classes=[IsAuthenticated])
+    def set_procurement_config(self, request):
+        """Create or update the core procurement config: default AP account, GRN/debit-note/vendor-bill
+        journals, purchase returns account, price tolerance %, PPV account, landed cost clearing account."""
+        try:
+            data, created = self.config_utils.set_procurement_config()
+            response_status = STATUS.HTTP_201_CREATED if created else STATUS.HTTP_200_OK
+            return Response(data, status=response_status)
+        except DjangoValidationError as e:
+            message = flatten_error(e)
+            logger.warning(f"Validation error in set procurement config: {message}")
+            return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except DRFValidationError as e:
+            message = flatten_error(e)
+            logger.warning(f"DRF validation error in set procurement config: {message}")
+            return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except IntegrityError as e:
+            message = flatten_error(e)
+            logger.error(f"Integrity error in set procurement config: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database constraint violated. {message}"},
+                status=STATUS.HTTP_409_CONFLICT,
+            )
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in set procurement config: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in set procurement config: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    # @require_hrm_permission('procurement-accounting-config', 'create')
+    @action(detail=False, methods=['POST'], url_path='set-inventory-config', permission_classes=[IsAuthenticated])
+    def set_inventory_config(self, request):
+        """Create or update the inventory config: rejected goods loss account, GRNI AP account.
+        Creates a new config for the company if one doesn't exist yet."""
+        try:
+            data, created = self.config_utils.set_inventory_config()
+            response_status = STATUS.HTTP_201_CREATED if created else STATUS.HTTP_200_OK
+            return Response(data, status=response_status)
+        except DjangoValidationError as e:
+            message = flatten_error(e)
+            logger.warning(f"Validation error in set inventory config: {message}")
+            return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except DRFValidationError as e:
+            message = flatten_error(e)
+            logger.warning(f"DRF validation error in set inventory config: {message}")
+            return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except IntegrityError as e:
+            message = flatten_error(e)
+            logger.error(f"Integrity error in set inventory config: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database constraint violated. {message}"},
+                status=STATUS.HTTP_409_CONFLICT,
+            )
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in set inventory config: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in set inventory config: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    # @require_hrm_permission('procurement-accounting-config', 'create')
+    @action(detail=False, methods=['POST'], url_path='set-tax-config', permission_classes=[IsAuthenticated])
+    def set_tax_config(self, request):
+        """Create or update the tax config: input VAT account, AIT payable account.
+        Creates a new config for the company if one doesn't exist yet."""
+        try:
+            data, created = self.config_utils.set_tax_config()
+            response_status = STATUS.HTTP_201_CREATED if created else STATUS.HTTP_200_OK
+            return Response(data, status=response_status)
+        except DjangoValidationError as e:
+            message = flatten_error(e)
+            logger.warning(f"Validation error in set tax config: {message}")
+            return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except DRFValidationError as e:
+            message = flatten_error(e)
+            logger.warning(f"DRF validation error in set tax config: {message}")
+            return Response({'error': f"Validation failed: {message}"}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except IntegrityError as e:
+            message = flatten_error(e)
+            logger.error(f"Integrity error in set tax config: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database constraint violated. {message}"},
+                status=STATUS.HTTP_409_CONFLICT,
+            )
+        except DatabaseError as e:
+            message = flatten_error(e)
+            logger.error(f"Database error in set tax config: {message}", exc_info=True)
+            return Response(
+                {'error': f"Database error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error in set tax config: {message}", exc_info=True)
+            return Response(
+                {'error': f"An unexpected error occurred. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
     # @require_hrm_permission('procurement-accounting-config', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-procurement-accounting-config-history', permission_classes=[IsAuthenticated])
     def get_procurement_accounting_config_history(self, request, pk=None):
