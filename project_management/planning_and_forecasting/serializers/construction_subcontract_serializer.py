@@ -75,6 +75,7 @@ class SubcontractPackageDetailSerializer(SubcontractPackageListSerializer):
                 'code':obj.subccontractor.vendor_code,
                 'supplier_name':obj.subcontractor.supplier_name
             }
+        return {}
 
     def get_can_award(self,obj):
         if obj.status == 'draft':
