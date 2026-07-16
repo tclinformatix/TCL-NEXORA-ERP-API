@@ -179,7 +179,7 @@ class MaterialIssueToSubcontractorSerializer(serializers.ModelSerializer):
         if obj.work_order:
             return {
                 'id':obj.work_order.pk,
-                'wo_no':obj.work_oder.wo_no
+                'wo_no':obj.work_order.wo_no
             }
         return {}
     
