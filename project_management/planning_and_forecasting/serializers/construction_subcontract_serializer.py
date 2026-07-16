@@ -10,12 +10,24 @@ from ..models import (
 class SubcontractBOQLineSerializer(serializers.ModelSerializer):
     margin = serializers.SerializerMethodField()
     unit = serializers.SerializerMethodField()
+    boq_line = serializers.SerializerMethodField()
 
     class Meta:
         model = SubcontractBOQLine
         fields = ['id', 'package', 'boq_line', 'description', 'quantity', 'sub_rate',
                   'client_rate', 'amount', 'unit', 'margin', 'created_at']
         read_only_fields = ['package', 'created_at']
+
+    def get_boq_line(self,obj):
+        if obj.boq_line:
+            return {
+                'id':obj.boq_line.id,
+                'code':obj.boq_line.code,
+                'item_name':obj.boq_line.item_name,
+                'unit':obj.boq_line.unit.name,
+                'unit_symbol':obj.boq_line.unit.symbol
+            }
+        return {}
 
     def get_unit(self,obj):
         if obj.unit:
