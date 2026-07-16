@@ -63,7 +63,7 @@ class WorkMeasurementUtils(_BaseConstructionUtils):
         if schedule == "true":
             builder.add_schedule()
         if schedule_task == "true":
-            builder.add_scehdule_task()
+            builder.add_schedule_task()
         if work_order == "true":
             builder.add_work_order()
 

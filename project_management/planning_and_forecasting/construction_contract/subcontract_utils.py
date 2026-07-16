@@ -70,7 +70,7 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         if vendor == "true":
             builder.add_vendor()
         if schedule_task == "true":
-            builder.add_scehdule_task()
+            builder.add_schedule_task()
         if project_work == "true":
             builder.add_project_works()
         if currency == "true":
@@ -263,7 +263,7 @@ class WorkOrderUtils(_BaseConstructionUtils):
         if schedule == "true":
             builder.add_schedule()
         if scehdule_task == "true":
-            builder.add_scehdule_task()
+            builder.add_schedule_task()
         
         return builder.build()
 

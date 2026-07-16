@@ -282,7 +282,7 @@ class MetadataBuilder:
             limit=20
         )
 
-    def add_scehdule_task(self,key="schedule_task"):
+    def add_schedule_task(self,key="schedule_task"):
         from project_management.planning_and_forecasting.models import ScheduleTask
         schedule_id = self.request.query_params.get("schedule_id")
         if not schedule_id:
