@@ -77,24 +77,12 @@ class DPRListSerializer(serializers.ModelSerializer):
         return True
     
 class DPRDetailSerializer(DPRListSerializer):
-    can_edit = serializers.SerializerMethodField()
-    can_delete = serializers.SerializerMethodField()
     can_approve = serializers.SerializerMethodField()
 
     class Meta(DPRListSerializer.Meta):
         fields = DPRListSerializer.Meta.fields + ['summary', 'issues', 'delay_event_ref',
-                                                  'can_edit','can_delete','can_approve',
+                                                  'can_approve',
                                                   'prepared_by', 'updated_at']
-        
-    def get_can_edit(self,obj):
-        if obj.status == 'approved':
-            return False
-        return True
-    
-    def get_can_delete(self,obj):
-        if obj.status == 'approved':
-            return False
-        return True
     
     def get_can_approve(self,obj):
         if obj.status in ('submitted','draft'):
