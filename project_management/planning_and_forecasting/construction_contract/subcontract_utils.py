@@ -54,6 +54,7 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         static = self.request.query_params.get("static","false")
         project = self.request.query_params.get("project","false")
         vendor = self.request.query_params.get("vendor","false")
+        schedule = self.request.query_params.get("schedule","false")
         schedule_task = self.request.query_params.get("schedule_task","false")
         project_work = self.request.query_params.get("project_work","false")
         currency = self.request.query_params.get("currency","false")
@@ -72,6 +73,8 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
             builder.add_project_works()
         if currency == "true":
             builder.add_currency()
+        if schedule == "true":
+            builder.add_schedule()
         
         return builder.build()
 
