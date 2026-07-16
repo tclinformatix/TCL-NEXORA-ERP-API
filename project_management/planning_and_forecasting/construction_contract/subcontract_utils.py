@@ -58,6 +58,7 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         schedule_task = self.request.query_params.get("schedule_task","false")
         project_work = self.request.query_params.get("project_work","false")
         currency = self.request.query_params.get("currency","false")
+        uom = self.request.query_params.get("uom","false")
 
         if static == "true":
             builder.add_choices("status",SubcontractPackage.STATUS_CHOICES)
@@ -75,6 +76,8 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
             builder.add_currency()
         if schedule == "true":
             builder.add_schedule()
+        if uom == "true":
+            builder.add_unit_of_measure()
         
         return builder.build()
 
