@@ -30,12 +30,19 @@ class SubcontractPackageListSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source='project.project_code', read_only=True, default=None)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     execution_mode_display = serializers.CharField(source='get_execution_mode_display', read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = SubcontractPackage
         fields = ['id', 'company', 'project', 'project_code', 'execution_mode', 'execution_mode_display',
                   'subcontractor', 'package_no', 'title', 'package_value', 'status', 'status_display',
+                  'can_delete',
                   'is_back_to_back', 'created_at']
+        
+    def get_can_delete(self,obj):
+        if obj.status == 'draft':
+            return True
+        return False
 
 
 class SubcontractPackageDetailSerializer(SubcontractPackageListSerializer):
