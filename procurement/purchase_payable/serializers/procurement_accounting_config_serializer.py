@@ -115,3 +115,78 @@ class ProcurementAccountingConfigUpdateSerializer(serializers.ModelSerializer):
             'landed_cost_clearing_account',
             'price_tolerance_percentage',
         ]
+
+
+class ProcurementAccountingConfigCoreCreateSerializer(serializers.ModelSerializer):
+    """Create the config with the core procurement fields (company + default_ap_account required)."""
+
+    class Meta:
+        model = ProcurementAccountingConfig
+        fields = [
+            'company',
+            'default_ap_account',
+            'default_grn_journal',
+            'purchase_returns_account',
+            'debit_note_journal',
+            'vendor_bill_journal',
+            'price_tolerance_percentage',
+            'purchase_price_variance_account',
+            'landed_cost_clearing_account',
+        ]
+
+
+class ProcurementAccountingConfigCoreUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProcurementAccountingConfig
+        fields = [
+            'default_ap_account',
+            'default_grn_journal',
+            'purchase_returns_account',
+            'debit_note_journal',
+            'vendor_bill_journal',
+            'price_tolerance_percentage',
+            'purchase_price_variance_account',
+            'landed_cost_clearing_account',
+        ]
+
+
+class ProcurementAccountingConfigInventoryUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProcurementAccountingConfig
+        fields = [
+            'rejected_goods_loss_account',
+            'grni_ap_account',
+        ]
+
+
+class ProcurementAccountingConfigInventoryCreateSerializer(serializers.ModelSerializer):
+    """Create the config from the inventory group when no config exists yet."""
+
+    class Meta:
+        model = ProcurementAccountingConfig
+        fields = [
+            'company',
+            'rejected_goods_loss_account',
+            'grni_ap_account',
+        ]
+
+
+class ProcurementAccountingConfigTaxUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProcurementAccountingConfig
+        fields = [
+            'input_vat_account',
+            'ait_payable_account',
+        ]
+
+
+class ProcurementAccountingConfigTaxCreateSerializer(serializers.ModelSerializer):
+    """Create the config from the tax group when no config exists yet."""
+
+    class Meta:
+        model = ProcurementAccountingConfig
+        fields = [
+            'company',
+            'input_vat_account',
+            'ait_payable_account',
+        ]
