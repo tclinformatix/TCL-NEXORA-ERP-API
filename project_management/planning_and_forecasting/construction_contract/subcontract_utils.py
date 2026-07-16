@@ -157,8 +157,10 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         return {'message': 'Subcontract package deleted.'}
 
     def fetch_lines(self, pkg_id):
-        pkg = self._get_pkg(pkg_id)
-        return SubcontractBOQLineSerializer(pkg.boq_lines.all(), many=True).data
+        pkg = self._get_pkg(pkg_id)    
+        paginator = Pagination()
+        page = paginator.paginate_queryset(pkg.boq_lines.all().order_by('-created_at'), self.request)
+        return paginator.get_paginated_response(SubcontractBOQLineSerializer(page, many=True).data)
 
     @transaction.atomic
     def add_line(self, pkg_id, payload):
