@@ -59,6 +59,7 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         project_work = self.request.query_params.get("project_work","false")
         currency = self.request.query_params.get("currency","false")
         uom = self.request.query_params.get("uom","false")
+        boq_line = self.request.query_params.get("boq_line","false")
 
         if static == "true":
             builder.add_choices("status",SubcontractPackage.STATUS_CHOICES)
@@ -78,6 +79,8 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
             builder.add_schedule()
         if uom == "true":
             builder.add_unit_of_measure()
+        if boq_line == "true":
+            builder.add_boq_lines()
         
         return builder.build()
 
