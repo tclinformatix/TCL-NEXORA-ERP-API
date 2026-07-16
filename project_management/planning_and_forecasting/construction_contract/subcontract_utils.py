@@ -358,6 +358,7 @@ class MaterialIssueToSubcontractorUtils(_BaseConstructionUtils):
         static = self.request.query_params.get("static","false")
         subcontractor_package = self.request.query_params.get("subcontractor_package","false")
         work_order = self.request.query_params.get("work_order","false")
+        project = self.request.query_params.get("project","false")
         vendor = self.request.query_params.get("vendor","false")
         material_issue = self.request.query_params.get("material_issue","false")
 
@@ -371,6 +372,8 @@ class MaterialIssueToSubcontractorUtils(_BaseConstructionUtils):
             builder.add_vendor()
         if material_issue == "true":
             builder.add_materia_issue()
+        if project == "true":
+            builder.add_projects()
         
         return builder.build()
 
