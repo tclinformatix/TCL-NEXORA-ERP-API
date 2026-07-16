@@ -9,6 +9,7 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
+from audit.utils import get_model_class_history
 
 from accounting.subsidiary_ledger_management.models import (
     AccountSubLedgerPolicy,
@@ -43,6 +44,19 @@ class AccountSubLedgerPolicyViewSet(viewsets.ViewSet):
     @property
     def user_handler(self):
         return UserHandler(self.request)
+
+    @require_hrm_permission('subledger_policy', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='model-history', permission_classes=[IsAuthenticated])
+    def model_history(self, request):
+        """Change log for the AccountSubLedgerPolicy model (all records)."""
+        try:
+            return Response(get_model_class_history(AccountSubLedgerPolicy), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching subledger policy model history", exc_info=True)
+            return Response(
+                {'error': f"Error fetching model history. {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     @require_hrm_permission('subledger_policy', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-policies', permission_classes=[IsAuthenticated])

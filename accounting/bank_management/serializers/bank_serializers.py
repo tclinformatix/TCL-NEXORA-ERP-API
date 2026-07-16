@@ -100,10 +100,28 @@ class BankAccountStatusHistorySerializer(serializers.ModelSerializer):
 
 # ── Treasury config ──────────────────────────────────────────────────────────
 class TreasuryAccountingConfigSerializer(serializers.ModelSerializer):
+    # Labels for every Account/Journal FK, so the frontend can render the saved
+    # value ("code — name") in edit mode without an extra lookup per field.
+    field_labels = serializers.SerializerMethodField()
+
     class Meta:
         model = TreasuryAccountingConfig
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_field_labels(self, obj):
+        labels = {}
+        for field in obj._meta.concrete_fields:
+            if not field.is_relation or not field.many_to_one:
+                continue
+            related = getattr(obj, field.name, None)
+            if related is None:
+                continue
+            code = getattr(related, 'code', None)
+            name = getattr(related, 'name', None)
+            if code or name:
+                labels[field.name] = {'code': code, 'name': name}
+        return labels
 
 
 # ── Bank transaction ─────────────────────────────────────────────────────────
