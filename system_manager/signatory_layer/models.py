@@ -40,6 +40,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Interim Payment Certificate': 'project-management/construction/ipc/{id}?company_id={company_id}',
     'Subcontractor RA Bill':       'project-management/construction/ra-bills/{id}?company_id={company_id}',
     'WIP Relief Document':         'project-management/construction/wip/{id}?company_id={company_id}',
+    'Payment':                     'accounting/payment-management/{id}'
 }
 
 class ERPSignatoryEngine(models.Model):
