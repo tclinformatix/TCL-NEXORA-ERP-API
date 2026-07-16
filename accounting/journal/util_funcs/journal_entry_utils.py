@@ -631,7 +631,7 @@ class JournalEntryUtils:
                 'account':account_id,
                 'cost_center':cost_center_id,
                 'description':description,
-                'subsidiary_entity_id':subsidiary_entity_id,
+                'subsidiary_entity':subsidiary_entity_id or None,
                 'debit':debit,
                 'credit':credit
             }
@@ -686,7 +686,9 @@ class JournalEntryUtils:
             serializer_data['debit'] = payload['debit']
         if 'credit' in payload:
             serializer_data['credit'] = payload['credit']
-        
+        if 'subsidiary_entity_id' in payload:
+            serializer_data['subsidiary_entity'] = payload['subsidiary_entity_id'] or None
+
         if Decimal(payload['debit']) > Decimal('0.00') and Decimal(payload['credit']) > Decimal('0.00'):
             raise ValidationError("Cannot entry both debit and credit balance")
         

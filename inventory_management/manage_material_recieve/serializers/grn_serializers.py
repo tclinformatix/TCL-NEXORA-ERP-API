@@ -53,6 +53,9 @@ class GRNDetailSerializer(serializers.ModelSerializer):
     journal_doc_no = serializers.CharField(
         source='journal_entry.doc_no', read_only=True, default=None
     )
+    journal_entry_status = serializers.CharField(
+        source='journal_entry.status', read_only=True, default=None
+    )
     payable_status = serializers.CharField(
         source='purchase_payable.status', read_only=True, default=None
     )
@@ -86,7 +89,7 @@ class GRNDetailSerializer(serializers.ModelSerializer):
             'inspection_remarks', 'inspected_at',
             'approved_at', 'rejected_at', 'rejection_reason',
             'is_reversed', 'reversal_of', 'reversal_of_grn_no',
-            'journal_entry', 'journal_doc_no',
+            'journal_entry', 'journal_doc_no', 'journal_entry_status',
             'purchase_payable', 'payable_status', 'payable_total',
             'remarks',
             'received_by_name', 'inspected_by_name',

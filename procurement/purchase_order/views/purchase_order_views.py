@@ -209,6 +209,21 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('purchase-order', 'view')
+    @action(detail=True, methods=['GET'], url_path='accounting-summary',
+            permission_classes=[IsAuthenticated])
+    def accounting_summary(self, request, pk=None):
+        """Related GRNs / Vendor Bills (+ their vouchers) and payment progress for this PO."""
+        try:
+            return Response(self.analytics.accounting_summary(pk), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error building PO accounting summary: {message}", exc_info=True)
+            return Response(
+                {'error': f"Error building accounting summary. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     # ── Status History ────────────────────────────────────────────────────────
 
     @require_hrm_permission('purchase-order', 'view')

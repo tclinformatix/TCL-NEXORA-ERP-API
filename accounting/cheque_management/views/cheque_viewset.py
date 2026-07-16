@@ -94,6 +94,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         company_id = request.query_params.get('company_id')
+        print(f"Company ID: {company_id}")
         if not company_id:
             return Response({'error':'Company Id is required'},status=STATUS.HTTP_400_BAD_REQUEST)
         qs = ChequeBook.objects.filter(bank_account__bank__company__id=company_id).select_related('bank_account').order_by('-created_at')

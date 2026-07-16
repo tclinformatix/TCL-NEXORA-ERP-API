@@ -21,7 +21,19 @@ from accounting.payment_management.serializers.payment_serializers import (
 from accounting.payment_management.utils.payment_service import PaymentService
 from accounting.bank_management.utils.request_context import get_acting_employee
 
+from audit.mixins import AuditLogMixin
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+
 logger = logging.getLogger(__name__)
+
+# _transition method → (audit action, human operation) for the CRUD audit trail.
+_AUDIT_TRANSITIONS = {
+    'approve': ('APPROVE', 'Approved payment'),
+    'release': ('UPDATE', 'Released payment'),
+    'post': ('UPDATE', 'Posted payment to GL'),
+    'reject': ('REJECT', 'Rejected payment'),
+    'cancel': ('UPDATE', 'Cancelled payment'),
+}
 
 
 class PaymentViewSet(viewsets.ViewSet):
@@ -36,6 +48,12 @@ class PaymentViewSet(viewsets.ViewSet):
     @property
     def _service(self):
         return PaymentService()
+
+    @property
+    def _audit(self):
+        if not hasattr(self, '_audit_logger'):
+            self._audit_logger = AuditLogMixin()
+        return self._audit_logger
 
     @property
     def _user_companies(self):
@@ -122,6 +140,7 @@ class PaymentViewSet(viewsets.ViewSet):
     def create_payment(self, request):
         try:
             payment = self._service.create_payment(request.data.copy(), get_acting_employee(request))
+            self._audit.log_action(request, 'CREATE', payment, operation='Created payment')
             return Response(PaymentDetailSerializer(payment, context={'request': request}).data,
                             status=STATUS.HTTP_201_CREATED)
         except Exception as e:
@@ -132,7 +151,10 @@ class PaymentViewSet(viewsets.ViewSet):
     def submit(self, request, pk=None):
         try:
             payment = self._get_payment(pk)
+            old_status = payment.status
             self._service.submit(payment, employee=get_acting_employee(request), request=request)
+            self._audit.log_action(request, 'UPDATE', payment, operation='Submitted payment for approval',
+                                   changes={'status': {'old': old_status, 'new': payment.status}})
             return Response(PaymentDetailSerializer(self._get_payment(pk),
                                                     context={'request': request}).data)
         except Exception as e:
@@ -168,9 +190,12 @@ class PaymentViewSet(viewsets.ViewSet):
     def reverse(self, request, pk=None):
         try:
             payment = self._get_payment(pk)
+            old_status = payment.status
             reversal_date = request.data.get('reversal_date') or payment.payment_date
             self._service.reverse(payment, reversal_date, reason=request.data.get('reason', ''),
                                   employee=get_acting_employee(request))
+            self._audit.log_action(request, 'UPDATE', payment, operation='Reversed payment',
+                                   changes={'status': {'old': old_status, 'new': payment.status}})
             return Response(PaymentDetailSerializer(self._get_payment(pk),
                                                     context={'request': request}).data)
         except Exception as e:
@@ -179,8 +204,33 @@ class PaymentViewSet(viewsets.ViewSet):
     def _transition(self, request, pk, method, **kwargs):
         try:
             payment = self._get_payment(pk)
+            old_status = payment.status
             getattr(self._service, method)(payment, employee=get_acting_employee(request), **kwargs)
+            audit_action, operation = _AUDIT_TRANSITIONS.get(method, ('UPDATE', f'{method.title()} payment'))
+            self._audit.log_action(request, audit_action, payment, operation=operation,
+                                   changes={'status': {'old': old_status, 'new': payment.status}})
             return Response(PaymentDetailSerializer(self._get_payment(pk),
                                                     context={'request': request}).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    # ── audit history ────────────────────────────────────────────────────────
+    @require_hrm_permission('payment-management', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            payment = self._get_payment(pk)
+            history = get_object_audit_history(
+                obj=payment, identifier_fields=build_identifier_fields(payment), label='Payment')
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @require_hrm_permission('payment-management', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        try:
+            return Response(get_model_class_history(Payment), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error(f"Payment model history failed: {flatten_error(e)}", exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

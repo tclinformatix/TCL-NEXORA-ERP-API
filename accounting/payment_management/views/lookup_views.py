@@ -1,0 +1,252 @@
+"""
+Payment reference-data lookups (picker sources for the frontend create form).
+
+Thin, read-only, company-scoped endpoints that feed the Payment (AP) create modal —
+companies, bank accounts, vendors, chart-of-accounts, cost centers, cheques — so the UI
+picks real records without borrowing OTHER features' permission-gated list endpoints
+(a payment-only user would 403 on those). Every action is gated by the module's own
+``payment-management`` permission and scoped to the caller's companies.
+
+Mirrors ``construction_contract/lookup_views.py``.
+
+Base path ``/api/accounting/payment/lookups/``:
+  - ``companies``                              → the caller's accessible companies
+  - ``bank-accounts?company_id=&search=``      → active bank accounts
+  - ``suppliers?company_id=&search=``          → active vendors
+  - ``accounts?company_id=&search=``           → postable chart-of-accounts (debit / AIT)
+  - ``cost-centers?company_id=&search=``       → active cost centers
+  - ``cheques?company_id=&bank_account=&search=`` → issuable (DRAFT, direction=ISSUED) cheques
+"""
+
+import logging
+
+from rest_framework import viewsets, status as STATUS
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from django.core.exceptions import ValidationError
+from django.db.models import Q
+
+from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
+from system_manager.error_flattener import flatten_error
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+
+logger = logging.getLogger(__name__)
+
+_LIMIT = 100  # picker lists are type-ahead; cap the payload
+
+
+class PaymentLookupUtils:
+    """Company-scoped option lists for the payment create form."""
+
+    def __init__(self, request):
+        self.request = request
+
+    def _search(self):
+        return (self.request.query_params.get('search') or '').strip()
+
+    @property
+    def _user_companies(self):
+        _, user_companies = UserAccessServiceUtils(self.request).get_user_company()
+        return user_companies
+
+    def _require_company(self):
+        """Resolve + validate the requested company against the caller's scope."""
+        company_id = self.request.query_params.get('company_id') or self.request.query_params.get('company')
+        if not company_id:
+            raise ValidationError('company_id is required.')
+        if not any(str(c.pk) == str(company_id) for c in self._user_companies):
+            raise ValidationError('Company not found, or not accessible for your account.')
+        return company_id
+
+    # ---- companies (top of the scope chain) ----
+    def companies(self):
+        search = self._search()
+        out = []
+        for c in self._user_companies:
+            if search and search.lower() not in (c.company_name or '').lower():
+                continue
+            out.append({'id': str(c.pk), 'label': c.company_name})
+        return sorted(out, key=lambda o: o['label'] or '')[:_LIMIT]
+
+    # ---- bank accounts (the debit cash leg — company is derived from it) ----
+    def bank_accounts(self):
+        from accounting.bank_management.models import BankAccount, BankAccountStatus
+        company_id = self._require_company()
+        qs = BankAccount.objects.select_related('bank', 'currency').filter(
+            company__id=company_id, status=BankAccountStatus.ACTIVE)
+        search = self._search()
+        if search:
+            qs = qs.filter(Q(account_number__icontains=search) | Q(account_name__icontains=search) |
+                           Q(bank__name__icontains=search))
+        qs = qs.order_by('account_name', 'account_number')[:_LIMIT]
+        out = []
+        for b in qs:
+            bank_name = getattr(getattr(b, 'bank', None), 'name', '') or ''
+            label = f"{bank_name} — {b.account_number}".strip(' —')
+            if b.account_name:
+                label = f"{label} ({b.account_name})"
+            out.append({
+                'id': str(b.id), 'label': label, 'account_number': b.account_number,
+                'currency': getattr(b.currency, 'code', None),
+                'currency_id': str(b.currency_id) if b.currency_id else None,
+            })
+        return out
+
+    # ---- vendors / suppliers (vendor payments) ----
+    def suppliers(self):
+        from supplier_management.models import Vendor
+        company_id = self._require_company()
+        qs = Vendor.objects.filter(company__id=company_id, is_active=True)
+        search = self._search()
+        if search:
+            qs = qs.filter(supplier_name__icontains=search)
+        qs = qs.order_by('supplier_name')[:_LIMIT]
+        return [{'id': str(s.id), 'label': s.supplier_name} for s in qs]
+
+    # ---- chart of accounts (non-vendor debit account + AIT withholding account) ----
+    def accounts(self):
+        from accounting.models import Account
+        company_id = self._require_company()
+        qs = Account.objects.filter(company__id=company_id, is_active=True, is_header=False)
+        search = self._search()
+        if search:
+            qs = qs.filter(Q(code__icontains=search) | Q(name__icontains=search))
+        qs = qs.order_by('code')[:_LIMIT]
+        return [{'id': str(a.id), 'label': f"{a.code} — {a.name}".strip(' —'),
+                 'code': a.code, 'account_type': a.account_type} for a in qs]
+
+    # ---- cost centers (GL analysis dimension) ----
+    def cost_centers(self):
+        from cost_center.models import CostCenter
+        company_id = self._require_company()
+        qs = CostCenter.objects.filter(company__id=company_id, is_active=True)
+        search = self._search()
+        if search:
+            qs = qs.filter(Q(cost_center_name__icontains=search) | Q(short_name__icontains=search))
+        qs = qs.order_by('cost_center_name')[:_LIMIT]
+        return [{'id': str(c.id), 'label': c.cost_center_name, 'short_name': c.short_name} for c in qs]
+
+    # ---- cheques (only when payment_method == CHEQUE; release() issues a DRAFT leaf) ----
+    def cheques(self):
+        from accounting.cheque_management.models import Cheque, ChequeDirection, ChequeStatus
+        company_id = self._require_company()
+        qs = Cheque.objects.filter(
+            company__id=company_id, direction=ChequeDirection.ISSUED, status=ChequeStatus.DRAFT)
+        bank_account = self.request.query_params.get('bank_account')
+        if bank_account:
+            qs = qs.filter(bank_account_id=bank_account)
+        search = self._search()
+        if search:
+            qs = qs.filter(Q(cheque_number__icontains=search) | Q(payee_name__icontains=search))
+        qs = qs.order_by('-cheque_date')[:_LIMIT]
+        out = []
+        for ch in qs:
+            label = f"{ch.cheque_number} — {ch.amount}".strip(' —')
+            if ch.payee_name:
+                label = f"{label} ({ch.payee_name})"
+            out.append({'id': str(ch.id), 'label': label, 'cheque_number': ch.cheque_number,
+                        'amount': str(ch.amount)})
+        return out
+
+    # ---- cheque books (inline cheque creation for a cheque payment) ----
+    def cheque_books(self):
+        """Active cheque books for a bank account that still have an available leaf.
+        The payment create form picks a book; the backend consumes its next leaf."""
+        from accounting.cheque_management.models import (
+            ChequeBook, ChequeLeaf, ChequeBookStatus, ChequeLeafStatus,
+        )
+        company_id = self._require_company()
+        bank_account = self.request.query_params.get('bank_account')
+        qs = ChequeBook.objects.select_related('bank_account').filter(
+            status=ChequeBookStatus.ACTIVE, bank_account__company__id=company_id)
+        if bank_account:
+            qs = qs.filter(bank_account_id=bank_account)
+        search = self._search()
+        if search:
+            qs = qs.filter(Q(cheque_book_no__icontains=search) | Q(cheque_book_name__icontains=search))
+        out = []
+        for b in qs.order_by('-created_at')[:_LIMIT]:
+            available = ChequeLeaf.objects.filter(
+                cheque_book=b, status=ChequeLeafStatus.AVAILABLE).count()
+            if available <= 0:
+                continue  # no leaf to write a cheque on
+            out.append({
+                'id': str(b.id),
+                'label': f"{b.cheque_book_no} — {available} leaf(s) left",
+                'cheque_book_no': b.cheque_book_no,
+                'available_leaves': available,
+                'bank_account': str(b.bank_account_id),
+            })
+        return out
+
+    # ---- projects (required analysis dimension on a Cheque) ----
+    def projects(self):
+        from project_management.models import Project
+        self._require_company()  # scope guard only; Project has no company FK
+        qs = Project.objects.all()
+        search = self._search()
+        if search:
+            qs = qs.filter(Q(project_name__icontains=search) | Q(project_code__icontains=search))
+        qs = qs.order_by('project_name')[:_LIMIT]
+        return [{'id': p.project_code, 'label': p.project_name or p.project_code,
+                 'project_code': p.project_code} for p in qs]
+
+
+class PaymentLookupViewSet(viewsets.ViewSet):
+    """Read-only picker sources for the payment create form (payment-management scoped)."""
+
+    @property
+    def utils(self):
+        return PaymentLookupUtils(self.request)
+
+    def _respond(self, fn, label):
+        try:
+            return Response({'results': fn()}, status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching {label} lookup. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='companies', permission_classes=[IsAuthenticated])
+    def companies(self, request):
+        return self._respond(lambda: self.utils.companies(), 'companies')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='bank-accounts', permission_classes=[IsAuthenticated])
+    def bank_accounts(self, request):
+        return self._respond(lambda: self.utils.bank_accounts(), 'bank-accounts')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='suppliers', permission_classes=[IsAuthenticated])
+    def suppliers(self, request):
+        return self._respond(lambda: self.utils.suppliers(), 'suppliers')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='accounts', permission_classes=[IsAuthenticated])
+    def accounts(self, request):
+        return self._respond(lambda: self.utils.accounts(), 'accounts')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='cost-centers', permission_classes=[IsAuthenticated])
+    def cost_centers(self, request):
+        return self._respond(lambda: self.utils.cost_centers(), 'cost-centers')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='cheques', permission_classes=[IsAuthenticated])
+    def cheques(self, request):
+        return self._respond(lambda: self.utils.cheques(), 'cheques')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='cheque-books', permission_classes=[IsAuthenticated])
+    def cheque_books(self, request):
+        return self._respond(lambda: self.utils.cheque_books(), 'cheque-books')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])
+    def projects(self, request):
+        return self._respond(lambda: self.utils.projects(), 'projects')
