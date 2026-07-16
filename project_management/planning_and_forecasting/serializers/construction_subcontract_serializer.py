@@ -118,15 +118,21 @@ class WorkOrderListSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source='project.project_code', read_only=True, default=None)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     can_issue = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkOrder
         fields = ['id', 'company', 'project', 'project_code', 'package', 'issued_to_type',
                   'subcontractor', 'team', 'wo_no', 'value', 'status', 'status_display',
-                  'can_issue',
+                  'can_issue','can_edit',
                   'start_date', 'due_date', 'created_at']
     
     def get_can_issue(self,obj):
+        if obj.status == 'draft':
+            return True
+        return False
+    
+    def get_can_edit(self,obj):
         if obj.status == 'draft':
             return True
         return False
@@ -158,6 +164,9 @@ class WorkOrderWriteSerializer(serializers.ModelSerializer):
 
 class MaterialIssueToSubcontractorSerializer(serializers.ModelSerializer):
     outstanding_recovery = serializers.SerializerMethodField()
+    package = serializers.SerializerMethodField()
+    work_order = serializers.SerializerMethodField()
+    subcontractor = serializers.SerializerMethodField()
 
     class Meta:
         model = MaterialIssueToSubcontractor
@@ -165,6 +174,32 @@ class MaterialIssueToSubcontractorSerializer(serializers.ModelSerializer):
                   'item_ref', 'issued_qty', 'issue_value', 'recovered_value', 'outstanding_recovery',
                   'issue_date', 'created_at']
         read_only_fields = ['recovered_value', 'created_at']
+
+    def get_work_order(self,obj):
+        if obj.work_order:
+            return {
+                'id':obj.work_order.pk,
+                'wo_no':obj.work_order.wo_no
+            }
+        return {}
+    
+    def get_subcontractor(self,obj):
+        if obj.subcontractor:
+            return {
+                'id':obj.subcontractor.id,
+                'vendor_code':obj.subcontractor.vendor_code,
+                'supplier_name':obj.subcontractor.supplier_name
+            }
+        return {}
+
+    def get_package(self,obj):
+        if obj.package:
+            return {
+                'id':obj.package.id,
+                'package_no':obj.package.package_no,
+                'title':obj.package.title
+            }
+        return {}
 
     def get_outstanding_recovery(self, obj):
         return str(obj.outstanding_recovery)
