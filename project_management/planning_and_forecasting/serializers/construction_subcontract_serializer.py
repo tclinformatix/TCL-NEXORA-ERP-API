@@ -125,8 +125,14 @@ class WorkOrderListSerializer(serializers.ModelSerializer):
 
 
 class WorkOrderDetailSerializer(WorkOrderListSerializer):
+    can_issue = serializers.SerializerMethodField()
     class Meta(WorkOrderListSerializer.Meta):
-        fields = WorkOrderListSerializer.Meta.fields + ['scope_description', 'schedule_task', 'issued_by', 'updated_at']
+        fields = WorkOrderListSerializer.Meta.fields + ['scope_description', 'schedule_task', 'can_issue','issued_by', 'updated_at']
+
+    def get_can_issue(self,obj):
+        if obj.status == 'draft':
+            return True
+        return False
 
 
 class WorkOrderWriteSerializer(serializers.ModelSerializer):
