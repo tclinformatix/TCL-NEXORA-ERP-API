@@ -41,13 +41,19 @@ class SubcontractPackageListSerializer(serializers.ModelSerializer):
 class SubcontractPackageDetailSerializer(SubcontractPackageListSerializer):
     can_edit = serializers.SerializerMethodField()
     can_delete = serializers.SerializerMethodField()
+    can_award = serializers.SerializerMethodField()
 
     class Meta(SubcontractPackageListSerializer.Meta):
         fields = SubcontractPackageListSerializer.Meta.fields + [
             'currency', 'retention_pct', 'advance_pct', 'advance_recovery_pct',
-            'can_edit','can_delete',
+            'can_edit','can_delete','can_award',
             'awarded_at', 'updated_at'
         ]
+
+    def get_can_award(self,obj):
+        if obj.status == 'draft':
+            return True
+        return False
     
     def get_can_edit(self,obj):
         if obj.status == 'draft':
