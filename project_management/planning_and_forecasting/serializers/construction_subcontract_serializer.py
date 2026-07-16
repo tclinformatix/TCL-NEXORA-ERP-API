@@ -72,7 +72,7 @@ class SubcontractPackageDetailSerializer(SubcontractPackageListSerializer):
         if obj.subcontractor:
             return {
                 'id':obj.subcontractor.id,
-                'code':obj.subccontractor.vendor_code,
+                'code':obj.subcontractor.vendor_code,
                 'supplier_name':obj.subcontractor.supplier_name
             }
         return {}
