@@ -57,18 +57,43 @@ class DPRListSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source='project.project_code', read_only=True, default=None)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     weather_display = serializers.CharField(source='get_weather_display', read_only=True)
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = DailyProgressReport
         fields = ['id', 'company', 'project', 'project_code', 'report_date', 'location_ref',
+                  'can_edit','can_delete',
                   'weather', 'weather_display', 'weather_lost_hours', 'status', 'status_display', 'created_at']
 
-
+    def get_can_edit(self,obj):
+        if obj.status == 'approved':
+            return False
+        return True
+    
+    def get_can_delete(self,obj):
+        if obj.status == 'approved':
+            return False
+        return True
+    
 class DPRDetailSerializer(DPRListSerializer):
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta(DPRListSerializer.Meta):
         fields = DPRListSerializer.Meta.fields + ['summary', 'issues', 'delay_event_ref',
+                                                  'can_edit','can_delete',
                                                   'prepared_by', 'updated_at']
+        
+    def get_can_edit(self,obj):
+        if obj.status == 'approved':
+            return False
+        return True
+    
+    def get_can_delete(self,obj):
+        if obj.status == 'approved':
+            return False
+        return True
 
 
 class DPRWriteSerializer(serializers.ModelSerializer):
