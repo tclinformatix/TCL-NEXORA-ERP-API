@@ -165,6 +165,8 @@ class WorkOrderWriteSerializer(serializers.ModelSerializer):
 class MaterialIssueToSubcontractorSerializer(serializers.ModelSerializer):
     outstanding_recovery = serializers.SerializerMethodField()
     package = serializers.SerializerMethodField()
+    work_order = serializers.SerializerMethodField()
+    subcontractor = serializers.SerializerMethodField()
 
     class Meta:
         model = MaterialIssueToSubcontractor
@@ -172,6 +174,23 @@ class MaterialIssueToSubcontractorSerializer(serializers.ModelSerializer):
                   'item_ref', 'issued_qty', 'issue_value', 'recovered_value', 'outstanding_recovery',
                   'issue_date', 'created_at']
         read_only_fields = ['recovered_value', 'created_at']
+
+    def get_work_order(self,obj):
+        if obj.work_order:
+            return {
+                'id':obj.work_order.pk,
+                'wo_no':obj.work_oder.wo_no
+            }
+        return {}
+    
+    def get_subcontractor(self,obj):
+        if obj.subcontractor:
+            return {
+                'id':obj.subcontractor.id,
+                'vendor_code':obj.subcontractor.vendor_code,
+                'supplier_name':obj.subcontractor.supplier_name
+            }
+        return {}
 
     def get_package(self,obj):
         if obj.package:
