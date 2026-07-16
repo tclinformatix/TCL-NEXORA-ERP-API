@@ -9,12 +9,22 @@ from ..models import (
 
 class SubcontractBOQLineSerializer(serializers.ModelSerializer):
     margin = serializers.SerializerMethodField()
+    unit = serializers.SerializerMethodField()
 
     class Meta:
         model = SubcontractBOQLine
         fields = ['id', 'package', 'boq_line', 'description', 'quantity', 'sub_rate',
                   'client_rate', 'amount', 'unit', 'margin', 'created_at']
         read_only_fields = ['package', 'created_at']
+
+    def get_unit(self,obj):
+        if obj.unit:
+            return {
+                'id':obj.unit.pk,
+                'name':obj.unit.name,
+                'symbol':obj.unit.symbol
+            }
+        return {}
 
     def get_margin(self, obj):
         return str((obj.client_rate or 0) - (obj.sub_rate or 0))
@@ -49,13 +59,22 @@ class SubcontractPackageDetailSerializer(SubcontractPackageListSerializer):
     can_edit = serializers.SerializerMethodField()
     can_delete = serializers.SerializerMethodField()
     can_award = serializers.SerializerMethodField()
+    subcontractor = serializers.SerializerMethodField()
 
     class Meta(SubcontractPackageListSerializer.Meta):
         fields = SubcontractPackageListSerializer.Meta.fields + [
             'currency', 'retention_pct', 'advance_pct', 'advance_recovery_pct',
-            'can_edit','can_delete','can_award',
+            'can_edit','can_delete','can_award','subcontractor',
             'awarded_at', 'updated_at'
         ]
+
+    def get_subcontractor(self,obj):
+        if obj.subcontractor:
+            return {
+                'id':obj.subcontractor.id,
+                'code':obj.subccontractor.vendor_code,
+                'supplier_name':obj.subcontractor.supplier_name
+            }
 
     def get_can_award(self,obj):
         if obj.status == 'draft':
