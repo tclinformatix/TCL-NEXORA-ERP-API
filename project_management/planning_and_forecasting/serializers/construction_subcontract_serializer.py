@@ -116,23 +116,24 @@ class SubcontractPackageWriteSerializer(serializers.ModelSerializer):
 class WorkOrderListSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source='project.project_code', read_only=True, default=None)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
+    can_issue = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkOrder
         fields = ['id', 'company', 'project', 'project_code', 'package', 'issued_to_type',
                   'subcontractor', 'team', 'wo_no', 'value', 'status', 'status_display',
+                  'can_issue',
                   'start_date', 'due_date', 'created_at']
-
-
-class WorkOrderDetailSerializer(WorkOrderListSerializer):
-    can_issue = serializers.SerializerMethodField()
-    class Meta(WorkOrderListSerializer.Meta):
-        fields = WorkOrderListSerializer.Meta.fields + ['scope_description', 'schedule_task', 'can_issue','issued_by', 'updated_at']
-
+    
     def get_can_issue(self,obj):
         if obj.status == 'draft':
             return True
         return False
+
+
+class WorkOrderDetailSerializer(WorkOrderListSerializer):
+    class Meta(WorkOrderListSerializer.Meta):
+        fields = WorkOrderListSerializer.Meta.fields + ['scope_description', 'schedule_task', 'issued_by', 'updated_at']
 
 
 class WorkOrderWriteSerializer(serializers.ModelSerializer):
