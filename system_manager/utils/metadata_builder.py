@@ -180,6 +180,10 @@ class MetadataBuilder:
     def add_item(self,key="key"):
         from inventory_management.models import Item
         self.require_company()
+        queryset = Item.objects.filter(company__id=self.company_id)
+        sub_category_id = self.request.query_params.get("sub_category_id")
+        if sub_category_id:
+            queryset = queryset.filter(sub_category__id=sub_category_id)
         self.add_queryset(
             key=key,
             queryset=Item.objects.filter(company__id=self.company_id),
@@ -295,9 +299,13 @@ class MetadataBuilder:
     def add_work_order(self,key="work_order"):
         from project_management.planning_and_forecasting.models import WorkOrder
         self.require_project()
+        queryset = WorkOrder.objects.filter(project__project_code=self.project_code)
+        subcontractor_package_id = self.request.query_params.get("subcontractor_package_id")
+        if subcontractor_package_id:
+            queryset = queryset.filter(package__id=subcontractor_package_id)
         self.add_queryset(
             key=key,
-            queryset=WorkOrder.objects.filter(project__project_code=self.project_code),
+            queryset=queryset,
             values=["id","wo_no"],
             search=self.request.query_params.get("work_order_search"),
             search_fields=["wo_no"],
@@ -452,7 +460,7 @@ class MetadataBuilder:
         self.require_project()
         self.add_queryset(
             key=key,
-            queryset=WIPReliefDocument.add_to_class.filter(project__project_code=self.project_code),
+            queryset=WIPReliefDocument.objects.filter(project__project_code=self.project_code),
             values=["id","relief_no"],
             search=self.request.query_params.get("wip_relief_document_search"),
             search_fields=["relief_no"],

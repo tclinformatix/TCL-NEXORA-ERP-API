@@ -166,7 +166,10 @@ class VariationOrderUtils(_BaseConstructionUtils):
     # ---- line management (draft/rejected only) ----
     def fetch_lines(self, vo_id):
         vo = self._get_vo(vo_id)
-        return VariationOrderLineSerializer(vo.lines.all(), many=True).data
+        qs = vo.lines.all().order_by('-created_at')
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        return paginator.get_paginated_response(VariationOrderLineSerializer(page, many=True).data)
 
     @transaction.atomic
     def add_line(self, vo_id, payload):
@@ -343,6 +346,11 @@ class VariationOrderUtils(_BaseConstructionUtils):
             item_name=payload.get('item_name', ''),
             quantity=qty, rate=rate, estimated_cost=qty * rate,
         )
+
+    @staticmethod
+    def get_main_status(task_object_id):
+        vo = VariationOrder.objects.get(pk=task_object_id)
+        return vo.status.lower()
 
     @staticmethod
     @transaction.atomic

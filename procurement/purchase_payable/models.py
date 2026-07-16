@@ -32,7 +32,7 @@ class ProcurementAccountingConfig(models.Model):
         related_name='procurement_accounting_config',
     )
     default_ap_account = models.ForeignKey(
-        'accounting.Account', null=False, blank=False,
+        'accounting.Account', null=True, blank=True,
         on_delete=models.PROTECT,
         related_name='procurement_ap_config',
         help_text=(
