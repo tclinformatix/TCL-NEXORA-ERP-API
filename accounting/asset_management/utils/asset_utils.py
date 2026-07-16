@@ -43,8 +43,12 @@ class AssetCategoryGLConfigUtils:
     """
 
     def __init__(self, request):
+        from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
         self.request = request
-        self.company = _get_company(request)
+        # Honor the company selector (?company=/company_uuid=/company_id= or body),
+        # falling back to the user's own company. Enables the accounting-configuration
+        # hub to manage asset GL configs for the selected company (not just the session one).
+        self.company = UserAccessServiceUtils(request).get_scoped_company()
 
     def fetch_configs(self, filters: dict = None):
         from accounting.asset_management.models import AssetCategoryGLConfig

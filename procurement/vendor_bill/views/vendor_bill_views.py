@@ -12,6 +12,11 @@ from procurement.vendor_bill.utils.vendor_bill_request_utils import VendorBillRe
 from procurement.vendor_bill.serializers.vendor_bill_serializers import (
     VendorBillListSerializer, VendorBillDetailSerializer,
 )
+from procurement.vendor_bill.models import VendorBill
+
+from audit.mixins import AuditLogMixin
+from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
+from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +48,21 @@ class VendorBillViewSet(viewsets.ViewSet):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
         return self._paginator
+
+    @property
+    def _audit(self):
+        if not hasattr(self, '_audit_logger'):
+            self._audit_logger = AuditLogMixin()
+        return self._audit_logger
+
+    def _log(self, request, action_name, bill, operation):
+        """Record a CRUD audit entry, capturing the resulting status."""
+        try:
+            bill.refresh_from_db(fields=['status'])
+        except Exception:
+            pass
+        self._audit.log_action(request, action_name, bill, operation=operation,
+                               changes={'status': getattr(bill, 'status', None)})
 
     @require_hrm_permission('vendor-bill', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',
@@ -104,6 +124,7 @@ class VendorBillViewSet(viewsets.ViewSet):
         bill, error = self.utils.create_bill(request.data)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_400_BAD_REQUEST)
+        self._audit.log_action(request, 'CREATE', bill, operation='Created vendor bill')
         return Response(
             {'message': f'Vendor Bill {bill.bill_no} created.',
              'data': VendorBillDetailSerializer(bill).data},
@@ -120,6 +141,7 @@ class VendorBillViewSet(viewsets.ViewSet):
         updated, err = self.utils.update_bill(bill, request.data)
         if err:
             return Response({'error': err}, status=STATUS.HTTP_400_BAD_REQUEST)
+        self._audit.log_action(request, 'UPDATE', updated, operation='Updated vendor bill')
         return Response({'message': f'Vendor Bill {updated.bill_no} updated.',
                          'data': VendorBillDetailSerializer(updated).data})
 
@@ -139,7 +161,10 @@ class VendorBillViewSet(viewsets.ViewSet):
         bill, error = self.utils.get_detail(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.submit_for_approval(bill)
+        resp = self.utils.submit_for_approval(bill)
+        if resp.status_code < 400:
+            self._log(request, 'UPDATE', bill, 'Submitted vendor bill for approval')
+        return resp
 
     @require_hrm_permission('vendor-bill', 'reject')
     @action(detail=True, methods=['POST'], url_path='reject',
@@ -148,7 +173,10 @@ class VendorBillViewSet(viewsets.ViewSet):
         bill, error = self.utils.get_detail(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.reject(bill, request.data)
+        resp = self.utils.reject(bill, request.data)
+        if resp.status_code < 400:
+            self._log(request, 'REJECT', bill, 'Rejected vendor bill')
+        return resp
 
     @require_hrm_permission('vendor-bill', 'reverse')
     @action(detail=True, methods=['POST'], url_path='reverse',
@@ -157,4 +185,32 @@ class VendorBillViewSet(viewsets.ViewSet):
         bill, error = self.utils.get_detail(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return self.utils.reverse(bill, request.data)
+        resp = self.utils.reverse(bill, request.data)
+        if resp.status_code < 400:
+            self._log(request, 'UPDATE', bill, 'Reversed vendor bill')
+        return resp
+
+    # ── audit history ────────────────────────────────────────────────────────
+    @require_hrm_permission('vendor-bill', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history',
+            permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        bill, error = self.utils.get_detail(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            history = get_object_audit_history(
+                obj=bill, identifier_fields=build_identifier_fields(bill), label='Vendor Bill')
+            return Response(history, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('vendor-bill', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history',
+            permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        try:
+            return Response(get_model_class_history(VendorBill), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('vendor bill model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

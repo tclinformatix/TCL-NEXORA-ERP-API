@@ -61,6 +61,14 @@ class PaymentService:
             raise ValidationError("Vendor payments require a supplier.")
         payment.save()
 
+        # Cheque payments: if no existing cheque was chosen but a cheque book was, create the
+        # (DRAFT) issued cheque inline from the book's next available leaf and link it — so the
+        # user never has to pre-create a Cheque in the cheque module. release() issues it later.
+        if (payment.payment_method == PaymentMethod.CHEQUE
+                and not payment.cheque_id and payload.get('cheque_book')):
+            payment.cheque = self._create_issued_cheque(payment, payload)
+            payment.save(update_fields=['cheque'])
+
         for alloc in payload.get('allocations', []) or []:
             PaymentAllocation.objects.create(
                 payment=payment,
@@ -80,6 +88,46 @@ class PaymentService:
                 f"Allocations ({allocated}) exceed payment amount ({payment.amount}).")
         if payment.payment_type == PaymentType.VENDOR and allocated <= 0:
             raise ValidationError("Vendor payments require at least one allocation to a payable.")
+
+    def _create_issued_cheque(self, payment, payload):
+        """Create a DRAFT issued Cheque for a cheque payment from a chosen cheque book.
+
+        Everything the Cheque needs is derived from the payment + treasury config, except the
+        project (Cheque.project is required and there is no company-default project), which the
+        caller supplies as `cheque_project`. `create_cheque` consumes the book's next available
+        leaf and derives the cheque number from it.
+        """
+        from accounting.cheque_management.utils.cheque_service import ChequeService
+        from accounting.cheque_management.models import ChequeDirection
+        from accounting.bank_management.utils.config_resolver import (
+            get_treasury_config, resolve_payment_journal, get_default_cost_center,
+        )
+
+        if not payload.get('cheque_project'):
+            raise ValidationError("A project is required to write a cheque (cheque_project).")
+        bank_gl = payment.bank_account.tagged_ledger_account
+        if not bank_gl:
+            raise ValidationError("Bank account has no tagged ledger account — configure it before paying by cheque.")
+
+        config = get_treasury_config(payment.company)
+        journal = resolve_payment_journal(config)
+        cost_center = payment.cost_center or get_default_cost_center(payment.company, config)
+        payee = payment.payee_name or (payment.supplier.supplier_name if payment.supplier_id else "")
+
+        return ChequeService().create_cheque({
+            'direction': ChequeDirection.ISSUED,
+            'company': payment.company_id,
+            'project': payload['cheque_project'],
+            'cost_center': cost_center.id,
+            'account': bank_gl.id,
+            'journal_type': journal.id,
+            'bank_account': payment.bank_account_id,
+            'cheque_book': payload['cheque_book'],
+            'cheque_number': payload.get('cheque_number'),  # auto from leaf when blank
+            'amount': payment.amount,
+            'cheque_date': payload.get('cheque_date') or payment.payment_date,
+            'payee_name': payee,
+        }, user=payment.created_by)
 
     # ── signatory approval wiring ──────────────────────────────────────────────
     def _has_signatory_chain(self, payment) -> bool:
