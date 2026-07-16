@@ -282,7 +282,7 @@ class MetadataBuilder:
             limit=20
         )
 
-    def add_scehdule_task(self,key="schedule_task"):
+    def add_schedule_task(self,key="schedule_task"):
         from project_management.planning_and_forecasting.models import ScheduleTask
         schedule_id = self.request.query_params.get("schedule_id")
         if not schedule_id:
@@ -437,9 +437,9 @@ class MetadataBuilder:
         self.add_queryset(
             key=key,
             queryset=Vendor.objects.filter(company__id=self.company_id),
-            values=["id","vendor_code"],
+            values=["id","vendor_code","supplier_name"],
             search=self.request.query_params.get("vendor_search"),
-            search_fields=["vendor_code"],
+            search_fields=["vendor_code","supplier_name"],
             limit=20
         )
 

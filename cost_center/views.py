@@ -9,6 +9,8 @@ from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from audit.mixins import AuditLogMixin
+from audit.utils import get_model_class_history
 
 from cost_center.models import CostCenter, CostCenterType
 from cost_center.serializers.cost_center_serializers import (
@@ -78,13 +80,22 @@ class CostCenterTypeViewSet(viewsets.ViewSet):
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
 
-class CostCenterViewSet(viewsets.ViewSet):
+class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
     """CRUD for the company Cost Center master. Cost centers tag every journal line,
     cheque, etc. for profitability, so they are scoped per company and soft-deleted."""
 
     @property
     def _company(self):
         return UserAccessServiceUtils(self.request).get_scoped_company()
+
+    @action(detail=False, methods=['GET'], url_path='model-history', permission_classes=[IsAuthenticated])
+    def model_history(self, request):
+        """Change log for the CostCenter model (all records)."""
+        try:
+            return Response(get_model_class_history(CostCenter), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('cost center model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):
@@ -121,6 +132,9 @@ class CostCenterViewSet(viewsets.ViewSet):
             serializer = CostCenterDetailSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             obj = serializer.save(company=self._company)
+            self.log_action(request, 'CREATE', obj,
+                            changes={'created': CostCenterDetailSerializer(obj).data},
+                            operation=f'Created cost center {obj.cost_center_name}')
             return Response({'message': f'Cost center "{obj.cost_center_name}" created.',
                              'data': CostCenterDetailSerializer(obj).data}, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
@@ -134,9 +148,14 @@ class CostCenterViewSet(viewsets.ViewSet):
         except CostCenter.DoesNotExist:
             return Response({'error': 'Cost center not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
+            old_data = CostCenterDetailSerializer(obj).data
             serializer = CostCenterDetailSerializer(obj, data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             serializer.save()
+            changes = self._get_changes(old_data, CostCenterDetailSerializer(obj).data)
+            if changes:
+                self.log_action(request, 'UPDATE', obj, changes=changes,
+                                operation=f'Updated cost center {obj.cost_center_name}')
             return Response({'message': 'Cost center updated.',
                              'data': CostCenterDetailSerializer(obj).data})
         except Exception as e:
@@ -150,6 +169,9 @@ class CostCenterViewSet(viewsets.ViewSet):
         except CostCenter.DoesNotExist:
             return Response({'error': 'Cost center not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
+            self.log_action(request, 'DELETE', obj,
+                            changes={'deleted': CostCenterDetailSerializer(obj).data},
+                            operation=f'Deleted cost center {obj.cost_center_name}')
             obj.delete()
             return Response({'message': 'Cost center deleted.'})
         except ProtectedError:
@@ -162,6 +184,9 @@ class CostCenterViewSet(viewsets.ViewSet):
             obj = CostCenter.objects.get(pk=pk, company=self._company)
             obj.is_active = False
             obj.save(update_fields=['is_active'])
+            self.log_action(request, 'UPDATE', obj,
+                            changes={'is_active': {'old': True, 'new': False}},
+                            operation=f'Deactivated cost center {obj.cost_center_name}')
             return Response({'message': 'Cost center deactivated.'})
         except CostCenter.DoesNotExist:
             return Response({'error': 'Cost center not found.'}, status=STATUS.HTTP_404_NOT_FOUND)

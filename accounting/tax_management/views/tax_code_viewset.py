@@ -8,6 +8,8 @@ from django.db.models import ProtectedError
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from audit.mixins import AuditLogMixin
+from audit.utils import get_model_class_history
 
 from accounting.tax_management.models import TaxCode
 from accounting.tax_management.serializers import TaxCodeSerializer
@@ -15,7 +17,7 @@ from accounting.tax_management.serializers import TaxCodeSerializer
 logger = logging.getLogger(__name__)
 
 
-class TaxCodeViewSet(viewsets.ViewSet):
+class TaxCodeViewSet(AuditLogMixin, viewsets.ViewSet):
     """CRUD for the company TaxCode master (VAT input / AIT withholding rates + GL routing)."""
 
     @property
@@ -23,6 +25,15 @@ class TaxCodeViewSet(viewsets.ViewSet):
         # Honors ?company_uuid= (or company / company_id) for multi-company
         # access; falls back to the user's own company.
         return UserAccessServiceUtils(self.request).get_scoped_company()
+
+    @action(detail=False, methods=['GET'], url_path='model-history', permission_classes=[IsAuthenticated])
+    def model_history(self, request):
+        """Change log for the TaxCode model (all records)."""
+        try:
+            return Response(get_model_class_history(TaxCode), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('tax code model history failed: %s', e, exc_info=True)
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):
@@ -43,6 +54,9 @@ class TaxCodeViewSet(viewsets.ViewSet):
             serializer = TaxCodeSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             obj = serializer.save(company=self._company)
+            self.log_action(request, 'CREATE', obj,
+                            changes={'created': TaxCodeSerializer(obj).data},
+                            operation=f'Created tax code {obj.code}')
             return Response({'message': f'Tax code {obj.code} created.',
                              'data': TaxCodeSerializer(obj).data}, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
@@ -56,9 +70,14 @@ class TaxCodeViewSet(viewsets.ViewSet):
         except TaxCode.DoesNotExist:
             return Response({'error': 'Tax code not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
+            old_data = TaxCodeSerializer(obj).data
             serializer = TaxCodeSerializer(obj, data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             serializer.save()
+            changes = self._get_changes(old_data, TaxCodeSerializer(obj).data)
+            if changes:
+                self.log_action(request, 'UPDATE', obj, changes=changes,
+                                operation=f'Updated tax code {obj.code}')
             return Response({'message': f'Tax code {obj.code} updated.',
                              'data': TaxCodeSerializer(obj).data})
         except Exception as e:
@@ -72,6 +91,9 @@ class TaxCodeViewSet(viewsets.ViewSet):
         except TaxCode.DoesNotExist:
             return Response({'error': 'Tax code not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
+            self.log_action(request, 'DELETE', obj,
+                            changes={'deleted': TaxCodeSerializer(obj).data},
+                            operation=f'Deleted tax code {obj.code}')
             obj.delete()
             return Response({'message': 'Tax code deleted.'})
         except ProtectedError:

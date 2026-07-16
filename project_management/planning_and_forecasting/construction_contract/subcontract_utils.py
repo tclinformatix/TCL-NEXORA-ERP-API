@@ -54,9 +54,12 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         static = self.request.query_params.get("static","false")
         project = self.request.query_params.get("project","false")
         vendor = self.request.query_params.get("vendor","false")
+        schedule = self.request.query_params.get("schedule","false")
         schedule_task = self.request.query_params.get("schedule_task","false")
         project_work = self.request.query_params.get("project_work","false")
         currency = self.request.query_params.get("currency","false")
+        uom = self.request.query_params.get("uom","false")
+        boq_line = self.request.query_params.get("boq_line","false")
 
         if static == "true":
             builder.add_choices("status",SubcontractPackage.STATUS_CHOICES)
@@ -67,11 +70,17 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         if vendor == "true":
             builder.add_vendor()
         if schedule_task == "true":
-            builder.add_scehdule_task()
+            builder.add_schedule_task()
         if project_work == "true":
             builder.add_project_works()
         if currency == "true":
             builder.add_currency()
+        if schedule == "true":
+            builder.add_schedule()
+        if uom == "true":
+            builder.add_unit_of_measure()
+        if boq_line == "true":
+            builder.add_boq_lines()
         
         return builder.build()
 
@@ -148,8 +157,10 @@ class SubcontractPackageUtils(_BaseConstructionUtils):
         return {'message': 'Subcontract package deleted.'}
 
     def fetch_lines(self, pkg_id):
-        pkg = self._get_pkg(pkg_id)
-        return SubcontractBOQLineSerializer(pkg.boq_lines.all(), many=True).data
+        pkg = self._get_pkg(pkg_id)    
+        paginator = Pagination()
+        page = paginator.paginate_queryset(pkg.boq_lines.all().order_by('-created_at'), self.request)
+        return paginator.get_paginated_response(SubcontractBOQLineSerializer(page, many=True).data)
 
     @transaction.atomic
     def add_line(self, pkg_id, payload):
@@ -252,7 +263,7 @@ class WorkOrderUtils(_BaseConstructionUtils):
         if schedule == "true":
             builder.add_schedule()
         if scehdule_task == "true":
-            builder.add_scehdule_task()
+            builder.add_schedule_task()
         
         return builder.build()
 

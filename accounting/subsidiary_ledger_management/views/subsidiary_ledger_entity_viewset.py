@@ -11,6 +11,7 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
+from audit.utils import get_model_class_history
 
 from accounting.subsidiary_ledger_management.models import (
     SubsidiaryEntity,
@@ -56,6 +57,19 @@ class SubsidiaryEntityViewSet(viewsets.ViewSet):
         if not hasattr(self, '_paginator'):
             self._paginator = self.pagination_class()
         return self._paginator
+
+    @require_hrm_permission('subsidiary_entity', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='model-history', permission_classes=[IsAuthenticated])
+    def model_history(self, request):
+        """Change log for the SubsidiaryEntity model (all records)."""
+        try:
+            return Response(get_model_class_history(SubsidiaryEntity), status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error("Error fetching subsidiary entity model history", exc_info=True)
+            return Response(
+                {'error': f"Error fetching model history. {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     @require_hrm_permission('subsidiary_entity', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-entities', permission_classes=[IsAuthenticated])
