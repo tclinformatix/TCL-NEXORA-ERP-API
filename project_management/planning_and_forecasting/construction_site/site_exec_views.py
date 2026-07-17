@@ -417,6 +417,16 @@ class ProductivityNormViewSet(viewsets.ViewSet):
         except Exception as e:
             return _500("Error fetching productivity norms.", e)
 
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
+    def get_norm(self, request, pk=None):
+        try:
+            return Response(self.utils.detail(pk), status=STATUS.HTTP_200_OK)
+        except ProductivityNorm.DoesNotExist:
+            return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _500("Error fetching productivity norm.", e)
+
     # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_norm(self, request):

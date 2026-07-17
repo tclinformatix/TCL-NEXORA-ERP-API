@@ -117,9 +117,19 @@ class DPRWriteSerializer(serializers.ModelSerializer):
 
 class ProductivityNormSerializer(serializers.ModelSerializer):
     boq_code = serializers.CharField(source='boq_line.code', read_only=True, default=None)
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
+
 
     class Meta:
         model = ProductivityNorm
         fields = ['id', 'company', 'work_breakdown', 'boq_line', 'boq_code', 'crew_definition',
+                  'can_edit','can_delete',
                   'expected_output_per_day', 'unit', 'is_active', 'created_at', 'updated_at']
         read_only_fields = ['created_at', 'updated_at']
+
+    def get_can_edit(self,obj):
+        return True
+    
+    def get_can_delete(self,obj):
+        return True

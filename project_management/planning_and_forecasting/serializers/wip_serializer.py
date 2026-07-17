@@ -44,10 +44,23 @@ class WIPBalanceSerializer(serializers.ModelSerializer):
 class WIPReliefLineSerializer(serializers.ModelSerializer):
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True, default=None)
     item_category_name = serializers.CharField(source='item_category.name', read_only=True, default=None)
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = WIPReliefLine
-        fields = ['id', 'cost_center', 'cost_center_name', 'item_category', 'item_category_name', 'amount_base']
+        fields = ['id', 'cost_center', 'cost_center_name', 'item_category', 'item_category_name', 'amount_base',
+                  'can_edit','can_delete']
+    
+    def get_can_delete(self,obj):
+        if obj.document.status in ("draft","rejected"):
+            return True
+        return False
+    
+    def get_can_edit(self,obj):
+        if obj.document.status in ("draft","rejected"):
+            return True
+        return False
 
 
 class WIPReliefListSerializer(serializers.ModelSerializer):
@@ -67,6 +80,9 @@ class WIPReliefListSerializer(serializers.ModelSerializer):
 
 class WIPReliefDetailSerializer(WIPReliefListSerializer):
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+    can_add_lines = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
@@ -76,11 +92,26 @@ class WIPReliefDetailSerializer(WIPReliefListSerializer):
     class Meta(WIPReliefListSerializer.Meta):
         fields = WIPReliefListSerializer.Meta.fields + [
             'narration', 'journal_entry', 'journal_doc_no', 'approved_at', 'updated_at',
-            'can_submit',
+            'can_add_lines','can_edit','can_delete','can_submit','can_reverse',
             'signatory_details','signatory_history'
         ]
 
-    def can_reverse(self,obj):
+    def get_can_add_lines(self,obj):
+        if obj.status in ("draft","rejected"):
+            return True
+        return False
+
+    def get_can_delete(self,obj):
+        if obj.status in ("draft","rejected"):
+            return True
+        return False
+    
+    def get_can_edit(self,obj):
+        if obj.status in ("draft","rejected"):
+            return True
+        return False
+
+    def get_can_reverse(self,obj):
         if obj.status == "approved":
             return True
         return False

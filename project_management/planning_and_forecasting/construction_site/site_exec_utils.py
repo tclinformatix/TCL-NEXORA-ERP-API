@@ -444,6 +444,9 @@ class ProductivityNormUtils(_BaseConstructionUtils):
         page = paginator.paginate_queryset(qs.order_by('-created_at'), self.request)
         return paginator.get_paginated_response(ProductivityNormSerializer(page, many=True).data)
 
+    def detail(self, nid):
+        return ProductivityNormSerializer(self._get(nid)).data
+
     @transaction.atomic
     def create(self, payload):
         self._require_company(payload.get('company'))

@@ -58,6 +58,8 @@ class WIPReliefUtils(_BaseConstructionUtils):
         contract = self.request.query_params.get("contract","false")
         journal_entry = self.request.query_params.get("journal_entry","false")
         content_type = self.request.query_params.get("content_type","false")
+        cost_center = self.request.query_params.get("cost_center","false")
+        item_category = self.request.query_params.get("item_category","false")
 
 
         if static == "true":
@@ -72,6 +74,10 @@ class WIPReliefUtils(_BaseConstructionUtils):
             builder.add_journal_entry()
         if content_type == "true":
             builder.add_content_type()
+        if cost_center == "true":
+            builder.add_cost_center()
+        if item_category == "true":
+            builder.add_item_category()
         
         return builder.build()
 
@@ -112,6 +118,65 @@ class WIPReliefUtils(_BaseConstructionUtils):
             raise WIPReliefLine.DoesNotExist(f"WIP relief line {line_id} not found.")
         return line
 
+    def get_line(self, line_id):
+        return WIPReliefLineSerializer(self._get_line(line_id)).data
+
+    @transaction.atomic
+    def add_line(self, doc_id, payload):
+        doc = self._get_doc(doc_id)
+        if doc.status not in EDITABLE_RELIEF_STATUSES:
+            raise ValidationError(f"Cannot change lines on a relief document with status: {doc.status}.")
+        amount = Decimal(str(payload.get('amount_base') or 0))
+        if amount <= _ZERO:
+            raise ValidationError("Relief line amount must be greater than zero.")
+        line = WIPReliefLine.objects.create(
+            document=doc, cost_center_id=payload.get('cost_center'),
+            item_category_id=payload.get('item_category'), amount_base=amount,
+        )
+        doc.total_amount_base = (doc.total_amount_base or _ZERO) + amount
+        doc.save(update_fields=['total_amount_base', 'updated_at'])
+        self._log('UPDATE', doc, operation="WIP relief line added",
+                  additional_context={'event': 'wip_relief_line_added', 'line_id': str(line.pk)})
+        return WIPReliefLineSerializer(line).data
+
+    @transaction.atomic
+    def update_line(self, line_id, payload):
+        line = self._get_line(line_id)
+        doc = line.document
+        if doc.status not in EDITABLE_RELIEF_STATUSES:
+            raise ValidationError(f"Cannot change lines on a relief document with status: {doc.status}.")
+        previous_amount = line.amount_base
+        if 'cost_center' in payload:
+            line.cost_center_id = payload['cost_center']
+        if 'item_category' in payload:
+            line.item_category_id = payload['item_category']
+        if 'amount_base' in payload:
+            amount = Decimal(str(payload.get('amount_base') or 0))
+            if amount <= _ZERO:
+                raise ValidationError("Relief line amount must be greater than zero.")
+            line.amount_base = amount
+        line.save()
+        if line.amount_base != previous_amount:
+            doc.total_amount_base = (doc.total_amount_base or _ZERO) - previous_amount + line.amount_base
+            doc.save(update_fields=['total_amount_base', 'updated_at'])
+        self._log('UPDATE', doc, operation="WIP relief line updated",
+                  additional_context={'event': 'wip_relief_line_updated', 'line_id': str(line.pk)})
+        return WIPReliefLineSerializer(line).data
+
+    @transaction.atomic
+    def delete_line(self, line_id):
+        line = self._get_line(line_id)
+        doc = line.document
+        if doc.status not in EDITABLE_RELIEF_STATUSES:
+            raise ValidationError(f"Cannot change lines on a relief document with status: {doc.status}.")
+        amount = line.amount_base
+        line.delete()
+        doc.total_amount_base = (doc.total_amount_base or _ZERO) - amount
+        doc.save(update_fields=['total_amount_base', 'updated_at'])
+        self._log('UPDATE', doc, operation="WIP relief line deleted",
+                  additional_context={'event': 'wip_relief_line_deleted', 'line_id': str(line_id)})
+        return {'message': 'WIP relief line deleted.'}
+
     def get_line_history(self, line_id):
         line = self._get_line(line_id)
         return build_object_history(line, {
@@ -125,22 +190,6 @@ class WIPReliefUtils(_BaseConstructionUtils):
         company = self._project_company(project)
         if not company:
             raise ValidationError("Could not resolve the project's company.")
-        lines = payload.get('lines') or []
-        if not lines:
-            raise ValidationError("Add at least one relief line.")
-
-        total = _ZERO
-        clean_lines = []
-        for ln in lines:
-            amount = Decimal(str(ln.get('amount_base') or 0))
-            if amount <= _ZERO:
-                raise ValidationError("Each relief line amount must be greater than zero.")
-            total += amount
-            clean_lines.append({
-                'cost_center_id': ln.get('cost_center'),
-                'item_category_id': ln.get('item_category'),
-                'amount_base': amount,
-            })
 
         doc = WIPReliefDocument.objects.create(
             company=company, project=project, contract_id=payload.get('contract'),
@@ -148,15 +197,31 @@ class WIPReliefUtils(_BaseConstructionUtils):
             trigger=payload.get('trigger', 'manual'),
             relief_date=payload.get('relief_date') or now().date(),
             narration=payload.get('narration', ''),
-            total_amount_base=total, status='draft', created_by=self._current_employee(),
+            total_amount_base=_ZERO, status='draft', created_by=self._current_employee(),
         )
-        WIPReliefLine.objects.bulk_create([
-            WIPReliefLine(document=doc, **cl) for cl in clean_lines
-        ])
         self._log('CREATE', doc, operation="WIP relief created",
-                  additional_context={'event': 'wip_relief_created', 'relief_no': doc.relief_no,
-                                      'total': str(total)})
+                  additional_context={'event': 'wip_relief_created', 'relief_no': doc.relief_no})
         return WIPReliefDetailSerializer(doc,context={'request':self.request}).data
+
+    @transaction.atomic
+    def update(self, doc_id, payload):
+        doc = self._get_doc(doc_id)
+        if doc.status not in EDITABLE_RELIEF_STATUSES:
+            raise ValidationError(f"Only draft/rejected relief documents can be updated (status: {doc.status}).")
+        previous = WIPReliefDetailSerializer(doc, context={'request': self.request}).data
+        if 'trigger' in payload:
+            doc.trigger = payload['trigger']
+        if 'relief_date' in payload:
+            doc.relief_date = payload['relief_date']
+        if 'narration' in payload:
+            doc.narration = payload['narration']
+        if 'contract' in payload:
+            doc.contract_id = payload['contract']
+        doc.save(update_fields=['trigger', 'relief_date', 'narration', 'contract', 'updated_at'])
+        self._log('UPDATE', doc,
+                  changes=self._changes(previous, WIPReliefDetailSerializer(doc, context={'request': self.request}).data),
+                  operation="WIP relief updated")
+        return WIPReliefDetailSerializer(doc, context={'request': self.request}).data
 
     @transaction.atomic
     def delete(self, doc_id):

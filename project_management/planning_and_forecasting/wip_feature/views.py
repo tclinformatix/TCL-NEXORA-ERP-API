@@ -87,7 +87,7 @@ class WIPViewSet(viewsets.ViewSet):
             qs = self.report_utils.balances()
             page = self.paginator.paginate_queryset(qs, request)
             if page is not None:
-                return self.paginator.get_paginated_response(WIPBalanceSerializer(page, many=True).data)
+                return Response(self.paginator.get_paginated_response(WIPBalanceSerializer(page, many=True).data),status=STATUS.HTTP_200_OK)
             return Response({'results': WIPBalanceSerializer(qs, many=True).data}, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('WIP balances fetch failed', exc_info=True)
@@ -101,7 +101,7 @@ class WIPViewSet(viewsets.ViewSet):
             qs = self.report_utils.ledger()
             page = self.paginator.paginate_queryset(qs, request)
             if page is not None:
-                return self.paginator.get_paginated_response(WIPEntrySerializer(page, many=True).data)
+                return Response(self.paginator.get_paginated_response(WIPEntrySerializer(page, many=True).data),status=STATUS.HTTP_200_OK)
             return Response({'results': WIPEntrySerializer(qs, many=True).data}, status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('WIP ledger fetch failed', exc_info=True)
@@ -137,7 +137,7 @@ class WIPViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-reliefs', permission_classes=[IsAuthenticated])
     def fetch_reliefs(self, request):
         try:
-            return self.relief_utils.fetch()
+            return Response(self.relief_utils.fetch(),status=STATUS.HTTP_200_OK)
         except (ValidationError, DjangoValidationError) as e:
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -166,6 +166,56 @@ class WIPViewSet(viewsets.ViewSet):
             logger.error(f'WIP relief lines fetch failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-relief-line', permission_classes=[IsAuthenticated])
+    def get_relief_line(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.get_line(pk), status=STATUS.HTTP_200_OK)
+        except WIPReliefLine.DoesNotExist:
+            return Response({'error': f"WIP relief line not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            logger.error(f'WIP relief line fetch failed {pk}', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'create')
+    @action(detail=True, methods=['POST'], url_path='add-relief-line', permission_classes=[IsAuthenticated])
+    def add_relief_line(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.add_line(pk, request.data.copy()), status=STATUS.HTTP_201_CREATED)
+        except WIPReliefDocument.DoesNotExist:
+            return Response({'error': f"WIP relief not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'WIP relief line add failed {pk}', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['PATCH'], url_path='update-relief-line', permission_classes=[IsAuthenticated])
+    def update_relief_line(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.update_line(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except WIPReliefLine.DoesNotExist:
+            return Response({'error': f"WIP relief line not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'WIP relief line update failed {pk}', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete-relief-line', permission_classes=[IsAuthenticated])
+    def delete_relief_line(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.delete_line(pk), status=STATUS.HTTP_200_OK)
+        except WIPReliefLine.DoesNotExist:
+            return Response({'error': f"WIP relief line not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'WIP relief line delete failed {pk}', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-relief', permission_classes=[IsAuthenticated])
     def create_relief(self, request):
@@ -175,6 +225,19 @@ class WIPViewSet(viewsets.ViewSet):
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error('WIP relief create failed', exc_info=True)
+            return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # @require_hrm_permission(FEATURE, 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-relief', permission_classes=[IsAuthenticated])
+    def update_relief(self, request, pk=None):
+        try:
+            return Response(self.relief_utils.update(pk, request.data.copy()), status=STATUS.HTTP_200_OK)
+        except WIPReliefDocument.DoesNotExist:
+            return Response({'error': f"WIP relief not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except (ValidationError, DjangoValidationError) as e:
+            return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f'WIP relief update failed {pk}', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # @require_hrm_permission(FEATURE, 'delete')
