@@ -10,6 +10,8 @@ from ..models import (
 class MaterialReconciliationSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source='project.project_code', read_only=True, default=None)
     boq_code = serializers.CharField(source='boq_line.code', read_only=True, default=None)
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = MaterialReconciliation
@@ -17,9 +19,16 @@ class MaterialReconciliationSerializer(serializers.ModelSerializer):
             'id', 'company', 'project', 'project_code', 'boq_line', 'boq_code', 'item_ref',
             'theoretical_qty', 'issued_qty', 'consumed_qty', 'measured_output_qty',
             'wastage_qty', 'wastage_pct', 'wastage_value', 'period_from', 'period_to',
+            'can_edit','can_delete',
             'reconciled_by', 'created_at', 'updated_at',
         ]
         read_only_fields = ['wastage_qty', 'wastage_pct', 'created_at', 'updated_at']
+
+    def get_can_edit(self,obj):
+        return True
+    
+    def get_can_delete(self,obj):
+        return True
 
 
 class EquipmentLogSerializer(serializers.ModelSerializer):
