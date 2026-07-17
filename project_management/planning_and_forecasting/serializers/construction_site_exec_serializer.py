@@ -25,6 +25,8 @@ class MaterialReconciliationSerializer(serializers.ModelSerializer):
 class EquipmentLogSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source='project.project_code', read_only=True, default=None)
     utilisation_pct = serializers.DecimalField(max_digits=9, decimal_places=2, read_only=True)
+    can_edit = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = EquipmentLog
@@ -32,9 +34,16 @@ class EquipmentLogSerializer(serializers.ModelSerializer):
             'id', 'company', 'project', 'project_code', 'resource', 'log_date',
             'working_hours', 'idle_hours', 'breakdown_hours', 'utilisation_pct',
             'fuel_qty', 'fuel_cost', 'hire_cost', 'operator_ref', 'location_ref', 'remarks',
+            'can_edit','can_delete',
             'created_at', 'updated_at',
         ]
         read_only_fields = ['created_at', 'updated_at']
+
+    def get_can_edit(self,obj):
+        return True
+    
+    def get_can_delete(self,obj):
+        return True
 
 
 class DPRLineSerializer(serializers.ModelSerializer):
