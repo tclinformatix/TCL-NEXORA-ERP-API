@@ -109,7 +109,9 @@ class WIPReliefUtils(_BaseConstructionUtils):
     def lines(self, doc_id):
         doc = self._get_doc(doc_id)
         qs = WIPReliefLine.objects.select_related('cost_center', 'item_category').filter(document=doc)
-        return WIPReliefLineSerializer(qs, many=True).data
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs.order_by('-created_at'), self.request)
+        return paginator.get_paginated_response(WIPReliefLineSerializer(page, many=True).data)
 
     def _get_line(self, line_id):
         line = (WIPReliefLine.objects.select_related('document')
