@@ -68,21 +68,26 @@ class WIPReliefListSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source='project.project_name', read_only=True, default=None)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     trigger_display = serializers.CharField(source='get_trigger_display', read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = WIPReliefDocument
         fields = [
             'id', 'company', 'project', 'project_code', 'project_name', 'contract',
-            'relief_no', 'trigger', 'trigger_display', 'relief_date',
+            'relief_no', 'trigger', 'trigger_display', 'relief_date','can_delete',
             'total_amount_base', 'status', 'status_display', 'created_at',
         ]
+
+    def get_can_delete(self,obj):
+        if obj.status in ("draft","rejected"):
+            return True
+        return False
 
 
 class WIPReliefDetailSerializer(WIPReliefListSerializer):
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
     can_add_lines = serializers.SerializerMethodField()
     can_edit = serializers.SerializerMethodField()
-    can_delete = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
@@ -97,11 +102,6 @@ class WIPReliefDetailSerializer(WIPReliefListSerializer):
         ]
 
     def get_can_add_lines(self,obj):
-        if obj.status in ("draft","rejected"):
-            return True
-        return False
-
-    def get_can_delete(self,obj):
         if obj.status in ("draft","rejected"):
             return True
         return False
