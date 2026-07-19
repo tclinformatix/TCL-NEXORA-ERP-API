@@ -80,11 +80,14 @@ def _merge_top_risks(bundles, n=10):
 def _merge_risk_trend(bundles):
     out = defaultdict(lambda: {'count': 0, 'exposure': Decimal('0')})
     for b in bundles:
-        trend = (b.get('risk') or {}).get('risk_trend') or {}
-        for month, cell in trend.items():
-            out[month]['count'] += int(cell.get('count', 0) or 0)
-            out[month]['exposure'] += _num(cell.get('exposure')) or Decimal('0')
-    return {m: {'count': c['count'], 'exposure': str(c['exposure'])} for m, c in sorted(out.items())}
+        trend = (b.get('risk') or {}).get('risk_trend') or []
+        for cell in trend:
+            out[cell.get('period')]['count'] += int(cell.get('count', 0) or 0)
+            out[cell.get('period')]['exposure'] += _num(cell.get('exposure')) or Decimal('0')
+    return [
+        {'period': period, 'count': c['count'], 'exposure': str(c['exposure'])}
+        for period, c in sorted(out.items())
+    ]
 
 
 def rollup(child_bundles):

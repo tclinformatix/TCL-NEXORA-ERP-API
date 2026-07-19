@@ -19,6 +19,7 @@ from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ..models import WorkType
+from system_manager.utils.metadata_builder import MetadataBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -35,15 +36,16 @@ class WorkBreakdownUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['work_types'] = list(WorkType.objects.filter(company__id=company_id).values('id','work_type'))
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        work_type = self.request.query_params.get("work_type","false")
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if work_type == "true":
+            builder.add_work_type()
+        
+        return builder.build()
 
     def fetch_work_breakdowns(self):
         try:

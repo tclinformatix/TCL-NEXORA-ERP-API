@@ -6,22 +6,33 @@ class WorkTypeListSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name', read_only=True)
     company_reference_id = serializers.CharField(source='company.reference_id', read_only=True)
     breakdown_count = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkType
-        fields = ['id', 'work_type', 'company_name', 'company_reference_id', 'breakdown_count']
+        fields = ['id', 'work_type', 'company_name', 'company_reference_id', 'breakdown_count',
+                  'project']
 
     def get_breakdown_count(self, obj):
         return obj.workbreakdown_set.count()
+    
+    def get_project(self,obj):
+        if obj.project:
+            return {
+                'project_code':obj.project.project_code,
+                'project_name':obj.project.project_name
+            }
+        return {}
 
 
 class WorkTypeDetailSerializer(serializers.ModelSerializer):
     company = serializers.SerializerMethodField()
     breakdowns = serializers.SerializerMethodField()
+    project = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkType
-        fields = ['id', 'work_type', 'company', 'breakdowns']
+        fields = ['id', 'work_type', 'company', 'breakdowns','project']
 
     def get_company(self, obj):
         return {
@@ -37,6 +48,14 @@ class WorkTypeDetailSerializer(serializers.ModelSerializer):
             {'id': wb.id, 'name': wb.name, 'code': wb.code}
             for wb in obj.workbreakdown_set.all()[:20]
         ]
+
+    def get_project(self,obj):
+        if obj.project:
+            return {
+                'project_code':obj.project.project_code,
+                'project_name':obj.project.project_name
+            }
+        return {}
 
 
 class WorkTypeCreateSerializer(serializers.ModelSerializer):

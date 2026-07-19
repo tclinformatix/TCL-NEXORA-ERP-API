@@ -217,6 +217,22 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_work_type(self,key="work_type"):
+        from project_management.models import WorkType
+        self.require_company()
+        queryset = WorkType.objects.filter(company__id=self.company_id)
+        project_code = self.request.query_params.get("project_code")
+        if project_code:
+            queryset = queryset.filter(project__project_code=project_code)
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","work_type"],
+            search=self.request.query_params.get("work_type_search"),
+            search_fields=["work_type"],
+            limit=20
+        )
+
     def add_unit_of_measure(self,key="uom"):
         from inventory_management.models import UnitOfMeasure
         self.require_company()
