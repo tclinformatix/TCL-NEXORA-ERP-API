@@ -72,14 +72,13 @@ class PostingEngine:
         self.subledger_resolver.validate_journal_entry_subledger(entry)
         
         with transaction.atomic():
-            # issue doc number
-            doc_no = JournalSequence.next_doc_no(entry.journal, entry.date.year)
-
-            # posted_by (GenericForeignKey)
-            # ct = ContentType.objects.get_for_model(poster_user.__class__)
-
-            if create:
-                entry.doc_no = doc_no
+            # Issue a doc number ONLY when the entry doesn't already have one. Numbers are
+            # committed at creation now (manual + system vouchers), so post_entry is idempotent:
+            # it never overwrites an existing code and never draws (burns) a number it won't use.
+            # This keeps draft->posted numbers stable and prevents sequence gaps from
+            # submit/resubmit/reversing paths.
+            if not entry.doc_no:
+                entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.date.year)
             if reversing:
                 entry.status = 'POSTED'
             entry.save()
