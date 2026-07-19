@@ -27,12 +27,11 @@ class WorkTypeListSerializer(serializers.ModelSerializer):
 
 class WorkTypeDetailSerializer(serializers.ModelSerializer):
     company = serializers.SerializerMethodField()
-    breakdowns = serializers.SerializerMethodField()
     project = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkType
-        fields = ['id', 'work_type', 'company', 'breakdowns','project']
+        fields = ['id', 'work_type', 'company','project']
 
     def get_company(self, obj):
         return {
@@ -42,12 +41,6 @@ class WorkTypeDetailSerializer(serializers.ModelSerializer):
             'company_short_name': obj.company.company_short_name,
             'health': obj.company.health,
         }
-
-    def get_breakdowns(self, obj):
-        return [
-            {'id': wb.id, 'name': wb.name, 'code': wb.code}
-            for wb in obj.workbreakdown_set.all()[:20]
-        ]
 
     def get_project(self,obj):
         if obj.project:
