@@ -210,10 +210,12 @@ class ProjectWorkUtils:
         except Exception:
             raise
 
-    def get_project_works_history(self,pk):
+    def _get_project_works_history(self,pk):
         try:
-            project_works=SystemManager.validate_user_access(ProjectWorks,pk,self.user_companies,{"work__project__project_type__company__in":self.user_companies})
-            
+            project_works=SystemManager.validate_user_access(ProjectWorks,pk,self.user_companies,{"project__project_type__company__in":self.user_companies})
+            if not project_works:
+                raise ProjectWorks.DoesNotExist(f"Project Works with ID {pk} does not exist.")
+
             history_queryset = CRUDLog.objects.for_object(project_works).order_by('-timestamp')
 
             if not history_queryset.exists():
