@@ -125,6 +125,7 @@ class ExportRequisitionUtils:
                 approved = [
                     {
                         'id': a['action_by_information'].get('id'),
+                        'employee_id': a['action_by_information'].get('id'),
                         'full_name': a['action_by_information'].get('full_name'),
                         'department_name': a['action_by_information'].get('department_name'),
                         'designation_title': a['action_by_information'].get('designation_title'),

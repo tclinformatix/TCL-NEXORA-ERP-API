@@ -172,6 +172,15 @@ class RequisitionPDFExportUtil:
             spaceAfter=0,
             spaceBefore=0,
         )
+        self.signatory_employee_id_style = ParagraphStyle(
+            'SignatoryEmployeeId',
+            parent=self.styles['Normal'],
+            fontSize=7,
+            alignment=TA_CENTER,
+            leading=8,
+            spaceAfter=0,
+            spaceBefore=0,
+        )
         self.signatory_designation_style = ParagraphStyle(
             'SignatoryDesignation',
             parent=self.styles['Normal'],
@@ -573,6 +582,7 @@ class RequisitionPDFExportUtil:
             action_at = str(action_at) if action_at else ''
 
         full_name = approver.get('full_name') or ''
+        employee_id = approver.get('employee_id') or approver.get('id') or ''
         designation = approver.get('designation_title') or ''
         comments = approver.get('comments') or ''
 
@@ -581,6 +591,7 @@ class RequisitionPDFExportUtil:
             [Paragraph('Approved', self.signatory_status_style)],
             [Paragraph(action_at, self.signatory_date_style)],
             [Paragraph(full_name, self.signatory_name_style)],
+            [Paragraph(str(employee_id), self.signatory_employee_id_style)],
             [Paragraph(designation, self.signatory_designation_style)],
         ]
         if comments:
