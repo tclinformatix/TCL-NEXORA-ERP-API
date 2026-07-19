@@ -36,8 +36,9 @@ class ProcurementAccountingConfig(models.Model):
         on_delete=models.PROTECT,
         related_name='procurement_ap_config',
         help_text=(
-            'GR-IR clearing / "dummy AP" control account (LIABILITY) credited on every '
-            'GRN approval. The Vendor Bill later debits this to clear it against real AP.'
+            'ROLE = GR-IR CLEARING (goods received, not invoiced), a LIABILITY. Credited on every '
+            'GRN approval and debited when the Vendor Bill is posted. This is NOT your real Accounts '
+            'Payable — despite the field name, the real AP is grni_ap_account.'
         ),
     )
     default_grn_journal = models.ForeignKey(
@@ -82,8 +83,9 @@ class ProcurementAccountingConfig(models.Model):
         on_delete=models.PROTECT,
         related_name='procurement_grni_ap_config',
         help_text=(
-            'Real Accounts Payable GL account (LIABILITY) credited when a Vendor Bill is '
-            'posted. Distinct from default_ap_account (the GR-IR clearing account).'
+            'ROLE = REAL ACCOUNTS PAYABLE (the true supplier payable), a LIABILITY. Credited when a '
+            'Vendor Bill is posted and debited when the supplier is paid. NOTE: despite the "grni" in '
+            'the field name, this is the REAL AP — not the GR-IR clearing (that is default_ap_account).'
         ),
     )
     input_vat_account = models.ForeignKey(
