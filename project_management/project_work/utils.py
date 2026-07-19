@@ -17,6 +17,8 @@ from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 import logging
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from system_manager.utils.metadata_builder import MetadataBuilder
+
 logger = logging.getLogger(__name__)
 
 
@@ -38,21 +40,20 @@ class ProjectWorkUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            project_code = self.request.query_params.get('project_code')
-            information['project_work_status'] = dict(ProjectWorks.PROJECT_WORK_STATUS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['projects'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-                if project_code:
-                    information['project_works'] = list(ProjectWorks.objects.filter(project__project_type__company__id=company_id,
-                                                                                    project__project_code=project_code).values('project_work_id','project_work_name'))
+        builder = MetadataBuilder(self.request)
 
-            return information
-        except Exception:
-            raise
+        static = self.request.query_params.get("static","false")
+        project = self.request.query_params.get("project","false")
+        project_work = self.request.query_params.get("project_work","false")
+
+        if static == "true":
+            builder.add_choices('project_work_status',ProjectWorks.PROJECT_WORK_STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        if project == "true":
+            builder.add_projects()
+        if project_work == "true":
+            builder.add_project_works()
+        return builder.build()
     
     def fetch_project_works(self, project_code=None, filters=None):
         """Fetch project works with optional filters"""
