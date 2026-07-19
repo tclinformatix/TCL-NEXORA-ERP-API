@@ -28,12 +28,13 @@ def _flatten_validation_error(e):
 
 
 class WorkTypeViewSet(viewsets.ViewSet):
+    FEATURE_NAME = 'work_type'
 
     @property
     def work_type_utils(self):
         return WorkTypeUtils(self.request)
     
-    @require_hrm_permission('work-types', 'view')
+    @require_hrm_permission(FEATURE_NAME, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -47,7 +48,7 @@ class WorkTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-types', 'view')
+    @require_hrm_permission(FEATURE_NAME, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-work-types', permission_classes=[IsAuthenticated])
     def fetch_work_types(self, request):
         try:
@@ -61,7 +62,7 @@ class WorkTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-types', 'view')
+    @require_hrm_permission(FEATURE_NAME, 'view')
     @action(detail=True, methods=['GET'], url_path='get-work-type', permission_classes=[IsAuthenticated])
     def get_work_type_detail(self, request, pk=None):
         try:
@@ -77,7 +78,7 @@ class WorkTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-types', 'create')
+    @require_hrm_permission(FEATURE_NAME, 'create')
     @action(detail=False, methods=['POST'], url_path='create-work-type', permission_classes=[IsAuthenticated])
     def create_work_type(self, request):
         try:
@@ -97,7 +98,7 @@ class WorkTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-types', 'update')
+    @require_hrm_permission(FEATURE_NAME, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-work-type', permission_classes=[IsAuthenticated])
     def update_work_type(self, request, pk=None):
         try:
@@ -122,7 +123,7 @@ class WorkTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-types', 'delete')
+    @require_hrm_permission(FEATURE_NAME, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-work-type', permission_classes=[IsAuthenticated])
     def delete_work_type(self, request, pk=None):
         try:
@@ -146,7 +147,7 @@ class WorkTypeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('work-types', 'audit-view')
+    @require_hrm_permission(FEATURE_NAME, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-work-type-history', permission_classes=[IsAuthenticated])
     def get_work_type_history(self, request, pk=None):
         try:
@@ -166,7 +167,7 @@ class WorkTypeViewSet(viewsets.ViewSet):
             logger.error(f"Unexpected error in get Work Type history: {message}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('work-types', 'audit-view-model')
+    @require_hrm_permission(FEATURE_NAME, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-work-type-model-history', permission_classes=[IsAuthenticated])
     def get_work_type_model_history(self, request):
         try:
