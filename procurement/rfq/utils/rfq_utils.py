@@ -308,20 +308,41 @@ class RFQUtils:
                 for idx, req_line in enumerate(req_lines, start=1):
                     from decimal import Decimal as _D, ROUND_HALF_UP as _RHU
                     qty = _D(str(req_line.requisition_quantity)).quantize(_D('0.001'), rounding=_RHU)
-                    RFQLineItem.objects.create(
+                    rfq_line_item = RFQLineItem.objects.create(
                         rfq=rfq,
                         line_no=idx,
                         tagged_requisition_line=req_line,
                         quantity=qty,
                         description=getattr(req_line, 'specification', None) or '',
                     )
+                    AuditLogMixin().log_action(
+                        request=self.request,
+                        action='CREATE',
+                        instance=rfq_line_item,
+                        changes={
+                            'rfq_no': rfq.rfq_no,
+                            'line_no': rfq_line_item.line_no,
+                            'quantity': str(rfq_line_item.quantity),
+                            'description': rfq_line_item.description,
+                        },
+                    )
 
             # Create SupplierQuotation (PENDING) for each selected supplier
             for supplier in suppliers:
-                SupplierQuotation.objects.create(
+                supplier_quotation = SupplierQuotation.objects.create(
                     rfq=rfq,
                     supplier=supplier,
                     created_by=employee,
+                )
+                AuditLogMixin().log_action(
+                    request=self.request,
+                    action='CREATE',
+                    instance=supplier_quotation,
+                    changes={
+                        'rfq_no': rfq.rfq_no,
+                        'supplier_name': supplier.supplier_name,
+                        'quotation_no': supplier_quotation.quotation_no,
+                    },
                 )
                 TransactionLogUtils.log(
                     transaction_type=TransactionType.QUOTATION_CREATED,
@@ -459,20 +480,41 @@ class RFQUtils:
                 for idx, po_line in enumerate(po_lines, start=1):
                     from decimal import Decimal as _D, ROUND_HALF_UP as _RHU
                     qty = _D(str(po_line.ordered_quantity)).quantize(_D('0.001'), rounding=_RHU)
-                    RFQLineItem.objects.create(
+                    rfq_line_item = RFQLineItem.objects.create(
                         rfq=rfq,
                         line_no=idx,
                         tagged_po_line=po_line,
                         quantity=qty,
                         description=po_line.description or '',
                     )
+                    AuditLogMixin().log_action(
+                        request=self.request,
+                        action='CREATE',
+                        instance=rfq_line_item,
+                        changes={
+                            'rfq_no': rfq.rfq_no,
+                            'line_no': rfq_line_item.line_no,
+                            'quantity': str(rfq_line_item.quantity),
+                            'description': rfq_line_item.description,
+                        },
+                    )
 
             # Create SupplierQuotation for each supplier
             for supplier in suppliers:
-                SupplierQuotation.objects.create(
+                supplier_quotation = SupplierQuotation.objects.create(
                     rfq=rfq,
                     supplier=supplier,
                     created_by=employee,
+                )
+                AuditLogMixin().log_action(
+                    request=self.request,
+                    action='CREATE',
+                    instance=supplier_quotation,
+                    changes={
+                        'rfq_no': rfq.rfq_no,
+                        'supplier_name': supplier.supplier_name,
+                        'quotation_no': supplier_quotation.quotation_no,
+                    },
                 )
                 TransactionLogUtils.log(
                     transaction_type=TransactionType.QUOTATION_CREATED,
@@ -713,10 +755,20 @@ class RFQUtils:
                 )
 
                 for supplier in new_suppliers:
-                    SupplierQuotation.objects.update_or_create(
+                    supplier_quotation, _created = SupplierQuotation.objects.update_or_create(
                         rfq=instance,
                         supplier=supplier,
                         defaults={'created_by': employee},
+                    )
+                    AuditLogMixin().log_action(
+                        request=self.request,
+                        action='CREATE',
+                        instance=supplier_quotation,
+                        changes={
+                            'rfq_no': instance.rfq_no,
+                            'supplier_name': supplier.supplier_name,
+                            'quotation_no': supplier_quotation.quotation_no,
+                        },
                     )
                     TransactionLogUtils.log(
                         transaction_type=TransactionType.QUOTATION_CREATED,
