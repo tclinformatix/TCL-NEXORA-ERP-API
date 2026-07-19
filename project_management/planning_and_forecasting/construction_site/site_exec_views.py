@@ -270,6 +270,16 @@ class DailyProgressReportViewSet(viewsets.ViewSet):
         except Exception as e:
             return _500("Error updating DPR.", e)
 
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='get-lines', permission_classes=[IsAuthenticated])
+    def get_lines(self, request, pk=None):
+        try:
+            return Response(self.utils.fetch_lines(pk), status=STATUS.HTTP_200_OK)
+        except DailyProgressReport.DoesNotExist:
+            return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _500("Error fetching DPR lines.", e)
+
     # @require_hrm_permission(FEATURE, 'create')
     @action(detail=True, methods=['POST'], url_path='add-line', permission_classes=[IsAuthenticated])
     def add_line(self, request, pk=None):
@@ -406,6 +416,16 @@ class ProductivityNormViewSet(viewsets.ViewSet):
             return Response({'error': _vmsg(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return _500("Error fetching productivity norms.", e)
+
+    # @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='details', permission_classes=[IsAuthenticated])
+    def get_norm(self, request, pk=None):
+        try:
+            return Response(self.utils.detail(pk), status=STATUS.HTTP_200_OK)
+        except ProductivityNorm.DoesNotExist:
+            return Response({'error': f"Not found: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return _500("Error fetching productivity norm.", e)
 
     # @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])

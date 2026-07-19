@@ -26,7 +26,7 @@ from sync_consumer.utils import HRMServiceClient
 from ..posting_engine import PostingEngine
 from django.utils.timezone import localtime, now
 from system_manager.utils.pagination_utils import Pagination
-from django.db.models import Q, Case, When, IntegerField
+from django.db.models import Q
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from ...accounting_movement.utils.account_balance_utils import AccountBalanceUtils
 from ...reports.accounting_movement.utils.accounting_movement_report_journal_entry_utils import AccountingMovementJournalEntryReportUtils
@@ -305,14 +305,6 @@ class JournalEntryUtils:
             search = search.strip()
             qs = qs.filter(Q(doc_no__icontains = search)| Q(journal__name__icontains=search))
 
-        qs = qs.annotate(
-            status_priority=Case(
-                When(status='DRAFT', then=0),
-                When(status='SUBMITTED', then=1),
-                default=2,
-                output_field=IntegerField()
-            )
-        ).order_by('status_priority', '-created_at', '-doc_no', '-date')
         paginator = Pagination()
         page = paginator.paginate_queryset(qs, self.request)
         serializer=JournalEntryListSerializer(page,many=True,context={'request':self.request})

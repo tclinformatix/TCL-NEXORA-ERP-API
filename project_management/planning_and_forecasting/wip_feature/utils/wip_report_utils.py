@@ -27,6 +27,7 @@ from project_management.planning_and_forecasting.models.wip import (
 from project_management.planning_and_forecasting.engine_core.wip.report import build_wip_report
 from system_manager.utils.metadata_builder import MetadataBuilder
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
@@ -38,6 +39,11 @@ class WIPReportUtils:
 
     def __init__(self, request):
         self.request = request
+        self.user_company, self.user_companies = self.user_access_service_utils.get_user_company()
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     # ── filters ───────────────────────────────────────────────────────────────
 

@@ -299,6 +299,16 @@ class DailyProgressReportUtils(_BaseConstructionUtils):
             raise DPRLine.DoesNotExist(f"DPR line {line_id} not found.")
         return line
 
+    def fetch_lines(self, did):
+        dpr = self._get(did)
+        qs = DPRLine.objects.select_related('boq_line').filter(dpr=dpr)
+        line_type = self.request.query_params.get('line_type')
+        if line_type:
+            qs = qs.filter(line_type=line_type)
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs.order_by('created_at'), self.request)
+        return paginator.get_paginated_response(DPRLineSerializer(page, many=True).data)
+
     @transaction.atomic
     def add_line(self, did, payload):
         dpr = self._get(did)
@@ -433,6 +443,9 @@ class ProductivityNormUtils(_BaseConstructionUtils):
         paginator = Pagination()
         page = paginator.paginate_queryset(qs.order_by('-created_at'), self.request)
         return paginator.get_paginated_response(ProductivityNormSerializer(page, many=True).data)
+
+    def detail(self, nid):
+        return ProductivityNormSerializer(self._get(nid)).data
 
     @transaction.atomic
     def create(self, payload):

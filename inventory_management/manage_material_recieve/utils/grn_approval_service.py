@@ -33,7 +33,6 @@ from inventory_management.manage_material_recieve.utils.grn_stock_posting_servic
 from inventory_management.manage_material_recieve.utils.grn_journal_posting_service import (
     GRNJournalPostingService,
 )
-from inventory_management.stock_management.models import InventoryStockLedger
 from snapshot.models import CompanyModelSnapShot
 from sync_consumer.utils import HRMServiceClient
 
@@ -232,14 +231,10 @@ class GRNApprovalService:
                     reason=f'Reversal of GRN {grn.grn_no}: {reason}',
                 )
             else:
-                # Unposted draft — void it. Detach from the GRN and from any stock ledger
-                # entries first (both hold PROTECT FKs to the journal entry), then delete
-                # the entry (lines cascade).
+                # Unposted draft — void it. Detach from the GRN first to satisfy the FK,
+                # then delete the entry (lines cascade).
                 GoodsReceiptNote.objects.filter(pk=grn.pk).update(journal_entry=None)
                 grn.journal_entry = None
-                # added Inventory update otherwise, cannot override reject after fully approving GRN as 
-                # has related FK with protect validation
-                InventoryStockLedger.objects.filter(journal_entry=journal_entry).update(journal_entry=None)
                 journal_entry.delete()
                 logger.info(
                     'GRN %s reversal: voided unposted draft voucher (status was %s).',
