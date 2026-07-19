@@ -18,10 +18,13 @@ from django.utils import timezone
 from system_manager.utils.pagination_utils import Pagination
 
 from ..models import Insight, Prediction
+from ..models.ai import INSIGHT_STATUS_CHOICES
 from ..common import build_object_history
 from ..serializers.ai_serializer import InsightListSerializer, InsightDetailSerializer
 from .utils import _BaseAIUtils
 from .rules import evaluate_condition, prediction_values
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 logger = logging.getLogger(__name__)
@@ -52,6 +55,16 @@ ACTIVE_INSIGHT_STATUSES = ('new', 'acknowledged')
 class InsightUtils(_BaseAIUtils):
     """Insight reads + lifecycle + rule-driven early warnings + summaries.
     Constructible request-free (Celery rule evaluation)."""
+
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+
+        static = self.request.query_params.get("static","false")
+        if static == "true":
+            builder.add_choices("status",INSIGHT_STATUS_CHOICES)
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        
+        return builder.build()
 
     # ---------------- rule evaluation (request-free safe) ----------------
     def evaluate_rules(self, prediction):
