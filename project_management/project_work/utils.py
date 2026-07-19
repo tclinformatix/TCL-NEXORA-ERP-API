@@ -88,7 +88,7 @@ class ProjectWorkUtils:
                         Q(project__project_code__icontains=search_term)
                     )
             
-            queryset = queryset.order_by('created_at')
+            queryset = queryset.order_by('-created_at')
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
             serializer = ProjectWorksListSerializer(page, many=True)
