@@ -15,6 +15,8 @@ from system_manager.serializers.signatory_layer.erp_signatory_engine_serializer 
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
+from snapshot.serializers import CompanyModelSnapshotListSerializer
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 logger = logging.getLogger(__name__)
 
@@ -38,34 +40,15 @@ class ERPSignatoryLayerUtils:
         return UserAccessServiceUtils(self.request)
 
     def utils(self):
-        try:
-            information = {}
+        builder = MetadataBuilder(self.request)
+        static = self.request.query_params.get("static","false")
+        employee = self.request.query_params.get("employee","false")
 
-            company = self.user_access_service_utils.get_user_company()[1]
-            company_id = self.request.query_params.get('company_id')
-
-            if company_id:
-                SystemManager._check_user_company_permission(company,company_id)
-                try:
-                    company_inst = CompanyModelSnapShot.objects.get(id=company_id)
-                except CompanyModelSnapShot.DoesNotExist:
-                    logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)
-                    raise
-                
-                engine = ERPSignatoryEngine.objects.filter(company=company_inst)
-                employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company_inst.reference_id)
-                
-                engine = ERPSignatoryEngineListSerializer(engine,many=True).data
-                employees = EmployeeModelSnapshotListSerializer(employees,many=True).data
-
-                information['engine'] = engine
-                information['employees'] = employees
-            
-            information['companies'] = CompanyModelSnapshotListSerializer(company,many=True).data
-            return information
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from ERP Signatory Layer Utils: {str(e)}",exc_info=True)
-            raise
+        if static == "true":
+            builder.add_serializer("companies",self.user_access_service_utils.get_user_company()[1],CompanyModelSnapshotListSerializer)
+        if employee == "true":
+            builder.add_employees()
+        return builder.build()
 
     def _get_user_data(self):
         """Get the user's company from request"""
