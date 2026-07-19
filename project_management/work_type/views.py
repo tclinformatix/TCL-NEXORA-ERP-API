@@ -28,7 +28,7 @@ def _flatten_validation_error(e):
 
 
 class WorkTypeViewSet(viewsets.ViewSet):
-    FEATURE_NAME = 'work_type'
+    FEATURE_NAME = 'work-type'
 
     @property
     def work_type_utils(self):
