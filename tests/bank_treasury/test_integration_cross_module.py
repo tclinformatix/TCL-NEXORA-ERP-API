@@ -75,13 +75,13 @@ class TestProcurementToPayment(BankTreasuryBase):
         self.svc.submit(payment, self.employee)
         self.svc.approve(payment, self.employee2)
         self.svc.release(payment, self.employee2)   # issues cheque
-        self.svc.post(payment, self.employee2)       # Dr AP / Cr outstanding-clearing
+        self.svc.post(payment, self.employee2)       # direct method: Dr AP / Cr Bank
 
         cheque.refresh_from_db()
         self.assertEqual(cheque.status, ChequeStatus.ISSUED)
-        self.assertEqual(self.gl_balance(), Decimal("0.000"))  # bank not moved yet
+        self.assertEqual(self.gl_balance(), Decimal("-6000.000"))  # bank moves at payment post
 
-        ChequeService().clear(cheque, clear_date=TODAY)         # Dr clearing / Cr Bank
+        ChequeService().clear(cheque, clear_date=TODAY)         # reconciliation-only, no new GL
         self.assertEqual(self.gl_balance(), Decimal("-6000.000"))
         payable.refresh_from_db()
         self.assertEqual(payable.status, PayableStatus.FULLY_PAID)

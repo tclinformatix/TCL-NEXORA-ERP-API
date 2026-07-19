@@ -203,9 +203,11 @@ is intentionally left in place.
 ---
 
 ## 8. Reports (data sources)
-Outstanding cheques = issued-but-uncleared (`outstanding_cheques_clearing` balance / cheques in
-ISSUED/PRESENTED). Deposits in transit = received-but-uncleared (`cheques_in_hand`). Unmatched transactions =
-statement lines + GL lines not in a `ReconciliationMatch`.
+Outstanding cheques = issued-but-uncleared outgoing cheques, derived from cheque status
+(`Cheque.status IN (ISSUED, PRESENTED)`) — under the direct method these are a pure reconciling item,
+**not** a GL balance (Bank was already credited at issue). Deposits in transit = received-but-uncleared
+incoming cheques (`cheques_in_hand`). Unmatched transactions = statement lines + GL lines not in a
+`ReconciliationMatch`.
 
 ## 9. Export ([`statement_export.py`](../../../accounting/bank_reconciliation/utils/statement_export.py))
 

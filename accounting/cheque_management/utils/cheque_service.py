@@ -170,11 +170,13 @@ class ChequeService:
         frm = cheque.status
         cheque.status = ChequeStatus.CLEARED
         cheque.save(update_fields=['status', 'cleared_date'])
-        # ensure stage-1 exists (PDC may not have been posted yet)
+        # ensure stage-1 exists (PDC may not have been posted yet). Direct method: this
+        # already credited Bank at issue, so clear_outgoing posts no further GL for new
+        # cheques (it settles grandfathered two-stage cheques only).
         if cheque.direction == ChequeDirection.ISSUED:
             if not cheque.posted_journal_id_id and not self._linked_payment(cheque):
                 self._poster.post_outgoing_issue(cheque)
-            self._poster.post_outgoing_clear(cheque)
+            self._poster.clear_outgoing(cheque)
         else:
             if not cheque.posted_journal_id_id and not self._linked_receipt(cheque):
                 self._poster.post_incoming_receipt(cheque)

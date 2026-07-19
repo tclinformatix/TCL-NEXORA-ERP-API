@@ -93,16 +93,11 @@ class PaymentPostingService:
         ap_account = self._resolve_ap_account(payment, config)
         sub_entity = self._supplier_entity(payment) if payment.payment_type == PaymentType.VENDOR else None
 
-        # Cheque payments credit the outstanding-cheques clearing account; Bank only
-        # moves when the cheque clears (two-stage). The cash-leg BankTransaction is
-        # created at clearing, not here.
+        # Direct method: cheque payments credit Bank at post, exactly like a bank transfer.
+        # The uncleared cheque is a bank-reconciliation item (tracked by cheque status), not a
+        # GL clearing balance. The cash-leg BankTransaction is created here for both methods.
         by_cheque = payment.payment_method == PaymentMethod.CHEQUE
-        if by_cheque:
-            cash_leg_account = config.outstanding_cheques_clearing
-            if not cash_leg_account:
-                raise ValidationError("Configure TreasuryAccountingConfig.outstanding_cheques_clearing.")
-        else:
-            cash_leg_account = bank_gl
+        cash_leg_account = bank_gl
 
         pay_date = to_date(payment.payment_date)
         period = FiscalPeriod.find_for_date(company=company, on_date=pay_date, require_open=True)
@@ -126,7 +121,7 @@ class PaymentPostingService:
         lines.append(dr)
         # Cr Bank or Cr outstanding-cheques-clearing (net cash)
         lines.append(JournalLine(entry=entry, line_no=2, account=cash_leg_account, cost_center=cc,
-                                 description=f"{'Cheque clearing' if by_cheque else 'Bank disbursement'} {payment.payment_no}",
+                                 description=f"{'Cheque payment' if by_cheque else 'Bank disbursement'} {payment.payment_no}",
                                  debit=Decimal("0"), credit=net_cash))
         # Cr AIT payable (withholding)
         if withheld > 0:
@@ -140,28 +135,27 @@ class PaymentPostingService:
         self._engine.post_entry(entry, create=True)
         finalize_posted(entry)
 
-        bank_txn = None
-        if by_cheque:
-            # Stage-1 cheque entry; cash leg comes at cheque clearing.
-            if payment.cheque_id:
-                from accounting.cheque_management.models import Cheque
-                Cheque.objects.filter(pk=payment.cheque_id, posted_journal_id__isnull=True).update(
-                    posted_journal_id=entry, posted_at=timezone.now())
-        else:
-            # Cash-leg BankTransaction (shares the same journal entry; not re-posted).
-            bank_txn = BankTransaction.objects.create(
-                company=company, bank_account=payment.bank_account,
-                txn_type=BankTransactionType.WITHDRAWAL, direction=BankTransactionDirection.CREDIT,
-                txn_date=payment.payment_date, value_date=payment.payment_date,
-                amount=payment.amount - (payment.withheld_ait or Decimal("0")),
-                currency=payment.currency, fx_rate=fx, base_amount=net_cash,
-                counterparty_account=ap_account, subsidiary_entity=sub_entity, cost_center=cc,
-                narration=f"Payment {payment.payment_no}", reference=payment.payment_no,
-                status=BankTransactionStatus.POSTED, journal_entry=entry, posted_at=timezone.now(),
-                created_by=payment.created_by,
-                source_content_type=ContentType.objects.get_for_model(Payment),
-                source_object_id=str(payment.pk),
-            )
+        # Cash-leg BankTransaction (shares the same journal entry; not re-posted). Created for
+        # every payment method — cheque payments credit Bank directly under the direct method.
+        bank_txn = BankTransaction.objects.create(
+            company=company, bank_account=payment.bank_account,
+            txn_type=BankTransactionType.WITHDRAWAL, direction=BankTransactionDirection.CREDIT,
+            txn_date=payment.payment_date, value_date=payment.payment_date,
+            amount=payment.amount - (payment.withheld_ait or Decimal("0")),
+            currency=payment.currency, fx_rate=fx, base_amount=net_cash,
+            counterparty_account=ap_account, subsidiary_entity=sub_entity, cost_center=cc,
+            narration=f"Payment {payment.payment_no}", reference=payment.payment_no,
+            status=BankTransactionStatus.POSTED, journal_entry=entry, posted_at=timezone.now(),
+            created_by=payment.created_by,
+            source_content_type=ContentType.objects.get_for_model(Payment),
+            source_object_id=str(payment.pk),
+        )
+        # Link the paying cheque to this stage-1 entry so its lifecycle (clear/bounce) can
+        # find and, if needed, reverse the payment.
+        if by_cheque and payment.cheque_id:
+            from accounting.cheque_management.models import Cheque
+            Cheque.objects.filter(pk=payment.cheque_id, posted_journal_id__isnull=True).update(
+                posted_journal_id=entry, posted_at=timezone.now())
 
         payment.journal_entry = entry
         payment.bank_transaction = bank_txn

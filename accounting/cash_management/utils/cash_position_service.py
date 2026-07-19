@@ -1,6 +1,11 @@
 """
 Cash position — all figures derived from the ledger and live document state.
-available = GL balance − active restricted cash − outstanding (uncleared) outgoing cheques.
+available = GL balance − active restricted cash.
+
+Under the direct method, issuing an outgoing cheque already credits Bank GL, so uncleared
+cheques are ALREADY excluded from the GL balance — subtracting them again would double-count.
+`outstanding_cheques` is still reported as an informational bank-reconciliation memo (derived
+from cheque status), but it is not deducted from `available`.
 """
 
 from decimal import Decimal
@@ -35,8 +40,10 @@ class CashPositionService:
     def bank_position(self, bank_account, as_of=None):
         gl = self._accounts.get_gl_balance(bank_account, as_of=as_of)
         restricted = self._restricted(bank_account)
+        # Informational only — the direct method already excludes issued cheques from `gl`,
+        # so this is NOT subtracted from `available` (that would double-count).
         outstanding = self._outstanding_cheques(bank_account)
-        available = gl - restricted - outstanding
+        available = gl - restricted
         return {
             'bank_account': str(bank_account.pk),
             'account_number': bank_account.account_number,
