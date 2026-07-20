@@ -99,11 +99,17 @@ class PaymentPostingService:
         by_cheque = payment.payment_method == PaymentMethod.CHEQUE
         cash_leg_account = bank_gl
 
+        # Tag the cheque on the voucher so the instrument is identifiable from the GL alone
+        # (the cheque is also surfaced as a related document by source_link_resolver).
+        cheque_no = payment.cheque.cheque_number if payment.cheque_id else ""
+        cheque_tag = f" | Cheque {cheque_no}" if cheque_no else ""
+
         pay_date = to_date(payment.payment_date)
         period = FiscalPeriod.find_for_date(company=company, on_date=pay_date, require_open=True)
         entry = JournalEntry.objects.create(
             company=company, journal=journal, date=pay_date, period=period,
-            currency=payment.currency, narration=payment.narration or f"Payment {payment.payment_no}",
+            currency=payment.currency,
+            narration=(payment.narration or f"Payment {payment.payment_no}") + cheque_tag,
             reference=payment.payment_no, status='SUBMITTED',
             external_model_content_type=ContentType.objects.get_for_model(Payment),
             external_id=f"PAY:{payment.pk}",
@@ -121,7 +127,8 @@ class PaymentPostingService:
         lines.append(dr)
         # Cr Bank or Cr outstanding-cheques-clearing (net cash)
         lines.append(JournalLine(entry=entry, line_no=2, account=cash_leg_account, cost_center=cc,
-                                 description=f"{'Cheque payment' if by_cheque else 'Bank disbursement'} {payment.payment_no}",
+                                 description=(f"{'Cheque payment' if by_cheque else 'Bank disbursement'} "
+                                              f"{payment.payment_no}{cheque_tag}"),
                                  debit=Decimal("0"), credit=net_cash))
         # Cr AIT payable (withholding)
         if withheld > 0:

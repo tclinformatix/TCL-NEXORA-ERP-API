@@ -81,7 +81,32 @@ class TestProcurementToPayment(BankTreasuryBase):
         self.assertEqual(cheque.status, ChequeStatus.ISSUED)
         self.assertEqual(self.gl_balance(), Decimal("-6000.000"))  # bank moves at payment post
 
+        # The voucher names the cheque: in the narration, on the cash leg, and as a related doc.
+        from accounting.utility_funcs.source_link_resolver import resolve_related_documents
+        payment.refresh_from_db()
+        entry = payment.journal_entry
+        self.assertIn("Cheque CHQ-PAY-1", entry.narration)
+        cash_leg = entry.lines.get(account=self.bank_cash)
+        self.assertIn("Cheque CHQ-PAY-1", cash_leg.description)
+        related = resolve_related_documents(entry)
+        chq = next(d for d in related if d['source_model'] == 'cheque')
+        self.assertEqual(chq['source_label'], 'CHQ-PAY-1')
+        self.assertEqual(chq['source_id'], str(cheque.pk))
+        self.assertIn(f"openChequeId={cheque.pk}", chq['frontend_route'])
+
         ChequeService().clear(cheque, clear_date=TODAY)         # reconciliation-only, no new GL
         self.assertEqual(self.gl_balance(), Decimal("-6000.000"))
         payable.refresh_from_db()
         self.assertEqual(payable.status, PayableStatus.FULLY_PAID)
+
+        # Reversing the payment must walk the cheque back too — a CLEARED cheque against a
+        # REVERSED payment would make the cheque register lie.
+        self.svc.reverse(payment, TODAY, "Wrong supplier", self.employee2)
+        payment.refresh_from_db()
+        cheque.refresh_from_db()
+        self.assertEqual(payment.status, PaymentStatus.REVERSED)
+        self.assertEqual(cheque.status, ChequeStatus.STOPPED)
+        self.assertIsNone(cheque.cleared_date)
+        self.assertEqual(self.gl_balance(), Decimal("0.000"))
+        payable.refresh_from_db()
+        self.assertNotEqual(payable.status, PayableStatus.FULLY_PAID)
