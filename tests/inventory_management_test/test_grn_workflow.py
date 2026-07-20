@@ -20,6 +20,7 @@ from decimal import Decimal
 from unittest.mock import patch, MagicMock, PropertyMock
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 
@@ -48,7 +49,10 @@ from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from supplier_management.models import Supplier
 
 
-TODAY = date.today()
+# Models validate dates against timezone.now().date() (UTC). date.today() is the
+# LOCAL date, and TIME_ZONE is Asia/Dhaka (UTC+6) — so every evening local time it
+# runs a day ahead of UTC and 'cannot be in the future' validation fails.
+TODAY = timezone.now().date()
 TOMORROW = TODAY + timedelta(days=7)
 
 
@@ -179,7 +183,8 @@ class GRNWorkflowBase(TestCase):
             supplier=cls.supplier,
             purchase_currency=cls.currency,
             exchange_currency=cls.currency,
-            exchange_rate=Decimal("1.000000"),
+            # ModelSettings.DECIMAL_PLACES is 3 — a 6dp literal fails full_clean().
+            exchange_rate=Decimal("1.000"),
             purchaser=cls.employee,
             created_by=cls.employee,
             expected_delivery_date=TOMORROW,

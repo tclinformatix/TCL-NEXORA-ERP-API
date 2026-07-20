@@ -73,3 +73,40 @@ DJANGORESIZED_DEFAULT_NORMALIZE_ROTATION = True
 HRM_API_BASE_URL=os.environ.get('HRM_DEV_API_BASE_URL')
 # HRM Auth Configuration
 HRM_AUTH_URL = os.environ.get('HRM_DEV_AUTH_URL')
+
+# ── Test-runner isolation ──────────────────────────────────────────────────────
+# `manage.py test` must not depend on shared infrastructure.
+#
+# DRF keeps throttle counters in the Django cache, and every deployed environment
+# points that cache at the SAME remote Redis. Running the suite therefore burns the
+# real anon/user hourly quota, and because the counters outlive the process, each
+# subsequent run starts closer to the limit — tests begin returning 429 and the suite
+# appears to "fail more the more you run it". Nothing to do with the database.
+#
+# Under the test runner only: use a private in-memory cache and disable throttling, so
+# runs are hermetic and repeatable. Serving behaviour in this environment is unchanged.
+if RUNNING_TESTS:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'nexora-test-cache',
+        }
+    }
+    REST_FRAMEWORK = {
+        **REST_FRAMEWORK,
+        'DEFAULT_THROTTLE_CLASSES': [],
+        'DEFAULT_THROTTLE_RATES': {},
+    }
+    # Rotating file logs are worse than useless under test: on Windows the rotation
+    # fails with PermissionError whenever another process (a dev server, a second test
+    # run) holds the file, and the resulting tracebacks bury the actual assertion
+    # failures. Send test logs to a single console handler instead.
+    LOGGING = {
+        'version': 1,
+        'disable_existing_loggers': False,
+        'formatters': {'simple': {'format': '{levelname} | {message}', 'style': '{'}},
+        'handlers': {
+            'console': {'class': 'logging.StreamHandler', 'formatter': 'simple'},
+        },
+        'root': {'handlers': ['console'], 'level': 'ERROR'},
+    }
