@@ -128,6 +128,11 @@ class ReceiptService:
     @transaction.atomic
     def reverse(self, receipt, reversal_date, reason="", employee=None):
         self._poster.reverse(receipt, reversal_date, reason)
+        # Keep the cheque register honest (see PaymentService.reverse).
+        if receipt.incoming_cheque_id:
+            from accounting.cheque_management.utils.cheque_service import ChequeService
+            ChequeService().sync_on_source_reversal(
+                receipt.incoming_cheque, reason or f"Receipt {receipt.receipt_no} reversed")
         self._history(receipt, ReceiptStatus.POSTED, ReceiptStatus.REVERSED, reason or "Reversed", employee)
         return receipt
 

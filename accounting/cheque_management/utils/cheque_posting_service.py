@@ -53,12 +53,13 @@ class ChequePostingService:
         chq_date = to_date(cheque.cheque_date)
         period = FiscalPeriod.find_for_date(
             company=company, on_date=chq_date, require_open=True)
+        external_id = self._next_external_id(external_tag, cheque)
         entry = JournalEntry.objects.create(
             company=company, journal=journal, date=chq_date, period=period,
             currency=cheque.bank_account.currency or self._fallback_currency(company),
             narration=narration, reference=cheque.cheque_number, status='SUBMITTED',
             external_model_content_type=ContentType.objects.get_for_model(cheque.__class__),
-            external_id=f"{external_tag}:{cheque.pk}",
+            external_id=external_id,
         )
         objs = []
         for i, ld in enumerate(lines_data, start=1):
@@ -77,6 +78,15 @@ class ChequePostingService:
         self._engine.post_entry(entry, create=True)
         finalize_posted(entry)
         return entry
+
+    def _next_external_id(self, external_tag, cheque):
+        """`JournalEntry.external_id` is unique, but a cheque can legitimately post the same
+        stage twice — un-clear then clear again. Keep the first id stable and suffix retries."""
+        base = f"{external_tag}:{cheque.pk}"
+        if not JournalEntry.objects.filter(external_id=base).exists():
+            return base
+        n = JournalEntry.objects.filter(external_id__startswith=f"{base}#").count() + 2
+        return f"{base}#{n}"
 
     def _fallback_currency(self, company):
         from accounting.models import Currency
@@ -164,14 +174,19 @@ class ChequePostingService:
         return entry
 
     def _has_bank_leg(self, cheque):
-        """True when the outgoing cheque's Bank leg already exists — either the direct-method
-        issue posted it, or a linked Payment posting did. When True, clearing needs no GL."""
+        """True when the outgoing cheque's Bank leg is LIVE — either the direct-method issue
+        posted it, or a linked Payment posting did. When True, clearing needs no GL.
+
+        REVERSED legs don't count: the cash movement was undone (reversed payment, un-cleared
+        legacy cheque), so a subsequent clear must post again."""
         payment = cheque.payments.first() if hasattr(cheque, 'payments') else None
         if payment is not None:
-            return bool(payment.bank_transaction_id)
+            return bool(payment.bank_transaction_id) and (
+                payment.bank_transaction.status != BankTransactionStatus.REVERSED)
         ct = ContentType.objects.get_for_model(cheque.__class__)
         return BankTransaction.objects.filter(
-            source_content_type=ct, source_object_id=str(cheque.pk)).exists()
+            source_content_type=ct, source_object_id=str(cheque.pk),
+        ).exclude(status=BankTransactionStatus.REVERSED).exists()
 
     # ── incoming ───────────────────────────────────────────────────────────────
     @transaction.atomic
@@ -256,6 +271,31 @@ class ChequePostingService:
         BankTransaction.objects.filter(
             source_content_type=ct, source_object_id=str(cheque.pk),
             status=BankTransactionStatus.POSTED).update(status=BankTransactionStatus.REVERSED)
+        return rev
+
+    @transaction.atomic
+    def reverse_clearing(self, cheque, reversal_date, reason=""):
+        """Undo the stage-2 (clear) posting so the cheque goes back to outstanding.
+
+        Direct-method outgoing cheques have no clearing entry — Bank moved at issue and the
+        issue-time cash leg must STAY posted, because the cheque is outstanding again. Nothing
+        to reverse, so this is a no-op.
+
+        Incoming (two-stage) and grandfathered outgoing cheques do have a clearing entry: reverse
+        it, stamp the clearing BankTransaction REVERSED, and release the link so the cheque can
+        be cleared again later."""
+        if not cheque.clearing_journal_entry_id:
+            return None
+        rev = self._engine.reverse_entry(
+            cheque.clearing_journal_entry, reversal_date,
+            reason or f"Reverse clearing of cheque {cheque.cheque_number}")
+        ct = ContentType.objects.get_for_model(cheque.__class__)
+        BankTransaction.objects.filter(
+            source_content_type=ct, source_object_id=str(cheque.pk),
+            journal_entry_id=cheque.clearing_journal_entry_id,
+            status=BankTransactionStatus.POSTED).update(status=BankTransactionStatus.REVERSED)
+        cheque.clearing_journal_entry = None
+        cheque.save(update_fields=['clearing_journal_entry'])
         return rev
 
     @transaction.atomic

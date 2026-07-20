@@ -102,6 +102,59 @@ class TestChequeOutgoing(BankTreasuryBase):
         with self.assertRaises(ValidationError):
             self.svc.bounce(cheque)
 
+    def test_unclear_direct_posts_no_gl(self):
+        """Un-clearing a direct-method cheque is status-only: Bank moved at issue and the
+        cheque is outstanding again, so the issue-time bank leg must stay POSTED."""
+        cheque = self._make("2000.000", number="CHQ-UNC-1")
+        self.svc.issue(cheque)
+        self.svc.present(cheque)
+        self.svc.clear(cheque, clear_date=TODAY)
+        je_before = JournalEntry.objects.count()
+        self.svc.unclear(cheque, reason="Cleared by mistake")
+        cheque.refresh_from_db()
+        self.assertEqual(cheque.status, ChequeStatus.PRESENTED)  # was presented before clearing
+        self.assertIsNone(cheque.cleared_date)
+        self.assertEqual(JournalEntry.objects.count(), je_before)
+        self.assertEqual(self.gl_balance(), Decimal("-2000.000"))
+        txn = BankTransaction.objects.get(source_object_id=str(cheque.pk))
+        self.assertEqual(txn.status, BankTransactionStatus.POSTED)
+        # un-clear then bounce is the supported route out of a wrongly-cleared cheque
+        self.svc.bounce(cheque, note="NSF")
+        cheque.refresh_from_db()
+        self.assertEqual(cheque.status, ChequeStatus.BOUNCED)
+        self.assertEqual(self.gl_balance(), Decimal("0.000"))
+
+    def test_unclear_requires_cleared_status(self):
+        cheque = self._make(number="CHQ-UNC-2")
+        self.svc.issue(cheque)
+        with self.assertRaises(ValidationError):
+            self.svc.unclear(cheque)
+
+    def test_unclear_grandfathered_reverses_stage2(self):
+        poster = ChequePostingService()
+        cheque = self._make("1200.000", number="CHQ-OLD-2")
+        cheque.status = ChequeStatus.ISSUED
+        cheque.save(update_fields=['status'])
+        entry = poster._build_and_post(cheque, [
+            {'account': self.ap, 'debit': Decimal("1200.000"), 'cost_center': self.cost_center},
+            {'account': self.outstanding_cheques, 'credit': Decimal("1200.000"),
+             'cost_center': self.cost_center},
+        ], "Legacy cheque issue", "CHQISS")
+        cheque.posted_journal_id = entry
+        cheque.save(update_fields=['posted_journal_id'])
+        self.svc.clear(cheque, clear_date=TODAY)
+        self.assertEqual(self.gl_balance(), Decimal("-1200.000"))
+        # Un-clear reverses the stage-2 entry and releases the link so it can clear again.
+        self.svc.unclear(cheque, reason="Wrong cheque marked cleared")
+        cheque.refresh_from_db()
+        self.assertEqual(cheque.status, ChequeStatus.ISSUED)
+        self.assertIsNone(cheque.clearing_journal_entry_id)
+        self.assertEqual(self.gl_balance(), Decimal("0.000"))
+        self.svc.clear(cheque, clear_date=TODAY)
+        cheque.refresh_from_db()
+        self.assertEqual(cheque.status, ChequeStatus.CLEARED)
+        self.assertEqual(self.gl_balance(), Decimal("-1200.000"))
+
 
 class TestChequeIncoming(BankTreasuryBase):
 
@@ -129,6 +182,20 @@ class TestChequeIncoming(BankTreasuryBase):
         cheque.refresh_from_db()
         self.assertEqual(cheque.status, ChequeStatus.CLEARED)
         self.assertEqual(self.gl_balance(), Decimal("3000.000"))
+
+    def test_unclear_incoming_reverses_stage2(self):
+        cheque = self._make("3000.000", number="CHQ-IN-UNC")
+        self.svc.receive_post(cheque)
+        self.svc.deposit(cheque)
+        self.svc.clear(cheque, clear_date=TODAY)
+        self.assertEqual(self.gl_balance(), Decimal("3000.000"))
+        self.svc.unclear(cheque, reason="Bank never credited")
+        cheque.refresh_from_db()
+        self.assertEqual(cheque.status, ChequeStatus.DEPOSITED)
+        self.assertIsNone(cheque.clearing_journal_entry_id)
+        self.assertEqual(self.gl_balance(), Decimal("0.000"))
+        txn = BankTransaction.objects.get(source_object_id=str(cheque.pk))
+        self.assertEqual(txn.status, BankTransactionStatus.REVERSED)
 
     def test_incoming_bounce_reverses(self):
         cheque = self._make("2500.000", number="CHQ-IN-BNC")
