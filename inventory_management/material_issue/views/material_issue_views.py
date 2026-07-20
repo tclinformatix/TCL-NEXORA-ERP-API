@@ -31,6 +31,9 @@ class MaterialIssueViewSet(viewsets.ViewSet):
         GET    /{id}/detail/                   – full detail
         POST   /create/                        – create DRAFT (free-form)
         POST   /create-from-requisition/       – seed DRAFT from an APPROVED requisition
+        GET    /issuable-grn-lines/?grn=       – remaining-issuable lines of a GRN
+        POST   /create-from-grn/               – seed DRAFT from selected GRN lines
+        GET    /lookups/{...}/                 – module-owned, paginated picker sources
         PATCH  /{id}/update/                   – update DRAFT header
         DELETE /{id}/delete/                   – delete DRAFT
         POST   /{id}/lines/add/                – add line to DRAFT
@@ -72,6 +75,12 @@ class MaterialIssueViewSet(viewsets.ViewSet):
                 'warehouse': request.query_params.get('warehouse'),
                 'project': request.query_params.get('project'),
                 'requisition': request.query_params.get('requisition'),
+                'cost_center': request.query_params.get('cost_center'),
+                'purchase_order': request.query_params.get('purchase_order'),
+                'source_grn': request.query_params.get('source_grn'),
+                'grn': request.query_params.get('grn'),
+                'item': request.query_params.get('item'),
+                'source_link_basis': request.query_params.get('source_link_basis'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
                 'is_reversed': request.query_params.get('is_reversed'),
@@ -117,6 +126,19 @@ class MaterialIssueViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['POST'], url_path='create-from-requisition', permission_classes=[IsAuthenticated])
     def create_from_requisition(self, request):
         return self.utils.create_from_requisition(request.data)
+
+    @require_hrm_permission('material-issue', 'view')
+    @action(detail=False, methods=['GET'], url_path='issuable-grn-lines',
+            permission_classes=[IsAuthenticated])
+    def issuable_grn_lines(self, request):
+        """Remaining-issuable lines of a GRN, for the create-from-GRN picker."""
+        return self.utils.fetch_issuable_grn_lines(request.query_params)
+
+    @require_hrm_permission('material-issue', 'create')
+    @action(detail=False, methods=['POST'], url_path='create-from-grn',
+            permission_classes=[IsAuthenticated])
+    def create_from_grn(self, request):
+        return self.utils.create_from_grn(request.data)
 
     @require_hrm_permission('material-issue', 'update')
     @action(detail=True, methods=['PATCH'], url_path='update', permission_classes=[IsAuthenticated])

@@ -26,6 +26,7 @@ from inventory_management.stock_management.utils.stock_movement_service import (
 )
 from inventory_management.stock_management.utils.batch_service import resolve_out_batch
 from inventory_management.stock_management.utils import serial_service
+from inventory_management.material_issue.utils import material_issue_source_service
 
 _ZERO = Decimal('0')
 
@@ -42,11 +43,15 @@ class MaterialIssueStockService:
         current weighted-average cost. Sets line.unit_cost / line.total_cost and
         writes one MATERIAL_ISSUE_OUT ledger row per line.
 
+        Also stamps each line's receipt provenance (which GRN line supplied the stock)
+        from the cost layers the withdrawal actually consumed.
+
         Returns the total base-currency value consumed.
         """
         company = issue.company
         warehouse = issue.warehouse
         total_value = _ZERO
+        per_line_layers = {}
 
         for line in issue.line_items.select_related('item').order_by('line_no'):
             qty = line.quantity or _ZERO
@@ -74,7 +79,13 @@ class MaterialIssueStockService:
             line.save(update_fields=['unit_cost', 'total_cost', 'batch',
                                      'last_updated_by', 'last_updated_at'])
 
+            # Which receipts these units came from (FIFO only; empty otherwise).
+            per_line_layers[line.pk] = getattr(ledger, 'consumed_cost_layers', []) or []
+
             total_value += move_value
+
+        # Stamp provenance after costing, so line.unit_cost is settled first.
+        material_issue_source_service.stamp_sources(issue, per_line_layers)
 
         return total_value
 

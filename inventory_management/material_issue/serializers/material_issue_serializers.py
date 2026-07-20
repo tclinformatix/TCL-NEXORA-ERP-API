@@ -2,9 +2,26 @@ from rest_framework import serializers
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from inventory_management.material_issue.models import (
-    MaterialIssue, MaterialIssueLineItem,
+    MaterialIssue, MaterialIssueLineItem, MaterialIssueLineSource,
     MaterialIssueStatus
 )
+
+
+class MaterialIssueLineSourceSerializer(serializers.ModelSerializer):
+    """One receipt's contribution to an issue line (the multi-receipt split)."""
+
+    grn_no = serializers.CharField(source='grn_line.grn.grn_no', read_only=True, default=None)
+    grn_line_no = serializers.IntegerField(source='grn_line.line_no', read_only=True, default=None)
+    po_no = serializers.CharField(
+        source='grn_line.po_line_item.purchase_order.po_no', read_only=True, default=None)
+    basis_display = serializers.CharField(source='get_basis_display', read_only=True)
+
+    class Meta:
+        model = MaterialIssueLineSource
+        fields = [
+            'id', 'grn_line', 'grn_no', 'grn_line_no', 'po_no',
+            'quantity', 'unit_cost', 'basis', 'basis_display',
+        ]
 
 
 class MaterialIssueLineSerializer(serializers.ModelSerializer):
@@ -14,6 +31,14 @@ class MaterialIssueLineSerializer(serializers.ModelSerializer):
     entered_uom_symbol = serializers.CharField(source='entered_uom.symbol', read_only=True)
     bin_code = serializers.CharField(source='bin.code', read_only=True)
     batch_number = serializers.CharField(source='batch.batch_number', read_only=True)
+    # Receipt provenance — where the consumed stock came from.
+    grn_no = serializers.CharField(source='grn_line.grn.grn_no', read_only=True, default=None)
+    grn_line_no = serializers.IntegerField(source='grn_line.line_no', read_only=True, default=None)
+    po_no = serializers.CharField(
+        source='purchase_order_line.purchase_order.po_no', read_only=True, default=None)
+    source_link_basis_display = serializers.CharField(
+        source='get_source_link_basis_display', read_only=True)
+    sources = MaterialIssueLineSourceSerializer(many=True, read_only=True)
 
     class Meta:
         model = MaterialIssueLineItem
@@ -22,6 +47,8 @@ class MaterialIssueLineSerializer(serializers.ModelSerializer):
             'quantity', 'base_uom_symbol', 'entered_quantity', 'entered_uom', 'entered_uom_symbol',
             'bin', 'bin_code', 'batch', 'batch_number', 'serial_numbers',
             'unit_cost', 'total_cost', 'remarks',
+            'grn_line', 'grn_no', 'grn_line_no', 'purchase_order_line', 'po_no',
+            'source_link_basis', 'source_link_basis_display', 'sources',
         ]
 
 
@@ -32,12 +59,19 @@ class MaterialIssueListSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
     requisition = serializers.CharField(source='requisition.requisition_no',read_only=True)
+    # default=None keeps the key present when the FK is null — without it DRF drops the
+    # field entirely and the column silently disappears from the row.
+    purchase_order_no = serializers.CharField(
+        source='purchase_order.po_no', read_only=True, default=None)
+    source_grn_no = serializers.CharField(
+        source='source_grn.grn_no', read_only=True, default=None)
 
     class Meta:
         model = MaterialIssue
         fields = [
             'id', 'issue_no', 'status', 'status_display', 'warehouse', 'warehouse_code','warehouse_name',
             'project', 'project_name', 'cost_center', 'cost_center_name', 'requisition',
+            'purchase_order', 'purchase_order_no', 'source_grn', 'source_grn_no',
             'issue_date', 'issue_value_base', 'is_reversed', 'created_at',
         ]
 
@@ -53,6 +87,12 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
     requisition_no = serializers.SerializerMethodField()
+    # default=None keeps the key present when the FK is null — without it DRF drops the
+    # field entirely and the column silently disappears from the row.
+    purchase_order_no = serializers.CharField(
+        source='purchase_order.po_no', read_only=True, default=None)
+    source_grn_no = serializers.CharField(
+        source='source_grn.grn_no', read_only=True, default=None)
 
 
     class Meta:
@@ -61,6 +101,7 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
             'id', 'issue_no', 'company', 'status', 'status_display',
             'warehouse', 'warehouse_name', 'warehouse_code','project', 'project_name',
             'cost_center', 'cost_center_name', 'requisition','requisition_no',
+            'purchase_order', 'purchase_order_no', 'source_grn', 'source_grn_no',
             'issue_date', 'issued_by', 'purpose',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'journal_entry', 'issue_value_base', 'is_reversed', 'reversal_of',

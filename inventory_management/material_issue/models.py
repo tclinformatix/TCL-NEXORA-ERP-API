@@ -17,6 +17,23 @@ class MaterialIssueStatus(models.TextChoices):
     REVERSED = 'REVERSED', 'Reversed'
 
 
+class SourceLinkBasis(models.TextChoices):
+    """
+    How a line's link back to the receipt (GRN line) that supplied the stock was
+    established. Recording the basis keeps the link auditable rather than implied —
+    an EXPLICIT link is what the user asserted, the other two are what the costing
+    engine actually consumed, and UNTRACEABLE is an honest "cannot be known".
+    """
+
+    EXPLICIT = 'EXPLICIT', 'Explicit (issued from GRN)'
+    FIFO_LAYER = 'FIFO_LAYER', 'Derived from FIFO cost layer'
+    BATCH = 'BATCH', 'Derived from batch'
+    # Weighted-average, non-batch stock is physically commingled in the bucket: once
+    # two receipts are averaged together there is no fact of the matter about which
+    # one a withdrawal came from. Never guess here.
+    UNTRACEABLE = 'UNTRACEABLE', 'Untraceable (commingled stock)'
+
+
 class MaterialIssue(models.Model):
     """
     Outbound consumption document: issues AVAILABLE stock out of a warehouse to a
@@ -67,6 +84,27 @@ class MaterialIssue(models.Model):
         'requisition_management.Requisition', null=True, blank=True,
         on_delete=models.PROTECT,
         related_name='material_issues',
+    )
+
+    # Receipt-side source. Set only when the issue was raised against a specific GRN
+    # ("create from GRN"); free-form and from-requisition issues leave it null and get
+    # their provenance derived per line at approval instead.
+    source_grn = models.ForeignKey(
+        'manage_material_recieve.GoodsReceiptNote', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='material_issues',
+        help_text='GRN this issue was raised against (create-from-GRN mode only).',
+    )
+
+    # Denormalised procurement tag, for filtering the list view without joining through
+    # every line. Derived from source_grn, else the requisition's PO, else the dominant
+    # line source. A single issue CAN draw on several POs — MaterialIssueLineSource is
+    # the authoritative record; this field is a hint and is labelled as such in the UI.
+    purchase_order = models.ForeignKey(
+        'procurement.PurchaseOrder', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='material_issues',
+        help_text='Dominant purchase order behind this issue (denormalised for filtering).',
     )
 
     status = models.CharField(
@@ -154,6 +192,8 @@ class MaterialIssue(models.Model):
             models.Index(fields=['project']),
             models.Index(fields=['issue_date']),
             models.Index(fields=['created_at']),
+            models.Index(fields=['purchase_order']),
+            models.Index(fields=['source_grn']),
         ]
 
     def clean(self):
@@ -248,6 +288,30 @@ class MaterialIssueLineItem(models.Model):
         related_name='material_issue_lines',
     )
 
+    # ── Receipt provenance ────────────────────────────────────────────────────
+    # Which GRN line supplied the stock this line consumed. Set explicitly in
+    # create-from-GRN mode, otherwise derived at approval from what the costing engine
+    # actually consumed (see material_issue_source_service). When the line draws on
+    # several receipts this holds the DOMINANT one — `sources` holds the full split.
+    grn_line = models.ForeignKey(
+        'manage_material_recieve.GoodsReceiptNoteLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='material_issue_lines',
+    )
+    # Denormalised from grn_line.po_line_item so the list view can filter by PO line
+    # without a two-hop join.
+    purchase_order_line = models.ForeignKey(
+        'procurement.PurchaseOrderLineItems', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='material_issue_lines',
+    )
+    source_link_basis = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=SourceLinkBasis.choices,
+        default=SourceLinkBasis.UNTRACEABLE,
+        help_text='How the grn_line link was established (audit of the provenance itself).',
+    )
+
     quantity = models.DecimalField(
         max_digits=18, decimal_places=3, null=False, blank=False, default=0,
         help_text='Quantity issued out of AVAILABLE stock, in the item base UoM (ledger unit).',
@@ -315,6 +379,8 @@ class MaterialIssueLineItem(models.Model):
         indexes = [
             models.Index(fields=['material_issue', 'line_no']),
             models.Index(fields=['item']),
+            models.Index(fields=['grn_line']),
+            models.Index(fields=['purchase_order_line']),
         ]
 
     def clean(self):
@@ -332,3 +398,62 @@ class MaterialIssueLineItem(models.Model):
         issue_no = self.material_issue.issue_no if self.material_issue_id else 'N/A'
         item_name = getattr(self.item, 'name', 'N/A') if self.item_id else 'N/A'
         return f"Line {self.line_no}: {issue_no} | {item_name} — Qty: {self.quantity}"
+
+
+class MaterialIssueLineSource(models.Model):
+    """
+    The receipt-level split of a single issue line.
+
+    One issue line can draw on several receipts at once — a FIFO withdrawal of 100 units
+    may take 60 from one GRN's cost layer and 40 from the next. `MaterialIssueLineItem`
+    carries only the dominant GRN line so the list view stays cheap to filter; this table
+    carries the exact breakdown, and is the authoritative answer to "how much of PO/GRN X
+    has actually been consumed?".
+
+    Written once at approval by `material_issue_source_service.stamp_sources` and never
+    amended — a reversal leaves these rows intact as the record of what was consumed.
+    Rows exist only where provenance is knowable; commingled weighted-average stock
+    produces none (the line is marked UNTRACEABLE instead).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    line = models.ForeignKey(
+        MaterialIssueLineItem, null=False, blank=False,
+        on_delete=models.CASCADE,
+        related_name='sources',
+    )
+    grn_line = models.ForeignKey(
+        'manage_material_recieve.GoodsReceiptNoteLineItem', null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='material_issue_line_sources',
+    )
+
+    quantity = models.DecimalField(
+        max_digits=18, decimal_places=3, null=False, blank=False, default=0,
+        help_text='Quantity drawn from this receipt, in the item base UoM.',
+    )
+    unit_cost = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text='Unit cost of the layer/receipt this portion came from.',
+    )
+    basis = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=SourceLinkBasis.choices,
+        default=SourceLinkBasis.UNTRACEABLE,
+    )
+
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+
+    class Meta:
+        app_label = 'material_issue'
+        verbose_name = 'Material Issue Line Source'
+        verbose_name_plural = 'Material Issue Line Sources'
+        ordering = ['line', '-quantity']
+        indexes = [
+            models.Index(fields=['line']),
+            models.Index(fields=['grn_line']),
+        ]
+
+    def __str__(self):
+        return f"{self.quantity} from GRN line {self.grn_line_id}"

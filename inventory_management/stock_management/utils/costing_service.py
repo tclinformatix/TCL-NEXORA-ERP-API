@@ -11,9 +11,13 @@ Used only by `StockMovementService`:
   - `is_fifo(item)`             — pick the strategy.
   - `create_layer(...)`         — on every FIFO inbound (apply_in).
   - `consume_fifo_layers(...)`  — on every FIFO outbound (apply_out); returns the
-                                  blended (unit_cost, total_cost), or None when there
-                                  aren't enough layers (legacy stock → caller falls
-                                  back to weighted-average for that withdrawal).
+                                  blended (unit_cost, total_cost, consumed), or None when
+                                  there aren't enough layers (legacy stock → caller falls
+                                  back to weighted-average for that withdrawal). `consumed`
+                                  is the per-layer split [(layer, qty_taken), ...], which
+                                  lets callers trace an issue back to the receipt that
+                                  brought the stock in (each layer carries the source
+                                  ledger entry, hence the GRN line).
 
 All functions run inside the caller's @transaction.atomic block.
 """
@@ -56,9 +60,13 @@ def create_layer(*, company, item, warehouse, stock_status, unit_cost, quantity,
 
 def consume_fifo_layers(*, item, warehouse, stock_status, quantity, bin=None, batch=None):
     """
-    Consume `quantity` from the oldest layers first. Returns (unit_cost, total_cost)
-    where unit_cost is the quantity-weighted blend, or None when the layers don't
-    cover the quantity (caller then uses the bucket's weighted-average instead).
+    Consume `quantity` from the oldest layers first. Returns
+    (unit_cost, total_cost, consumed) where unit_cost is the quantity-weighted blend
+    and `consumed` is [(layer, qty_taken), ...] in consumption order, or None when the
+    layers don't cover the quantity (caller then uses the bucket's weighted-average).
+
+    `consumed` is the provenance of the withdrawal: each layer's `source_ledger_entry`
+    identifies the inbound movement (and so the GRN line) the units came from.
     """
     qty = Decimal(str(quantity or _ZERO))
     if qty <= _ZERO:
@@ -75,6 +83,7 @@ def consume_fifo_layers(*, item, warehouse, stock_status, quantity, bin=None, ba
 
     remaining = qty
     total_cost = _ZERO
+    consumed = []
     for layer in layers:
         if remaining <= _ZERO:
             break
@@ -82,8 +91,9 @@ def consume_fifo_layers(*, item, warehouse, stock_status, quantity, bin=None, ba
         total_cost += (take * layer.unit_cost)
         StockCostLayer.objects.filter(pk=layer.pk).update(
             remaining_quantity=layer.remaining_quantity - take)
+        consumed.append((layer, take))
         remaining -= take
 
     total_cost = total_cost.quantize(_THREE, rounding=ROUND_HALF_UP)
     unit_cost = (total_cost / qty).quantize(_THREE, rounding=ROUND_HALF_UP) if qty > _ZERO else _ZERO
-    return unit_cost, total_cost
+    return unit_cost, total_cost, consumed
