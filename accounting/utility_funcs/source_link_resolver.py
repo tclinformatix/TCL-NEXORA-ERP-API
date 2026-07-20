@@ -52,12 +52,53 @@ SOURCE_ROUTE_MAP = {
         'route': 'inventory-management/debit-note/{id}?company_id={company_id}',
         'doc_attrs': ('debit_note_no',),
     },
+    'cheque': {
+        'label': 'Cheque',
+        # The cheque register has no dedicated detail page; `openChequeId` deep-links the
+        # row's detail modal on the register (mirrors `openDepositSlipId`).
+        'route': 'accounting/cheque-management?company={company_id}&tab=register&openChequeId={id}',
+        'doc_attrs': ('cheque_number',),
+    },
     'purchaseorder': {
         'label': 'Purchase Order',
         'route': 'procurement-management/purchase-order/{id}?company_id={company_id}',
         'doc_attrs': ('po_no',),
     },
 }
+
+
+def _clean_pk(external_id):
+    """Strip the bookkeeping decoration off an `external_id` to get the source PK.
+
+    `JournalEntry.external_id` is the GenericForeignKey's fk_field AND unique=True. Services
+    that post more than one voucher per source document therefore tag the id to stay unique —
+    `PAY:<pk>`, `RCP:<pk>`, `BTX:<pk>`, `CHQISS:<pk>`, and a `#n` suffix on re-posts. The GFK
+    cannot resolve those, so we recover the bare PK here instead.
+    """
+    raw = str(external_id or '')
+    if ':' in raw:
+        raw = raw.rsplit(':', 1)[1]
+    if '#' in raw:
+        raw = raw.split('#', 1)[0]
+    return raw
+
+
+def _load_source(ct, external_id, entry=None):
+    """Best-effort load of the source object, tolerating tagged external_ids."""
+    if entry is not None:
+        try:
+            obj = entry.external_object   # fast path: untagged id, GFK resolves directly
+            if obj is not None:
+                return obj
+        except Exception:
+            pass
+    model = ct.model_class() if ct else None
+    if model is None:
+        return None
+    try:
+        return model.objects.filter(pk=_clean_pk(external_id)).first()
+    except Exception:
+        return None
 
 
 def _doc_label(obj, doc_attrs, fallback):
@@ -94,11 +135,9 @@ def resolve_source_document(entry):
         return None
     model_key = ct.model
     company_id = getattr(entry.company, 'id', '') or ''
-    try:
-        obj = entry.external_object  # GenericForeignKey load
-    except Exception:
-        obj = None
-    return _descriptor(model_key, entry.external_id, company_id, obj=obj)
+    obj = _load_source(ct, entry.external_id, entry)
+    # Route/id must use the bare PK — a tagged external_id would build a dead link.
+    return _descriptor(model_key, _clean_pk(entry.external_id), company_id, obj=obj)
 
 
 def resolve_related_documents(entry):
@@ -113,10 +152,7 @@ def resolve_related_documents(entry):
     if not ct or not entry.external_id:
         return related
     company_id = getattr(entry.company, 'id', '') or ''
-    try:
-        obj = entry.external_object
-    except Exception:
-        obj = None
+    obj = _load_source(ct, entry.external_id, entry)
     if obj is None:
         return related
 
@@ -127,6 +163,15 @@ def resolve_related_documents(entry):
         po = getattr(obj, 'purchase_order', None)
         if po is not None and getattr(po, 'pk', None):
             desc = _descriptor('purchaseorder', po.pk, company_id, obj=po)
+            if desc:
+                related.append(desc)
+
+    # Payment / Receipt settled by cheque -> link to the cheque instrument, so the voucher
+    # names the actual cheque and not just the payment document.
+    if model_key in ('payment', 'receipt'):
+        cheque = getattr(obj, 'cheque', None) or getattr(obj, 'incoming_cheque', None)
+        if cheque is not None and getattr(cheque, 'pk', None):
+            desc = _descriptor('cheque', cheque.pk, company_id, obj=cheque)
             if desc:
                 related.append(desc)
 
