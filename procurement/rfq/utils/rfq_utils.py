@@ -122,7 +122,7 @@ class RFQUtils:
         try:
             data = []
             raised_rquisitions_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
-                                                                                                               status__in=['RFQ','PENDING']).order_by('-created_at')
+                                                                                                               status__in=['RFQ','PO_CREATED','PO_APPROVED']).order_by('-created_at')
             for item in raised_rquisitions_for_po:
                 data.append({
                     'id':item.pk,
