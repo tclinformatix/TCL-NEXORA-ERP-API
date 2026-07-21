@@ -43,6 +43,7 @@ class RFQUtils:
     def __init__(self, request):
         self.request = request
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -181,7 +182,8 @@ class RFQUtils:
         company_id = params.get('company_id')
         
         qs = RequestForQuotation.objects.filter(
-                Q(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
+                raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
+                raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations
             ).distinct().select_related(
                 'raised_requisition_for_po',
                 'raised_requisition_for_po__requisition_no',

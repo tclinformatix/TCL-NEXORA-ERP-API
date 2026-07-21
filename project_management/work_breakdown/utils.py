@@ -30,6 +30,7 @@ class WorkBreakdownUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -57,7 +58,8 @@ class WorkBreakdownUtils:
             search = self.request.query_params.get('search', None)
 
             queryset = WorkBreakdown.objects.filter(
-                work_type__company__id=company_id
+                work_type__company__id=company_id,
+                work_type__project__project_location__in=self.user_locations
             ).select_related('work_type', 'work_type__company').order_by('name')
 
             if work_type_id:

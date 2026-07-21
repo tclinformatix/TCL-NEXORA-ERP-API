@@ -37,6 +37,7 @@ class PhysicalCountDetailSerializer(serializers.ModelSerializer):
     can_generate = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
     updated_by = serializers.SerializerMethodField()
+    counted_by = serializers.SerializerMethodField()
 
     class Meta:
         model = PhysicalCount
@@ -56,6 +57,12 @@ class PhysicalCountDetailSerializer(serializers.ModelSerializer):
             'created_at':obj.created_at,
             'created_by_name':obj.created_by.employee_full_name,
             'created_by_employee_id':obj.created_by.employee_id
+        }
+    
+    def get_counted_by(self,obj):
+        return {
+            'counted_by_name':obj.counted_by.employee_full_name,
+            'counted_by_employee_id':obj.counted_by.employee_id
         }
     
     def get_updated_by(self,obj):

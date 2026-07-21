@@ -32,6 +32,7 @@ class RequisitionRaisedForPOUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
         self.user_handler = UserHandler(request=self.request)
 
     @property
@@ -129,7 +130,8 @@ class RequisitionRaisedForPOUtils:
             company_id = params.get('company_id')
 
             queryset = RequisitionRaisedForPO.objects.filter(
-                requisition_no__project__project_type__company__id=company_id).select_related(
+                requisition_no__project__project_type__company__id=company_id,
+                requisition_no__project__project_location__in=self.user_locations).select_related(
                         'requisition_no',
                         'requisition_no__project',
                         'created_by',

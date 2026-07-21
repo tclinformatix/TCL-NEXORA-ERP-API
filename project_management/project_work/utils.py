@@ -29,6 +29,7 @@ class ProjectWorkUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_handler(self):
@@ -66,7 +67,7 @@ class ProjectWorkUtils:
             queryset = ProjectWorks.objects.select_related(
                 'project', 'project__project_type',
                 'parent_work'
-            ).prefetch_related('sub_works')
+            ).prefetch_related('sub_works').filter(project__project_location__in=self.user_locations)
             
             # Filter by project if specified
             if project_code:

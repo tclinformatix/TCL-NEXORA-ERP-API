@@ -29,6 +29,7 @@ class BOQHeaderLineItemsUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_handler(self):
@@ -158,7 +159,8 @@ class BOQHeaderLineItemsUtils:
         """Fetch company boq headers line items"""
         try:
             SystemManager._check_user_company_permission(self.user_companies,company_id)
-            queryset = BOQHeaderLineItem.objects.filter(boq_header__project__project_type__company__id=company_id)
+            queryset = BOQHeaderLineItem.objects.filter(boq_header__project__project_type__company__id=company_id,
+                                                        boq_header__project__project_location__in=self.user_locations)
             if filters:
                 if filters.get('project_code'):
                     queryset = queryset.filter(boq_header__project__project_code = filters.get('project_code'))

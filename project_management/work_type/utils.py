@@ -30,6 +30,7 @@ class WorkTypeUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -58,7 +59,8 @@ class WorkTypeUtils:
             search = self.request.query_params.get('search', None)
 
             queryset = WorkType.objects.filter(
-                company__id=company_id
+                company__id=company_id,
+                project__project_location__in=self.user_locations
             ).select_related('company').order_by('work_type')
 
             if project_code:

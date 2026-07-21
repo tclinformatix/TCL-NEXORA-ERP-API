@@ -149,7 +149,7 @@ class PODetailSerializer(POListSerializer):
         ]
 
     def get_can_raise_for_rfq(self,obj):
-        if obj.status == PurchaseOrderStatusChoices.DRAFT:
+        if obj.status == PurchaseOrderStatusChoices.PENDING_APPROVAL:
             if PurchaseOrder.objects.filter(pk=obj.pk).first().source_rfq:
                 return False
             return True

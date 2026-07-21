@@ -27,6 +27,7 @@ class ProjectTypeUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_handler(self):
@@ -57,8 +58,9 @@ class ProjectTypeUtils:
             SystemManager._check_user_company_permission(self.user_companies,company_id)
             
             queryset = ProjectType.objects.filter(
-                company__id=company_id
-            ).select_related('company').order_by('-created_at')
+                company__id=company_id,
+                project__project_location__in=self.user_locations
+            ).select_related('company').order_by('-created_at').distinct()
 
             if search:
                 queryset = queryset.filter(
