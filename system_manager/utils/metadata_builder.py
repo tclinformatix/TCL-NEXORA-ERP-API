@@ -165,6 +165,18 @@ class MetadataBuilder:
             limit=20,
         )
 
+    def add_boq_header(self,key='boq_header'):
+        from project_management.boq_management.models import BOQHeader
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset = BOQHeader.objects.filter(project__project_code=self.project_code).order_by('-created_at'),
+            values=["pk","title","code"],
+            search=self.request.query_params.get("boq_header_search"),
+            search_fields=["title","code"],
+            limit = 20
+        )
+
     def add_boq_lines(self,key="boq_line"):
         from project_management.boq_management.models import BOQHeaderLineItem
         self.require_project()
@@ -208,9 +220,13 @@ class MetadataBuilder:
     def add_work_breakdown(self,key="work_breakdown"):
         from project_management.models import WorkBreakdown
         self.require_project()
+        queryset = WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code)
+        work_type_id = self.request.query_params.get("work_type_id")
+        if work_type_id:
+            queryset = queryset.filter(work_type__id=work_type_id)
         self.add_queryset(
             key=key,
-            queryset=WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code),
+            queryset=queryset,
             values=["id","code","name"],
             search=self.request.query_params.get("work_breakdown_search"),
             search_fields=["code","name"],
