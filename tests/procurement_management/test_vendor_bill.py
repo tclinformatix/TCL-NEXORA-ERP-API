@@ -144,6 +144,7 @@ class VendorBillBase(TestCase):
         cls.warehouse = Warehouse.objects.create(code="VB-WH", name="VB Warehouse")
 
         cls.po = PurchaseOrder(
+            company=cls.company,
             po_no="VB-PO-001", supplier=cls.supplier,
             purchase_currency=cls.currency, exchange_currency=cls.currency,
             exchange_rate=Decimal("1.000000"), purchaser=cls.employee,

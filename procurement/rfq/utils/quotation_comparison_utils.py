@@ -838,8 +838,10 @@ class QuotationComparisonUtils:
         from procurement.purchase_order.utils.purchase_order_utils import _resolve_default_currency
 
         purchase_currency, exchange_currency, _ = _resolve_default_currency(employee)
+        company = CompanyModelSnapShot.objects.get(reference_id=employee.company_reference_id)
 
         po, created = PurchaseOrder.objects.get_or_create(
+            company=company,
             requisition=raised_for_po,
             source_rfq=rfq,
             supplier=supplier,

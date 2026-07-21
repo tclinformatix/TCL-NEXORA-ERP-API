@@ -210,7 +210,7 @@ class MaterialIssueLookupUtils:
         # raised directly (no requisition) still receives goods and must appear here.
         qs = self._apply_id(PurchaseOrder.objects.filter(
             goods_receipt_notes__status='APPROVED',
-            goods_receipt_notes__warehouse__project__project_type__company__id=company_id,
+            company__id=company_id,
         ).distinct())
         search = self._search()
         if search:

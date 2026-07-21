@@ -179,6 +179,7 @@ class GRNWorkflowBase(TestCase):
 
         # Approved PO with one line item
         cls.po = PurchaseOrder(
+            company=cls.company,
             po_no="GRN-PO-TEST-001",
             supplier=cls.supplier,
             purchase_currency=cls.currency,
@@ -305,6 +306,7 @@ class TestGRNCRUD(GRNWorkflowBase):
     def test_02_create_grn_wrong_po_status(self):
         """Creating GRN against a DRAFT PO returns 400."""
         draft_po = PurchaseOrder(
+            company=self.company,
             po_no="GRN-DRAFT-PO-001",
             supplier=self.supplier,
             purchase_currency=self.currency,

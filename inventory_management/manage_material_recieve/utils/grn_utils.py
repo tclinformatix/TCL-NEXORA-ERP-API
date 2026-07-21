@@ -106,7 +106,7 @@ class GRNUtils:
             information['goods_receipt_note_status'] = dict(GoodsReceiptNoteStatus.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['purchase_orders'] = list(PurchaseOrder.objects.filter(exchange_currency__company__id=company_id,status__in=[PurchaseOrderStatusChoices.APPROVED,PurchaseOrderStatusChoices.PARTIALLY_RECEIVED])
+                information['purchase_orders'] = list(PurchaseOrder.objects.filter(company__id=company_id,status__in=[PurchaseOrderStatusChoices.APPROVED,PurchaseOrderStatusChoices.PARTIALLY_RECEIVED])
                                                       .values('id','po_no'))
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
                 information['currency'] = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
