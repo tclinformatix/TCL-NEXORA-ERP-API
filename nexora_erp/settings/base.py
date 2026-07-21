@@ -332,7 +332,7 @@ LOGGING = {
         # Captures all web traffic for performance and usage analysis
         'requests_file': {
             'level': 'INFO',  # Log all requests (INFO level and above)
-            'class': 'logging.handlers.RotatingFileHandler',
+            'class': 'system_manager.erp_logger.handlers.SafeRotatingFileHandler',
             'filename': LOGS_DIR / 'requests.log',
             'maxBytes': 10 * 1024 * 1024,  # 10MB maximum file size
             'backupCount': 10,  # Keep 10 backup files (100MB total retention)
@@ -344,7 +344,7 @@ LOGGING = {
         # Critical for debugging and system monitoring
         'errors_file': {
             'level': 'WARNING',  # Log warnings, errors, and critical messages
-            'class': 'logging.handlers.RotatingFileHandler',
+            'class': 'system_manager.erp_logger.handlers.SafeRotatingFileHandler',
             'filename': LOGS_DIR / 'errors.log',
             'maxBytes': 5 * 1024 * 1024,  # 5MB maximum file size
             'backupCount': 20,  # Keep 20 backup files (errors are important!)
@@ -356,7 +356,7 @@ LOGGING = {
         # Essential for compliance and security monitoring
         'auth_file': {
             'level': 'INFO',  # Log all authentication events
-            'class': 'logging.handlers.RotatingFileHandler',
+            'class': 'system_manager.erp_logger.handlers.SafeRotatingFileHandler',
             'filename': LOGS_DIR / 'auth.log',
             'maxBytes': 5 * 1024 * 1024,  # 5MB maximum file size
             'backupCount': 15,  # Keep 15 backup files for audit trail
@@ -368,7 +368,7 @@ LOGGING = {
         # Catches miscellaneous application events and system messages
         'general_file': {
             'level': 'INFO',  # Log general information and above
-            'class': 'logging.handlers.RotatingFileHandler',
+            'class': 'system_manager.erp_logger.handlers.SafeRotatingFileHandler',
             'filename': LOGS_DIR / 'general.log',
             'maxBytes': 10 * 1024 * 1024,  # 10MB maximum file size
             'backupCount': 5,  # Keep 5 backup files (moderate retention)
