@@ -17,7 +17,7 @@ from collections import defaultdict
 from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 
-from accounting.models import JournalEntry, JournalLine, FiscalPeriod
+from accounting.models import JournalEntry, JournalLine, FiscalPeriod, JournalSequence
 from accounting.journal.posting_engine import PostingEngine
 
 _THREE = Decimal('0.001')
@@ -165,6 +165,9 @@ class GRNJournalPostingService:
 
         ct = ContentType.objects.get_for_model(GoodsReceiptNote)
 
+        # Commit the voucher number at creation so the DRAFT already carries a stable code,
+        # consistent with manual vouchers. PostingEngine.post_entry (at the deferred submit/post
+        # step) is idempotent and leaves this doc_no untouched.
         entry = JournalEntry.objects.create(
             company=self._get_company_snapshot(grn),
             journal=journal,
@@ -174,6 +177,7 @@ class GRNJournalPostingService:
             narration=narration,
             reference=reference,
             status='DRAFT',
+            doc_no=JournalSequence.next_doc_no(journal, grn.receive_date.year),
             is_system_generated=True,
             system_source='GRN',
             external_model_content_type=ct,

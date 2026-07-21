@@ -1,47 +1,59 @@
-# Cheque Management — Two-Stage Clearing + Industry-Standard Printing
+# Cheque Management — Direct-Method Outgoing / Two-Stage Incoming + Industry-Standard Printing
 
-**Last reviewed:** 2026-06-14 · branch `farhan_accounting`
+**Last reviewed:** 2026-07-16 · branch `farhan_accounting`
 **Apps touched:** `accounting.cheque_management`, `accounting.bank_management`, `accounting.payment_management`, `accounting.receipt_management`, `accounting.journal`.
 
-> **What's new since 2026-06-08:** the module now ships an **industry-standard cheque-printing engine**
-> — per-bank coordinate **print templates**, an overlay-PDF renderer onto pre-printed cheque stock,
-> a printer **calibration / test-print** sheet, currency-aware **amount-in-words**, and a tamper-evident
-> **print log** with first-print vs. reprint enforcement. See §8 (Cheque printing). The two-stage clearing
-> model in §1–§7 is unchanged.
+> **What changed on 2026-07-16 (outgoing cheques → direct method):** outgoing cheques no longer use an
+> `outstanding_cheques_clearing` GL account. Bank is credited **at issue** (the direct method); an
+> uncleared outgoing cheque is a **bank-reconciliation item** (tracked by cheque status), not a GL
+> balance. Clearing an outgoing cheque posts **no** journal entry. The clearing account is **deprecated**
+> and retained only to settle cheques issued before the cutover (grandfathered — see §1.1). **Incoming
+> cheques are unchanged** and remain two-stage (`cheques_in_hand` is a legitimate undeposited-instrument
+> asset). Printing (§8) is unaffected.
 
-> _As a treasury officer, I want cheques tracked through their real lifecycle — issued, presented,
-> cleared (or bounced) for outgoing; received, deposited, cleared for incoming — with the bank balance
-> changing only when the cheque actually clears, so that "outstanding cheques" and "cheques in hand" are
-> always visible and reconcilable._
+> _As a treasury officer, I want outgoing cheques to reduce Book-Bank when I issue them (so my cash
+> position reflects committed funds), with the uncleared ones showing up as outstanding-cheque
+> reconciling items against the passbook; and I want incoming cheques held as "cheques in hand" until
+> they clear._
 
 ---
 
-## 1. The two-stage clearing model
+## 1. The posting model
 
-Cash hits the **Bank GL only at clearing**. Between issue/receipt and clearing, the value sits in a
-clearing account, which is exactly the "outstanding cheques" / "cheques in hand" reconciling item.
+**Outgoing = direct method.** Bank GL moves at **issue**. The uncleared cheque is an outstanding-cheque
+reconciling item (derived from `Cheque.status IN (ISSUED, PRESENTED)`), not a GL balance. **Incoming =
+two-stage**, cash hits Bank GL only at clearing; before that it sits in `cheques_in_hand`.
 
 | Event | Debit | Credit |
 |---|---|---|
-| **Outgoing** issue (stage-1) | Accounts Payable (supplier) | `outstanding_cheques_clearing` |
-| **Outgoing** clear (stage-2) | `outstanding_cheques_clearing` | Bank |
+| **Outgoing** issue | Accounts Payable (supplier) | **Bank** (+ POSTED WITHDRAWAL bank txn) |
+| **Outgoing** clear | — no GL entry (status only; bank txn matched by reconciliation) | |
 | **Incoming** receipt (stage-1) | `cheques_in_hand` | Accounts Receivable (payer) |
 | **Incoming** clear (stage-2) | Bank | `cheques_in_hand` |
-| Bounce (pre-clear) | reverse the **stage-1** entry | |
+| Bounce (pre-clear) | reverse the **stage-1** entry (+ bank txn → REVERSED) | |
 | Bounce fee (optional) | `cheque_bounce_fee_expense` | Bank |
 
-Each cheque carries two entries: `posted_journal_id` (stage-1) and `clearing_journal_entry` (stage-2).
-Config accounts live in `TreasuryAccountingConfig` (added with this module).
+Outgoing cheques carry a single stage-1 entry (`posted_journal_id`); `clearing_journal_entry` stays
+null (no stage-2). Incoming cheques still carry both. Config accounts live in `TreasuryAccountingConfig`.
 
 ```mermaid
 flowchart LR
-    subgraph OUT[Outgoing cheque]
-      I1[Issue: Dr AP / Cr Outstanding-Clearing] --> C1[Clear: Dr Outstanding-Clearing / Cr Bank]
+    subgraph OUT[Outgoing cheque — direct]
+      I1[Issue: Dr AP / Cr Bank] --> C1[Clear: status only, no GL]
     end
-    subgraph IN[Incoming cheque]
+    subgraph IN[Incoming cheque — two-stage]
       I2[Receive: Dr Cheques-in-Hand / Cr AR] --> C2[Clear: Dr Bank / Cr Cheques-in-Hand]
     end
 ```
+
+### 1.1 Grandfathered outgoing cheques
+
+Cheques issued **before** the direct-method cutover posted stage-1 as `Dr AP / Cr
+outstanding_cheques_clearing` and created no bank leg. `ChequePostingService.clear_outgoing` detects the
+absence of a bank leg (`_has_bank_leg`) and, only for those, runs the legacy stage-2 entry
+(`_legacy_clear_outgoing`): `Dr outstanding_cheques_clearing / Cr Bank`. The clearing account is kept on
+`TreasuryAccountingConfig` solely for this; it is hidden from the config UI and drops out once no
+pre-cutover cheques remain.
 
 ---
 
@@ -130,13 +142,14 @@ sequenceDiagram
     participant Chq as Cheque
     participant GL as Ledger
     Pay->>Chq: release → issue (consume leaf, status ISSUED)
-    Pay->>GL: post → stage-1 (Dr AP / Cr Outstanding-Clearing)
+    Pay->>GL: post → Dr AP / Cr Bank + WITHDRAWAL bank txn (direct method)
     Note over Chq: cheque.posted_journal_id = payment entry
-    Chq->>GL: clear → stage-2 (Dr Clearing / Cr Bank) + WITHDRAWAL bank txn
+    Chq->>GL: clear → status only, no GL (bank txn matched by reconciliation)
 ```
 
-- **Payment by cheque:** the payment posts stage-1 (crediting `outstanding_cheques_clearing` instead of
-  Bank). The cheque's `clear` posts stage-2 and the cash-leg `BankTransaction`.
+- **Payment by cheque:** the payment posts `Dr AP / Cr Bank` and its cash-leg `BankTransaction` at
+  post — identical to a bank transfer (direct method). The cheque's `clear` posts **no** GL; the
+  uncleared cheque is an outstanding-cheque reconciling item until it matches the statement.
 - **Receipt by cheque:** the receipt posts stage-1 (debiting `cheques_in_hand`). The incoming cheque's
   `clear` posts stage-2.
 - **Bounce of a linked cheque** reverses the linked **document**: a payment is reversed (AP rolled back via

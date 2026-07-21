@@ -322,7 +322,7 @@ class JournalEntryUtils:
         return JournalEntrySerializer(journal_entry,context={'request':self.request}).data
     
     @transaction.atomic
-    def create_draft_entry(self,header_payload:dict,doc_no:str,user_data:dict):
+    def create_draft_entry(self,header_payload:dict,user_data:dict,doc_no:str=None):
         """
         Expected payload:
         {
@@ -332,11 +332,18 @@ class JournalEntryUtils:
             "reference":"CharField",
             "external_id":"CharField"
         }
+        The voucher number is committed here (inside this atomic block) so the DRAFT already
+        carries a stable, unique doc_no; PostingEngine.post_entry later leaves it untouched.
         """
         from ..serializers import (JournalEntrySerializer,JournalEntryCreateSerializer)
         SystemManager._check_user_company_permission(self.user_companies,header_payload['company'])
         serializer = JournalEntryCreateSerializer(data=header_payload)
-        serializer.is_valid(raise_exception=True)        
+        serializer.is_valid(raise_exception=True)
+        if not doc_no:
+            journal = Journal.objects.get(pk=header_payload['journal'])
+            raw_date = header_payload.get('date')
+            tx_year = getattr(raw_date, 'year', None) or dateparser.parse(str(raw_date)).year
+            doc_no = JournalSequence.next_doc_no(journal, tx_year)
         entry: JournalEntry = serializer.save(doc_no=doc_no)
         
         # Create Information for JournalEntryDraftUpdateInfo

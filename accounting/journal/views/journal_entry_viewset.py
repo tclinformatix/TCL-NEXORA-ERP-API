@@ -121,9 +121,9 @@ class JournalEntryViewset(viewsets.ViewSet):
                 raise ValidationError("Invalid date format.")
             period = self.journal_entry_utils._find_period_for_date(company, tx_date, require_open=True)
 
-            # Generate the doc no
-            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_date.year)[0]
-            
+            # The authoritative, unique doc_no is committed inside create_draft_entry (atomically
+            # with the entry save). The get-next-journal-doc-no endpoint remains a preview hint.
+
             # TODO: HANDLE AUTO ASSIGNING OF COA ENTITY TO ENTRIES
             if accounting_config.coa_type=='SINGLE':
             
@@ -162,7 +162,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             
             user_data = self.user_handler.prepare_user_data(user=self.request.user)
             
-            created_instance = self.journal_entry_utils.create_draft_entry(doc_no=doc_no,header_payload=header_payload,user_data=user_data)
+            created_instance = self.journal_entry_utils.create_draft_entry(header_payload=header_payload,user_data=user_data)
             return Response({'id':created_instance.get('id')}, status=STATUS.HTTP_201_CREATED)
         
         except ValidationError as e:

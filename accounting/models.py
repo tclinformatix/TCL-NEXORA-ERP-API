@@ -1141,6 +1141,9 @@ class JournalSequence(models.Model):
     def next_doc_no(cls, journal: Journal, tx_year: int) -> str:
         from django.db import transaction
         with transaction.atomic():
+            # get_or_create so a journal whose sequence row is somehow missing doesn't raise;
+            # re-fetch with select_for_update to serialize concurrent number issuance.
+            cls.objects.get_or_create(journal=journal)
             seq = cls.objects.select_for_update().get(journal=journal)
             if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
                 seq.current_no = 0

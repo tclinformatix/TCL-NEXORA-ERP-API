@@ -45,7 +45,7 @@ class ChequeListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'cheque_number', 'direction', 'direction_display', 'bank_account',
             'bank_account_number','account_name','bank_name','branch_name', 'amount', 'cheque_date', 'payee_name', 'drawer_name',
-            'status', 'status_display', 'is_post_dated', 'created_at',
+            'status', 'status_display', 'is_post_dated', 'print_count', 'created_at',
         ]
 
 

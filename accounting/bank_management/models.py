@@ -242,6 +242,10 @@ class TreasuryAccountingConfig(models.Model):
     cheques_in_hand_account = models.ForeignKey(
         Account, null=True, blank=True, on_delete=models.PROTECT, related_name='treasury_cheques_in_hand',
         help_text='ASSET: incoming cheques received but not yet cleared (undeposited / in clearing).')
+    # DEPRECATED: outgoing cheques now use the direct method (Bank credited at issue; outstanding
+    # cheques are a bank-reconciliation item, not a GL balance). Retained only to clear cheques
+    # issued before the cutover (see ChequePostingService._legacy_clear_outgoing). Do not wire
+    # this into new postings or the config UI; drop the column once no legacy cheques remain.
     outstanding_cheques_clearing = models.ForeignKey(
         Account, null=True, blank=True, on_delete=models.PROTECT, related_name='treasury_outstanding_cheques',
         help_text='LIABILITY: outgoing cheques issued but not yet cleared by the bank.')

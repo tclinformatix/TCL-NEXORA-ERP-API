@@ -40,6 +40,24 @@ class TestPayment(BankTreasuryBase):
         self.assertEqual(payable.status, PayableStatus.FULLY_PAID)
         self.assertEqual(self.gl_balance(), Decimal("-10000.000"))
 
+    def test_source_link_resolves_tagged_external_id(self):
+        """A payment voucher stores a TAGGED external_id (`PAY:<pk>`) to stay unique, which the
+        GenericForeignKey cannot resolve. The resolver must still produce the human doc no and a
+        route built from the BARE pk — a tagged pk would render a dead link."""
+        from accounting.utility_funcs.source_link_resolver import resolve_source_document
+        payable = self.make_payable("7000.000")
+        payment = self._vendor_payment(payable, "7000.000")
+        self._run_to_posted(payment)
+        payment.refresh_from_db()
+        entry = payment.journal_entry
+        self.assertEqual(entry.external_id, f"PAY:{payment.pk}")   # tagged, GFK can't load it
+        desc = resolve_source_document(entry)
+        self.assertEqual(desc['source_type'], 'Payment')
+        self.assertEqual(desc['source_label'], payment.payment_no)  # not the raw uuid
+        self.assertEqual(desc['source_id'], str(payment.pk))
+        self.assertIn(str(payment.pk), desc['frontend_route'])
+        self.assertNotIn('PAY:', desc['frontend_route'])
+
     def test_partial_payment(self):
         payable = self.make_payable("10000.000")
         payment = self._vendor_payment(payable, "4000.000")

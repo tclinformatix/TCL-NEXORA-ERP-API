@@ -134,6 +134,30 @@ class RequisitionViewSet(viewsets.ViewSet):
             )
 
     @require_hrm_permission('requisition-list', 'view')
+    @action(detail=True, methods=['GET'], url_path='material-issues',
+            permission_classes=[IsAuthenticated])
+    def material_issues(self, request, pk=None):
+        """
+        Material issues raised to fulfil this requisition, plus per-line fulfilment.
+
+        Queried directly over the ORM and gated by `requisition-list`, so a requisition
+        viewer does not additionally need `material-issue` grants.
+        """
+        from inventory_management.material_issue.utils.material_issue_consumption_query import (
+            issues_for_requisition,
+        )
+        from requisition_management.models import Requisition
+        try:
+            requisition = Requisition.objects.get(pk=pk)
+        except (Requisition.DoesNotExist, DjangoValidationError, ValueError):
+            return Response({'error': 'Requisition not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            return Response({'data': issues_for_requisition(requisition)}, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Requisition material-issues pk=%s failed: %s', pk, e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=True, methods=['GET'], url_path='get-requisition', permission_classes=[IsAuthenticated])
     def get_requisition_detail(self, request, pk=None):
         """Get detailed information about a specific requisition"""

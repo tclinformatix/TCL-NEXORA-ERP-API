@@ -1,17 +1,20 @@
 """
-Cheque posting service — two-stage clearing.
+Cheque posting service.
 
-Outgoing cheque:
-  Stage-1 (issue):  Dr <account: AP/expense, subsidiary-tagged>  Cr outstanding_cheques_clearing
-  Stage-2 (clear):  Dr outstanding_cheques_clearing              Cr Bank
+Outgoing cheque — DIRECT METHOD (Bank moves at issue; outstanding cheques are a
+bank-reconciliation item, not a GL account):
+  Issue:  Dr <account: AP/expense, subsidiary-tagged>  Cr Bank   (+ POSTED WITHDRAWAL bank txn)
+  Clear:  no GL entry — cheque status only; the issue-time cash-leg BankTransaction is matched
+          by the reconciliation module against the bank statement.
+  Legacy: cheques issued BEFORE the direct-method cutover (no bank leg yet) still clear via the
+          old two-stage entry  Dr outstanding_cheques_clearing / Cr Bank  (grandfathered).
 
-Incoming cheque:
+Incoming cheque — still two-stage (undeposited "cheques in hand" is a legitimate asset):
   Stage-1 (receipt): Dr cheques_in_hand                          Cr <account: AR/income, payer-tagged>
-  Stage-2 (clear):   Dr Bank                                     Cr cheques_in_hand
+  Stage-2 (clear):   Dr Bank                                     Cr cheques_in_hand   (+ DEPOSIT bank txn)
 
-Stage-2 also creates a POSTED cash-leg BankTransaction (WITHDRAWAL outgoing / DEPOSIT incoming)
-so the bank book and reconciliation see the cash movement. Bank GL only moves on clear.
-Corrections are reversal-only via PostingEngine.reverse_entry.
+Corrections are reversal-only via PostingEngine.reverse_entry; the shared cash-leg BankTransaction
+is stamped REVERSED alongside.
 """
 
 from decimal import Decimal
@@ -50,12 +53,13 @@ class ChequePostingService:
         chq_date = to_date(cheque.cheque_date)
         period = FiscalPeriod.find_for_date(
             company=company, on_date=chq_date, require_open=True)
+        external_id = self._next_external_id(external_tag, cheque)
         entry = JournalEntry.objects.create(
             company=company, journal=journal, date=chq_date, period=period,
             currency=cheque.bank_account.currency or self._fallback_currency(company),
             narration=narration, reference=cheque.cheque_number, status='SUBMITTED',
             external_model_content_type=ContentType.objects.get_for_model(cheque.__class__),
-            external_id=f"{external_tag}:{cheque.pk}",
+            external_id=external_id,
         )
         objs = []
         for i, ld in enumerate(lines_data, start=1):
@@ -75,6 +79,15 @@ class ChequePostingService:
         finalize_posted(entry)
         return entry
 
+    def _next_external_id(self, external_tag, cheque):
+        """`JournalEntry.external_id` is unique, but a cheque can legitimately post the same
+        stage twice — un-clear then clear again. Keep the first id stable and suffix retries."""
+        base = f"{external_tag}:{cheque.pk}"
+        if not JournalEntry.objects.filter(external_id=base).exists():
+            return base
+        n = JournalEntry.objects.filter(external_id__startswith=f"{base}#").count() + 2
+        return f"{base}#{n}"
+
     def _fallback_currency(self, company):
         from accounting.models import Currency
         cur = Currency.objects.filter(company=company).first()
@@ -88,37 +101,66 @@ class ChequePostingService:
     # ── outgoing ───────────────────────────────────────────────────────────────
     @transaction.atomic
     def post_outgoing_issue(self, cheque):
-        """Stage-1 outgoing: Dr account / Cr outstanding-clearing. Used for standalone cheques."""
+        """Issue (direct method): Dr account / Cr Bank, plus a POSTED WITHDRAWAL
+        BankTransaction. Bank moves at issue; the outstanding (uncleared) cheque is a
+        bank-reconciliation item, not a GL balance. Used for standalone cheques."""
         if cheque.posted_journal_id:
             raise ValidationError("Cheque already has a stage-1 (issue) entry.")
         config = get_treasury_config(cheque.company)
-        clearing = config.outstanding_cheques_clearing
-        if not clearing:
-            raise ValidationError("Configure TreasuryAccountingConfig.outstanding_cheques_clearing.")
+        bank_gl = cheque.bank_account.tagged_ledger_account
+        if not bank_gl:
+            raise ValidationError(
+                f"Bank account '{cheque.bank_account}' has no tagged GL (Chart of Accounts) "
+                "account. Tag it in Bank Management before issuing cheques.")
         cc = self._cc(cheque, config)
         amount = cheque.amount
         entry = self._build_and_post(cheque, [
             {'account': cheque.account, 'debit': amount, 'cost_center': cc,
              'subsidiary_entity': cheque.subsidiary_entity,
              'description': f"Cheque issued {cheque.cheque_number}"},
-            {'account': clearing, 'credit': amount, 'cost_center': cc,
-             'description': f"Outstanding cheque {cheque.cheque_number}"},
+            {'account': bank_gl, 'credit': amount, 'cost_center': cc,
+             'description': f"Bank — cheque issued {cheque.cheque_number}"},
         ], f"Cheque Issue {cheque.cheque_number}", "CHQISS")
         cheque.posted_journal_id = entry
         cheque.posted_at = timezone.now()
         cheque.save(update_fields=['posted_journal_id', 'posted_at'])
+        # Cash-leg bank transaction (book side); reconciled later against the statement.
+        self._post_bank_leg(
+            cheque, entry, BankTransactionType.WITHDRAWAL, BankTransactionDirection.CREDIT, cc,
+            txn_date=to_date(cheque.received_or_issued_date or cheque.cheque_date))
         return entry
 
     @transaction.atomic
-    def post_outgoing_clear(self, cheque):
-        """Stage-2 outgoing: Dr outstanding-clearing / Cr Bank (+ WITHDRAWAL bank txn)."""
+    def clear_outgoing(self, cheque):
+        """Clear an outgoing cheque.
+
+        Direct method: Bank already moved at issue, so clearing posts NO GL entry — the
+        cheque status is updated by the caller and the issue-time cash-leg BankTransaction
+        is matched by the reconciliation module against the bank statement.
+
+        Grandfathered cheques issued before the direct-method cutover have no bank leg yet;
+        they still clear via the old two-stage entry (Dr Clearing / Cr Bank)."""
         if cheque.clearing_journal_entry_id:
             raise ValidationError("Cheque already cleared.")
+        if self._has_bank_leg(cheque):
+            return None  # direct method — nothing to post
+        return self._legacy_clear_outgoing(cheque)
+
+    @transaction.atomic
+    def _legacy_clear_outgoing(self, cheque):
+        """Two-stage clear for pre-cutover cheques: Dr outstanding_cheques_clearing / Cr Bank
+        (+ WITHDRAWAL bank txn). References the DEPRECATED clearing account, which is retained
+        on TreasuryAccountingConfig purely to settle these grandfathered cheques."""
         config = get_treasury_config(cheque.company)
         clearing = config.outstanding_cheques_clearing
         bank_gl = cheque.bank_account.tagged_ledger_account
-        if not clearing or not bank_gl:
-            raise ValidationError("Missing clearing account or bank ledger account.")
+        if not clearing:
+            raise ValidationError(
+                "This cheque was issued under the old two-stage model, but the Outstanding "
+                "Cheques clearing account is no longer configured; it is required to clear it.")
+        if not bank_gl:
+            raise ValidationError(
+                f"Bank account '{cheque.bank_account}' has no tagged GL (Chart of Accounts) account.")
         cc = self._cc(cheque, config)
         amount = cheque.amount
         entry = self._build_and_post(cheque, [
@@ -130,6 +172,21 @@ class ChequePostingService:
         self._link_clear(cheque, entry, BankTransactionType.WITHDRAWAL,
                          BankTransactionDirection.CREDIT, cc)
         return entry
+
+    def _has_bank_leg(self, cheque):
+        """True when the outgoing cheque's Bank leg is LIVE — either the direct-method issue
+        posted it, or a linked Payment posting did. When True, clearing needs no GL.
+
+        REVERSED legs don't count: the cash movement was undone (reversed payment, un-cleared
+        legacy cheque), so a subsequent clear must post again."""
+        payment = cheque.payments.first() if hasattr(cheque, 'payments') else None
+        if payment is not None:
+            return bool(payment.bank_transaction_id) and (
+                payment.bank_transaction.status != BankTransactionStatus.REVERSED)
+        ct = ContentType.objects.get_for_model(cheque.__class__)
+        return BankTransaction.objects.filter(
+            source_content_type=ct, source_object_id=str(cheque.pk),
+        ).exclude(status=BankTransactionStatus.REVERSED).exists()
 
     # ── incoming ───────────────────────────────────────────────────────────────
     @transaction.atomic
@@ -177,18 +234,26 @@ class ChequePostingService:
                          BankTransactionDirection.DEBIT, cc)
         return entry
 
-    def _link_clear(self, cheque, entry, txn_type, direction, cc):
-        bank_txn = BankTransaction.objects.create(
+    def _post_bank_leg(self, cheque, entry, txn_type, direction, cc, txn_date=None):
+        """Create the POSTED cash-leg BankTransaction that shares `entry` (not re-posted).
+        Used by the direct-method issue (WITHDRAWAL, at issue) and by two-stage clears
+        (incoming DEPOSIT / grandfathered outgoing WITHDRAWAL, at clear)."""
+        td = txn_date or cheque.cleared_date or cheque.cheque_date
+        return BankTransaction.objects.create(
             company=cheque.company, bank_account=cheque.bank_account, txn_type=txn_type,
-            direction=direction, txn_date=cheque.cleared_date or cheque.cheque_date,
-            value_date=cheque.cleared_date or cheque.cheque_date, amount=cheque.amount,
+            direction=direction, txn_date=td, value_date=td, amount=cheque.amount,
             currency=cheque.bank_account.currency or self._fallback_currency(cheque.company),
             base_amount=cheque.amount, subsidiary_entity=cheque.subsidiary_entity, cost_center=cc,
-            narration=f"Cheque {cheque.cheque_number} cleared", reference=cheque.cheque_number,
+            narration=f"Cheque {cheque.cheque_number}", reference=cheque.cheque_number,
             status=BankTransactionStatus.POSTED, journal_entry=entry, posted_at=timezone.now(),
             source_content_type=ContentType.objects.get_for_model(cheque.__class__),
             source_object_id=str(cheque.pk),
         )
+
+    def _link_clear(self, cheque, entry, txn_type, direction, cc):
+        bank_txn = self._post_bank_leg(
+            cheque, entry, txn_type, direction, cc,
+            txn_date=cheque.cleared_date or cheque.cheque_date)
         cheque.clearing_journal_entry = entry
         cheque.save(update_fields=['clearing_journal_entry'])
         return bank_txn
@@ -198,8 +263,40 @@ class ChequePostingService:
     def reverse_stage1(self, cheque, reversal_date, reason=""):
         if not cheque.posted_journal_id:
             return None
-        return self._engine.reverse_entry(
+        rev = self._engine.reverse_entry(
             cheque.posted_journal_id, reversal_date, reason or f"Reverse cheque {cheque.cheque_number}")
+        # Direct method: the issue-time cash-leg BankTransaction shares this reversal — stamp it
+        # REVERSED so the bank book / reconciliation drop the cancelled movement.
+        ct = ContentType.objects.get_for_model(cheque.__class__)
+        BankTransaction.objects.filter(
+            source_content_type=ct, source_object_id=str(cheque.pk),
+            status=BankTransactionStatus.POSTED).update(status=BankTransactionStatus.REVERSED)
+        return rev
+
+    @transaction.atomic
+    def reverse_clearing(self, cheque, reversal_date, reason=""):
+        """Undo the stage-2 (clear) posting so the cheque goes back to outstanding.
+
+        Direct-method outgoing cheques have no clearing entry — Bank moved at issue and the
+        issue-time cash leg must STAY posted, because the cheque is outstanding again. Nothing
+        to reverse, so this is a no-op.
+
+        Incoming (two-stage) and grandfathered outgoing cheques do have a clearing entry: reverse
+        it, stamp the clearing BankTransaction REVERSED, and release the link so the cheque can
+        be cleared again later."""
+        if not cheque.clearing_journal_entry_id:
+            return None
+        rev = self._engine.reverse_entry(
+            cheque.clearing_journal_entry, reversal_date,
+            reason or f"Reverse clearing of cheque {cheque.cheque_number}")
+        ct = ContentType.objects.get_for_model(cheque.__class__)
+        BankTransaction.objects.filter(
+            source_content_type=ct, source_object_id=str(cheque.pk),
+            journal_entry_id=cheque.clearing_journal_entry_id,
+            status=BankTransactionStatus.POSTED).update(status=BankTransactionStatus.REVERSED)
+        cheque.clearing_journal_entry = None
+        cheque.save(update_fields=['clearing_journal_entry'])
+        return rev
 
     @transaction.atomic
     def post_bounce_fee(self, cheque, fee_amount, fee_date=None):

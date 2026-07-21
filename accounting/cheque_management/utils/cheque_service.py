@@ -170,16 +170,66 @@ class ChequeService:
         frm = cheque.status
         cheque.status = ChequeStatus.CLEARED
         cheque.save(update_fields=['status', 'cleared_date'])
-        # ensure stage-1 exists (PDC may not have been posted yet)
+        # ensure stage-1 exists (PDC may not have been posted yet). Direct method: this
+        # already credited Bank at issue, so clear_outgoing posts no further GL for new
+        # cheques (it settles grandfathered two-stage cheques only).
         if cheque.direction == ChequeDirection.ISSUED:
             if not cheque.posted_journal_id_id and not self._linked_payment(cheque):
                 self._poster.post_outgoing_issue(cheque)
-            self._poster.post_outgoing_clear(cheque)
+            self._poster.clear_outgoing(cheque)
         else:
             if not cheque.posted_journal_id_id and not self._linked_receipt(cheque):
                 self._poster.post_incoming_receipt(cheque)
             self._poster.post_incoming_clear(cheque)
         self._history(cheque, frm, ChequeStatus.CLEARED, "Cleared", user, user_name)
+        return cheque
+
+    @transaction.atomic
+    def unclear(self, cheque, reason="", user=None, user_name=""):
+        """Undo a clearing that should not have happened; the cheque becomes outstanding again.
+
+        A CLEARED cheque cannot bounce or be stopped directly — un-clear it first, then apply the
+        correct exit. Direct-method outgoing cheques post no GL here (Bank moved at issue and stays
+        moved); incoming and grandfathered outgoing cheques get their stage-2 entry reversed."""
+        if cheque.status != ChequeStatus.CLEARED:
+            raise ValidationError("Only CLEARED cheques can be un-cleared.")
+        self._poster.reverse_clearing(
+            cheque, timezone.now().date(), reason or f"Un-clear cheque {cheque.cheque_number}")
+        frm = cheque.status
+        cheque.status = self._pre_clear_status(cheque)
+        cheque.cleared_date = None
+        cheque.save(update_fields=['status', 'cleared_date'])
+        self._history(cheque, frm, cheque.status, reason or "Un-cleared", user, user_name)
+        return cheque
+
+    def _pre_clear_status(self, cheque):
+        """The status a cheque returns to when its clearing is undone."""
+        if cheque.direction == ChequeDirection.ISSUED:
+            return ChequeStatus.PRESENTED if cheque.presented_date else ChequeStatus.ISSUED
+        return ChequeStatus.DEPOSITED if cheque.deposited_date else ChequeStatus.RECEIVED
+
+    @transaction.atomic
+    def sync_on_source_reversal(self, cheque, reason="", user=None, user_name=""):
+        """Walk a cheque back to a truthful status after its Payment/Receipt was reversed.
+
+        Called from PaymentService.reverse / ReceiptService.reverse: those unwind the GL entry and
+        the cash-leg bank transaction, but the cheque itself would otherwise keep reading CLEARED
+        against a REVERSED document. The source document's reversal already covers the GL, so this
+        only moves cheque state — no posting."""
+        if cheque is None or cheque.status in (ChequeStatus.CANCELLED, ChequeStatus.STOPPED,
+                                               ChequeStatus.BOUNCED):
+            return cheque
+        note = reason or "Source document reversed"
+        if cheque.status == ChequeStatus.CLEARED:
+            self.unclear(cheque, note, user, user_name)
+        # Outgoing: the cheque is dead in the payee's hands -> STOPPED. Incoming: we never
+        # collected on it -> CANCELLED (STOPPED belongs to the issued flow only).
+        to = (ChequeStatus.STOPPED if cheque.direction == ChequeDirection.ISSUED
+              else ChequeStatus.CANCELLED)
+        frm = cheque.status
+        cheque.status = to
+        cheque.save(update_fields=['status'])
+        self._history(cheque, frm, to, note, user, user_name)
         return cheque
 
     @transaction.atomic

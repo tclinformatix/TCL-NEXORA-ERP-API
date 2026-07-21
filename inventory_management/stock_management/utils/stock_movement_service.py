@@ -129,6 +129,10 @@ class StockMovementService:
         current weighted-average cost is used (FIFO will override this later).
         Guards against withdrawing more than on hand. Returns (ledger_row, unit_cost, total_cost).
 
+        The returned ledger row also carries `consumed_cost_layers` — [(layer, qty_taken), ...]
+        for a FIFO withdrawal, empty otherwise. It is a transient attribute (not a DB field)
+        describing which receipts the units came from.
+
         `recompute_avg`: by default a proportional withdrawal leaves the bucket's
         weighted-average cost untouched (the consumption case). When the withdrawal
         is at an externally-supplied cost that need not equal the bucket average
@@ -136,6 +140,7 @@ class StockMovementService:
         re-derive the average from the remaining value/quantity.
         """
         qty = Decimal(str(quantity or _ZERO))
+        consumed_layers = []
 
         balance = self._locked_balance(item=item, warehouse=warehouse, stock_status=stock_status,
                                        bin=bin, batch=batch)
@@ -168,7 +173,7 @@ class StockMovementService:
                     item=item, warehouse=warehouse, stock_status=stock_status,
                     quantity=qty, bin=bin, batch=batch)
             if fifo is not None:
-                resolved_unit_cost, total_cost = fifo
+                resolved_unit_cost, total_cost, consumed_layers = fifo
                 recompute_avg = True  # FIFO cost is not the proportional average
             else:
                 resolved_unit_cost = balance.average_unit_cost or _ZERO
@@ -192,6 +197,12 @@ class StockMovementService:
                 if new_qty > _ZERO else _ZERO
             )
         WarehouseStockBalance.objects.filter(pk=balance.pk).update(**balance_update)
+        # Provenance of this withdrawal, for callers that trace consumption back to the
+        # receipt it came from (Material Issue → GRN line). Carried on the ledger row
+        # rather than widening the return tuple, so the other five movement services keep
+        # unpacking (ledger, unit_cost, total_cost) unchanged. Empty for weighted-average
+        # items, which have no layers and therefore no traceable origin.
+        ledger.consumed_cost_layers = consumed_layers
         return ledger, resolved_unit_cost, total_cost
 
     # ── ledger write ───────────────────────────────────────────────────────

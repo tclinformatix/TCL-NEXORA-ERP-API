@@ -25,17 +25,24 @@ flowchart TD
     CO --> B[Σ debit == Σ credit  2dp]
     B --> SL[sub-ledger required tags present]
     SL --> TX[(atomic)]
-    TX --> N[JournalSequence.next_doc_no\n=PREFIX-YEAR-000001]
+    TX --> N[doc_no missing?\n→ JournalSequence.next_doc_no]
     N --> SV[entry.save\nreversing → status=POSTED]
 ```
 
 Validation order (all must pass): **create-checks → period open → COA context → balanced →
-sub-ledger** — then, inside a transaction, issue the doc-no and save.
+sub-ledger** — then, inside a transaction, ensure a doc-no and save.
 
-> **Important status nuance:** `post_entry(create=True)` assigns `doc_no` but leaves the entry
-> **SUBMITTED**. The transition to **POSTED** is driven by the generic signatory flow or by
-> `finalize_posted(entry)` (used by the Bank & Treasury posting services). Only `reversing=True`
-> forces `status='POSTED'` directly. So a balance only "counts" once the entry is actually POSTED.
+> **Numbering nuance (idempotent):** `post_entry` assigns a `doc_no` **only when the entry does not
+> already have one** — it never overwrites and never draws (burns) a number it won't use. Voucher
+> numbers are committed at **creation** (manual vouchers via `create_draft_entry`; system vouchers
+> such as GRN at build time), so `post_entry` normally just leaves the existing code in place. Entries
+> created without a code (e.g. the bank/treasury/immediate-post services) are numbered here.
+> This keeps draft→posted numbers stable and prevents sequence gaps on submit/resubmit/reversing.
+
+> **Important status nuance:** `post_entry` leaves the entry **SUBMITTED**. The transition to
+> **POSTED** is driven by the generic signatory flow or by `finalize_posted(entry)` (used by the Bank
+> & Treasury posting services). Only `reversing=True` forces `status='POSTED'` directly. So a balance
+> only "counts" once the entry is actually POSTED.
 
 ---
 

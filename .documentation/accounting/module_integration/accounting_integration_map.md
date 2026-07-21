@@ -124,7 +124,7 @@ Full treatment in the [Bank & Treasury docs](../bank_treasury/README.md); summar
 | P&L / clearing | `bank_charge_expense`, `interest_income`, `interest_expense`, `cash_in_transit`, `round_off` |
 | FX | `fx_realized_gain/loss`, `fx_unrealized_gain/loss` |
 | Control fallbacks | `default_ar_control`, `default_ap_control`, `customer_advance_account`, `security_deposit_account` |
-| Cheque clearing | `cheques_in_hand_account` (ASSET), `outstanding_cheques_clearing` (LIABILITY), `cheque_bounce_fee_expense` |
+| Cheque clearing | `cheques_in_hand_account` (ASSET, incoming), `cheque_bounce_fee_expense`. `outstanding_cheques_clearing` (LIABILITY) is **DEPRECATED** — outgoing cheques use the direct method (Bank credited at issue); retained only to clear pre-cutover cheques |
 | Analysis | `default_cost_center` |
 
 > Payments resolve the real AP from `ProcurementAccountingConfig.grni_ap_account` first, then fall
