@@ -52,13 +52,13 @@ class WIPPostingService:
 
     def capitalize(self, issue, journal_entry=None, employee=None):
         """Record WIP capitalization for the issue's project-tagged WIP lines."""
-        category_amounts = self._wip_amounts_by_category(issue)
-        if not category_amounts:
+        dimension_amounts = self._wip_amounts_by_dimension(issue)
+        if not dimension_amounts:
             return []
 
         ct = ContentType.objects.get_for_model(issue.__class__)
         created = []
-        for category, amount in category_amounts.items():
+        for (category, boq_line), amount in dimension_amounts.items():
             amount = self._quantize(amount)
             if amount <= _ZERO:
                 continue
@@ -67,6 +67,7 @@ class WIPPostingService:
                 project=issue.project,
                 cost_center=issue.cost_center,
                 item_category=category,
+                boq_budgeting_line=boq_line,
                 direction='CAPITALIZE',
                 amount_base=amount,
                 entry_date=issue.issue_date,
@@ -76,9 +77,9 @@ class WIPPostingService:
                 journal_entry=journal_entry,
                 created_by=employee,
             )
-            self._bump_balance(issue, category, capitalized_delta=amount)
+            self._bump_balance(issue, category, boq_line, capitalized_delta=amount)
             created.append(entry)
-        logger.info('WIP capitalized for issue %s: %s categories', issue.issue_no, len(created))
+        logger.info('WIP capitalized for issue %s: %s dimensions', issue.issue_no, len(created))
         return created
 
     def reverse_capitalization(self, issue, employee=None):
@@ -114,19 +115,21 @@ class WIPPostingService:
             balance = WIPBalance.objects.select_for_update().filter(
                 project_id=doc.project_id, cost_center_id=line.cost_center_id,
                 item_category_id=line.item_category_id,
+                boq_budgeting_line_id=line.boq_budgeting_line_id,
             ).first()
             outstanding = balance.outstanding_base if balance else _ZERO
             if amount > outstanding:
                 raise ValidationError(
                     f"WIP relief {amount} exceeds outstanding WIP {outstanding} for "
                     f"project {doc.project_id} / cost_center {line.cost_center_id} / "
-                    f"category {line.item_category_id}."
+                    f"category {line.item_category_id} / boq {line.boq_budgeting_line_id}."
                 )
             entry = WIPEntry.objects.create(
                 company_id=doc.company_id,
                 project_id=doc.project_id,
                 cost_center_id=line.cost_center_id,
                 item_category_id=line.item_category_id,
+                boq_budgeting_line_id=line.boq_budgeting_line_id,
                 direction='RELIEVE',
                 amount_base=amount,
                 entry_date=doc.relief_date,
@@ -156,19 +159,35 @@ class WIPPostingService:
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
-    def _wip_amounts_by_category(self, issue):
-        """Sum line.total_cost by item category for lines that capitalize into WIP."""
+    def _wip_amounts_by_dimension(self, issue):
+        """
+        Sum line.total_cost by (item_category, boq_budgeting_line) for WIP lines.
+
+        The BOQ line is recovered from the issue line's provenance (GRN/PO/requisition →
+        BOQ); non-budgeted lines resolve to None and aggregate at the category grain.
+        """
+        from inventory_management.material_issue.utils.material_issue_boq_service import (
+            resolve_boq_line,
+        )
         amounts = defaultdict(Decimal)
-        for line in issue.line_items.select_related('item__sub_category__category').all():
+        lines = issue.line_items.select_related(
+            'item__sub_category__category',
+            'purchase_order_line__tagged_requisition_line__boq_budgeting_line',
+            'requisition_line__boq_budgeting_line',
+        ).all()
+        for line in lines:
             category = line.item.sub_category.category
             if not self.is_wip_line(issue, category):
                 continue
-            amounts[category] += (line.total_cost or _ZERO)
+            boq_line = resolve_boq_line(line)
+            amounts[(category, boq_line)] += (line.total_cost or _ZERO)
         return amounts
 
-    def _bump_balance(self, issue, category, *, capitalized_delta=_ZERO, relieved_delta=_ZERO):
+    def _bump_balance(self, issue, category, boq_line=None, *,
+                      capitalized_delta=_ZERO, relieved_delta=_ZERO):
         balance, _ = WIPBalance.objects.select_for_update().get_or_create(
             project=issue.project, cost_center=issue.cost_center, item_category=category,
+            boq_budgeting_line=boq_line,
             defaults={'company': issue.company},
         )
         self._apply_balance_delta(balance, capitalized_delta, relieved_delta)
@@ -177,6 +196,7 @@ class WIPPostingService:
         balance, _ = WIPBalance.objects.select_for_update().get_or_create(
             project_id=entry.project_id, cost_center_id=entry.cost_center_id,
             item_category_id=entry.item_category_id,
+            boq_budgeting_line_id=entry.boq_budgeting_line_id,
             defaults={'company_id': entry.company_id},
         )
         self._apply_balance_delta(balance, capitalized_delta, relieved_delta)
