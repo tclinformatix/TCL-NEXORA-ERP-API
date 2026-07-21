@@ -250,6 +250,12 @@ class PaymentService:
     def reverse(self, payment, reversal_date, reason="", employee=None):
         self._ap.rollback_payment(payment)    # unwind settlement first
         self._poster.reverse(payment, reversal_date, reason)
+        # Keep the cheque register honest: without this a cheque-backed payment leaves its cheque
+        # reading CLEARED against a REVERSED payment.
+        if payment.cheque_id:
+            from accounting.cheque_management.utils.cheque_service import ChequeService
+            ChequeService().sync_on_source_reversal(
+                payment.cheque, reason or f"Payment {payment.payment_no} reversed")
         self._history(payment, PaymentStatus.POSTED, PaymentStatus.REVERSED, reason or "Reversed", employee)
         return payment
 

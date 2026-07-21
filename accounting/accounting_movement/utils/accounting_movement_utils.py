@@ -5,6 +5,8 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.db.models import Exists, OuterRef
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
 
@@ -15,6 +17,17 @@ class AccountingMovementUtils:
     def __init__(self,request):
         self.request = request
         self.user_access_service_utils = UserAccessServiceUtils(request)
+
+    def utils(self):
+        builder = MetadataBuilder(self.request)
+        static = self.request.query_params.get("static","false")
+        account = self.request.query_params.get("account","false")
+        if static == "true":
+            builder.add_serializer("companies",self.user_access_service_utils.get_user_company()[1],CompanyModelSnapshotListSerializer)
+        if account == "true":
+            builder.add_root_account() 
+        return builder.build()
+
 
     def fetch_all_accounts_list(self):
         try:

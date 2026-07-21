@@ -126,6 +126,28 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
             logger.error('PO detail pk=%s failed: %s', pk, e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('purchase-order', 'view')
+    @action(detail=True, methods=['GET'], url_path='material-issues',
+            permission_classes=[IsAuthenticated])
+    def material_issues(self, request, pk=None):
+        """
+        What has been consumed from stock received against this PO.
+
+        Queried directly over the ORM and gated by `purchase-order` — a user who can see
+        this PO does not additionally need `material-issue` grants to see its consumption.
+        """
+        from inventory_management.material_issue.utils.material_issue_consumption_query import (
+            issues_for_purchase_order,
+        )
+        po, error = self._get_po(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            return Response({'data': issues_for_purchase_order(po)}, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('PO material-issues pk=%s failed: %s', pk, e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # ── Create PO ──────────────────────────────────────────────────────
 
     @require_hrm_permission('purchase-order', 'create')

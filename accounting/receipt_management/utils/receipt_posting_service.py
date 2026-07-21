@@ -72,11 +72,17 @@ class ReceiptPostingService:
         else:
             cash_leg_account = bank_gl
 
+        # Tag the cheque on the voucher so the instrument is identifiable from the GL alone
+        # (mirrors PaymentPostingService; the cheque is also a related document).
+        cheque_no = receipt.incoming_cheque.cheque_number if receipt.incoming_cheque_id else ""
+        cheque_tag = f" | Cheque {cheque_no}" if cheque_no else ""
+
         rcpt_date = to_date(receipt.receipt_date)
         period = FiscalPeriod.find_for_date(company=company, on_date=rcpt_date, require_open=True)
         entry = JournalEntry.objects.create(
             company=company, journal=journal, date=rcpt_date, period=period,
-            currency=receipt.currency, narration=receipt.narration or f"Receipt {receipt.receipt_no}",
+            currency=receipt.currency,
+            narration=(receipt.narration or f"Receipt {receipt.receipt_no}") + cheque_tag,
             reference=receipt.receipt_no, status='SUBMITTED',
             external_model_content_type=ContentType.objects.get_for_model(Receipt),
             external_id=f"RCP:{receipt.pk}",

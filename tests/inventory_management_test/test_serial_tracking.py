@@ -11,6 +11,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 from django.core.exceptions import ValidationError
 
 from inventory_management.models import (
@@ -31,7 +32,10 @@ from inventory_management.material_issue.utils.material_issue_stock_service impo
 )
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 
-TODAY = date.today()
+# Models validate dates against timezone.now().date() (UTC). date.today() is the
+# LOCAL date, and TIME_ZONE is Asia/Dhaka (UTC+6) — so every evening local time it
+# runs a day ahead of UTC and 'cannot be in the future' validation fails.
+TODAY = timezone.now().date()
 
 
 class SerialBase(TestCase):

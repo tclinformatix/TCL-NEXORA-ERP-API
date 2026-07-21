@@ -15,6 +15,8 @@ from system_manager.utils.system_manager_utils import SystemManager
 from django.db.models import Q
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.metadata_builder import MetadataBuilder
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 import logging
 logger = logging.getLogger(__name__)
 
@@ -55,39 +57,16 @@ class ERPSignatoryEngineUtils:
             raise
 
     def utils(self):
-        try:
-            information = {}
+        builder = MetadataBuilder(self.request)
+        content_type = self.request.query_params.get("content_type","false")
+        static = self.request.query_params.get("static","false")
 
-            contents = []
-            for content in ContentType.objects.all():
-                model_class = content.model_class()
+        if static == "true":
+            builder.add_serializer("companies",self.user_access_service_utils.get_user_company()[1],CompanyModelSnapshotListSerializer)
+        if content_type == "true":
+            builder.add_content_type()
 
-                contents.append({
-                    'id': content.id,
-                    'model_name': content.model,  # lowercase name
-                    'display_name': (
-                        model_class._meta.verbose_name.title()
-                        if model_class else content.model.replace('_', ' ').title()
-                    )
-                })
-
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            companies = CompanyModelSnapshotSerializer(
-                all_companies,
-                many=True
-            ).data
-
-            information['contents'] = contents
-            information['companies'] = companies
-
-            return information
-
-        except Exception as e:
-            logger.error(
-                f"Error getting Utility Informations from ERP Signatory Engine Utils: {str(e)}",
-                exc_info=True
-            )
-            raise
+        return builder.build()
     
     def fetch_erp_signatory_engine(self, filters=None):
         """Fetch all erp signatory engine with filtering """

@@ -217,7 +217,6 @@ class ProjectWorks(models.Model):
     class Meta:
         verbose_name = "Project Work"
         verbose_name_plural = "Project Works"
-        ordering = ['created_at']
     
     def clean(self):
         """Validate project work data"""

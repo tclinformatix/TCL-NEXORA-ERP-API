@@ -135,6 +135,28 @@ class GRNViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return Response({'data': GRNDetailSerializer(grn,context={'request':request}).data})
 
+    @require_hrm_permission('manage-meterials-received', 'view')
+    @action(detail=True, methods=['GET'], url_path='material-issues',
+            permission_classes=[IsAuthenticated])
+    def material_issues(self, request, pk=None):
+        """
+        What has been consumed from the stock received on this GRN.
+
+        Queried directly over the ORM and gated by this module's own permission, so
+        viewing a GRN's consumption does not require `material-issue` grants.
+        """
+        from inventory_management.material_issue.utils.material_issue_consumption_query import (
+            issues_for_grn,
+        )
+        grn, error = self._get_grn(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            return Response({'data': issues_for_grn(grn)}, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('GRN material-issues pk=%s failed: %s', pk, e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # ── Create ────────────────────────────────────────────────────────────────
 
     @require_hrm_permission('manage-meterials-received', 'create')

@@ -404,6 +404,10 @@ class ChequeViewSet(viewsets.ViewSet):
     def clear(self, request, pk=None):
         return self._do(request, pk, 'clear', clear_date=request.data.get('clear_date'))
 
+    @action(detail=True, methods=['POST'], url_path='unclear')
+    def unclear(self, request, pk=None):
+        return self._do(request, pk, 'unclear', reason=request.data.get('reason', ''))
+
     @action(detail=True, methods=['POST'], url_path='bounce')
     def bounce(self, request, pk=None):
         return self._do(

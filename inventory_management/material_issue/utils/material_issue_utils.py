@@ -142,6 +142,9 @@ class MaterialIssueUtils:
 
         qs = MaterialIssue.objects.select_related(
             'company', 'warehouse', 'project', 'cost_center', 'issued_by', 'created_by',
+            'requisition', 'purchase_order', 'source_grn',
+        ).prefetch_related(
+            'line_items__item',
         ).filter(company__id=company_id).order_by('-created_at')
 
         if params.get('status'):
@@ -152,6 +155,22 @@ class MaterialIssueUtils:
             qs = qs.filter(project_id=params['project'])
         if params.get('requisition'):
             qs = qs.filter(requisition_id=params['requisition'])
+        if params.get('cost_center'):
+            qs = qs.filter(cost_center_id=params['cost_center'])
+        if params.get('purchase_order'):
+            qs = qs.filter(purchase_order_id=params['purchase_order'])
+        if params.get('source_grn'):
+            qs = qs.filter(source_grn_id=params['source_grn'])
+        if params.get('grn'):
+            # Match an issue raised against the GRN *or* one that merely consumed stock
+            # traced back to it — both are legitimate answers to "what came off this GRN?".
+            qs = qs.filter(
+                Q(source_grn_id=params['grn']) | Q(line_items__grn_line__grn_id=params['grn'])
+            ).distinct()
+        if params.get('item'):
+            qs = qs.filter(line_items__item_id=params['item']).distinct()
+        if params.get('source_link_basis'):
+            qs = qs.filter(line_items__source_link_basis=params['source_link_basis']).distinct()
         if params.get('date_from'):
             qs = qs.filter(issue_date__gte=params['date_from'])
         if params.get('date_to'):
@@ -160,7 +179,16 @@ class MaterialIssueUtils:
             qs = qs.filter(is_reversed=params['is_reversed'])
         if params.get('search'):
             search = params['search']
-            qs = qs.filter(Q(issue_no__icontains=search) | Q(status__icontains=search))
+            qs = qs.filter(
+                Q(issue_no__icontains=search)
+                | Q(status__icontains=search)
+                | Q(purpose__icontains=search)
+                | Q(requisition__requisition_no__icontains=search)
+                | Q(purchase_order__po_no__icontains=search)
+                | Q(source_grn__grn_no__icontains=search)
+                | Q(line_items__item__name__icontains=search)
+                | Q(line_items__item__sku__icontains=search)
+            ).distinct()
         return qs
 
     def get_issue(self, pk):
@@ -168,14 +196,22 @@ class MaterialIssueUtils:
             return MaterialIssue.objects.select_related(
                 'company', 'warehouse', 'project', 'cost_center', 'requisition',
                 'issued_by', 'approved_by', 'rejected_by', 'created_by',
-                'last_updated_by', 'journal_entry',
-            ).prefetch_related('line_items__item').get(pk=pk), None
+                'last_updated_by', 'journal_entry', 'purchase_order', 'source_grn',
+            ).prefetch_related(
+                'line_items__item',
+                'line_items__grn_line__grn',
+                'line_items__purchase_order_line__purchase_order',
+                'line_items__sources__grn_line__grn',
+                'line_items__sources__grn_line__po_line_item__purchase_order',
+            ).get(pk=pk), None
         except MaterialIssue.DoesNotExist:
             return None, 'Material Issue not found.'
 
     def get_line(self, issue, line_id):
         try:
-            return issue.line_items.select_related('item').get(pk=line_id), None
+            return issue.line_items.select_related(
+                'item', 'grn_line__grn', 'purchase_order_line__purchase_order',
+            ).prefetch_related('sources__grn_line__grn').get(pk=line_id), None
         except MaterialIssueLineItem.DoesNotExist:
             return None, 'Material Issue line item not found.'
 
@@ -266,6 +302,65 @@ class MaterialIssueUtils:
         except (ValidationError, KeyError, Requisition.DoesNotExist) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── Creation from GRN ───────────────────────────────────────────────────────
+
+    def fetch_issuable_grn_lines(self, params):
+        """Remaining-issuable feed for one GRN, for the create-from-GRN picker."""
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+        from inventory_management.material_issue.utils.material_issue_grn_service import (
+            issuable_grn_lines,
+        )
+
+        grn_id = params.get('grn') or params.get('grn_id')
+        if not grn_id:
+            return Response({'error': 'grn is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            grn = GoodsReceiptNote.objects.select_related('warehouse', 'purchase_order').get(pk=grn_id)
+        except (GoodsReceiptNote.DoesNotExist, ValidationError, ValueError):
+            return Response({'error': 'GRN not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+
+        return Response({'data': {
+            'grn_id': str(grn.pk),
+            'grn_no': grn.grn_no,
+            'warehouse_id': str(grn.warehouse_id),
+            'warehouse_name': getattr(grn.warehouse, 'name', None),
+            'purchase_order_id': str(grn.purchase_order_id) if grn.purchase_order_id else None,
+            'po_no': getattr(grn.purchase_order, 'po_no', None),
+            'lines': issuable_grn_lines(grn),
+        }})
+
+    @transaction.atomic
+    def create_from_grn(self, payload):
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+        from inventory_management.material_issue.utils.material_issue_grn_service import (
+            MaterialIssueGrnService,
+        )
+
+        employee = self._get_employee()
+        company = self._get_company(employee)
+        if not company:
+            return Response({'error': 'Could not resolve company for the current user.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            grn = GoodsReceiptNote.objects.select_related(
+                'warehouse', 'purchase_order').get(pk=payload['grn_id'])
+            issue = MaterialIssueGrnService().create_from_grn(
+                grn, company, employee,
+                lines=payload.get('lines') or [],
+                issue_date=payload.get('issue_date'),
+                project_id=payload.get('project_code'),
+                cost_center_id=payload.get('cost_center_id'),
+                purpose=payload.get('purpose'),
+                remarks=payload.get('remarks'),
+            )
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=issue,
+                                       operation='Material Issue created (DRAFT) from GRN')
+            return Response({'message': f'Material Issue {issue.issue_no} created from GRN {grn.grn_no}.',
+                             'data': MaterialIssueDetailSerializer(issue, context={'request': self.request}).data},
+                            status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError, GoodsReceiptNote.DoesNotExist) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
     # ── Update / Delete (DRAFT only) ────────────────────────────────────────────
 
     @transaction.atomic
@@ -318,12 +413,24 @@ class MaterialIssueUtils:
         try:
             issue = MaterialIssue.objects.get(pk=issue_pk)
             search = self.request.query_params.get('search')
-            queryset = MaterialIssueLineItem.objects.filter(material_issue=issue).order_by('-created_at')
+            queryset = MaterialIssueLineItem.objects.filter(
+                material_issue=issue
+            ).select_related(
+                # The line serializer resolves item, receipt and PO labels — without these
+                # a page of lines would issue several queries per row.
+                'item', 'item__base_uom', 'entered_uom', 'bin', 'batch',
+                'grn_line__grn', 'purchase_order_line__purchase_order',
+            ).prefetch_related(
+                'sources__grn_line__grn',
+                'sources__grn_line__po_line_item__purchase_order',
+            ).order_by('-created_at')
             if search:
                 queryset = queryset.filter(
                     Q(line_no__icontains=search)|
                     Q(item__sku__icontains=search)|
-                    Q(item__name__icontains=search)
+                    Q(item__name__icontains=search)|
+                    Q(grn_line__grn__grn_no__icontains=search)|
+                    Q(purchase_order_line__purchase_order__po_no__icontains=search)
                 )
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)

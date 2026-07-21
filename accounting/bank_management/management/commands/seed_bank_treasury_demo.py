@@ -136,7 +136,8 @@ class Command(BaseCommand):
                 "customer_advance_account": a["customer_advance"],
                 "security_deposit_account": a["security_deposit"],
                 "cheques_in_hand_account": a["cheques_in_hand"],
-                "outstanding_cheques_clearing": a["outstanding_cheques"],
+                # outstanding_cheques_clearing deliberately unset — outgoing cheques use the
+                # direct method (Bank credited at issue); the account is DEPRECATED.
                 "cheque_bounce_fee_expense": a["bounce_fee"],
                 "fx_unrealized_gain": a["fx_ug"], "fx_unrealized_loss": a["fx_ul"],
                 "fx_realized_gain": a["fx_rg"], "fx_realized_loss": a["fx_rl"],

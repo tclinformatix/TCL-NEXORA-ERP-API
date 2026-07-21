@@ -3,9 +3,16 @@ Django BASE settings for nexora_erp project.
 
 """
 import os
+import sys
 import json
 from pathlib import Path
 from dotenv import load_dotenv
+
+# True only while `manage.py test` is running. Deployed environments share
+# infrastructure (Redis, in particular) with the test runner, so a few settings must be
+# made hermetic for tests without changing how those environments behave when serving.
+# Applied at the end of each environment module, after it has defined its own CACHES.
+RUNNING_TESTS = sys.argv[1:2] == ['test']
 
 
 load_dotenv()

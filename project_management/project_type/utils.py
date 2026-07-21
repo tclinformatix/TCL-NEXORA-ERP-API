@@ -14,6 +14,8 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Q
+from system_manager.utils.metadata_builder import MetadataBuilder
+
 import logging
 logger = logging.getLogger(__name__)
 
@@ -36,15 +38,12 @@ class ProjectTypeUtils:
         return UserAccessServiceUtils(self.request)
 
     def utility_informations(self):
-        try:
-            informations = {}
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        builder = MetadataBuilder(self.request)
 
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from Project Type Utils: {str(e)}",exc_info=True)
-            raise
+        static = self.request.query_params.get("static","false")
+        if static == "true":
+            builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
+        return builder.build()
 
     def fetch_project_types(self, company=None):
         """Fetch all project types for a company"""

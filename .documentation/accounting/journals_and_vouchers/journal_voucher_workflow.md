@@ -55,16 +55,20 @@ DRAFT ──submit──► SUBMITTED ──post──► POSTED ──reverse�
 stateDiagram-v2
     [*] --> DRAFT
     DRAFT --> SUBMITTED: submit-journal-entry (balanced + valid)
-    SUBMITTED --> POSTED: post (PostingEngine assigns doc_no, finalize → POSTED)
+    DRAFT: DRAFT (doc_no committed at creation)
+    SUBMITTED --> POSTED: post (finalize → POSTED; doc_no already set)
     SUBMITTED --> RESUBMITTED: resubmit (if can_resubmit)
     RESUBMITTED --> POSTED: post
     POSTED --> REVERSED: reverse-journal-entry (mirror entry)
     POSTED --> ARCHIVED: archive-journal-entry
 ```
 
-> **Posting note:** `PostingEngine.post_entry(create=True)` validates and assigns the `doc_no` but
-> leaves the entry `SUBMITTED`; the move to `POSTED` happens via the signatory flow /
-> `finalize_posted`. See [posting_engine/posting_engine.md](../posting_engine/posting_engine.md).
+> **Numbering note:** the `doc_no` is committed at **creation** — manual vouchers via
+> `create_draft_entry`, system vouchers (e.g. GRN) at build time — so a DRAFT already shows a stable
+> code. `PostingEngine.post_entry` is idempotent: it only assigns a `doc_no` when one is missing and
+> never overwrites or burns numbers, then leaves the entry `SUBMITTED` (the move to `POSTED` happens
+> via the signatory flow / `finalize_posted`). The `get-next-journal-doc-no` endpoint is a read-only
+> preview hint. See [posting_engine/posting_engine.md](../posting_engine/posting_engine.md).
 
 ---
 

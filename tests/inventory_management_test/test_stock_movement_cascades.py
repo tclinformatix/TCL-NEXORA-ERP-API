@@ -12,6 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 
 from inventory_management.models import (
     UnitOfMeasure, ItemCategory, ItemSubCategory, Item,
@@ -39,7 +40,10 @@ from inventory_management.opening_stock.utils.opening_stock_stock_service import
 )
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 
-TODAY = date.today()
+# Models validate dates against timezone.now().date() (UTC). date.today() is the
+# LOCAL date, and TIME_ZONE is Asia/Dhaka (UTC+6) — so every evening local time it
+# runs a day ahead of UTC and 'cannot be in the future' validation fails.
+TODAY = timezone.now().date()
 
 
 class MovementBase(TestCase):

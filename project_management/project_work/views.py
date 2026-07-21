@@ -34,7 +34,9 @@ def _flatten_django_validation_error(e):
 
 class ProjectWorksViewSet(viewsets.ViewSet):
     """ViewSet for ProjectWorks CRUD operations"""
-    
+
+    lookup_value_regex = r'[^/]+'
+
     @property
     def project_work_utils(self):
         return ProjectWorkUtils(self.request)
@@ -244,7 +246,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='get-project-works-history', permission_classes=[IsAuthenticated])
     def get_project_works_history(self, request, pk=None):
         try:
-            history = self.project_work_utils.get_project_works_history(pk=pk)
+            history = self.project_work_utils._get_project_works_history(pk=pk)
             return Response(history, status=STATUS.HTTP_200_OK)
         except ProjectWorks.DoesNotExist:
             logger.warning(f"Project Works with ID {pk} does not exist.")
