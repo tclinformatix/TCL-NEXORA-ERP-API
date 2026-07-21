@@ -64,7 +64,7 @@ class RFQViewSet(viewsets.ViewSet):
             params = {k: v for k, v in {
                 'company_id':request.query_params.get('company_id'),
                 'status': request.query_params.get('status'),
-                'raised_for_po': request.query_params.get('raised_for_po'),
+                'raised_requisition_for_po': request.query_params.get('raised_requisition_for_po'),
                 'po': request.query_params.get('po'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
