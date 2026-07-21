@@ -32,6 +32,7 @@ class DailyRequisitionSummaryLineItemUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -114,7 +115,8 @@ class DailyRequisitionSummaryLineItemUtils:
                 return ValidationError('Company ID is required')
 
             qs = DailyRequisitionSummaryLineItem.objects.filter(
-                requisition_line__project_work__project__project_type__company__id=company_id
+                requisition_line__project_work__project__project_type__company__id=company_id,
+                requisition_line__project_work__project__project_location__in=self.user_locations
             ).select_related('summary_header__project', 'requisition_line')
 
             header_id = self.request.query_params.get("summary_header_id")

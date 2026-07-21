@@ -35,6 +35,7 @@ class SupplierQuotationUtils:
     def __init__(self, request):
         self.request = request
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -117,7 +118,8 @@ class SupplierQuotationUtils:
         
         qs = SupplierQuotation.objects.select_related(
             'rfq', 'supplier', 'created_by'
-        ).prefetch_related('line_items').filter(rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
+        ).prefetch_related('line_items').filter(rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
+                                                rfq__raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations)
 
         if params.get('rfq'):
             qs = qs.filter(rfq_id=params['rfq'])

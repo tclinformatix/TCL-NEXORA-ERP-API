@@ -29,6 +29,7 @@ class DailyRequisitionSummaryHeaderUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company, self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -70,6 +71,7 @@ class DailyRequisitionSummaryHeaderUtils:
 
             qs = DailyRequisitionSummaryHeader.objects.filter(
                 project__project_type__company__id=company_id,
+                project__project_location__in=self.user_locations,
                 is_summarized = True
             )
 
