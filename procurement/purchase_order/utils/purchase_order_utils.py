@@ -349,7 +349,7 @@ class PurchaseOrderUtils:
             for item in raised_for_po:
                 data.append({
                     'id':item.pk,
-                    'requisition_no':item.requisition_no.requisition_no
+                    'raised_no':item.raise_no
                 })
             return data
         except Exception:
