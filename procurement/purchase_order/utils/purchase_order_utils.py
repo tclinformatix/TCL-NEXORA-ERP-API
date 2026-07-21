@@ -279,7 +279,8 @@ class PurchaseOrderUtils:
 
     def _get_rfqs(self,company_id):
         try:
-            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
+            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
+                                                           status__in=['DRAFT','PUBLISHED'])
                         .values('id','rfq_no'))
             return rfqs
         except Exception:

@@ -126,7 +126,7 @@ class RFQUtils:
             for item in raised_rquisitions_for_po:
                 data.append({
                     'id':item.pk,
-                    'requisition_no':item.requisition_no.requisition_no
+                    'raised_no':item.raise_no
                 })
             return data
         except Exception:
