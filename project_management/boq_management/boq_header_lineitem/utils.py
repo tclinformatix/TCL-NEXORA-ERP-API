@@ -47,13 +47,16 @@ class BOQHeaderLineItemsUtils:
 
             company_id = self.request.query_params.get('company_id')
             project_code = self.request.query_params.get('project_code')
+            work_type_id = self.request.query_params.get('work_type_id')
             if company_id:
-                informations['work_types'] = list(WorkType.objects.filter(company__id=company_id).values('id','work_type'))
-                informations['work_breakdown'] = self._get_work_breakdown(company_id)
                 informations['units'] = self._get_units(company_id)
                 informations['projects'] = self._get_projects(company_id)
                 if project_code:
+                    informations['work_types'] = list(WorkType.objects.filter(company__id=company_id,
+                                                                              project__project_code=project_code).values('id','work_type'))
                     informations['boq_headers'] = self._get_boq_headers(company_id,project_code)
+                    if work_type_id:
+                        informations['work_breakdown'] = self._get_work_breakdown(work_type_id)
     
             return informations
 
@@ -89,10 +92,10 @@ class BOQHeaderLineItemsUtils:
         except Exception:
             raise
     
-    def _get_work_breakdown(self,company_id):
+    def _get_work_breakdown(self,work_type_id):
         try:
             data = []
-            queryset = WorkBreakdown.objects.filter(work_type__company__id=company_id)
+            queryset = WorkBreakdown.objects.filter(work_type__id=work_type_id)
             for item in queryset:
                 data.append({
                     'pk':item.pk,
