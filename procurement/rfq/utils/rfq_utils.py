@@ -194,7 +194,7 @@ class RFQUtils:
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('raised_requisition_for_po'):
-            qs = qs.filter(raised_requisition_for_po_id=params['raised_requisition_for_po'])
+            qs = qs.filter(raised_requisition_for_po__id=params['raised_requisition_for_po'])
         if params.get('po'):
             qs = qs.filter(po_id=params['po'])
         if params.get('date_from'):
