@@ -55,7 +55,9 @@ def issuable_grn_lines(grn):
 
     lines = list(
         grn.line_items
-        .select_related('po_line_item__item', 'batch', 'bin')
+        .select_related(
+            'po_line_item__item__base_uom', 'po_line_item__order_unit', 'batch', 'bin',
+        )
         .annotate(
             # QC-accepted total for this line (what was ever released to AVAILABLE).
             qc_accepted=Sum('qc_inspection_lines__accepted_quantity', distinct=False),
@@ -92,13 +94,22 @@ def issuable_grn_lines(grn):
             stock_status__in=['AVAILABLE', 'QUARANTINE'],
         )
         .values('item_id', 'batch_id', 'stock_status')
-        .annotate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'))
+        .annotate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'),
+                  value=Sum('total_value'))
     )
+    # Indicative unit cost = live moving-average of the item's AVAILABLE stock
+    # (Σ value / Σ qty). This is what post_issue will actually charge at approval, so it
+    # is the honest figure to preview — the final cost is still resolved at approval.
     atp_by_key, quarantine_by_item = {}, {}
+    avail_value_by_item, avail_qty_by_item = {}, {}
     for r in balance_rows:
         net = (r['qty'] or _ZERO) - (r['reserved'] or _ZERO)
         if r['stock_status'] == 'AVAILABLE':
             atp_by_key[(r['item_id'], r['batch_id'])] = net
+            avail_value_by_item[r['item_id']] = (
+                avail_value_by_item.get(r['item_id'], _ZERO) + (r['value'] or _ZERO))
+            avail_qty_by_item[r['item_id']] = (
+                avail_qty_by_item.get(r['item_id'], _ZERO) + (r['qty'] or _ZERO))
         else:
             quarantine_by_item[r['item_id']] = (
                 quarantine_by_item.get(r['item_id'], _ZERO) + (r['qty'] or _ZERO)
@@ -125,6 +136,18 @@ def issuable_grn_lines(grn):
 
         remaining = max(_ZERO, accepted - already_issued)
         remaining_issuable = min(remaining, max(_ZERO, atp))
+
+        # Live moving-average unit cost of this item's AVAILABLE stock (what approval will
+        # charge). Guard divide-by-zero; leave None when there is no priced stock on hand.
+        avail_qty = avail_qty_by_item.get(item.pk, _ZERO)
+        indicative_unit_cost = (
+            (avail_value_by_item.get(item.pk, _ZERO) / avail_qty).quantize(Decimal('0.001'))
+            if avail_qty > _ZERO else None
+        )
+        indicative_value = (
+            (remaining_issuable * indicative_unit_cost).quantize(Decimal('0.001'))
+            if indicative_unit_cost is not None else None
+        )
 
         # Tell the UI *why* a line cannot be issued, so it can explain rather than
         # silently disable the row. Each branch names a different thing to go fix.
@@ -158,6 +181,14 @@ def issuable_grn_lines(grn):
             'remaining_issuable': remaining_issuable,
             'on_hand_atp': max(_ZERO, atp),
             'unavailable_reason': reason,
+            # UoM: the item base UoM is the ledger unit the issue quantity is stored in;
+            # order UoM is what the GRN was received in (equal magnitude in this system —
+            # GRN posts received straight to the base-unit ledger with no conversion).
+            'base_uom_symbol': getattr(getattr(item, 'base_uom', None), 'symbol', None),
+            'order_uom_symbol': getattr(getattr(po_line, 'order_unit', None), 'symbol', None),
+            # Indicative cost preview (final cost set at approval from moving-average).
+            'indicative_unit_cost': indicative_unit_cost,
+            'indicative_value': indicative_value,
         })
     return out
 

@@ -434,11 +434,36 @@ class MaterialIssueUtils:
                 )
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
-            serializer = MaterialIssueLineSerializer(page, many=True)
+            # Live moving-average cost per item in this issue's warehouse, in one query —
+            # the serializer previews it as the indicative cost for lines not yet costed
+            # (draft lines carry unit_cost 0 until approval).
+            moving_avg = self._moving_avg_by_item(
+                issue.warehouse_id, {l.item_id for l in page})
+            serializer = MaterialIssueLineSerializer(
+                page, many=True, context={'moving_avg': moving_avg})
             data = paginator.get_paginated_response(serializer.data)
             return data
         except Exception:
             raise
+
+    def _moving_avg_by_item(self, warehouse_id, item_ids):
+        """Σ(total_value)/Σ(quantity) of AVAILABLE stock per item in a warehouse (one query)."""
+        from django.db.models import Sum
+        from inventory_management.stock_management.models import WarehouseStockBalance
+        if not warehouse_id or not item_ids:
+            return {}
+        rows = (
+            WarehouseStockBalance.objects
+            .filter(warehouse_id=warehouse_id, item_id__in=item_ids, stock_status='AVAILABLE')
+            .values('item_id')
+            .annotate(qty=Sum('quantity'), value=Sum('total_value'))
+        )
+        out = {}
+        for r in rows:
+            qty = r['qty'] or 0
+            if qty:
+                out[r['item_id']] = (r['value'] or 0) / qty
+        return out
 
     @transaction.atomic
     def add_line_item(self, issue, payload):
@@ -483,17 +508,22 @@ class MaterialIssueUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         old_data = MaterialIssueLineSerializer(line).data
         employee = self._get_employee()
-        if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
-            base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
-            line.quantity = base_qty
-            line.entered_quantity = entered_qty
-            line.entered_uom = entered_uom
-        if 'bin_id' in payload:
-            line.bin = resolve_bin(issue.warehouse, payload.get('bin_id'))
-        if 'remarks' in payload:
-            line.remarks = payload['remarks']
-        line.last_updated_by = employee
+        # The whole mutation (incl. resolve_line_quantity, which raises when there is no
+        # UoM conversion to the base unit) must be inside the try — otherwise that
+        # ValidationError escapes the view and the permission decorator reports it as a
+        # generic "Permission check failed" instead of the real message. Matches the
+        # create / add_line_item pattern.
         try:
+            if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
+                base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+                line.quantity = base_qty
+                line.entered_quantity = entered_qty
+                line.entered_uom = entered_uom
+            if 'bin_id' in payload:
+                line.bin = resolve_bin(issue.warehouse, payload.get('bin_id'))
+            if 'remarks' in payload:
+                line.remarks = payload['remarks']
+            line.last_updated_by = employee
             line.save()
             new_data = MaterialIssueLineSerializer(line).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
@@ -504,7 +534,7 @@ class MaterialIssueUtils:
                 changes=changes
             )
             return Response({'message': 'Line item updated.'})
-        except ValidationError as e:
+        except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @transaction.atomic
