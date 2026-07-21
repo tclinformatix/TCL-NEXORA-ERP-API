@@ -135,7 +135,7 @@ class RFQUtils:
     def _get_po(self,company_id):
         try:
             data = []
-            pos = PurchaseOrder.objects.filter(requisition__requisition_no__project__project_type__company__id=company_id,
+            pos = PurchaseOrder.objects.filter(exchange_currency__company__id=company_id,
                                                status=PurchaseOrderStatusChoices.PENDING_APPROVAL).order_by('-created_at')
             for item in pos:
                 data.append({
