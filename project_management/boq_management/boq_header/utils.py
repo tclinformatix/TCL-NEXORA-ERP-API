@@ -26,6 +26,7 @@ class BOQHeaderUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_handler(self):
@@ -76,8 +77,8 @@ class BOQHeaderUtils:
             queryset = BOQHeader.objects.select_related(
                 'project', 'project__project_type',
                 'project_work'
-            )
-            queryset = queryset.filter(project__project_type__company__id=company_id)
+            ).filter(project__project_type__company__id=company_id,
+                     project__project_location__in=self.user_locations)
             
             # Filter by project code if specified
             if project_code:

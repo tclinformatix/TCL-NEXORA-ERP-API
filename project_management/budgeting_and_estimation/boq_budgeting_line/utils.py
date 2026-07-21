@@ -33,6 +33,7 @@ class BOQBudgetingLineUtils:
         self.audit_logger = AuditLogMixin()
         self.erp_signatory_approval_util = ERPSignatoryApprovalUtils(self.request)
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_handler(self):
@@ -311,7 +312,8 @@ class BOQBudgetingLineUtils:
                 raise ValidationError("Company ID is required")
             SystemManager._check_user_company_permission(self.user_companies,company_id)
             queryset = BOQBudgetingLine.objects.select_related('boq_budgeting_header','version_id','boq_item','boq_item__sub_category__category',
-                'unit').filter(boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__id=company_id).order_by('-created_at')
+                'unit').filter(boq_budgeting_header__boq_header_line__boq_header__project__project_type__company__id=company_id,
+                               boq_budgeting_header__boq_header_line__boq_header__project__project_location__in=self.user_locations).order_by('-created_at')
             
             if filters.get('project_code'):
                 queryset = queryset.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=filters.get('project_code'))

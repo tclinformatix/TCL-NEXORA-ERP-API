@@ -26,6 +26,7 @@ class ProjectUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_handler(self):
@@ -129,7 +130,8 @@ class ProjectUtils:
                 raise ValidationError("Company ID is required")
             SystemManager._check_user_company_permission(self.user_companies,company_id)
             queryset = Project.objects.filter(
-                project_type__company__id=company_id
+                project_type__company__id=company_id,
+                project_location__in=self.user_locations
             )
             
             # Apply filters if provided
