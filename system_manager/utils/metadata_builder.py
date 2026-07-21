@@ -565,6 +565,23 @@ class MetadataBuilder:
             search_fields=["model","app_label"],
             limit=20
         )
+        # Enrich each row with a human-readable label (the model's verbose_name,
+        # e.g. "Material Issue") so pickers show proper names instead of the raw
+        # content-type slug ("materialissue"). verbose_name lives on the model class,
+        # not the DB row, so it can't be pulled via .values() above.
+        results = self.data.get(key, {}).get("results", [])
+        if results:
+            ct_map = {
+                ct.id: ct
+                for ct in ContentType.objects.filter(id__in=[r["id"] for r in results])
+            }
+            for row in results:
+                ct = ct_map.get(row["id"])
+                model_class = ct.model_class() if ct else None
+                if model_class is not None:
+                    row["label"] = model_class._meta.verbose_name.title()
+                else:
+                    row["label"] = (row.get("model") or "").replace("_", " ").title()
 
     def build(self):
         return self.data

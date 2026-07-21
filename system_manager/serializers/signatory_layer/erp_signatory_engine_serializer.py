@@ -29,7 +29,8 @@ class ERPSignatoryEngineDetailsSerializer(serializers.ModelSerializer):
 
     company_name = serializers.CharField(source='company.company_name', read_only=True)
     location_name = serializers.CharField(source='location.location_name', read_only=True, allow_null=True)
-    task_type = serializers.CharField(source='task_content_type.model', read_only=True)
+    # Human-readable model name (e.g. "Material Issue"), not the raw content-type slug.
+    task_type = serializers.CharField(source='task_type_name', read_only=True)
 
     class Meta:
         model = ERPSignatoryEngine
@@ -57,8 +58,10 @@ class ERPSignatoryEngineDetailsSerializer(serializers.ModelSerializer):
     
 ################################## ERPSignatoryEngineCreate ####################################
 class ERPSignatoryEngineCreateSerializer(serializers.ModelSerializer):
-    task_content_type = serializers.SlugRelatedField(
-        slug_field='model',
+    # The frontend task-type picker (and the list filter) key on the ContentType
+    # primary key, so accept the id here — a SlugRelatedField on `model` would try to
+    # look up the numeric id as a model slug and fail ("Object with model=246 does not exist").
+    task_content_type = serializers.PrimaryKeyRelatedField(
         queryset=ContentType.objects.all()
     )
 
