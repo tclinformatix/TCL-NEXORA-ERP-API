@@ -87,6 +87,7 @@ class SourceLinkageBase(TestCase):
             bank_routing_no="1",
         )
         cls.po = PurchaseOrder.objects.create(
+            company=cls.company,
             po_no="SRC-PO-1", purchaser=cls.employee, supplier=cls.vendor,
             purchase_currency=cls.currency, exchange_currency=cls.currency,
             expected_delivery_date=TODAY, delivery_address="Test",

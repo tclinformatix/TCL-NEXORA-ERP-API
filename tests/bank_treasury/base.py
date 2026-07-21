@@ -162,7 +162,7 @@ class BankTreasuryBase(TestCase):
         item = Item.objects.create(company=self.company, sku=f"SKU{total}", sub_category=sub,
                                    name="It", base_uom=uom, purchase_uom=uom, sale_uom=uom)
         wh = Warehouse.objects.create(code=f"WH{total}", name="WH")
-        po = PurchaseOrder(po_no=f"PO-{total}", supplier=self.supplier, purchase_currency=self.currency,
+        po = PurchaseOrder(company=self.company, po_no=f"PO-{total}", supplier=self.supplier, purchase_currency=self.currency,
                            exchange_currency=self.currency, exchange_rate=Decimal("1"),
                            purchaser=self.employee, created_by=self.employee,
                            expected_delivery_date=TODAY + timedelta(days=7), delivery_address="A",

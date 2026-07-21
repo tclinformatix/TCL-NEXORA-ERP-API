@@ -367,6 +367,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
     # ── List view ─────────────────────────────────────────────────────────────
 
     list_display = [
+        'company',
         'po_no',
         'supplier_display',
         'requisition_link',

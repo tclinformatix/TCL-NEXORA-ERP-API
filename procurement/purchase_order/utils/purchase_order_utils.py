@@ -279,7 +279,8 @@ class PurchaseOrderUtils:
 
     def _get_rfqs(self,company_id):
         try:
-            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id)
+            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
+                                                           status__in=['DRAFT','PUBLISHED'])
                         .values('id','rfq_no'))
             return rfqs
         except Exception:
@@ -407,7 +408,7 @@ class PurchaseOrderUtils:
         company_id = params.get('company_id')
         qs = PurchaseOrder.objects.select_related(
             'supplier', 'requisition', 'source_rfq', 'purchase_currency'
-        ).filter(purchase_currency__company__id=company_id)
+        ).filter(company__id=company_id)
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])
@@ -440,6 +441,14 @@ class PurchaseOrderUtils:
         SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         employee = self._get_employee_snapshot()
         creation_type = payload.get('po_creation_type','direct')
+
+        company_id = payload.get('company_id', None)
+        if not company_id:
+            return Response(
+                {'error': 'Company ID is required.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+        SystemManager._check_user_company_permission(self.user_companies, company_id)
 
         raised_for_po_id = payload.get('raised_for_po_id', None)
         raised_for_po = None
@@ -540,6 +549,7 @@ class PurchaseOrderUtils:
         try:
             # Create PO header
             po = PurchaseOrder(
+                company_id=company_id,
                 requisition=raised_for_po,
                 supplier_id=supplier_id,
                 purchase_currency_id=purchase_currency_id,

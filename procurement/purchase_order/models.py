@@ -6,7 +6,7 @@ from accounting.models import Currency
 from inventory_management.models import UnitOfMeasure,Item
 from requisition_management.models import Requisition, RequisitionLineItem
 from supplier_management.models import Supplier
-from snapshot.models import EmployeeModelSnapshot
+from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
 from system_manager.utils.model_utils import ModelSettings
 
 # Create your models here.
@@ -130,6 +130,13 @@ class PurchaseOrder(models.Model):
     # PO No generation — structure: {company_short_name}-PO-{YYMMDD}-{serial}
     po_no = models.CharField(
         null=False, blank=False, max_length=50, unique=True
+    )
+
+    # Owning Company
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='purchase_orders'
     )
 
     # Linked Requisition

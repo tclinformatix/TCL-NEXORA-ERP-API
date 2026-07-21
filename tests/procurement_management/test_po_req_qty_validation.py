@@ -156,6 +156,7 @@ class POReqQtyValidationBase(TestCase):
     def _make_po(self, po_no, status=PurchaseOrderStatusChoices.DRAFT):
         """Create a minimal PurchaseOrder bypassing auto-generation."""
         po = PurchaseOrder(
+            company=self.company,
             po_no=po_no,
             supplier=self.supplier,
             purchase_currency=self.currency,

@@ -267,6 +267,7 @@ class Command(BaseCommand):
             po = PurchaseOrder.objects.filter(po_no="BTD-PO-001").first()
             if not po:
                 po = PurchaseOrder(
+                    company=company,
                     po_no="BTD-PO-001", supplier=supplier, purchase_currency=currency,
                     exchange_currency=currency, exchange_rate=Decimal("1.000000"), purchaser=employee,
                     created_by=employee, expected_delivery_date=today + timedelta(days=7),

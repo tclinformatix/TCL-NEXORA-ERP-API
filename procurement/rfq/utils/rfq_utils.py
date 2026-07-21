@@ -126,7 +126,7 @@ class RFQUtils:
             for item in raised_rquisitions_for_po:
                 data.append({
                     'id':item.pk,
-                    'requisition_no':item.requisition_no.requisition_no
+                    'raised_no':item.raise_no
                 })
             return data
         except Exception:
@@ -135,7 +135,7 @@ class RFQUtils:
     def _get_po(self,company_id):
         try:
             data = []
-            pos = PurchaseOrder.objects.filter(exchange_currency__company__id=company_id,
+            pos = PurchaseOrder.objects.filter(company__id=company_id,
                                                status=PurchaseOrderStatusChoices.PENDING_APPROVAL).order_by('-created_at')
             for item in pos:
                 data.append({
@@ -194,7 +194,7 @@ class RFQUtils:
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('raised_requisition_for_po'):
-            qs = qs.filter(raised_requisition_for_po_id=params['raised_requisition_for_po'])
+            qs = qs.filter(raised_requisition_for_po__id=params['raised_requisition_for_po'])
         if params.get('po'):
             qs = qs.filter(po_id=params['po'])
         if params.get('date_from'):
