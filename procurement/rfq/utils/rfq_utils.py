@@ -190,7 +190,6 @@ class RFQUtils:
                 'last_updated_by',
                 'terms_and_conditions',
             ).prefetch_related('selected_suppliers', 'rfq_line_items', 'supplier_quotations')
-
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('raised_requisition_for_po'):
