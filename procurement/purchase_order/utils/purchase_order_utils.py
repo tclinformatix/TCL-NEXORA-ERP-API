@@ -417,7 +417,7 @@ class PurchaseOrderUtils:
         if params.get('rfq'):
             qs = qs.filter(source_rfq_id=params['rfq'])
         if params.get('raised_for_po'):
-            qs = qs.filter(requisition__id=params['raised_for_po'])
+            qs = qs.filter(requisition__raise_no=params['raised_for_po'])
         if params.get('date_from'):
             qs = qs.filter(created_at__date__gte=params['date_from'])
         if params.get('date_to'):
