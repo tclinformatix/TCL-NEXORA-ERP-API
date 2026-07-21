@@ -40,6 +40,18 @@ class AccountingMovementViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self,request):
+        try:
+            return Response(self.accounting_movement_utils.utils(),status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching utils. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching utils. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
     @action(detail=False, methods=['GET'], url_path='fetch-accounts', permission_classes=[IsAuthenticated])
     def fetch_accounts(self,request):
         """

@@ -423,6 +423,26 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_root_account(self,key="account"):
+        from accounting.models import Account,CompanyAccountingConfig
+        self.require_company()
+        company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
+        if company_accounting_config.coa_type == 'SINGLE':
+            queryset = Account.objects.filter(company__id=self.company_id,coa_entity_type='',parent=None)
+        elif company_accounting_config.coa_type == 'MULTIPLE':
+            queryset = Account.objects.filter(company__id=self.company_id,parent = None)
+        else:
+            queryset = []
+
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=["id","code","name"],
+            search=self.request.query_params.get("account_search"),
+            search_fields=["code","name"],
+            limit=20
+        )
+
     def add_subsidiary_entity(self,key="subsidiary_entity"):
         from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
         self.require_company()
