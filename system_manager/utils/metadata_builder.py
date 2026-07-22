@@ -165,6 +165,18 @@ class MetadataBuilder:
             limit=20,
         )
 
+    def add_boq_header(self,key='boq_header'):
+        from project_management.boq_management.models import BOQHeader
+        self.require_project()
+        self.add_queryset(
+            key=key,
+            queryset = BOQHeader.objects.filter(project__project_code=self.project_code).order_by('-created_at'),
+            values=["pk","title","code"],
+            search=self.request.query_params.get("boq_header_search"),
+            search_fields=["title","code"],
+            limit = 20
+        )
+
     def add_boq_lines(self,key="boq_line"):
         from project_management.boq_management.models import BOQHeaderLineItem
         self.require_project()
@@ -208,9 +220,13 @@ class MetadataBuilder:
     def add_work_breakdown(self,key="work_breakdown"):
         from project_management.models import WorkBreakdown
         self.require_project()
+        queryset = WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code)
+        work_type_id = self.request.query_params.get("work_type_id")
+        if work_type_id:
+            queryset = queryset.filter(work_type__id=work_type_id)
         self.add_queryset(
             key=key,
-            queryset=WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code),
+            queryset=queryset,
             values=["id","code","name"],
             search=self.request.query_params.get("work_breakdown_search"),
             search_fields=["code","name"],
@@ -565,6 +581,23 @@ class MetadataBuilder:
             search_fields=["model","app_label"],
             limit=20
         )
+        # Enrich each row with a human-readable label (the model's verbose_name,
+        # e.g. "Material Issue") so pickers show proper names instead of the raw
+        # content-type slug ("materialissue"). verbose_name lives on the model class,
+        # not the DB row, so it can't be pulled via .values() above.
+        results = self.data.get(key, {}).get("results", [])
+        if results:
+            ct_map = {
+                ct.id: ct
+                for ct in ContentType.objects.filter(id__in=[r["id"] for r in results])
+            }
+            for row in results:
+                ct = ct_map.get(row["id"])
+                model_class = ct.model_class() if ct else None
+                if model_class is not None:
+                    row["label"] = model_class._meta.verbose_name.title()
+                else:
+                    row["label"] = (row.get("model") or "").replace("_", " ").title()
 
     def build(self):
         return self.data

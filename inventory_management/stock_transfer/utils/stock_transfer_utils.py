@@ -9,7 +9,7 @@ import logging
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
@@ -83,13 +83,29 @@ class StockTransferUtils:
         company_id = self.request.query_params.get('company_id')
         warehouse_id = self.request.query_params.get('warehouse_id')
         item_id = self.request.query_params.get('item_id')
+        destination_warehouse_id = self.request.query_params.get('destination_warehouse_id')
+        requisition_id = self.request.query_params.get('requisition_id')
         if company_id:
+            # Warehouses now carry project_id/project_code so the UI can tell a project store
+            # (needs a requisition) from a central/yard store (doesn't) and scope the
+            # requisition picker to the destination's project.
             information['warehouses'] = list(
                 Warehouse.objects.filter(
                     project__project_type__company__id=company_id
-                ).values('id', 'code', 'name')
+                ).values('id', 'code', 'name', 'project_id', 'project__project_code')
             )
-            information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id).values('id','sku','name'))
+            if warehouse_id:
+                # Scope the item picker to what is actually on hand in the SOURCE warehouse:
+                # only items with AVAILABLE stock qty>0, each carrying available-to-promise
+                # (Σqty − Σreserved) and the item base UoM — the ledger unit a transfer moves
+                # in. Without a warehouse the header modal doesn't use items, so keep the
+                # cheap company-wide list.
+                information['items'] = self._source_warehouse_items(warehouse_id)
+            else:
+                information['items'] = list(
+                    Item.objects.filter(sub_category__category__company__id=company_id)
+                    .values('id', 'sku', 'name')
+                )
             information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','symbol','name'))
             if warehouse_id:
                 information['bin_location'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
@@ -97,7 +113,134 @@ class StockTransferUtils:
             if item_id:
                 information['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id).values('id','batch_number'))
 
+            # Approved requisitions that a transfer INTO the chosen destination warehouse can
+            # fulfil: same receiving store (to_store) and still with pending transfer qty.
+            if destination_warehouse_id:
+                information['requisitions'] = self._fulfillable_requisitions(destination_warehouse_id)
+            # Lines (with remaining transfer qty) of a chosen requisition, for the item picker.
+            if requisition_id:
+                information['requisition_lines'] = self._requisition_transfer_lines(requisition_id)
+
         return information
+
+    def _fulfillable_requisitions(self, destination_warehouse_id):
+        """APPROVED/RECIEVED requisitions whose to_store == the destination warehouse."""
+        from requisition_management.models import Requisition
+        rows = (
+            Requisition.objects
+            .filter(
+                to_store_id=destination_warehouse_id,
+                requisition_status__in=['APPROVED', 'RECIEVED'],
+            )
+            .values('id', 'requisition_no', 'from_store_id', 'to_store_id',
+                    'project_id', 'project__project_code')
+            .order_by('-requisition_no')
+        )
+        return list(rows)
+
+    def _requisition_transfer_lines(self, requisition_id):
+        """Requisition lines with remaining transfer quantity, shaped for the item picker."""
+        from requisition_management.models import RequisitionLineItem
+        out = []
+        lines = (
+            RequisitionLineItem.objects
+            .filter(requisition_id=requisition_id)
+            .select_related('requisition_item__base_uom', 'unit')
+            .order_by('line_no')
+        )
+        for l in lines:
+            pending = l.get_pending_transfer_quantity()
+            if pending <= _ZERO:
+                continue
+            item = l.requisition_item
+            out.append({
+                'requisition_line_id': str(l.pk),
+                'line_no': l.line_no,
+                'item_id': str(item.pk) if item else None,
+                'item_name': getattr(item, 'name', None),
+                'item_sku': getattr(item, 'sku', None),
+                'requisition_quantity': l.requisition_quantity,
+                'transferred_quantity': l.transferred_quantity,
+                'pending_transfer': pending,
+                'base_uom_symbol': getattr(getattr(item, 'base_uom', None), 'symbol', None),
+                'base_uom_id': getattr(item, 'base_uom_id', None) if item else None,
+            })
+        return out
+
+    def transfers_for_requisition(self, requisition_id):
+        """
+        Fulfilment view for a requisition detail page: the stock transfers delivering
+        against it, plus the per-line transfer fulfilment (requisitioned / transferred /
+        status). Mirrors the shape the material-issue consumption panel consumes.
+        """
+        from requisition_management.models import RequisitionLineItem
+        transfers = (
+            StockTransfer.objects
+            .filter(requisition_id=requisition_id)
+            .select_related('destination_warehouse', 'source_warehouse')
+            .order_by('-created_at')
+        )
+        transfer_rows = [{
+            'id': str(t.id),
+            'transfer_no': t.transfer_no,
+            'status': t.status,
+            'status_display': t.get_status_display(),
+            'transfer_date': t.transfer_date,
+            'is_reversed': t.is_reversed,
+            'source_warehouse_name': getattr(t.source_warehouse, 'name', None),
+            'destination_warehouse_name': getattr(t.destination_warehouse, 'name', None),
+        } for t in transfers]
+
+        line_fulfilment = []
+        for l in (RequisitionLineItem.objects
+                  .filter(requisition_id=requisition_id)
+                  .select_related('requisition_item').order_by('line_no')):
+            line_fulfilment.append({
+                'line_no': l.line_no,
+                'item_name': getattr(l.requisition_item, 'name', None),
+                'item_sku': getattr(l.requisition_item, 'sku', None),
+                'requisition_quantity': l.requisition_quantity,
+                'transferred_quantity': l.transferred_quantity,
+                'transfer_status': l.transfer_status,
+            })
+        return {'transfers': transfer_rows, 'line_fulfilment': line_fulfilment}
+
+    def _source_warehouse_items(self, warehouse_id):
+        """
+        Items with AVAILABLE stock (qty>0) in the source warehouse, each with its
+        available-to-promise and base UoM. Mirrors material_issue's warehouse-scoped item
+        lookup so a transfer can only pick from what the source warehouse actually holds.
+        """
+        from inventory_management.stock_management.models import WarehouseStockBalance
+
+        atp_by_item = {}
+        rows = (
+            WarehouseStockBalance.objects
+            .filter(warehouse_id=warehouse_id, stock_status='AVAILABLE', quantity__gt=0)
+            .values('item_id')
+            .annotate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'))
+        )
+        for r in rows:
+            atp = (r['qty'] or _ZERO) - (r['reserved'] or _ZERO)
+            if atp > _ZERO:
+                atp_by_item[r['item_id']] = atp
+        if not atp_by_item:
+            return []
+
+        items = (
+            Item.objects
+            .filter(pk__in=atp_by_item.keys())
+            .values('id', 'sku', 'name', 'base_uom_id', 'base_uom__symbol')
+        )
+        return [
+            {
+                'id': it['id'], 'sku': it['sku'], 'name': it['name'],
+                'available_to_promise': atp_by_item.get(it['id'], _ZERO),
+                'base_uom_id': it['base_uom_id'],
+                'base_uom_symbol': it['base_uom__symbol'],
+            }
+            for it in items
+        ]
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
 
@@ -170,6 +313,8 @@ class StockTransferUtils:
             for idx, ld in enumerate(payload.get('lines', []), start=1):
                 item = Item.objects.get(pk=ld['item_id'])
                 base_qty, entered_qty, entered_uom = resolve_line_quantity(item, ld)
+                # Only items on hand in the source store can be transferred.
+                self._assert_source_availability(transfer, item, base_qty)
                 StockTransferLineItem(
                     stock_transfer=transfer,
                     line_no=idx,
@@ -188,6 +333,118 @@ class StockTransferUtils:
             AuditLogMixin().log_action(request=self.request, action='CREATE', instance=transfer,
                                        operation='Stock Transfer created (DRAFT)')
             return Response({'message': f'Stock Transfer {transfer.transfer_no} created.',
+                             'data': StockTransferDetailSerializer(transfer,context={'request':self.request}).data},
+                            status=STATUS.HTTP_201_CREATED)
+        except (ValidationError, KeyError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @transaction.atomic
+    def create_from_requisition(self, payload):
+        """
+        Seed a DRAFT transfer that fulfils an approved requisition: source = from_store,
+        destination = to_store, and one line per requisition line with remaining transfer
+        quantity. Mirrors MaterialIssueService.create_from_requisition on the delivery axis.
+        """
+        from requisition_management.models import Requisition
+
+        employee = self._get_employee()
+        company = self._get_company(employee)
+        if not company:
+            return Response({'error': 'Could not resolve company for the current user.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            requisition = Requisition.objects.select_related(
+                'from_store', 'to_store',
+            ).get(pk=payload['requisition_id'])
+            if requisition.requisition_status not in ('APPROVED', 'RECIEVED'):
+                raise ValidationError(
+                    f'Requisition {requisition.requisition_no} must be APPROVED to raise a '
+                    f'fulfilling transfer.'
+                )
+            if not requisition.to_store_id:
+                raise ValidationError('Requisition has no receiving store (to_store).')
+            if requisition.from_store_id == requisition.to_store_id:
+                raise ValidationError(
+                    'Requisition source and destination stores are the same; a transfer '
+                    'is not applicable.'
+                )
+
+            transfer = StockTransfer(
+                company=company,
+                source_warehouse=requisition.from_store,
+                destination_warehouse=requisition.to_store,
+                requisition=requisition,
+                status=StockTransferStatus.DRAFT,
+                transfer_date=payload.get('transfer_date') or timezone.now().date(),
+                transferred_by=employee,
+                reason=payload.get('reason') or f'Fulfilment of requisition {requisition.requisition_no}',
+                remarks=payload.get('remarks'),
+                created_by=employee,
+                last_updated_by=employee,
+            )
+            transfer.save()
+
+            # Only items actually in the SOURCE store go through. Resolve available stock
+            # up front (one query) so a line is staged only when its item is on hand, capped
+            # to what's available — instead of seeding every requisition line and failing
+            # later at approval.
+            req_lines = list(
+                requisition.line_items.select_related('requisition_item').order_by('line_no')
+            )
+            atp_map = self._source_atp_map(
+                requisition.from_store_id, [l.requisition_item_id for l in req_lines if l.requisition_item_id]
+            )
+            src = getattr(requisition.from_store, 'code', None) or \
+                getattr(requisition.from_store, 'name', None) or 'the source store'
+
+            idx = 0
+            not_in_store, capped = [], []
+            for req_line in req_lines:
+                pending = req_line.get_pending_transfer_quantity()
+                if pending <= _ZERO:
+                    continue  # already fully delivered by an earlier transfer
+                item = req_line.requisition_item
+                avail = atp_map.get(item.pk, _ZERO)
+                if avail <= _ZERO:
+                    not_in_store.append(getattr(item, 'name', str(item.pk)))
+                    continue
+                stage_qty = pending if pending <= avail else avail
+                atp_map[item.pk] = avail - stage_qty  # consume, in case another line shares the item
+                if stage_qty < pending:
+                    capped.append(f'{getattr(item, "name", "item")} ({stage_qty} of {pending})')
+                idx += 1
+                StockTransferLineItem(
+                    stock_transfer=transfer,
+                    line_no=idx,
+                    item=item,
+                    quantity=stage_qty,
+                    entered_quantity=stage_qty,
+                    requisition_line=req_line,
+                    created_by=employee,
+                    last_updated_by=employee,
+                ).save()
+
+            if idx == 0:
+                if not_in_store:
+                    raise ValidationError(
+                        f'None of the requisitioned items are in stock at {src}: '
+                        f'{", ".join(not_in_store)}. Nothing to transfer.'
+                    )
+                raise ValidationError(
+                    f'Requisition {requisition.requisition_no} has no quantity left to transfer.'
+                )
+
+            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=transfer,
+                                       operation=f'Stock Transfer created from requisition {requisition.requisition_no}')
+            message = f'Stock Transfer {transfer.transfer_no} created from requisition.'
+            notes = []
+            if not_in_store:
+                notes.append(f'Not in stock at {src} (skipped): {", ".join(not_in_store)}')
+            if capped:
+                notes.append(f'Limited to available stock: {", ".join(capped)}')
+            if notes:
+                message = f'{message} {" | ".join(notes)}'
+            return Response({'message': message,
                              'data': StockTransferDetailSerializer(transfer,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)
         except (ValidationError, KeyError) as e:
@@ -256,6 +513,108 @@ class StockTransferUtils:
         except Exception:
             raise
 
+    def _assert_source_availability(self, transfer, item, base_qty, exclude_line=None):
+        """
+        Reject a transfer quantity that exceeds what the SOURCE warehouse holds AVAILABLE
+        for the item (net of what other draft lines on this transfer already commit for the
+        same item). Best-effort early feedback — the authoritative guard stays
+        StockMovementService.apply_out at approval.
+        """
+        from inventory_management.stock_management.models import WarehouseStockBalance
+        agg = (
+            WarehouseStockBalance.objects
+            .filter(warehouse=transfer.source_warehouse, item=item, stock_status='AVAILABLE')
+            .aggregate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'))
+        )
+        atp = (agg['qty'] or _ZERO) - (agg['reserved'] or _ZERO)
+        src = getattr(transfer.source_warehouse, 'code', None) or \
+            getattr(transfer.source_warehouse, 'name', None) or 'the source warehouse'
+        # Item not stocked in the source store at all — a clearer message than "0 available".
+        if atp <= _ZERO:
+            raise ValidationError(
+                f'"{getattr(item, "name", "Item")}" is not in stock at {src}. '
+                f'Only items available in the source store can be transferred.'
+            )
+        sibling_qs = transfer.line_items.filter(item=item)
+        if exclude_line is not None:
+            sibling_qs = sibling_qs.exclude(pk=exclude_line.pk)
+        committed = sibling_qs.aggregate(total=Sum('quantity'))['total'] or _ZERO
+        headroom = atp - committed
+        if (base_qty or _ZERO) > headroom:
+            capped = headroom if headroom > _ZERO else _ZERO
+            raise ValidationError(
+                f'"{getattr(item, "name", "Item")}": requested {base_qty} exceeds the '
+                f'available quantity of {capped} at {src}.'
+            )
+
+    def _source_atp_map(self, warehouse_id, item_ids):
+        """Available-to-promise (Σqty − Σreserved) per item in the source warehouse."""
+        from inventory_management.stock_management.models import WarehouseStockBalance
+        out = {}
+        rows = (
+            WarehouseStockBalance.objects
+            .filter(warehouse_id=warehouse_id, item_id__in=list(item_ids), stock_status='AVAILABLE')
+            .values('item_id')
+            .annotate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'))
+        )
+        for r in rows:
+            out[r['item_id']] = (r['qty'] or _ZERO) - (r['reserved'] or _ZERO)
+        return out
+
+    def _resolve_requisition_line(self, transfer, *, item_id=None, requisition_line_id=None,
+                                  qty=None, exclude_line=None):
+        """
+        For a requisition-linked transfer, resolve (and validate) the requisition line an
+        added/updated line delivers against: the item must be on the requisition and the
+        cumulative transfer per requisition line must stay within its remaining headroom.
+        Returns the RequisitionLineItem, or None when the transfer has no requisition.
+        """
+        if not transfer.requisition_id:
+            return None
+        requisition = transfer.requisition
+        lines = {str(l.pk): l for l in requisition.line_items.select_related('requisition_item').all()}
+
+        req_line = None
+        if requisition_line_id:
+            req_line = lines.get(str(requisition_line_id))
+            if req_line is None:
+                raise ValidationError(
+                    f'Requisition line does not belong to {requisition.requisition_no}.'
+                )
+            # The staged item must be the requisition line's own item — never allow a
+            # different item to ride on a requisition line (submit re-checks this too).
+            if item_id is not None and str(req_line.requisition_item_id) != str(item_id):
+                raise ValidationError(
+                    f'Selected item does not match requisition line {req_line.line_no} '
+                    f'({getattr(req_line.requisition_item, "name", "item")}).'
+                )
+        else:
+            matches = [l for l in lines.values() if str(l.requisition_item_id) == str(item_id)]
+            if not matches:
+                raise ValidationError(
+                    f'Item is not on requisition {requisition.requisition_no}; only '
+                    f'requisitioned items can be transferred to this project store.'
+                )
+            if len(matches) > 1:
+                raise ValidationError(
+                    'This item appears on multiple requisition lines; select a specific one.'
+                )
+            req_line = matches[0]
+
+        if qty is not None:
+            sibling_qs = transfer.line_items.filter(requisition_line_id=req_line.pk)
+            if exclude_line is not None:
+                sibling_qs = sibling_qs.exclude(pk=exclude_line.pk)
+            committed = sibling_qs.aggregate(total=Sum('quantity'))['total'] or _ZERO
+            headroom = req_line.get_pending_transfer_quantity() - committed
+            if (qty or _ZERO) > headroom:
+                capped = headroom if headroom > _ZERO else _ZERO
+                raise ValidationError(
+                    f'{getattr(req_line.requisition_item, "name", "Item")}: requested {qty} '
+                    f'exceeds the remaining requisition quantity of {capped}.'
+                )
+        return req_line
+
     @transaction.atomic
     def add_line_item(self, transfer, payload):
         from inventory_management.models import Item
@@ -265,8 +624,26 @@ class StockTransferUtils:
         employee = self._get_employee()
         try:
             next_no = (transfer.line_items.count() or 0) + 1
-            item = Item.objects.get(pk=payload['item_id'])
+            # Requisition-linked transfers may only deliver requisitioned items: resolve the
+            # requisition line first (rejecting non-requisitioned or item-mismatched picks)
+            # and take the item FROM it, so the stored item is always the requisition line's
+            # own item rather than whatever item_id the payload carried.
+            if transfer.requisition_id:
+                req_line = self._resolve_requisition_line(
+                    transfer, item_id=payload.get('item_id'),
+                    requisition_line_id=payload.get('requisition_line_id'),
+                )
+                item = req_line.requisition_item
+            else:
+                req_line = None
+                item = Item.objects.get(pk=payload['item_id'])
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
+            self._assert_source_availability(transfer, item, base_qty)
+            # Enforce the per-requisition-line remaining transfer headroom.
+            if req_line is not None:
+                self._resolve_requisition_line(
+                    transfer, requisition_line_id=req_line.pk, qty=base_qty,
+                )
             line_item = StockTransferLineItem(
                 stock_transfer=transfer,
                 line_no=next_no,
@@ -274,6 +651,7 @@ class StockTransferUtils:
                 quantity=base_qty,
                 entered_quantity=entered_qty,
                 entered_uom=entered_uom,
+                requisition_line=req_line,
                 source_bin=resolve_bin(transfer.source_warehouse, payload.get('source_bin_id')),
                 destination_bin=resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id')),
                 batch=resolve_line_batch(item, payload),
@@ -299,19 +677,26 @@ class StockTransferUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         old_data = StockTransferLineSerializer(line).data
         employee = self._get_employee()
-        if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
-            base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
-            line.quantity = base_qty
-            line.entered_quantity = entered_qty
-            line.entered_uom = entered_uom
-        if 'source_bin_id' in payload:
-            line.source_bin = resolve_bin(transfer.source_warehouse, payload.get('source_bin_id'))
-        if 'destination_bin_id' in payload:
-            line.destination_bin = resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id'))
-        if 'remarks' in payload:
-            line.remarks = payload['remarks']
-        line.last_updated_by = employee
         try:
+            if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
+                base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+                self._assert_source_availability(transfer, line.item, base_qty, exclude_line=line)
+                # Requisition-linked: new qty must stay within the requisition line headroom.
+                if transfer.requisition_id and line.requisition_line_id:
+                    self._resolve_requisition_line(
+                        transfer, requisition_line_id=line.requisition_line_id,
+                        qty=base_qty, exclude_line=line,
+                    )
+                line.quantity = base_qty
+                line.entered_quantity = entered_qty
+                line.entered_uom = entered_uom
+            if 'source_bin_id' in payload:
+                line.source_bin = resolve_bin(transfer.source_warehouse, payload.get('source_bin_id'))
+            if 'destination_bin_id' in payload:
+                line.destination_bin = resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id'))
+            if 'remarks' in payload:
+                line.remarks = payload['remarks']
+            line.last_updated_by = employee
             line.save()
             new_data = StockTransferLineSerializer(line).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)

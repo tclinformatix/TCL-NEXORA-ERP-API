@@ -23,7 +23,7 @@ from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.material_issue.models import (
-    MaterialIssue, MaterialIssueLineItem, MaterialIssueStatus,
+    MaterialIssue, MaterialIssueLineItem, MaterialIssueStatus, SourceLinkBasis,
 )
 from inventory_management.material_issue.utils.material_issue_service import (
     MaterialIssueService,
@@ -434,11 +434,36 @@ class MaterialIssueUtils:
                 )
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
-            serializer = MaterialIssueLineSerializer(page, many=True)
+            # Live moving-average cost per item in this issue's warehouse, in one query —
+            # the serializer previews it as the indicative cost for lines not yet costed
+            # (draft lines carry unit_cost 0 until approval).
+            moving_avg = self._moving_avg_by_item(
+                issue.warehouse_id, {l.item_id for l in page})
+            serializer = MaterialIssueLineSerializer(
+                page, many=True, context={'moving_avg': moving_avg})
             data = paginator.get_paginated_response(serializer.data)
             return data
         except Exception:
             raise
+
+    def _moving_avg_by_item(self, warehouse_id, item_ids):
+        """Σ(total_value)/Σ(quantity) of AVAILABLE stock per item in a warehouse (one query)."""
+        from django.db.models import Sum
+        from inventory_management.stock_management.models import WarehouseStockBalance
+        if not warehouse_id or not item_ids:
+            return {}
+        rows = (
+            WarehouseStockBalance.objects
+            .filter(warehouse_id=warehouse_id, item_id__in=item_ids, stock_status='AVAILABLE')
+            .values('item_id')
+            .annotate(qty=Sum('quantity'), value=Sum('total_value'))
+        )
+        out = {}
+        for r in rows:
+            qty = r['qty'] or 0
+            if qty:
+                out[r['item_id']] = (r['value'] or 0) / qty
+        return out
 
     @transaction.atomic
     def add_line_item(self, issue, payload):
@@ -449,7 +474,30 @@ class MaterialIssueUtils:
         employee = self._get_employee()
         try:
             next_no = (issue.line_items.count() or 0) + 1
-            item = Item.objects.get(pk=payload['item_id'])
+            # GRN-sourced issues may only add items this GRN received, capped at the GRN
+            # line's remaining-issuable. The helper resolves the GRN line (or raises) and
+            # we stamp provenance exactly like create_from_grn. Free-form / from-requisition
+            # issues (no source_grn) keep the open item picker below.
+            grn_line = None
+            if issue.source_grn_id:
+                from inventory_management.material_issue.utils.material_issue_grn_service import (
+                    resolve_grn_sourced_line,
+                )
+                grn_line, grn_row = resolve_grn_sourced_line(
+                    issue,
+                    item_id=payload.get('item_id'),
+                    grn_line_id=payload.get('grn_line_id'),
+                    qty=payload.get('quantity') or payload.get('entered_quantity') or 0,
+                )
+                item = grn_line.po_line_item.item
+                # Default bin/batch from the GRN line when the client did not override.
+                payload = dict(payload)
+                if not payload.get('bin_id') and grn_row.get('bin_id'):
+                    payload['bin_id'] = grn_row['bin_id']
+                if not payload.get('batch_id') and grn_row.get('batch_id'):
+                    payload['batch_id'] = grn_row['batch_id']
+            else:
+                item = Item.objects.get(pk=payload['item_id'])
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             line = MaterialIssueLineItem(
                 material_issue=issue,
@@ -466,6 +514,13 @@ class MaterialIssueUtils:
                 created_by=employee,
                 last_updated_by=employee,
             )
+            if grn_line is not None:
+                line.grn_line = grn_line
+                line.purchase_order_line = grn_line.po_line_item
+                line.requisition_line = getattr(
+                    grn_line.po_line_item, 'tagged_requisition_line', None
+                )
+                line.source_link_basis = SourceLinkBasis.EXPLICIT
             line.save()
             self.audit_logger.log_action(
                 request=self.request,
@@ -483,17 +538,32 @@ class MaterialIssueUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         old_data = MaterialIssueLineSerializer(line).data
         employee = self._get_employee()
-        if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
-            base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
-            line.quantity = base_qty
-            line.entered_quantity = entered_qty
-            line.entered_uom = entered_uom
-        if 'bin_id' in payload:
-            line.bin = resolve_bin(issue.warehouse, payload.get('bin_id'))
-        if 'remarks' in payload:
-            line.remarks = payload['remarks']
-        line.last_updated_by = employee
+        # The whole mutation (incl. resolve_line_quantity, which raises when there is no
+        # UoM conversion to the base unit) must be inside the try — otherwise that
+        # ValidationError escapes the view and the permission decorator reports it as a
+        # generic "Permission check failed" instead of the real message. Matches the
+        # create / add_line_item pattern.
         try:
+            if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
+                base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+                # GRN-sourced issues: the new quantity may not exceed the line's GRN line
+                # remaining-issuable (net of sibling draft lines on the same GRN line). Item
+                # is locked on edit, so this is purely the per-GRN over-issue cap.
+                if issue.source_grn_id and line.grn_line_id:
+                    from inventory_management.material_issue.utils.material_issue_grn_service import (
+                        resolve_grn_sourced_line,
+                    )
+                    resolve_grn_sourced_line(
+                        issue, grn_line_id=line.grn_line_id, qty=base_qty, exclude_line=line,
+                    )
+                line.quantity = base_qty
+                line.entered_quantity = entered_qty
+                line.entered_uom = entered_uom
+            if 'bin_id' in payload:
+                line.bin = resolve_bin(issue.warehouse, payload.get('bin_id'))
+            if 'remarks' in payload:
+                line.remarks = payload['remarks']
+            line.last_updated_by = employee
             line.save()
             new_data = MaterialIssueLineSerializer(line).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)
@@ -504,7 +574,7 @@ class MaterialIssueUtils:
                 changes=changes
             )
             return Response({'message': 'Line item updated.'})
-        except ValidationError as e:
+        except (ValidationError, KeyError) as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @transaction.atomic

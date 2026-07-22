@@ -106,10 +106,24 @@ class StockTransferViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return Response({'data': StockTransferDetailSerializer(transfer,context={'request':request}).data})
 
-    @require_hrm_permission('stock-transfer', 'create') 
+    @require_hrm_permission('stock-transfer', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_transfer(self, request):
         return self.utils.create_transfer(request.data)
+
+    @require_hrm_permission('stock-transfer', 'create')
+    @action(detail=False, methods=['POST'], url_path='create-from-requisition', permission_classes=[IsAuthenticated])
+    def create_from_requisition(self, request):
+        return self.utils.create_from_requisition(request.data)
+
+    @require_hrm_permission('stock-transfer', 'view')
+    @action(detail=False, methods=['GET'], url_path='by-requisition', permission_classes=[IsAuthenticated])
+    def by_requisition(self, request):
+        requisition_id = request.query_params.get('requisition_id')
+        if not requisition_id:
+            return Response({'error': 'requisition_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        return Response({'data': self.utils.transfers_for_requisition(requisition_id)},
+                        status=STATUS.HTTP_200_OK)
 
     @require_hrm_permission('stock-transfer', 'update') 
     @action(detail=True, methods=['PATCH'], url_path='update', permission_classes=[IsAuthenticated])

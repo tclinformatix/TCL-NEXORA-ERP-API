@@ -17,6 +17,7 @@ from django.db.models import Q
 from decimal import Decimal
 from system_manager.utils.system_manager_utils import SystemManager
 from project_management.models import WorkType
+from system_manager.utils.metadata_builder import MetadataBuilder
 
 
 import logging
@@ -41,28 +42,28 @@ class BOQHeaderLineItemsUtils:
         return UserAccessServiceUtils(self.request)
 
     def utility_informations(self):
-        try:
-            informations = {}
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+        builder = MetadataBuilder(self.request)
+        static = self.request.query_params.get("static","false")
+        uom = self.request.query_params.get("uom","false")
+        project = self.request.query_params.get("project","false")
+        boq_header = self.request.query_params.get("boq_header","false")
+        work_type = self.request.query_params.get("work_type","false")
+        work_breakdown = self.request.query_params.get("work_breakdown","false")
+        
+        if static == "true":
+            builder.add_serializer("companies",self.user_access_service_utils.get_user_company()[1],CompanyModelSnapshotListSerializer)
+        if uom == "true":
+            builder.add_unit_of_measure()
+        if project == "true":
+            builder.add_projects()
+        if boq_header == "true":
+            builder.add_boq_header()
+        if work_type == "true":
+            builder.add_work_type()
+        if work_breakdown == "true":
+            builder.add_work_breakdown()
 
-            company_id = self.request.query_params.get('company_id')
-            project_code = self.request.query_params.get('project_code')
-            work_type_id = self.request.query_params.get('work_type_id')
-            if company_id:
-                informations['units'] = self._get_units(company_id)
-                informations['projects'] = self._get_projects(company_id)
-                if project_code:
-                    informations['work_types'] = list(WorkType.objects.filter(company__id=company_id,
-                                                                              project__project_code=project_code).values('id','work_type'))
-                    informations['boq_headers'] = self._get_boq_headers(company_id,project_code)
-                    if work_type_id:
-                        informations['work_breakdown'] = self._get_work_breakdown(work_type_id)
-    
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
-            raise
+        return builder.build()
     
     def _get_boq_headers(self,company_id,project_code):
         try:

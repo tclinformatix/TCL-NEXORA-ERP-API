@@ -48,11 +48,15 @@ class OpeningStockJournalPostingService:
         if total <= _ZERO:
             raise ValidationError(f'Opening stock {opening.opening_no} has no positive-value lines.')
 
+        # Warehouse sub-ledger tag for the inventory (Dr) legs (best-effort; never blocks).
+        warehouse_subsidiary = self._get_warehouse_subsidiary(opening)
+
         lines_data = []
         for category, amount in category_amounts.items():
             lines_data.append({'account': category.inventory_account,
                                'description': f'Opening inventory {category.name} — {opening.opening_no}',
-                               'debit': amount, 'credit': _ZERO})
+                               'debit': amount, 'credit': _ZERO,
+                               'subsidiary_entity': warehouse_subsidiary})
         # Single balancing credit to the equity / opening-balance account
         lines_data.append({'account': opening.equity_account,
                            'description': f'Opening balance equity — {opening.opening_no}',
@@ -75,16 +79,34 @@ class OpeningStockJournalPostingService:
             period=period, currency=currency, narration=narration, reference=reference,
             status='SUBMITTED', external_model_content_type=ct, external_id=str(opening.pk),
         )
-        line_objs = [
-            JournalLine(entry=entry, line_no=i, account=ld['account'],
-                        description=ld.get('description', ''),
-                        debit=ld.get('debit', _ZERO), credit=ld.get('credit', _ZERO),
-                        cost_center=cost_center)
-            for i, ld in enumerate(lines_data, start=1)
-        ]
+        line_objs = []
+        for i, ld in enumerate(lines_data, start=1):
+            line = JournalLine(entry=entry, line_no=i, account=ld['account'],
+                               description=ld.get('description', ''),
+                               debit=ld.get('debit', _ZERO), credit=ld.get('credit', _ZERO),
+                               cost_center=cost_center)
+            subsidiary = ld.get('subsidiary_entity')
+            if subsidiary:
+                line.subsidiary_entity = subsidiary
+                line.subsidiary_entity_type = getattr(subsidiary, 'entity_type', '')
+                line.subsidiary_code = getattr(subsidiary, 'code', '')
+                line.subsidiary_name = getattr(subsidiary, 'display_name', '')
+            line_objs.append(line)
         JournalLine.objects.bulk_create(line_objs)
         PostingEngine().post_entry(entry, create=True)
         return entry
+
+    def _get_warehouse_subsidiary(self, opening):
+        """Resolve the WAREHOUSE sub-ledger entity for the opening-stock warehouse (best-effort)."""
+        try:
+            from accounting.subsidiary_ledger_management.utils.sub_ledger_resolvers import (
+                ResolversAndValidators,
+            )
+            return ResolversAndValidators().resolve_warehouse_subsidiary(
+                opening.company, opening.warehouse
+            )
+        except Exception:
+            return None
 
     def _get_journal(self, company):
         from procurement.purchase_payable.models import ProcurementAccountingConfig

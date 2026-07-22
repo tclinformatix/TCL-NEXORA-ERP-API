@@ -64,6 +64,21 @@ SOURCE_ROUTE_MAP = {
         'route': 'procurement-management/purchase-order/{id}?company_id={company_id}',
         'doc_attrs': ('po_no',),
     },
+    'materialissue': {
+        'label': 'Material Issue',
+        'route': 'inventory-management/material-issue/{id}?company_id={company_id}',
+        'doc_attrs': ('issue_no',),
+    },
+    'stocktransfer': {
+        'label': 'Stock Transfer',
+        'route': 'inventory-management/stock-transfer/{id}?company_id={company_id}',
+        'doc_attrs': ('transfer_no',),
+    },
+    'requisition': {
+        'label': 'Requisition',
+        'route': 'requisition-management/requisition-details/{id}?company={company_id}',
+        'doc_attrs': ('requisition_no',),
+    },
 }
 
 
@@ -174,5 +189,36 @@ def resolve_related_documents(entry):
             desc = _descriptor('cheque', cheque.pk, company_id, obj=cheque)
             if desc:
                 related.append(desc)
+
+    # Stock Transfer -> the demand requisition it fulfils (if any), plus the GRN(s) and
+    # PO(s) the transferred stock traces back to via each line's receipt provenance.
+    if model_key == 'stocktransfer':
+        requisition = getattr(obj, 'requisition', None)
+        if requisition is not None and getattr(requisition, 'pk', None):
+            desc = _descriptor('requisition', requisition.pk, company_id, obj=requisition)
+            if desc:
+                related.append(desc)
+        seen_grn, seen_po = set(), set()
+        try:
+            lines = obj.line_items.select_related(
+                'grn_line__grn', 'purchase_order_line__purchase_order',
+            ).all()
+        except Exception:
+            lines = []
+        for line in lines:
+            grn_line = getattr(line, 'grn_line', None)
+            grn = getattr(grn_line, 'grn', None) if grn_line else None
+            if grn is not None and getattr(grn, 'pk', None) and grn.pk not in seen_grn:
+                seen_grn.add(grn.pk)
+                desc = _descriptor('goodsreceiptnote', grn.pk, company_id, obj=grn)
+                if desc:
+                    related.append(desc)
+            po_line = getattr(line, 'purchase_order_line', None)
+            po = getattr(po_line, 'purchase_order', None) if po_line else None
+            if po is not None and getattr(po, 'pk', None) and po.pk not in seen_po:
+                seen_po.add(po.pk)
+                desc = _descriptor('purchaseorder', po.pk, company_id, obj=po)
+                if desc:
+                    related.append(desc)
 
     return related

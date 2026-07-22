@@ -35,24 +35,33 @@ _CONSUMED = dict(
 
 
 def _serialize_source_rows(rows):
-    return [{
-        'material_issue_id': str(r.line.material_issue_id),
-        'issue_no': r.line.material_issue.issue_no,
-        'issue_date': r.line.material_issue.issue_date,
-        'status': r.line.material_issue.status,
-        'warehouse_name': getattr(r.line.material_issue.warehouse, 'name', None),
-        'project_name': getattr(r.line.material_issue.project, 'project_name', None),
-        'cost_center_name': getattr(r.line.material_issue.cost_center, 'cost_center_name', None),
-        'line_no': r.line.line_no,
-        'item_sku': getattr(r.line.item, 'sku', None),
-        'item_name': getattr(r.line.item, 'name', None),
-        'grn_no': getattr(getattr(r.grn_line, 'grn', None), 'grn_no', None),
-        'grn_line_no': getattr(r.grn_line, 'line_no', None),
-        'quantity': r.quantity,
-        'unit_cost': r.unit_cost,
-        'total_cost': (r.quantity or _ZERO) * (r.unit_cost or _ZERO),
-        'basis': r.basis,
-    } for r in rows]
+    out = []
+    for r in rows:
+        mi = r.line.material_issue
+        je = mi.journal_entry if mi.journal_entry_id else None
+        out.append({
+            'material_issue_id': str(r.line.material_issue_id),
+            'issue_no': mi.issue_no,
+            'issue_date': mi.issue_date,
+            'status': mi.status,
+            'warehouse_name': getattr(mi.warehouse, 'name', None),
+            'project_name': getattr(mi.project, 'project_name', None),
+            'cost_center_name': getattr(mi.cost_center, 'cost_center_name', None),
+            'line_no': r.line.line_no,
+            'item_sku': getattr(r.line.item, 'sku', None),
+            'item_name': getattr(r.line.item, 'name', None),
+            'grn_no': getattr(getattr(r.grn_line, 'grn', None), 'grn_no', None),
+            'grn_line_no': getattr(r.grn_line, 'line_no', None),
+            'quantity': r.quantity,
+            'unit_cost': r.unit_cost,
+            'total_cost': (r.quantity or _ZERO) * (r.unit_cost or _ZERO),
+            'basis': r.basis,
+            # Posted consumption voucher for this issue (repeated across the issue's rows).
+            'journal_entry': str(mi.journal_entry_id) if mi.journal_entry_id else None,
+            'journal_doc_no': getattr(je, 'doc_no', None),
+            'journal_entry_status': getattr(je, 'status', None),
+        })
+    return out
 
 
 def _source_queryset(**filters):
@@ -65,6 +74,7 @@ def _source_queryset(**filters):
             'line__material_issue__warehouse',
             'line__material_issue__project',
             'line__material_issue__cost_center',
+            'line__material_issue__journal_entry',
         )
         .order_by('-line__material_issue__issue_date', 'line__line_no')
     )
@@ -110,7 +120,8 @@ def issues_for_requisition(requisition):
     issues = (
         MaterialIssue.objects
         .filter(requisition=requisition)
-        .select_related('warehouse', 'project', 'cost_center', 'purchase_order', 'source_grn')
+        .select_related('warehouse', 'project', 'cost_center', 'purchase_order',
+                        'source_grn', 'journal_entry')
         .order_by('-issue_date', '-created_at')
     )
     rows = [{
@@ -126,6 +137,9 @@ def issues_for_requisition(requisition):
         'source_grn_no': getattr(mi.source_grn, 'grn_no', None),
         'issue_value_base': mi.issue_value_base,
         'is_reversed': mi.is_reversed,
+        'journal_entry': str(mi.journal_entry_id) if mi.journal_entry_id else None,
+        'journal_doc_no': getattr(mi.journal_entry, 'doc_no', None) if mi.journal_entry_id else None,
+        'journal_entry_status': getattr(mi.journal_entry, 'status', None) if mi.journal_entry_id else None,
     } for mi in issues]
 
     line_rows = (

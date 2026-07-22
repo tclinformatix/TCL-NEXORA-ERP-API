@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
@@ -5,6 +7,8 @@ from inventory_management.material_issue.models import (
     MaterialIssue, MaterialIssueLineItem, MaterialIssueLineSource,
     MaterialIssueStatus
 )
+
+_THREE = Decimal('0.001')
 
 
 class MaterialIssueLineSourceSerializer(serializers.ModelSerializer):
@@ -39,6 +43,11 @@ class MaterialIssueLineSerializer(serializers.ModelSerializer):
     source_link_basis_display = serializers.CharField(
         source='get_source_link_basis_display', read_only=True)
     sources = MaterialIssueLineSourceSerializer(many=True, read_only=True)
+    # Before approval `unit_cost`/`total_cost` are 0 (costing is locked at approval from
+    # the live weighted-average). These expose that same moving-average as a preview so a
+    # draft line shows an expected value instead of a bare 0. Null once the line is costed.
+    indicative_unit_cost = serializers.SerializerMethodField()
+    indicative_total_cost = serializers.SerializerMethodField()
 
     class Meta:
         model = MaterialIssueLineItem
@@ -46,10 +55,23 @@ class MaterialIssueLineSerializer(serializers.ModelSerializer):
             'id', 'line_no', 'item', 'item_name', 'item_sku', 'requisition_line',
             'quantity', 'base_uom_symbol', 'entered_quantity', 'entered_uom', 'entered_uom_symbol',
             'bin', 'bin_code', 'batch', 'batch_number', 'serial_numbers',
-            'unit_cost', 'total_cost', 'remarks',
+            'unit_cost', 'total_cost', 'indicative_unit_cost', 'indicative_total_cost', 'remarks',
             'grn_line', 'grn_no', 'grn_line_no', 'purchase_order_line', 'po_no',
             'source_link_basis', 'source_link_basis_display', 'sources',
         ]
+
+    def get_indicative_unit_cost(self, obj):
+        # Once the line is costed at approval, the real unit_cost is authoritative.
+        if obj.unit_cost and obj.unit_cost > 0:
+            return None
+        mv = (self.context.get('moving_avg') or {}).get(obj.item_id)
+        return str(Decimal(mv).quantize(_THREE)) if mv is not None else None
+
+    def get_indicative_total_cost(self, obj):
+        unit = self.get_indicative_unit_cost(obj)
+        if unit is None:
+            return None
+        return str((Decimal(unit) * (obj.quantity or Decimal('0'))).quantize(_THREE))
 
 
 class MaterialIssueListSerializer(serializers.ModelSerializer):
@@ -93,6 +115,12 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
         source='purchase_order.po_no', read_only=True, default=None)
     source_grn_no = serializers.CharField(
         source='source_grn.grn_no', read_only=True, default=None)
+    # Posted consumption voucher — surface the doc-no + status so the detail page can show
+    # a recognizable voucher (not the raw entry UUID). default=None keeps the keys present.
+    journal_doc_no = serializers.CharField(
+        source='journal_entry.doc_no', read_only=True, default=None)
+    journal_entry_status = serializers.CharField(
+        source='journal_entry.status', read_only=True, default=None)
 
 
     class Meta:
@@ -104,7 +132,8 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
             'purchase_order', 'purchase_order_no', 'source_grn', 'source_grn_no',
             'issue_date', 'issued_by', 'purpose',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
-            'journal_entry', 'issue_value_base', 'is_reversed', 'reversal_of',
+            'journal_entry', 'journal_doc_no', 'journal_entry_status',
+            'issue_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
             'can_submit','can_reverse',
             'signatory_details','signatory_history'

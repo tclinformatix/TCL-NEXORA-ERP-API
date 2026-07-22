@@ -140,6 +140,34 @@ class MaterialIssueService:
                 'A cost center is required before submitting a material issue for approval.'
             )
 
+        # GRN-sourced defense-in-depth: every line must draw a line of the source GRN, and
+        # the cumulative quantity per GRN line may not exceed its remaining-issuable. This
+        # backstops the add/update-line guards against any future line-creation path.
+        if issue.source_grn_id:
+            from inventory_management.material_issue.utils.material_issue_grn_service import (
+                issuable_grn_lines,
+            )
+            feed = {row['grn_line_id']: row for row in issuable_grn_lines(issue.source_grn)}
+            committed = {}
+            for line in issue.line_items.select_related('item').all():
+                if (line.quantity or _ZERO) <= _ZERO:
+                    continue
+                gl_id = str(line.grn_line_id) if line.grn_line_id else None
+                row = feed.get(gl_id) if gl_id else None
+                if row is None:
+                    raise ValidationError(
+                        f'Line {line.line_no} ({getattr(line.item, "name", "item")}) is not '
+                        f'part of source GRN {issue.source_grn.grn_no}; only received items '
+                        f'can be issued.'
+                    )
+                committed[gl_id] = committed.get(gl_id, _ZERO) + (line.quantity or _ZERO)
+                if committed[gl_id] > row['remaining_issuable']:
+                    raise ValidationError(
+                        f'GRN line {row["line_no"]} ({row["item_name"]}): total issue '
+                        f'quantity {committed[gl_id]} exceeds the issuable quantity of '
+                        f'{row["remaining_issuable"]}.'
+                    )
+
         # Soft-commit the requested stock so two demands can't promise the same units
         # (available-to-promise = on-hand − reserved). Blocks if ATP is insufficient.
         for line in issue.line_items.select_related('item').order_by('line_no'):

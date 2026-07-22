@@ -84,7 +84,7 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
             if search:
                 qs = qs.filter(
                     Q(item__name__icontains=search)|
-                    Q(item__ski__icontains=search)
+                    Q(item__sku__icontains=search)
                 )
 
             page = self.paginator.paginate_queryset(qs, request)
@@ -196,6 +196,10 @@ class InventoryStockLedgerViewSet(viewsets.ViewSet):
             if request.query_params.get('is_reversal') is not None:
                 is_rev = request.query_params['is_reversal'].lower() == 'true'
                 qs = qs.filter(is_reversal=is_rev)
+            search = request.query_params.get('search')
+            if search:
+                qs = qs.filter(Q(item__name__icontains=search)|
+                               Q(item__sku__icontains=search))
 
             page = self.paginator.paginate_queryset(qs, request)
             if page is not None:

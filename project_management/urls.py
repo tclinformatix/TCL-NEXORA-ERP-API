@@ -85,6 +85,7 @@ from .planning_and_forecasting.construction_billing.finance_views import (
 from .planning_and_forecasting.construction_billing.ipc_views import InterimPaymentCertificateViewSet
 from .planning_and_forecasting.construction_billing.revenue_recognition_views import RevenueRecognitionViewSet
 from .planning_and_forecasting.construction_billing.ra_bill_views import SubcontractorRABillViewSet
+from .planning_and_forecasting.utils.utils import UtilsViewSet
 
 # Create a router
 router = DefaultRouter()
@@ -108,6 +109,7 @@ router.register(r'reports/boq-budgeting-header', BOQBudgetingHeaderReportViewSet
 router.register(r'reports/boq-item-statement', BOQItemStatementReportViewSet, basename='report-boq-item-statement')
 
 # ---- Planning & Forecasting (Phase 1) ----
+router.register(r'planning/utility', UtilsViewSet, basename='utils')
 router.register(r'planning/calendars', CalendarViewSet, basename='planning-calendar')
 router.register(r'planning/portfolios', PortfolioViewSet, basename='planning-portfolio')
 router.register(r'planning/programs', ProgramViewSet, basename='planning-program')
