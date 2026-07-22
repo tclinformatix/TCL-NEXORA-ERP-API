@@ -52,6 +52,7 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
     signatory_history = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
     updated_by = serializers.SerializerMethodField()
+    transferred_by = serializers.SerializerMethodField()
 
     class Meta:
         model = StockTransfer
@@ -67,6 +68,12 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
             'can_submit','can_reverse',
             'signatory_details','signatory_history'
         ]
+
+    def get_transferred_by(self,obj):
+        return {
+            'transferred_by_name':obj.transferred_by.employee_full_name,
+            'transferred_by_employee_id':obj.transferred_by.employee_id
+        }
     
     def get_created_by(self,obj):
         return {
