@@ -95,6 +95,16 @@ class StockTransfer(models.Model):
         related_name='stock_transfers',
     )
 
+    # Demand governance: the approved requisition this transfer fulfils. Required (validated
+    # at submit) when the destination warehouse belongs to a project — the transfer DELIVERS
+    # material against the requisition's from_store -> to_store demand. Fulfilment only: it
+    # updates the requisition's transfer axis, not budget/WIP (that stays at Material Issue).
+    requisition = models.ForeignKey(
+        'requisition_management.Requisition', null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='stock_transfers',
+    )
+
     is_reversed = models.BooleanField(default=False)
     reversal_of = models.ForeignKey(
         'self', null=True, blank=True,
@@ -251,6 +261,15 @@ class StockTransferLineItem(models.Model):
         choices=SourceLinkBasis.choices,
         default=SourceLinkBasis.UNTRACEABLE,
         help_text='How the grn_line link was established (audit of the provenance itself).',
+    )
+
+    # Demand fulfilment: the requisition line this transfer line delivers against. Drives the
+    # requisition's transferred_quantity / transfer_status at approval. Distinct from the
+    # GRN provenance above (where the stock CAME from vs which demand it fulfils).
+    requisition_line = models.ForeignKey(
+        'requisition_management.RequisitionLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_transfer_lines',
     )
 
     remarks = models.TextField(null=True, blank=True)

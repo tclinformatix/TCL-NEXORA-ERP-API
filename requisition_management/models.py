@@ -318,6 +318,18 @@ class RequisitionLineItem(models.Model):
         ('FULLY_ISSUED', 'Fully Issued')
     )
 
+    # Store-transfer (inter-warehouse delivery) fulfilment axis — distinct from the
+    # consumption axis above. A stock transfer from `from_store` into `to_store` DELIVERS
+    # material against the demand (materials received at the store) without consuming it;
+    # actual consumption + project costing still happens at Material Issue. Kept separate
+    # from `issued_quantity` on purpose so the later consumption issue can still link the
+    # requisition/BOQ line for budget tracking.
+    ITEM_TRANSFER_STATUS = (
+        ('NOT_TRANSFERRED', 'Not Transferred Yet'),
+        ('PARTIALLY_TRANSFERRED', 'Partially Transferred'),
+        ('FULLY_TRANSFERRED', 'Fully Transferred')
+    )
+
     # Primary Fields
     id = models.UUIDField(null=False, blank=False, default=uuid.uuid4, primary_key=True, editable=False)
     line_no = models.IntegerField(
@@ -389,6 +401,13 @@ class RequisitionLineItem(models.Model):
         help_text="Quantity issued from store stock via approved material issues"
     )
 
+    # Quantity delivered into the receiving store via approved Stock Transfers
+    # (inter-warehouse delivery axis; does NOT consume — see ITEM_TRANSFER_STATUS)
+    transferred_quantity = models.DecimalField(
+        null=False, blank=False, decimal_places=3, max_digits=16, default=0.000,
+        help_text="Quantity delivered to the receiving store via approved stock transfers"
+    )
+
     order_status = models.CharField(
         choices=ITEM_ORDER_STATUS, max_length=20,
         null=False, blank=False, default='NOT_ORDERED'
@@ -400,6 +419,10 @@ class RequisitionLineItem(models.Model):
     issue_status = models.CharField(
         choices=ITEM_ISSUE_STATUS, max_length=20,
         null=False, blank=False, default='NOT_ISSUED'
+    )
+    transfer_status = models.CharField(
+        choices=ITEM_TRANSFER_STATUS, max_length=25,
+        null=False, blank=False, default='NOT_TRANSFERRED'
     )
 
     # Additional Details
@@ -511,6 +534,14 @@ class RequisitionLineItem(models.Model):
         else:
             self.issue_status = 'PARTIALLY_ISSUED'
 
+        # Update store-transfer status (inter-warehouse delivery axis)
+        if self.transferred_quantity == 0:
+            self.transfer_status = 'NOT_TRANSFERRED'
+        elif self.transferred_quantity >= self.requisition_quantity:
+            self.transfer_status = 'FULLY_TRANSFERRED'
+        else:
+            self.transfer_status = 'PARTIALLY_TRANSFERRED'
+
         # Assign line number if this is a new item
         if not self.pk and not self.line_no:
             # Get the maximum line_no for this requisition
@@ -537,6 +568,10 @@ class RequisitionLineItem(models.Model):
     def get_pending_issue_quantity(self):
         """Get quantity still open to be issued from store stock (requisition − issued)."""
         return (self.requisition_quantity or Decimal('0')) - (self.issued_quantity or Decimal('0'))
+
+    def get_pending_transfer_quantity(self):
+        """Quantity still open to be delivered by stock transfer (requisition − transferred)."""
+        return (self.requisition_quantity or Decimal('0')) - (self.transferred_quantity or Decimal('0'))
     
     def __str__(self):
         req_no = self.requisition.requisition_no if self.requisition else 'N/A'
