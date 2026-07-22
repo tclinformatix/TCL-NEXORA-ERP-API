@@ -14,7 +14,8 @@ from decimal import Decimal
 from datetime import date, timedelta
 
 from django.core.exceptions import ValidationError
-from django.db.models import Sum, F, DecimalField, Value
+from django.core.paginator import Paginator
+from django.db.models import Sum, F, DecimalField, Value, Q
 from django.db.models.functions import Coalesce
 
 from inventory_management.stock_management.models import (
@@ -93,14 +94,43 @@ class InventoryAnalyticsUtils:
             value=Coalesce(Sum('total_value'), Value(_ZERO)),
         ).order_by('-value'))
 
-        items = list(qs.values(
+        items_qs = qs
+        search = params.get('search')
+        if search:
+            items_qs = items_qs.filter(
+                Q(item__name__icontains=search) | Q(item__sku__icontains=search)
+            )
+
+        items_qs = items_qs.values(
             'item_id',
             item_name=F('item__name'), item_sku=F('item__sku'),
             warehouse_name=F('warehouse__name'), stock_status_val=F('stock_status'),
         ).annotate(
             quantity=Coalesce(Sum('quantity'), Value(_ZERO)),
             value=Coalesce(Sum('total_value'), Value(_ZERO)),
-        ).order_by('-value'))
+        ).order_by('-value')
+
+        try:
+            page = int(params.get('page') or 1)
+        except ValueError:
+            page = 1
+        try:
+            page_size = int(params.get('page_size') or 20)
+        except ValueError:
+            page_size = 20
+
+        paginator = Paginator(items_qs, page_size)
+        page_obj = paginator.get_page(page)
+
+        items = {
+            'results': list(page_obj.object_list),
+            'count': paginator.count,
+            'page': page_obj.number,
+            'page_size': page_size,
+            'num_pages': paginator.num_pages,
+            'has_next': page_obj.has_next(),
+            'has_previous': page_obj.has_previous(),
+        }
 
         return {
             'total_value': total_value,
