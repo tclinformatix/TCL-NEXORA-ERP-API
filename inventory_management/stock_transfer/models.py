@@ -5,6 +5,9 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+# Reuse the single provenance-basis enum rather than redefining it, so material issue and
+# stock transfer speak the same language about how a GRN link was established.
+from inventory_management.material_issue.models import SourceLinkBasis
 
 _ZERO = Decimal('0')
 
@@ -228,6 +231,28 @@ class StockTransferLineItem(models.Model):
     unit_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     total_cost = models.DecimalField(max_digits=18, decimal_places=3, default=0)
 
+    # Receipt provenance — "which GRN did the transferred units come from?". Derived at
+    # approval from the cost layers the withdrawal actually consumed (FIFO) or the batch's
+    # receipt; commingled weighted-average stock stays UNTRACEABLE (never guessed). Holds
+    # the DOMINANT GRN line; `sources` carries the full per-receipt split. Mirrors
+    # material_issue's provenance model.
+    grn_line = models.ForeignKey(
+        'manage_material_recieve.GoodsReceiptNoteLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_transfer_lines',
+    )
+    purchase_order_line = models.ForeignKey(
+        'procurement.PurchaseOrderLineItems', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_transfer_lines',
+    )
+    source_link_basis = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=SourceLinkBasis.choices,
+        default=SourceLinkBasis.UNTRACEABLE,
+        help_text='How the grn_line link was established (audit of the provenance itself).',
+    )
+
     remarks = models.TextField(null=True, blank=True)
 
     created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
@@ -266,3 +291,59 @@ class StockTransferLineItem(models.Model):
         transfer_no = self.stock_transfer.transfer_no if self.stock_transfer_id else 'N/A'
         item_name = getattr(self.item, 'name', 'N/A') if self.item_id else 'N/A'
         return f"Line {self.line_no}: {transfer_no} | {item_name} — Qty: {self.quantity}"
+
+
+class StockTransferLineSource(models.Model):
+    """
+    The receipt-level split of a single transfer line — the exact answer to "which GRN
+    supplied the units this transfer moved, and how many". A FIFO withdrawal of 100 units
+    may take 60 from one GRN's cost layer and 40 from the next; `StockTransferLineItem`
+    carries only the dominant GRN line, this table carries the full breakdown.
+
+    Written once at approval by `stock_transfer_source_service.stamp_sources` and never
+    amended — a reversal leaves these rows intact as the record of what was moved. Rows
+    exist only where provenance is knowable; commingled weighted-average stock produces
+    none (the line is marked UNTRACEABLE instead). Mirrors MaterialIssueLineSource.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    line = models.ForeignKey(
+        StockTransferLineItem, null=False, blank=False,
+        on_delete=models.CASCADE,
+        related_name='sources',
+    )
+    grn_line = models.ForeignKey(
+        'manage_material_recieve.GoodsReceiptNoteLineItem', null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='stock_transfer_line_sources',
+    )
+
+    quantity = models.DecimalField(
+        max_digits=18, decimal_places=3, null=False, blank=False, default=0,
+        help_text='Quantity drawn from this receipt, in the item base UoM.',
+    )
+    unit_cost = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text='Unit cost of the layer/receipt this portion came from.',
+    )
+    basis = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=SourceLinkBasis.choices,
+        default=SourceLinkBasis.UNTRACEABLE,
+    )
+
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+
+    class Meta:
+        app_label = 'stock_transfer'
+        verbose_name = 'Stock Transfer Line Source'
+        verbose_name_plural = 'Stock Transfer Line Sources'
+        ordering = ['line', '-quantity']
+        indexes = [
+            models.Index(fields=['line']),
+            models.Index(fields=['grn_line']),
+        ]
+
+    def __str__(self):
+        return f"{self.quantity} from GRN line {self.grn_line_id}"

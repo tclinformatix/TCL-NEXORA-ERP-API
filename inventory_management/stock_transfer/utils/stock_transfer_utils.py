@@ -9,7 +9,7 @@ import logging
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
@@ -89,7 +89,18 @@ class StockTransferUtils:
                     project__project_type__company__id=company_id
                 ).values('id', 'code', 'name')
             )
-            information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id).values('id','sku','name'))
+            if warehouse_id:
+                # Scope the item picker to what is actually on hand in the SOURCE warehouse:
+                # only items with AVAILABLE stock qty>0, each carrying available-to-promise
+                # (Σqty − Σreserved) and the item base UoM — the ledger unit a transfer moves
+                # in. Without a warehouse the header modal doesn't use items, so keep the
+                # cheap company-wide list.
+                information['items'] = self._source_warehouse_items(warehouse_id)
+            else:
+                information['items'] = list(
+                    Item.objects.filter(sub_category__category__company__id=company_id)
+                    .values('id', 'sku', 'name')
+                )
             information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','symbol','name'))
             if warehouse_id:
                 information['bin_location'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
@@ -98,6 +109,43 @@ class StockTransferUtils:
                 information['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id).values('id','batch_number'))
 
         return information
+
+    def _source_warehouse_items(self, warehouse_id):
+        """
+        Items with AVAILABLE stock (qty>0) in the source warehouse, each with its
+        available-to-promise and base UoM. Mirrors material_issue's warehouse-scoped item
+        lookup so a transfer can only pick from what the source warehouse actually holds.
+        """
+        from inventory_management.stock_management.models import WarehouseStockBalance
+
+        atp_by_item = {}
+        rows = (
+            WarehouseStockBalance.objects
+            .filter(warehouse_id=warehouse_id, stock_status='AVAILABLE', quantity__gt=0)
+            .values('item_id')
+            .annotate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'))
+        )
+        for r in rows:
+            atp = (r['qty'] or _ZERO) - (r['reserved'] or _ZERO)
+            if atp > _ZERO:
+                atp_by_item[r['item_id']] = atp
+        if not atp_by_item:
+            return []
+
+        items = (
+            Item.objects
+            .filter(pk__in=atp_by_item.keys())
+            .values('id', 'sku', 'name', 'base_uom_id', 'base_uom__symbol')
+        )
+        return [
+            {
+                'id': it['id'], 'sku': it['sku'], 'name': it['name'],
+                'available_to_promise': atp_by_item.get(it['id'], _ZERO),
+                'base_uom_id': it['base_uom_id'],
+                'base_uom_symbol': it['base_uom__symbol'],
+            }
+            for it in items
+        ]
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
 
@@ -256,6 +304,33 @@ class StockTransferUtils:
         except Exception:
             raise
 
+    def _assert_source_availability(self, transfer, item, base_qty, exclude_line=None):
+        """
+        Reject a transfer quantity that exceeds what the SOURCE warehouse holds AVAILABLE
+        for the item (net of what other draft lines on this transfer already commit for the
+        same item). Best-effort early feedback — the authoritative guard stays
+        StockMovementService.apply_out at approval.
+        """
+        from inventory_management.stock_management.models import WarehouseStockBalance
+        agg = (
+            WarehouseStockBalance.objects
+            .filter(warehouse=transfer.source_warehouse, item=item, stock_status='AVAILABLE')
+            .aggregate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'))
+        )
+        atp = (agg['qty'] or _ZERO) - (agg['reserved'] or _ZERO)
+        sibling_qs = transfer.line_items.filter(item=item)
+        if exclude_line is not None:
+            sibling_qs = sibling_qs.exclude(pk=exclude_line.pk)
+        committed = sibling_qs.aggregate(total=Sum('quantity'))['total'] or _ZERO
+        headroom = atp - committed
+        if (base_qty or _ZERO) > headroom:
+            capped = headroom if headroom > _ZERO else _ZERO
+            raise ValidationError(
+                f'{getattr(item, "name", "Item")}: requested {base_qty} exceeds the '
+                f'available quantity of {capped} in '
+                f'{getattr(transfer.source_warehouse, "code", None) or "the source warehouse"}.'
+            )
+
     @transaction.atomic
     def add_line_item(self, transfer, payload):
         from inventory_management.models import Item
@@ -267,6 +342,7 @@ class StockTransferUtils:
             next_no = (transfer.line_items.count() or 0) + 1
             item = Item.objects.get(pk=payload['item_id'])
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
+            self._assert_source_availability(transfer, item, base_qty)
             line_item = StockTransferLineItem(
                 stock_transfer=transfer,
                 line_no=next_no,
@@ -299,19 +375,20 @@ class StockTransferUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         old_data = StockTransferLineSerializer(line).data
         employee = self._get_employee()
-        if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
-            base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
-            line.quantity = base_qty
-            line.entered_quantity = entered_qty
-            line.entered_uom = entered_uom
-        if 'source_bin_id' in payload:
-            line.source_bin = resolve_bin(transfer.source_warehouse, payload.get('source_bin_id'))
-        if 'destination_bin_id' in payload:
-            line.destination_bin = resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id'))
-        if 'remarks' in payload:
-            line.remarks = payload['remarks']
-        line.last_updated_by = employee
         try:
+            if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
+                base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+                self._assert_source_availability(transfer, line.item, base_qty, exclude_line=line)
+                line.quantity = base_qty
+                line.entered_quantity = entered_qty
+                line.entered_uom = entered_uom
+            if 'source_bin_id' in payload:
+                line.source_bin = resolve_bin(transfer.source_warehouse, payload.get('source_bin_id'))
+            if 'destination_bin_id' in payload:
+                line.destination_bin = resolve_bin(transfer.destination_warehouse, payload.get('destination_bin_id'))
+            if 'remarks' in payload:
+                line.remarks = payload['remarks']
+            line.last_updated_by = employee
             line.save()
             new_data = StockTransferLineSerializer(line).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)

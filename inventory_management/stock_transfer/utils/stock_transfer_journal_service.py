@@ -77,10 +77,11 @@ class StockTransferJournalPostingService:
 
         lines_data = []
         for category, amount in category_amounts.items():
-            # Dr inventory — destination warehouse
+            # Dr inventory — destination warehouse. Each leg names both endpoints so a single
+            # line reads self-evidently as a source→destination reclassification.
             lines_data.append({
                 'account': category.inventory_account,
-                'description': f'Transfer in {category.name} → {dst_name} — {transfer.transfer_no}',
+                'description': f'Transfer IN {category.name} · {src_name} → {dst_name} — {transfer.transfer_no}',
                 'debit': amount,
                 'credit': _ZERO,
                 'subsidiary_entity': dest_sub,
@@ -88,7 +89,7 @@ class StockTransferJournalPostingService:
             # Cr inventory — source warehouse
             lines_data.append({
                 'account': category.inventory_account,
-                'description': f'Transfer out {category.name} ← {src_name} — {transfer.transfer_no}',
+                'description': f'Transfer OUT {category.name} · {src_name} → {dst_name} — {transfer.transfer_no}',
                 'debit': _ZERO,
                 'credit': amount,
                 'subsidiary_entity': source_sub,

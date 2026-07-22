@@ -14,6 +14,12 @@ class StockTransferLineSerializer(serializers.ModelSerializer):
     source_bin_code = serializers.CharField(source='source_bin.code', read_only=True)
     destination_bin_code = serializers.CharField(source='destination_bin.code', read_only=True)
     batch_number = serializers.CharField(source='batch.batch_number', read_only=True)
+    # Receipt provenance — the GRN this line's stock traces back to (dominant receipt), or
+    # null when the moved stock was commingled weighted-average (untraceable, never guessed).
+    grn_no = serializers.CharField(source='grn_line.grn.grn_no', read_only=True, default=None)
+    grn_id = serializers.CharField(source='grn_line.grn.id', read_only=True, default=None)
+    source_link_basis_display = serializers.CharField(
+        source='get_source_link_basis_display', read_only=True, default=None)
 
     class Meta:
         model = StockTransferLineItem
@@ -22,6 +28,7 @@ class StockTransferLineSerializer(serializers.ModelSerializer):
             'quantity', 'base_uom_symbol', 'entered_quantity', 'entered_uom', 'entered_uom_symbol',
             'source_bin', 'source_bin_code', 'destination_bin', 'destination_bin_code',
             'batch', 'batch_number', 'unit_cost', 'total_cost', 'remarks',
+            'grn_line', 'grn_no', 'grn_id', 'source_link_basis', 'source_link_basis_display',
         ]
 
 
