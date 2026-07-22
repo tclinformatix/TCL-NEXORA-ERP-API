@@ -23,7 +23,7 @@ from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.material_issue.models import (
-    MaterialIssue, MaterialIssueLineItem, MaterialIssueStatus,
+    MaterialIssue, MaterialIssueLineItem, MaterialIssueStatus, SourceLinkBasis,
 )
 from inventory_management.material_issue.utils.material_issue_service import (
     MaterialIssueService,
@@ -474,7 +474,30 @@ class MaterialIssueUtils:
         employee = self._get_employee()
         try:
             next_no = (issue.line_items.count() or 0) + 1
-            item = Item.objects.get(pk=payload['item_id'])
+            # GRN-sourced issues may only add items this GRN received, capped at the GRN
+            # line's remaining-issuable. The helper resolves the GRN line (or raises) and
+            # we stamp provenance exactly like create_from_grn. Free-form / from-requisition
+            # issues (no source_grn) keep the open item picker below.
+            grn_line = None
+            if issue.source_grn_id:
+                from inventory_management.material_issue.utils.material_issue_grn_service import (
+                    resolve_grn_sourced_line,
+                )
+                grn_line, grn_row = resolve_grn_sourced_line(
+                    issue,
+                    item_id=payload.get('item_id'),
+                    grn_line_id=payload.get('grn_line_id'),
+                    qty=payload.get('quantity') or payload.get('entered_quantity') or 0,
+                )
+                item = grn_line.po_line_item.item
+                # Default bin/batch from the GRN line when the client did not override.
+                payload = dict(payload)
+                if not payload.get('bin_id') and grn_row.get('bin_id'):
+                    payload['bin_id'] = grn_row['bin_id']
+                if not payload.get('batch_id') and grn_row.get('batch_id'):
+                    payload['batch_id'] = grn_row['batch_id']
+            else:
+                item = Item.objects.get(pk=payload['item_id'])
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             line = MaterialIssueLineItem(
                 material_issue=issue,
@@ -491,6 +514,13 @@ class MaterialIssueUtils:
                 created_by=employee,
                 last_updated_by=employee,
             )
+            if grn_line is not None:
+                line.grn_line = grn_line
+                line.purchase_order_line = grn_line.po_line_item
+                line.requisition_line = getattr(
+                    grn_line.po_line_item, 'tagged_requisition_line', None
+                )
+                line.source_link_basis = SourceLinkBasis.EXPLICIT
             line.save()
             self.audit_logger.log_action(
                 request=self.request,
@@ -516,6 +546,16 @@ class MaterialIssueUtils:
         try:
             if any(k in payload for k in ('quantity', 'entered_quantity', 'entered_uom_id', 'entered_uom')):
                 base_qty, entered_qty, entered_uom = resolve_line_quantity(line.item, payload)
+                # GRN-sourced issues: the new quantity may not exceed the line's GRN line
+                # remaining-issuable (net of sibling draft lines on the same GRN line). Item
+                # is locked on edit, so this is purely the per-GRN over-issue cap.
+                if issue.source_grn_id and line.grn_line_id:
+                    from inventory_management.material_issue.utils.material_issue_grn_service import (
+                        resolve_grn_sourced_line,
+                    )
+                    resolve_grn_sourced_line(
+                        issue, grn_line_id=line.grn_line_id, qty=base_qty, exclude_line=line,
+                    )
                 line.quantity = base_qty
                 line.entered_quantity = entered_qty
                 line.entered_uom = entered_uom

@@ -193,6 +193,84 @@ def issuable_grn_lines(grn):
     return out
 
 
+def resolve_grn_sourced_line(issue, *, item_id=None, grn_line_id=None, qty, exclude_line=None):
+    """
+    Enforce, for a GRN-sourced issue, that a line added/edited on the detail page can only
+    draw an item that this GRN actually received, and only within that GRN line's
+    remaining-issuable headroom.
+
+    `create_from_grn` already validates the initial lines against `issuable_grn_lines`; this
+    is the same gate for the later add-line / update-line paths, which are otherwise
+    GRN-unaware. Returns `(grn_line, feed_row)` so the caller can stamp provenance
+    (grn_line / purchase_order_line / requisition_line / EXPLICIT) exactly like
+    `create_from_grn`. Returns `(None, None)` for non-GRN issues (caller keeps its
+    free-form behaviour).
+
+    Raises ValidationError when the item is not on the GRN, when the item is ambiguous
+    (received on multiple GRN lines — the caller must pass `grn_line_id`), or when the
+    requested quantity exceeds the line's remaining issuable net of what this same draft
+    already commits to that GRN line.
+    """
+    grn = issue.source_grn
+    if grn is None:
+        return None, None
+
+    feed = {row['grn_line_id']: row for row in issuable_grn_lines(grn)}
+
+    grn_line_id = str(grn_line_id) if grn_line_id else None
+    if grn_line_id:
+        row = feed.get(grn_line_id)
+        if row is None:
+            raise ValidationError(
+                f'GRN line {grn_line_id} does not belong to source GRN {grn.grn_no}.'
+            )
+    else:
+        target_item = str(item_id) if item_id else None
+        matches = [r for r in feed.values() if r['item_id'] == target_item]
+        if not matches:
+            raise ValidationError(
+                f'Item does not belong to source GRN {grn.grn_no}; '
+                'only received items can be issued.'
+            )
+        if len(matches) > 1:
+            raise ValidationError(
+                'This item was received on multiple GRN lines; '
+                'select a specific GRN line to issue against.'
+            )
+        row = matches[0]
+        grn_line_id = row['grn_line_id']
+
+    try:
+        qty = Decimal(str(qty if qty is not None else '0'))
+    except Exception:
+        raise ValidationError('Invalid quantity.')
+    if qty <= _ZERO:
+        raise ValidationError('Quantity must be greater than zero.')
+
+    # remaining_issuable already nets APPROVED issues; also subtract what THIS draft commits
+    # to the same GRN line so a single draft cannot self-over-issue past the receipt.
+    sibling_qs = issue.line_items.filter(grn_line_id=grn_line_id)
+    if exclude_line is not None:
+        sibling_qs = sibling_qs.exclude(pk=exclude_line.pk)
+    sibling_committed = sibling_qs.aggregate(total=Sum('quantity'))['total'] or _ZERO
+
+    headroom = row['remaining_issuable'] - sibling_committed
+    if qty > headroom:
+        capped = headroom if headroom > _ZERO else _ZERO
+        raise ValidationError(
+            f'{row["item_name"]}: requested {qty} exceeds the issuable quantity of {capped}'
+            + (f' — {row["unavailable_reason"]}.' if row['unavailable_reason'] else '.')
+        )
+
+    from inventory_management.manage_material_recieve.models import GoodsReceiptNoteLineItem
+    grn_line = (
+        GoodsReceiptNoteLineItem.objects
+        .select_related('po_line_item__item', 'po_line_item__tagged_requisition_line')
+        .get(pk=grn_line_id)
+    )
+    return grn_line, row
+
+
 class MaterialIssueGrnService:
     """Creates a DRAFT material issue from selected lines of a GRN."""
 
