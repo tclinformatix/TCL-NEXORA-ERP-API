@@ -84,7 +84,7 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
             if search:
                 qs = qs.filter(
                     Q(item__name__icontains=search)|
-                    Q(item__ski__icontains=search)
+                    Q(item__sku__icontains=search)
                 )
 
             page = self.paginator.paginate_queryset(qs, request)
