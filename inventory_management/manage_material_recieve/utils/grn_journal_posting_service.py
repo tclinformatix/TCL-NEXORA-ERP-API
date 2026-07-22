@@ -39,8 +39,8 @@ class GRNJournalPostingService:
                                pre-computed by GRNStockPostingService so costs are consistent
 
         Returns:
-            JournalEntry (status=DRAFT, is_system_generated=True — deferred to the
-            normal journal submit -> post workflow; not posted here)
+            JournalEntry (status=POSTED, is_system_generated=True — the approved GRN's
+            voucher is auto-posted, consistent with the material-issue voucher)
         """
         config = self._get_accounting_config(grn)
         journal = config.default_grn_journal
@@ -153,17 +153,17 @@ class GRNJournalPostingService:
 
     def _build_and_post_entry(self, journal, grn, period, currency, narration, reference, lines_data):
         """
-        Create the GRN voucher as a DRAFT, system-generated entry.
+        Create and POST the GRN voucher as a system-generated entry.
 
-        The voucher is intentionally NOT posted here: GRN approval updates stock and
-        the payable record immediately (procurement side), while the GL voucher is left
-        in DRAFT so it flows through the normal journal submit -> post workflow. It is
-        flagged is_system_generated=True and system_source='GRN' so the UI/reports can
-        show it was auto-created from a GRN. The originating GRN is identified by
+        GRN approval updates stock and the payable record immediately (procurement side),
+        and the GL voucher is auto-posted here so the approved receipt is reflected in the
+        ledger straight away (consistent with the material-issue voucher). It is flagged
+        is_system_generated=True and system_source='GRN' so the UI/reports can show it was
+        auto-created from a GRN. The originating GRN is identified by
         external_model_content_type / external_id.
 
-        Mirror of accounting/asset_management/utils/event_utils._build_and_post_entry(),
-        minus the PostingEngine.post_entry() call (deferred to the journal workflow).
+        Mirror of accounting/asset_management/utils/event_utils._build_and_post_entry():
+        build as SUBMITTED, run PostingEngine.post_entry(), then finalize to POSTED.
         """
         from inventory_management.manage_material_recieve.models import GoodsReceiptNote
 
@@ -180,7 +180,7 @@ class GRNJournalPostingService:
             currency=currency,
             narration=narration,
             reference=reference,
-            status='DRAFT',
+            status='SUBMITTED',
             doc_no=JournalSequence.next_doc_no(journal, grn.receive_date.year),
             is_system_generated=True,
             system_source='GRN',
@@ -214,8 +214,8 @@ class GRNJournalPostingService:
 
         JournalLine.objects.bulk_create(line_objs)
 
-        # Balance sanity check (PostingEngine's Dr==Cr validation is deferred until the
-        # draft is submitted/posted, so guard against building an unbalanced draft here).
+        # Balance sanity check with a GRN-specific message before handing off to the
+        # PostingEngine (which re-validates Dr==Cr, period, COA context & sub-ledger).
         total_debit = sum((l.debit or _ZERO) for l in line_objs)
         total_credit = sum((l.credit or _ZERO) for l in line_objs)
         if total_debit.quantize(_THREE) != total_credit.quantize(_THREE):
@@ -223,6 +223,14 @@ class GRNJournalPostingService:
                 f'GRN {grn.grn_no} journal is unbalanced: '
                 f'debit {total_debit} != credit {total_credit}.'
             )
+
+        PostingEngine().post_entry(entry, create=True)
+        # Auto-post: an approved GRN's voucher is finalized to POSTED (post_entry only
+        # assigns the doc-no + flips status for reversals), mirroring the material-issue
+        # voucher so the receipt hits the ledger immediately.
+        if entry.status != 'POSTED':
+            entry.status = 'POSTED'
+            entry.save(update_fields=['status'])
 
         return entry
 
