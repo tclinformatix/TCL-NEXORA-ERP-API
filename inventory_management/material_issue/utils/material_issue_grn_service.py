@@ -253,8 +253,22 @@ class MaterialIssueGrnService:
         grn_lines = {
             str(l.pk): l for l in GoodsReceiptNoteLineItem.objects
             .filter(pk__in=[row['grn_line_id'] for row, _r, _q in validated])
-            .select_related('po_line_item__item')
+            .select_related('po_line_item__item', 'po_line_item__tagged_requisition_line')
         }
+
+        # Resolve the requisition line each GRN-sourced line ultimately fulfils
+        # (GRN ← PO line ← tagged requisition line), so the issue reflects onto the
+        # requisition's store-issue fulfilment axis (issued_quantity / issue_status) at
+        # approval — the same axis create_from_requisition drives. Guarded for null:
+        # direct (non-requisitioned) PO lines simply carry no requisition link.
+        req_line_by_grn_line = {}
+        distinct_requisition_ids = set()
+        for row, _raw, _qty in validated:
+            po_line = grn_lines[row['grn_line_id']].po_line_item
+            req_line = getattr(po_line, 'tagged_requisition_line', None)
+            req_line_by_grn_line[row['grn_line_id']] = req_line
+            if req_line is not None:
+                distinct_requisition_ids.add(req_line.requisition_id)
 
         issue = MaterialIssue(
             company=company,
@@ -263,6 +277,14 @@ class MaterialIssueGrnService:
             cost_center_id=cost_center_id or None,
             source_grn=grn,
             purchase_order=grn.purchase_order,
+            # Link the header requisition only when every tagged line traces to the SAME
+            # requisition, so the requisition detail surfaces this issue document. A GRN
+            # whose lines span multiple requisitions keeps the header null; the per-line
+            # requisition_line below still drives fulfilment correctly in either case.
+            requisition_id=(
+                next(iter(distinct_requisition_ids))
+                if len(distinct_requisition_ids) == 1 else None
+            ),
             status=MaterialIssueStatus.DRAFT,
             issue_date=issue_date or timezone.now().date(),
             issued_by=employee,
@@ -288,6 +310,10 @@ class MaterialIssueGrnService:
                 # rather than deriving it at approval.
                 grn_line=grn_line,
                 purchase_order_line=grn_line.po_line_item,
+                # GRN ← PO ← requisition backtrack, so approval updates the requisition's
+                # issued_quantity / issue_status (and budget/BOQ consumption, which also
+                # reads requisition_line).
+                requisition_line=req_line_by_grn_line.get(row['grn_line_id']),
                 source_link_basis=SourceLinkBasis.EXPLICIT,
                 remarks=raw.get('remarks'),
                 created_by=employee,
