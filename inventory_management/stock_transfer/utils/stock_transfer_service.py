@@ -136,11 +136,19 @@ class StockTransferService:
 
         total_value = self._stock_service.post_transfer(transfer, employee=approver_employee)
 
+        # Post the warehouse-reclassification voucher (Dr Inventory·dest / Cr Inventory·source).
+        # Net GL is zero; the value shifts in the per-warehouse sub-ledger.
+        from inventory_management.stock_transfer.utils.stock_transfer_journal_service import (
+            StockTransferJournalPostingService,
+        )
+        entry, _ = StockTransferJournalPostingService().post_transfer_journal(transfer)
+
         StockTransfer.objects.filter(pk=transfer.pk).update(
             status=StockTransferStatus.APPROVED,
             approved_by=approver_employee,
             approved_at=timezone.now(),
             transfer_value_base=total_value,
+            journal_entry=entry,
             last_updated_by=approver_employee,
         )
         logger.info('Stock Transfer %s approved (value %s).', transfer.transfer_no, total_value)
@@ -156,6 +164,16 @@ class StockTransferService:
             raise ValidationError(f'Stock transfer {transfer.transfer_no} is already reversed.')
 
         self._stock_service.post_reversal(transfer, employee=reversed_by)
+
+        # Reverse the reclassification voucher so the warehouse sub-ledger nets out
+        # (reverse_entry carries the warehouse tags over onto the reversing lines).
+        if transfer.journal_entry_id and transfer.journal_entry.status == 'POSTED':
+            from accounting.journal.posting_engine import PostingEngine
+            PostingEngine().reverse_entry(
+                transfer.journal_entry,
+                reversal_date=timezone.now().date(),
+                reason=f'Reversal of stock transfer {transfer.transfer_no}: {reason}',
+            )
 
         StockTransfer.objects.filter(pk=transfer.pk).update(
             is_reversed=True,

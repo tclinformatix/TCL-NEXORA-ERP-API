@@ -52,6 +52,11 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
     signatory_history = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
     updated_by = serializers.SerializerMethodField()
+    # Auto-posted warehouse-reclassification voucher (Dr Inventory·dest / Cr Inventory·source).
+    journal_doc_no = serializers.CharField(
+        source='journal_entry.doc_no', read_only=True, default=None)
+    journal_entry_status = serializers.CharField(
+        source='journal_entry.status', read_only=True, default=None)
 
     class Meta:
         model = StockTransfer
@@ -62,7 +67,8 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
             'source_warehouse_code','destination_warehouse_code',
             'transfer_date', 'transferred_by', 'reason',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
-            'transfer_value_base', 'is_reversed', 'reversal_of',
+            'transfer_value_base', 'journal_entry', 'journal_doc_no', 'journal_entry_status',
+            'is_reversed', 'reversal_of',
             'remarks','created_by', 'updated_by',
             'can_submit','can_reverse',
             'signatory_details','signatory_history'

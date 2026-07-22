@@ -64,6 +64,16 @@ SOURCE_ROUTE_MAP = {
         'route': 'procurement-management/purchase-order/{id}?company_id={company_id}',
         'doc_attrs': ('po_no',),
     },
+    'materialissue': {
+        'label': 'Material Issue',
+        'route': 'inventory-management/material-issue/{id}?company_id={company_id}',
+        'doc_attrs': ('issue_no',),
+    },
+    'stocktransfer': {
+        'label': 'Stock Transfer',
+        'route': 'inventory-management/stock-transfer/{id}?company_id={company_id}',
+        'doc_attrs': ('transfer_no',),
+    },
 }
 
 

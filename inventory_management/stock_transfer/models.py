@@ -79,9 +79,17 @@ class StockTransfer(models.Model):
     rejected_at = models.DateTimeField(null=True, blank=True)
     rejection_reason = models.TextField(null=True, blank=True)
 
-    # Total value moved (base currency) — informational; no GL posting in the base case
+    # Total value moved (base currency)
     transfer_value_base = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
+    )
+
+    # Auto-posted warehouse-reclassification voucher (Dr Inventory·dest / Cr Inventory·source).
+    # Net GL is zero; the value moves in the per-warehouse sub-ledger.
+    journal_entry = models.ForeignKey(
+        'accounting.JournalEntry', null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='stock_transfers',
     )
 
     is_reversed = models.BooleanField(default=False)

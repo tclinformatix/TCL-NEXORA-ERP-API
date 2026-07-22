@@ -115,6 +115,12 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
         source='purchase_order.po_no', read_only=True, default=None)
     source_grn_no = serializers.CharField(
         source='source_grn.grn_no', read_only=True, default=None)
+    # Posted consumption voucher — surface the doc-no + status so the detail page can show
+    # a recognizable voucher (not the raw entry UUID). default=None keeps the keys present.
+    journal_doc_no = serializers.CharField(
+        source='journal_entry.doc_no', read_only=True, default=None)
+    journal_entry_status = serializers.CharField(
+        source='journal_entry.status', read_only=True, default=None)
 
 
     class Meta:
@@ -126,7 +132,8 @@ class MaterialIssueDetailSerializer(serializers.ModelSerializer):
             'purchase_order', 'purchase_order_no', 'source_grn', 'source_grn_no',
             'issue_date', 'issued_by', 'purpose',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
-            'journal_entry', 'issue_value_base', 'is_reversed', 'reversal_of',
+            'journal_entry', 'journal_doc_no', 'journal_entry_status',
+            'issue_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
             'can_submit','can_reverse',
             'signatory_details','signatory_history'

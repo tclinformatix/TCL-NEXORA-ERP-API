@@ -102,6 +102,9 @@ class GRNJournalPostingService:
         # Keep the credit total exactly equal to the debit total (absorb rounding into goods).
         goods_total = (total_amount - landed_total).quantize(_THREE, rounding=ROUND_HALF_UP)
         subsidiary = self._get_supplier_subsidiary(supplier, grn)
+        # Warehouse sub-ledger tag for the inventory (Dr) legs only — the AP/GR-IR credit
+        # leg keeps its supplier tag (one subsidiary per line).
+        warehouse_subsidiary = self._get_warehouse_subsidiary(grn)
 
         # Build journal lines — Dr Inventory per category
         lines_data = []
@@ -111,6 +114,7 @@ class GRNJournalPostingService:
                 'description': f'{category.name} — {grn.grn_no}',
                 'debit': amount,
                 'credit': _ZERO,
+                'subsidiary_entity': warehouse_subsidiary,
             })
 
         # Cr GR-IR clearing (goods value, supplier-tagged)
@@ -278,6 +282,18 @@ class GRNJournalPostingService:
         return CompanyModelSnapShot.objects.filter(
             reference_id=purchaser.company_reference_id
         ).first()
+
+    def _get_warehouse_subsidiary(self, grn):
+        """Resolve the WAREHOUSE sub-ledger entity for the GRN's warehouse (best-effort)."""
+        try:
+            from accounting.subsidiary_ledger_management.utils.sub_ledger_resolvers import (
+                ResolversAndValidators,
+            )
+            return ResolversAndValidators().resolve_warehouse_subsidiary(
+                self._get_company_snapshot(grn), grn.warehouse
+            )
+        except Exception:
+            return None
 
     def _get_supplier_subsidiary(self, supplier, grn):
         """

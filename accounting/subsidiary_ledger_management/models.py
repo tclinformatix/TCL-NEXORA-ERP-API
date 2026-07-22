@@ -14,6 +14,9 @@ class SubsidiaryEntityType(models.TextChoices):
     PROJECT     = "PROJECT",     "Project"
     EQUIPMENT   = "EQUIPMENT",   "Equipment"
     FIXED_ASSET = "FIXED_ASSET", "Fixed Asset"
+    # Warehouse is a location (not a party) sub-ledger dimension — used to break the
+    # inventory control account down per warehouse for inventory-movement vouchers.
+    WAREHOUSE   = "WAREHOUSE",   "Warehouse"
 
 class SubsidiaryEntity(models.Model):
     """
@@ -72,6 +75,7 @@ class SubsidiaryEntity(models.Model):
         SubsidiaryEntityType.PROJECT: "PRJ",
         SubsidiaryEntityType.EQUIPMENT: "EQP",
         SubsidiaryEntityType.FIXED_ASSET: "FAS",
+        SubsidiaryEntityType.WAREHOUSE: "WH",
     }
 
     def save(self, *args, **kwargs):
@@ -139,6 +143,7 @@ class AccountSubLedgerPolicy(models.Model):
     allow_project     = models.BooleanField(default=False)
     allow_equipment   = models.BooleanField(default=False)
     allow_fixed_asset = models.BooleanField(default=False)
+    allow_warehouse   = models.BooleanField(default=False)
 
     is_active = models.BooleanField(default=True)
     
@@ -171,6 +176,8 @@ class AccountSubLedgerPolicy(models.Model):
             allowed.add(SubsidiaryEntityType.EQUIPMENT)
         if self.allow_fixed_asset:
             allowed.add(SubsidiaryEntityType.FIXED_ASSET)
+        if self.allow_warehouse:
+            allowed.add(SubsidiaryEntityType.WAREHOUSE)
         return allowed
 
     def validate_entity(self, entity: "SubsidiaryEntity") -> None:
