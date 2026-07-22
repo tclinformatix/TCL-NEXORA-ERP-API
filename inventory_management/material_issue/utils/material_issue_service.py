@@ -269,11 +269,7 @@ class MaterialIssueService:
         # A2. The demand is fulfilled — settle its reservations (drops reserved_quantity).
         reservation_service.consume_for_source(issue)
 
-        # A3. Reflect the issued quantities back onto the source requisition (store-issue
-        # fulfilment axis): accumulate issued_quantity, roll up issue_status / requisition.
-        self._requisition_service.apply_issue(issue, employee=approver_employee)
-
-        # A4. Deplete the project budget — BOQ consumption (qty) + planning actual (value).
+        # A3. Deplete the project budget — BOQ consumption (qty) + planning actual (value).
         # Runs after stock so line.total_cost is snapshotted.
         self._budget_service.apply_consumption(issue)
 
@@ -294,6 +290,16 @@ class MaterialIssueService:
             issue_value_base=total_value,
             last_updated_by=approver_employee,
         )
+
+        # D. Reflect the issued quantities onto the source requisition (store-issue fulfilment
+        # axis): issued_quantity, issue_status, and the requisition roll-up.
+        #
+        # MUST run after C. The service recomputes each requisition line from its source
+        # documents, and only APPROVED, unreversed issues count — so running it while this
+        # issue is still PENDING_APPROVAL would compute the quantity as though this issue did
+        # not exist. Still inside the same atomic block, so nothing is observable in between.
+        self._requisition_service.apply_issue(issue, employee=approver_employee)
+
         logger.info('Material Issue %s approved and consumed (value %s).', issue.issue_no, total_value)
 
     # ── Reversal ────────────────────────────────────────────────────────────────
@@ -312,10 +318,7 @@ class MaterialIssueService:
         # A. Restore stock into AVAILABLE
         self._stock_service.post_reversal(issue, employee=reversed_by)
 
-        # A2. Roll back the requisition fulfilment (issued_quantity / status).
-        self._requisition_service.reverse_issue(issue, employee=reversed_by)
-
-        # A3. Restore the project budget (BOQ consumption + planning actual).
+        # A2. Restore the project budget (BOQ consumption + planning actual).
         self._budget_service.reverse_consumption(issue)
 
         # A4. Unwind WIP capitalization (subledger); the GL reversal below undoes the legs.
@@ -334,6 +337,13 @@ class MaterialIssueService:
             is_reversed=True,
             last_updated_by=reversed_by,
         )
+
+        # D. Roll back the requisition fulfilment (issued_quantity / status).
+        #
+        # MUST run after C, for the mirror of the reason in _execute_issue_cascade: the
+        # recompute excludes reversed issues, so it has to see is_reversed already set.
+        self._requisition_service.reverse_issue(issue, employee=reversed_by)
+
         logger.info('Material Issue %s reversed: %s', issue.issue_no, reason)
 
     @staticmethod

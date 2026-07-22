@@ -139,6 +139,86 @@ class TestRequisitionFulfilment(MaterialIssueIntegrationBase):
         self.assertEqual(req_line.issue_status, 'NOT_ISSUED')
         self.assertEqual(requisition.requisition_status, 'APPROVED')
 
+    def test_two_issues_accumulate_without_double_counting(self):
+        """
+        Two issues against the same line sum to the total issued.
+
+        The axis is recomputed from the source documents rather than accumulated as deltas,
+        so this also proves the second cascade does not lose or double the first one's
+        quantity.
+        """
+        self._seed_available("100.000", "500.000")
+        requisition, req_line = self._make_requisition("50.000")
+
+        first = self._make_issue("20.000", requisition=requisition, requisition_line=req_line)
+        self._run_cascade_mocked_journal(first)
+        second = self._make_issue("30.000", requisition=requisition, requisition_line=req_line)
+        self._run_cascade_mocked_journal(second)
+
+        req_line.refresh_from_db()
+        requisition.refresh_from_db()
+        self.assertEqual(req_line.issued_quantity, Decimal("50.000"))
+        self.assertEqual(req_line.issue_status, 'FULLY_ISSUED')
+        self.assertEqual(requisition.requisition_status, 'RECIEVED')
+
+    def test_recompute_is_idempotent(self):
+        """
+        Re-running the fulfilment sync leaves the figures untouched.
+
+        This is the property the old delta-based implementation could not offer, and the one
+        `manage.py repair_requisition_fulfilment` depends on to be safe to re-run.
+        """
+        from requisition_management.utils.fulfilment_sync import (
+            recompute_for_lines, recompute_requisition_header_status,
+        )
+        self._seed_available("100.000", "500.000")
+        requisition, req_line = self._make_requisition("50.000")
+        issue = self._make_issue("30.000", requisition=requisition, requisition_line=req_line)
+        self._run_cascade_mocked_journal(issue)
+
+        req_line.refresh_from_db()
+        before = (req_line.issued_quantity, req_line.issue_status)
+
+        for _ in range(3):
+            recompute_for_lines([req_line.pk])
+            recompute_requisition_header_status(requisition.pk)
+
+        req_line.refresh_from_db()
+        self.assertEqual((req_line.issued_quantity, req_line.issue_status), before)
+
+    def test_resolve_requisition_line_falls_back_to_po_provenance(self):
+        """
+        A document line with no `requisition_line` stamp resolves through its PO provenance.
+
+        This is the shape of every GRN-sourced issue written before the stamping fix landed:
+        `purchase_order_line` set, `requisition_line` NULL. The fallback is what lets those
+        rows count towards the requisition without waiting on a data backfill — and the
+        guarded hops must return None rather than raise when any link is missing.
+        """
+        from types import SimpleNamespace
+        from requisition_management.utils.fulfilment_sync import resolve_requisition_line_for
+
+        _, req_line = self._make_requisition("50.000")
+
+        stamped = SimpleNamespace(requisition_line=req_line, purchase_order_line=None)
+        self.assertEqual(resolve_requisition_line_for(stamped), req_line)
+
+        via_po = SimpleNamespace(
+            requisition_line=None,
+            purchase_order_line=SimpleNamespace(tagged_requisition_line=req_line),
+        )
+        self.assertEqual(resolve_requisition_line_for(via_po), req_line)
+
+        # Direct (non-requisitioned) purchase — no demand to fulfil, and no exception.
+        direct = SimpleNamespace(
+            requisition_line=None,
+            purchase_order_line=SimpleNamespace(tagged_requisition_line=None),
+        )
+        self.assertIsNone(resolve_requisition_line_for(direct))
+
+        free_form = SimpleNamespace(requisition_line=None, purchase_order_line=None)
+        self.assertIsNone(resolve_requisition_line_for(free_form))
+
 
 class TestBudgetConsumption(MaterialIssueIntegrationBase):
 

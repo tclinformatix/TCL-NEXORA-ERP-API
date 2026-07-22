@@ -418,34 +418,61 @@ class RequisitionAnalyticsUtils:
                 total_received=Coalesce(Sum('received_quantity'), Decimal('0'))
             )
             
+            # Store-issue (consumption) status breakdown
+            issue_status_data = queryset.values('issue_status').annotate(
+                count=Count('id'),
+                total_quantity=Coalesce(Sum('requisition_quantity'), Decimal('0')),
+                total_issued=Coalesce(Sum('issued_quantity'), Decimal('0'))
+            )
+
+            # Store-transfer (delivery) status breakdown
+            transfer_status_data = queryset.values('transfer_status').annotate(
+                count=Count('id'),
+                total_quantity=Coalesce(Sum('requisition_quantity'), Decimal('0')),
+                total_transferred=Coalesce(Sum('transferred_quantity'), Decimal('0'))
+            )
+
             # Overall summary
             summary = queryset.aggregate(
                 total_lines=Count('id'),
                 total_requisition_qty=Coalesce(Sum('requisition_quantity'), Decimal('0')),
                 total_ordered_qty=Coalesce(Sum('ordered_quantity'), Decimal('0')),
                 total_received_qty=Coalesce(Sum('received_quantity'), Decimal('0')),
+                total_issued_qty=Coalesce(Sum('issued_quantity'), Decimal('0')),
+                total_transferred_qty=Coalesce(Sum('transferred_quantity'), Decimal('0')),
                 total_amount=Coalesce(Sum('line_total'), Decimal('0'))
             )
-            
+
             # Calculate percentages
             total_req = float(summary['total_requisition_qty']) or 1
             order_percentage = (float(summary['total_ordered_qty']) / total_req) * 100
             receive_percentage = (float(summary['total_received_qty']) / total_req) * 100
-            
+            # Delivery is the combined issue + transfer quantity — material reaches the site
+            # either way, so both count towards the same demand (see fulfilment_sync).
+            total_delivered = float(summary['total_issued_qty'] + summary['total_transferred_qty'])
+            delivered_percentage = (total_delivered / total_req) * 100
+
             return {
                 'chart_type': 'stacked_bar',
                 'order_status_data': list(order_status_data),
                 'receive_status_data': list(receive_status_data),
+                'issue_status_data': list(issue_status_data),
+                'transfer_status_data': list(transfer_status_data),
                 'summary': {
                     'total_lines': summary['total_lines'],
                     'total_requisition_quantity': float(summary['total_requisition_qty']),
                     'total_ordered_quantity': float(summary['total_ordered_qty']),
                     'total_received_quantity': float(summary['total_received_qty']),
+                    'total_issued_quantity': float(summary['total_issued_qty']),
+                    'total_transferred_quantity': float(summary['total_transferred_qty']),
+                    'total_delivered_quantity': total_delivered,
                     'total_amount': float(summary['total_amount']),
                     'order_percentage': round(order_percentage, 2),
                     'receive_percentage': round(receive_percentage, 2),
+                    'delivered_percentage': round(delivered_percentage, 2),
                     'pending_order_quantity': float(summary['total_requisition_qty'] - summary['total_ordered_qty']),
-                    'pending_receive_quantity': float(summary['total_ordered_qty'] - summary['total_received_qty'])
+                    'pending_receive_quantity': float(summary['total_ordered_qty'] - summary['total_received_qty']),
+                    'pending_delivery_quantity': float(summary['total_requisition_qty']) - total_delivered
                 }
             }
             

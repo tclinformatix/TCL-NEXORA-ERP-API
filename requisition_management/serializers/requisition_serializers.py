@@ -1,8 +1,34 @@
 from rest_framework import serializers
 from requisition_management.models import Requisition, RequisitionLineItem
+from requisition_management.utils.fulfilment_sync import requisition_fulfilment_status
+from requisition_management.utils.procurement_link import purchase_order_nos_for_requisition
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
-class RequisitionListSerializer(serializers.ModelSerializer):
+
+class FulfilmentStatusMixin:
+    """
+    Derived fulfilment progress, shared by the list and detail serializers.
+
+    Deliberately separate from `requisition_status`, which stays the pure approval lifecycle
+    (DRAFT → SUBMITTED → APPROVED …) that signatory rounds, `can_edit` and every existing
+    filter key off. A line counts as delivered when issued + transferred reaches the
+    requisitioned quantity — see `fulfilment_sync.line_is_delivered`.
+    """
+
+    def get_fulfilment_status(self, obj):
+        return requisition_fulfilment_status(obj.line_items.all())
+
+    def get_purchase_order_nos(self, obj):
+        """
+        PO numbers derived from `PurchaseOrderLineItems.tagged_requisition_line`.
+
+        The stored `purchase_order_no` field is left as-is: it is written on only some
+        creation paths and is routinely NULL even when a PO demonstrably exists.
+        """
+        return purchase_order_nos_for_requisition(obj)
+
+
+class RequisitionListSerializer(FulfilmentStatusMixin, serializers.ModelSerializer):
     """Serializer for listing requisitions with minimal nested data"""
     
     project_code = serializers.CharField(source='project.project_code', read_only=True)
@@ -17,6 +43,8 @@ class RequisitionListSerializer(serializers.ModelSerializer):
     priority_display = serializers.CharField(source='get_priority_display', read_only=True)
     line_item_count = serializers.SerializerMethodField()
     can_raise_for_po = serializers.SerializerMethodField()
+    fulfilment_status = serializers.SerializerMethodField()
+    purchase_order_nos = serializers.SerializerMethodField()
 
     class Meta:
         model = Requisition
@@ -32,8 +60,8 @@ class RequisitionListSerializer(serializers.ModelSerializer):
             'requested_by', 'requested_by_name',
             'created_by', 'created_by_name',
             'created_at', 'total_amount',
-            'raised_for_purchase_order', 'purchase_order_no',
-            'line_item_count','can_raise_for_po'
+            'raised_for_purchase_order', 'purchase_order_no', 'purchase_order_nos',
+            'line_item_count','can_raise_for_po','fulfilment_status'
         ]
 
     def get_line_item_count(self, obj):
@@ -69,7 +97,7 @@ class RequisitionListSerializer(serializers.ModelSerializer):
         return {'can': True, 'reason': None}
 
 
-class RequisitionDetailSerializer(serializers.ModelSerializer):
+class RequisitionDetailSerializer(FulfilmentStatusMixin, serializers.ModelSerializer):
     """Detailed serializer for single requisition view"""
     
     # Project details
@@ -110,6 +138,8 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
     can_delete = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     can_reopen = serializers.SerializerMethodField()
+    fulfilment_status = serializers.SerializerMethodField()
+    purchase_order_nos = serializers.SerializerMethodField()
 
     # signatory Details
     signatory_details = serializers.SerializerMethodField()
@@ -144,11 +174,11 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             # Rejection
             'rejected_by', 'rejected_by_name', 'rejected_at', 'rejection_reason',
             # Purchase Order
-            'raised_for_purchase_order', 'purchase_order_no',
+            'raised_for_purchase_order', 'purchase_order_no', 'purchase_order_nos',
             # Financials
             'total_amount',
             # Computed
-            'line_item_count', 'total_quantity',
+            'line_item_count', 'total_quantity', 'fulfilment_status',
             'can_edit', 'can_delete', 'can_submit', 'can_reopen',
 
             'signatory_details','signatory_history',
