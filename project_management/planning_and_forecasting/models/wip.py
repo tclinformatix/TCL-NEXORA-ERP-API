@@ -53,6 +53,13 @@ class WIPEntry(models.Model):
     item_category = models.ForeignKey(
         ItemCategory, null=True, blank=True, on_delete=models.PROTECT, related_name='wip_entries'
     )
+    # BOQ budget line this cost belongs to, resolved by backtracking the source document
+    # (GRN → PO line → requisition line → BOQ line). Null for general / non-budgeted
+    # consumption. Lets WIP be reported and controlled against the BOQ budget per line.
+    boq_budgeting_line = models.ForeignKey(
+        'budgeting_and_estimation.BOQBudgetingLine', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='wip_entries',
+    )
 
     direction = models.CharField(choices=ENTRY_DIRECTION, max_length=12, default='CAPITALIZE')
     amount_base = models.DecimalField(max_digits=18, decimal_places=3, default=0,
@@ -84,6 +91,7 @@ class WIPEntry(models.Model):
             models.Index(fields=['project', 'status']),
             models.Index(fields=['source_content_type', 'source_object_id']),
             models.Index(fields=['project', 'cost_center', 'item_category']),
+            models.Index(fields=['project', 'boq_budgeting_line']),
         ]
 
     def __str__(self):
@@ -102,6 +110,10 @@ class WIPBalance(models.Model):
     item_category = models.ForeignKey(
         ItemCategory, null=True, blank=True, on_delete=models.PROTECT, related_name='wip_balances'
     )
+    boq_budgeting_line = models.ForeignKey(
+        'budgeting_and_estimation.BOQBudgetingLine', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='wip_balances',
+    )
 
     capitalized_base = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     relieved_base = models.DecimalField(max_digits=18, decimal_places=3, default=0)
@@ -115,12 +127,17 @@ class WIPBalance(models.Model):
         ordering = ['project']
         constraints = [
             models.UniqueConstraint(
-                fields=['project', 'cost_center', 'item_category'],
+                fields=['project', 'cost_center', 'item_category', 'boq_budgeting_line'],
                 name='uniq_pf_wip_balance_dimension',
+                # Treat a NULL BOQ line as a single value so non-budgeted consumption keeps
+                # exactly one balance row per (project, cost_center, category). Requires
+                # PG 15+ (already used elsewhere in this codebase).
+                nulls_distinct=False,
             ),
         ]
         indexes = [
             models.Index(fields=['project']),
+            models.Index(fields=['project', 'boq_budgeting_line']),
         ]
 
     @property
@@ -213,6 +230,10 @@ class WIPReliefLine(models.Model):
     )
     item_category = models.ForeignKey(
         ItemCategory, null=True, blank=True, on_delete=models.PROTECT, related_name='wip_relief_lines'
+    )
+    boq_budgeting_line = models.ForeignKey(
+        'budgeting_and_estimation.BOQBudgetingLine', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='wip_relief_lines',
     )
     amount_base = models.DecimalField(max_digits=18, decimal_places=3, default=0)
 

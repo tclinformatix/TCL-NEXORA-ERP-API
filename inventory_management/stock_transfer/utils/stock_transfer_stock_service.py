@@ -35,8 +35,9 @@ class StockTransferStockService:
     def post_transfer(self, transfer, employee=None):
         """Withdraw each line from source AVAILABLE and receive into destination AVAILABLE."""
         total_value = _ZERO
+        per_line_layers = {}
         for line in transfer.line_items.select_related('item').order_by('line_no'):
-            value = self._move(
+            value, consumed_layers = self._move(
                 transfer, line, employee,
                 source=transfer.source_warehouse,
                 destination=transfer.destination_warehouse,
@@ -45,6 +46,12 @@ class StockTransferStockService:
                 is_reversal=False, set_line_cost=True,
             )
             total_value += value
+            # Which receipts these units came from (FIFO only; empty otherwise).
+            per_line_layers[line.pk] = consumed_layers
+
+        # Stamp receipt provenance after costing, so line.unit_cost is settled first.
+        from inventory_management.stock_transfer.utils import stock_transfer_source_service
+        stock_transfer_source_service.stamp_sources(transfer, per_line_layers)
         return total_value
 
     def post_reversal(self, transfer, employee=None):
@@ -65,7 +72,7 @@ class StockTransferStockService:
               source_bin, destination_bin, is_reversal, set_line_cost):
         qty = line.quantity or _ZERO
         if qty <= _ZERO:
-            return _ZERO
+            return _ZERO, []
 
         item = line.item
         company = transfer.company
@@ -102,4 +109,7 @@ class StockTransferStockService:
             line.save(update_fields=['unit_cost', 'total_cost', 'batch',
                                      'last_updated_by', 'last_updated_at'])
 
-        return move_value
+        # The cost layers this withdrawal consumed (FIFO items only) — the provenance of
+        # what moved. Empty for weighted-average / legacy stock.
+        consumed_layers = (getattr(_out, 'consumed_cost_layers', []) or []) if not is_reversal else []
+        return move_value, consumed_layers

@@ -134,13 +134,20 @@ class PostingEngine:
             )
             rev.refresh_from_db()
 
-            # mirror lines (swap debit/credit), keep analysis tags
+            # mirror lines (swap debit/credit), keep analysis tags. Subsidiary tags
+            # (warehouse / supplier / etc.) are carried over so the reversal nets out in
+            # the sub-ledger — without this the offsetting entry would be untagged and the
+            # sub-ledger balance would never return to zero.
             new_lines = []
             for i, ln in enumerate(original.lines.all(), start=1):
                 new_lines.append(JournalLine(
                     entry=rev, line_no=i, account=ln.account,
                     cost_center=ln.cost_center, description=f"Reversal: {ln.description or ''}",
-                    debit=ln.credit, credit=ln.debit
+                    debit=ln.credit, credit=ln.debit,
+                    subsidiary_entity=ln.subsidiary_entity,
+                    subsidiary_entity_type=ln.subsidiary_entity_type,
+                    subsidiary_code=ln.subsidiary_code,
+                    subsidiary_name=ln.subsidiary_name,
                 ))
             JournalLine.objects.bulk_create(new_lines)
 

@@ -41,7 +41,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
@@ -224,19 +224,30 @@ class MaterialIssueLookupUtils:
         QC has released into AVAILABLE. A received-but-unreleased GRN is deliberately
         excluded — its stock is in QUARANTINE and cannot be issued yet.
         """
-        from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+        from inventory_management.manage_material_recieve.models import (
+            GoodsReceiptNote, GoodsReceiptNoteLineItem,
+        )
 
         company_id = self._require_company()
         # GoodsReceiptNote has no company FK — company is reached via the warehouse.
         # Release into AVAILABLE is driven by the QC line's accepted_quantity, not by its
         # disposition (a CONDITIONAL line still releases its accepted portion), so that is
         # what "has issuable stock" must test.
+        #
+        # Expressed as EXISTS rather than a `line_items__qc_inspection_lines` join + DISTINCT:
+        # that join fans each GRN out to one row per (line × qc line), forcing the DB to
+        # materialise and dedupe the whole multiplied set before it can order and page it —
+        # the LIMIT can't shortcut a DISTINCT. EXISTS stops at the first released line and
+        # keeps the outer query one row per GRN, so `ORDER BY … LIMIT` stays cheap.
+        has_released_line = GoodsReceiptNoteLineItem.objects.filter(
+            grn_id=OuterRef('pk'),
+            qc_inspection_lines__accepted_quantity__gt=0,
+        )
         qs = self._apply_id(GoodsReceiptNote.objects.filter(
             warehouse__project__project_type__company__id=company_id,
             status='APPROVED',
             is_reversed=False,
-            line_items__qc_inspection_lines__accepted_quantity__gt=0,
-        ).distinct())
+        ).filter(Exists(has_released_line)))
 
         warehouse = self._param('warehouse', 'warehouse_id')
         if warehouse:
@@ -246,14 +257,25 @@ class MaterialIssueLookupUtils:
             qs = qs.filter(purchase_order_id=purchase_order)
         search = self._search()
         if search:
-            qs = qs.filter(Q(grn_no__icontains=search) | Q(challan_no__icontains=search))
+            # Search every field the picker shows or advertises: the GRN number, the
+            # supplier's challan number, and the PO number (which appears in the label,
+            # so users naturally type it). Missing the PO term is what made search feel
+            # broken — a GRN visibly tagged with a PO could not be found by that PO.
+            qs = qs.filter(
+                Q(grn_no__icontains=search)
+                | Q(challan_no__icontains=search)
+                | Q(purchase_order__po_no__icontains=search)
+            )
 
         qs = qs.order_by('-receive_date', '-created_at').values(
-            'id', 'grn_no', 'receive_date', 'purchase_order__po_no')
+            'id', 'grn_no', 'challan_no', 'receive_date', 'purchase_order__po_no')
         return self._paginate(qs, lambda g: {
             'id': str(g['id']),
-            'label': f"{g['grn_no']} — {g['purchase_order__po_no'] or 'No PO'}",
+            # Challan is in the label so a challan-matched row is recognisable — otherwise
+            # searching by challan returns rows that show only "GRN — PO" and look wrong.
+            'label': f"{g['grn_no']} — {g['purchase_order__po_no'] or 'No PO'} · Challan {g['challan_no']}",
             'grn_no': g['grn_no'],
+            'challan_no': g['challan_no'],
             'receive_date': g['receive_date'],
             'po_no': g['purchase_order__po_no'],
         })

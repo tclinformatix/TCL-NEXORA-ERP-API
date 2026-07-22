@@ -37,6 +37,26 @@ class ResolversAndValidators:
         )
         return entity
     
+    def resolve_warehouse_subsidiary(self, company, warehouse) -> Optional[SubsidiaryEntity]:
+        """
+        Return the WAREHOUSE SubsidiaryEntity for a warehouse (create-or-get), so inventory
+        vouchers can break the inventory control account down per warehouse. Best-effort:
+        returns None on any failure so it NEVER blocks posting. `company` comes from the
+        document (Warehouse has no company FK).
+        """
+        if not company or not warehouse:
+            return None
+        try:
+            return self.resolve_subsidiary_entity(
+                company=company,
+                entity_type=SubsidiaryEntityType.WAREHOUSE,
+                obj=warehouse,
+                code=getattr(warehouse, "code", "") or "",
+                display_name=getattr(warehouse, "name", "") or str(warehouse),
+            )
+        except Exception:
+            return None
+
     def get_account_subledger_policy(self,company, account) -> Optional[AccountSubLedgerPolicy]:
         return AccountSubLedgerPolicy.objects.filter(
             company=company,
