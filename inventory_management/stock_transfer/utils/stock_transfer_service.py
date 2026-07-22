@@ -57,6 +57,10 @@ class StockTransferService:
         if transfer.source_warehouse_id == transfer.destination_warehouse_id:
             raise ValidationError('Source and destination warehouses must be different.')
 
+        # Demand governance: a transfer INTO a project warehouse must fulfil an approved
+        # requisition for that project (so project budget/consumption has a demand thread).
+        self._validate_requisition_governance(transfer)
+
         from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 
         StockTransfer.objects.filter(pk=transfer.pk).update(
@@ -84,6 +88,70 @@ class StockTransferService:
                 company__reference_id=company_ref_id,
             )
             ERPSignatoryApproval.create_approvals_for_task(transfer, engine, {})
+
+    def _validate_requisition_governance(self, transfer):
+        """
+        When the destination warehouse belongs to a project, the transfer must fulfil an
+        APPROVED (or already-RECIEVED) requisition whose declared route and project match,
+        and every line must deliver against a requisition line of that requisition with
+        remaining transfer headroom. Non-project destinations need no requisition.
+        """
+        dest = transfer.destination_warehouse
+        if not getattr(dest, 'project_id', None):
+            return  # central/yard/transit store — no project demand to govern.
+
+        requisition = transfer.requisition
+        if requisition is None:
+            raise ValidationError(
+                f'Destination warehouse "{getattr(dest, "name", dest.pk)}" belongs to a '
+                f'project, so the transfer must reference an approved requisition of that '
+                f'project. Create the transfer from a requisition, or link one.'
+            )
+        if requisition.requisition_status not in ('APPROVED', 'RECIEVED'):
+            raise ValidationError(
+                f'Requisition {requisition.requisition_no} must be APPROVED to fulfil a '
+                f'transfer (current status: {requisition.get_requisition_status_display()}).'
+            )
+        if requisition.project_id != dest.project_id:
+            raise ValidationError(
+                f'Requisition {requisition.requisition_no} belongs to a different project '
+                f'than the destination warehouse.'
+            )
+        if requisition.to_store_id != transfer.destination_warehouse_id:
+            raise ValidationError(
+                f'Requisition {requisition.requisition_no} is for a different receiving '
+                f'store than this transfer\'s destination warehouse.'
+            )
+        if requisition.from_store_id != transfer.source_warehouse_id:
+            raise ValidationError(
+                f'Requisition {requisition.requisition_no} issues from a different source '
+                f'store than this transfer\'s source warehouse.'
+            )
+
+        # Every line must fulfil a requisition line of THIS requisition, item-matching, and
+        # the per-requisition-line cumulative transfer must stay within remaining headroom.
+        committed = {}
+        for line in transfer.line_items.select_related('requisition_line', 'item').all():
+            if (line.quantity or _ZERO) <= _ZERO:
+                continue
+            req_line = line.requisition_line
+            if req_line is None or req_line.requisition_id != requisition.pk:
+                raise ValidationError(
+                    f'Line {line.line_no} ({getattr(line.item, "name", "item")}) is not '
+                    f'linked to a line of requisition {requisition.requisition_no}.'
+                )
+            if req_line.requisition_item_id != line.item_id:
+                raise ValidationError(
+                    f'Line {line.line_no}: item does not match its requisition line.'
+                )
+            committed[req_line.pk] = committed.get(req_line.pk, _ZERO) + (line.quantity or _ZERO)
+            pending = req_line.get_pending_transfer_quantity()
+            if committed[req_line.pk] > pending:
+                raise ValidationError(
+                    f'Requisition line {req_line.line_no} '
+                    f'({getattr(req_line.requisition_item, "name", "item")}): total transfer '
+                    f'{committed[req_line.pk]} exceeds the remaining quantity of {pending}.'
+                )
 
     @staticmethod
     @transaction.atomic
@@ -143,6 +211,14 @@ class StockTransferService:
         )
         entry, _ = StockTransferJournalPostingService().post_transfer_journal(transfer)
 
+        # Reflect delivery onto the demand requisition (transferred_quantity / transfer_status;
+        # rolls the requisition to RECIEVED when fully delivered). Fulfilment only — no
+        # budget/WIP posting here (that stays at Material Issue consumption).
+        from inventory_management.stock_transfer.utils.stock_transfer_requisition_service import (
+            StockTransferRequisitionService,
+        )
+        StockTransferRequisitionService().apply_transfer(transfer, employee=approver_employee)
+
         StockTransfer.objects.filter(pk=transfer.pk).update(
             status=StockTransferStatus.APPROVED,
             approved_by=approver_employee,
@@ -174,6 +250,13 @@ class StockTransferService:
                 reversal_date=timezone.now().date(),
                 reason=f'Reversal of stock transfer {transfer.transfer_no}: {reason}',
             )
+
+        # Undo the requisition delivery fulfilment (decrement transferred_quantity, revert
+        # the requisition from RECIEVED back to APPROVED if it re-opens).
+        from inventory_management.stock_transfer.utils.stock_transfer_requisition_service import (
+            StockTransferRequisitionService,
+        )
+        StockTransferRequisitionService().reverse_transfer(transfer, employee=reversed_by)
 
         StockTransfer.objects.filter(pk=transfer.pk).update(
             is_reversed=True,

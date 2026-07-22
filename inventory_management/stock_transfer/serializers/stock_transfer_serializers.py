@@ -20,6 +20,9 @@ class StockTransferLineSerializer(serializers.ModelSerializer):
     grn_id = serializers.CharField(source='grn_line.grn.id', read_only=True, default=None)
     source_link_basis_display = serializers.CharField(
         source='get_source_link_basis_display', read_only=True, default=None)
+    # Demand fulfilment: the requisition line this transfer line delivers against.
+    requisition_line_no = serializers.IntegerField(
+        source='requisition_line.line_no', read_only=True, default=None)
 
     class Meta:
         model = StockTransferLineItem
@@ -29,6 +32,7 @@ class StockTransferLineSerializer(serializers.ModelSerializer):
             'source_bin', 'source_bin_code', 'destination_bin', 'destination_bin_code',
             'batch', 'batch_number', 'unit_cost', 'total_cost', 'remarks',
             'grn_line', 'grn_no', 'grn_id', 'source_link_basis', 'source_link_basis_display',
+            'requisition_line', 'requisition_line_no',
         ]
 
 
@@ -64,6 +68,9 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
         source='journal_entry.doc_no', read_only=True, default=None)
     journal_entry_status = serializers.CharField(
         source='journal_entry.status', read_only=True, default=None)
+    # Demand governance: the requisition this transfer fulfils (if any).
+    requisition_no = serializers.CharField(
+        source='requisition.requisition_no', read_only=True, default=None)
 
     class Meta:
         model = StockTransfer
@@ -75,6 +82,7 @@ class StockTransferDetailSerializer(serializers.ModelSerializer):
             'transfer_date', 'transferred_by', 'reason',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'transfer_value_base', 'journal_entry', 'journal_doc_no', 'journal_entry_status',
+            'requisition', 'requisition_no',
             'is_reversed', 'reversal_of',
             'remarks','created_by', 'updated_by',
             'can_submit','can_reverse',

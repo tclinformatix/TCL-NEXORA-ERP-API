@@ -158,6 +158,30 @@ class RequisitionViewSet(viewsets.ViewSet):
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @require_hrm_permission('requisition-list', 'view')
+    @action(detail=True, methods=['GET'], url_path='stock-transfers',
+            permission_classes=[IsAuthenticated])
+    def stock_transfers(self, request, pk=None):
+        """
+        Stock transfers delivering against this requisition, plus per-line transfer
+        fulfilment. Gated by `requisition-list` so a requisition viewer needs no
+        `stock-transfer` grants (mirrors the material-issues endpoint above).
+        """
+        from inventory_management.stock_transfer.utils.stock_transfer_utils import (
+            StockTransferUtils,
+        )
+        from requisition_management.models import Requisition
+        try:
+            requisition = Requisition.objects.get(pk=pk)
+        except (Requisition.DoesNotExist, DjangoValidationError, ValueError):
+            return Response({'error': 'Requisition not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            data = StockTransferUtils(request).transfers_for_requisition(str(requisition.pk))
+            return Response({'data': data}, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Requisition stock-transfers pk=%s failed: %s', pk, e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=True, methods=['GET'], url_path='get-requisition', permission_classes=[IsAuthenticated])
     def get_requisition_detail(self, request, pk=None):
         """Get detailed information about a specific requisition"""

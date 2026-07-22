@@ -74,6 +74,11 @@ SOURCE_ROUTE_MAP = {
         'route': 'inventory-management/stock-transfer/{id}?company_id={company_id}',
         'doc_attrs': ('transfer_no',),
     },
+    'requisition': {
+        'label': 'Requisition',
+        'route': 'requisition-management/requisition-details/{id}?company={company_id}',
+        'doc_attrs': ('requisition_no',),
+    },
 }
 
 
@@ -185,10 +190,14 @@ def resolve_related_documents(entry):
             if desc:
                 related.append(desc)
 
-    # Stock Transfer -> the GRN(s) (and their PO(s)) the transferred stock traces back to,
-    # via each line's receipt provenance (grn_line). Only exact links appear — commingled
-    # weighted-average lines carry no grn_line and contribute nothing.
+    # Stock Transfer -> the demand requisition it fulfils (if any), plus the GRN(s) and
+    # PO(s) the transferred stock traces back to via each line's receipt provenance.
     if model_key == 'stocktransfer':
+        requisition = getattr(obj, 'requisition', None)
+        if requisition is not None and getattr(requisition, 'pk', None):
+            desc = _descriptor('requisition', requisition.pk, company_id, obj=requisition)
+            if desc:
+                related.append(desc)
         seen_grn, seen_po = set(), set()
         try:
             lines = obj.line_items.select_related(
