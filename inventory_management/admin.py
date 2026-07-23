@@ -289,6 +289,8 @@ class ItemCategoryAdmin(admin.ModelAdmin):
                 'inventory_account',
                 'cogs_account',
                 'adjustment_account',
+                'wip_account',
+                'direct_cost_account',
             ),
             'classes': ('collapse',),
         }),
@@ -308,6 +310,8 @@ class ItemCategoryAdmin(admin.ModelAdmin):
         'inventory_account',
         'cogs_account',
         'adjustment_account',
+        'wip_account',
+        'direct_cost_account',
     ]
 
     list_select_related = ['company', 'parent']

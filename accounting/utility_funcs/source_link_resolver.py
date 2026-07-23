@@ -180,6 +180,12 @@ def resolve_related_documents(entry):
             desc = _descriptor('purchaseorder', po.pk, company_id, obj=po)
             if desc:
                 related.append(desc)
+        # A general-items GRN has no PO — it links straight to the demand requisition.
+        requisition = getattr(obj, 'requisition', None)
+        if requisition is not None and getattr(requisition, 'pk', None):
+            desc = _descriptor('requisition', requisition.pk, company_id, obj=requisition)
+            if desc:
+                related.append(desc)
 
     # Payment / Receipt settled by cheque -> link to the cheque instrument, so the voucher
     # names the actual cheque and not just the payment document.

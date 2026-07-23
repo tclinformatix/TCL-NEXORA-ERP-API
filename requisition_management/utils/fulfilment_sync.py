@@ -98,11 +98,21 @@ def _sum_ordered_quantity(req_line_pk):
 
 
 def _sum_received_quantity(req_line_pk):
-    """Σ received_quantity across approved (non-reversed) GRN lines for this requisition line."""
+    """Σ received_quantity across approved (non-reversed) GRN lines for this requisition line.
+
+    Two receipt paths reach a requisition line:
+      * PO receipts — via the GRN line's ``po_line_item.tagged_requisition_line`` provenance;
+      * general-items requisition receipts — stamped straight onto ``requisition_line``.
+    A general line is never PO'd, so the two sets never overlap for a given line.
+    """
     from inventory_management.manage_material_recieve.models import GoodsReceiptNoteLineItem
 
     total = GoodsReceiptNoteLineItem.objects.filter(
-        po_line_item__tagged_requisition_line_id=req_line_pk,
+        Q(requisition_line_id=req_line_pk)
+        | (
+            Q(requisition_line__isnull=True)
+            & Q(po_line_item__tagged_requisition_line_id=req_line_pk)
+        ),
         grn__status='APPROVED',
         grn__is_reversed=False,
     ).aggregate(total=Sum('received_quantity'))['total']

@@ -149,6 +149,81 @@ class GRNJournalPostingService:
 
         return entry, total_amount
 
+    def post_requisition_receipt_journal(self, grn):
+        """
+        Build and post the voucher for a REQUISITION_GENERAL receipt (general items
+        received into stock with no PO / supplier / payable):
+
+            Dr  ItemCategory.inventory_account   (warehouse sub-ledger)
+            Cr  ItemCategory.adjustment_account  (inventory suspense)
+
+        Valued at the per-line received_unit_cost. Returns (JournalEntry, total_amount).
+        """
+        config = self._get_accounting_config(grn)
+        journal = config.default_grn_journal
+        if not journal:
+            raise ValidationError(
+                'No default GRN journal configured in Procurement Accounting Config. '
+                'Please set default_grn_journal before approving receipts.'
+            )
+        period = self._get_open_period(grn)
+        currency = self._get_base_currency(grn)
+
+        category_amounts = defaultdict(Decimal)
+        total_amount = _ZERO
+        for line in grn.line_items.select_related('item__sub_category__category').all():
+            received_qty = line.received_quantity or _ZERO
+            if received_qty <= _ZERO:
+                continue
+            unit_cost = line.received_unit_cost or _ZERO
+            line_total = (received_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+            category = line.item.sub_category.category
+            if not category.inventory_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no inventory account configured. '
+                    f'Set inventory_account on the category before approving receipts.'
+                )
+            if not category.adjustment_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no inventory adjustment account '
+                    f'configured. Set adjustment_account on the category before approving '
+                    f'general-items requisition receipts.'
+                )
+            category_amounts[category] += line_total
+            total_amount += line_total
+
+        if total_amount <= _ZERO:
+            raise ValidationError(
+                f'Receipt {grn.grn_no} has no received quantities with positive value. '
+                'Cannot post journal entry.'
+            )
+
+        warehouse_subsidiary = self._get_warehouse_subsidiary(grn)
+        req_no = getattr(grn.requisition, 'requisition_no', '')
+
+        lines_data = []
+        for category, amount in category_amounts.items():
+            lines_data.append({
+                'account': category.inventory_account,
+                'description': f'General items receipt {category.name} — {grn.grn_no}',
+                'debit': amount,
+                'credit': _ZERO,
+                'subsidiary_entity': warehouse_subsidiary,
+            })
+            lines_data.append({
+                'account': category.adjustment_account,
+                'description': f'Inventory suspense (general receipt) {category.name} — {grn.grn_no}',
+                'debit': _ZERO,
+                'credit': amount,
+            })
+
+        entry = self._build_and_post_entry(
+            journal=journal, grn=grn, period=period, currency=currency,
+            narration=f'General Items Receipt — {grn.grn_no} | Requisition: {req_no}',
+            reference=grn.grn_no, lines_data=lines_data,
+        )
+        return entry, total_amount
+
     # ── Internal helpers ──────────────────────────────────────────────────────
 
     def _build_and_post_entry(self, journal, grn, period, currency, narration, reference, lines_data):
@@ -189,10 +264,7 @@ class GRNJournalPostingService:
         )
 
         line_objs = []
-        if grn.purchase_order.requisition.requisition_no.cost_center:
-            cost_center = grn.purchase_order.requisition.requisition_no.cost_center
-        else:
-            cost_center = grn.warehouse.cost_center
+        cost_center = self._resolve_cost_center(grn)
         for i, ld in enumerate(lines_data, start=1):
             line = JournalLine(
                 entry=entry,
@@ -284,12 +356,32 @@ class GRNJournalPostingService:
 
     def _get_company_snapshot(self, grn):
         from snapshot.models import CompanyModelSnapShot
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNoteSource
+        # Requisition-general receipts have no PO/purchaser; company comes from the
+        # requisition's project chain (a CompanyModelSnapShot).
+        if grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
+            try:
+                return grn.requisition.project.project_type.company
+            except AttributeError:
+                return None
         purchaser = grn.purchase_order.purchaser
         if not purchaser:
             return None
         return CompanyModelSnapShot.objects.filter(
             reference_id=purchaser.company_reference_id
         ).first()
+
+    def _resolve_cost_center(self, grn):
+        """The cost center every voucher line carries — requisition's for both sources,
+        falling back to the warehouse's."""
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNoteSource
+        if grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
+            cc = getattr(grn.requisition, 'cost_center', None)
+        else:
+            req = getattr(grn.purchase_order, 'requisition', None)
+            req_no = getattr(req, 'requisition_no', None) if req else None
+            cc = getattr(req_no, 'cost_center', None)
+        return cc or getattr(grn.warehouse, 'cost_center', None)
 
     def _get_warehouse_subsidiary(self, grn):
         """Resolve the WAREHOUSE sub-ledger entity for the GRN's warehouse (best-effort)."""

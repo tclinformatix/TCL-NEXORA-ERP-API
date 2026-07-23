@@ -32,6 +32,9 @@ class StockMovementType(models.TextChoices):
     ADJUSTMENT_IN = 'ADJUSTMENT_IN', 'Adjustment In'
     ADJUSTMENT_OUT = 'ADJUSTMENT_OUT', 'Adjustment Out'
     OPENING_STOCK = 'OPENING_STOCK', 'Opening Stock'
+    # Direct receipt of a requisition's general (non-budget) items into AVAILABLE (no PO, no QC)
+    REQUISITION_RECEIPT = 'REQUISITION_RECEIPT', 'General Items Receipt from Requisition'
+    REVERSAL_REQUISITION_RECEIPT = 'REVERSAL_REQUISITION_RECEIPT', 'Reversal of General Items Receipt'
     # QC-driven movements (receive-to-quarantine → disposition)
     QC_RECEIPT_QUARANTINE = 'QC_RECEIPT_QUARANTINE', 'GRN Receipt into Quarantine'
     QC_RELEASE_OUT = 'QC_RELEASE_OUT', 'QC Release — Out of Quarantine'

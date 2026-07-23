@@ -102,12 +102,21 @@ class MaterialIssueService:
         issue.save()
 
         idx = 0
+        target_warehouse = warehouse or requisition.from_store
         for req_line in requisition.line_items.select_related('requisition_item').order_by('line_no'):
             # Seed only the still-open quantity (requisition − already issued); skip
             # lines that have been fully issued by earlier material issues.
             remaining = req_line.get_pending_issue_quantity()
             if remaining <= _ZERO:
                 continue
+            # General (non-budget) items have no budget to draw ATP from — their issuable
+            # quantity comes from real inventory stock. Cap the seed at what is actually
+            # AVAILABLE in the source warehouse so the line is issuable at approval.
+            if req_line.requisition_item_type == 'GENERAL_ITEMS':
+                available = self._available_stock(req_line.requisition_item_id, target_warehouse)
+                remaining = min(remaining, available)
+                if remaining <= _ZERO:
+                    continue
             idx += 1
             MaterialIssueLineItem(
                 material_issue=issue,
@@ -120,6 +129,19 @@ class MaterialIssueService:
             ).save()
 
         return issue
+
+    @staticmethod
+    def _available_stock(item_id, warehouse):
+        """Total AVAILABLE on-hand (item, warehouse) across bins/batches — the physical
+        ceiling for a general-item issue."""
+        if not item_id or warehouse is None:
+            return _ZERO
+        from django.db.models import Sum
+        from inventory_management.stock_management.models import WarehouseStockBalance, StockStatus
+        total = WarehouseStockBalance.objects.filter(
+            item_id=item_id, warehouse=warehouse, stock_status=StockStatus.AVAILABLE,
+        ).aggregate(q=Sum('quantity'))['q']
+        return total or _ZERO
 
     # ── Submit for signatory approval ─────────────────────────────────────────
 
