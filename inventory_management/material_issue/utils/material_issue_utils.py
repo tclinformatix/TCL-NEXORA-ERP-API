@@ -125,10 +125,16 @@ class MaterialIssueUtils:
                     ).values('id', 'cost_center_name')
                 )
             if requisition_id:
-                lines = RequisitionLineItem.objects.filter(requisition__id=requisition_id)
+                # From-requisition issues cover BUDGETED (BOQ) items only. General items are
+                # issued free-form (they live in stock once received), so they are not offered
+                # here — keeps the requisition picker aligned with what the seeder creates.
+                lines = RequisitionLineItem.objects.filter(
+                    requisition__id=requisition_id,
+                    requisition_item_type='BUDGETED_BOQ_ITEMS',
+                )
                 information['requisition_lines'] = LineItemListSerializer(lines,many=True).data
-                # Per-line issue availability. For GENERAL_ITEMS there is no budget to draw ATP
-                # from, so issuable = min(pending issue, AVAILABLE stock in the chosen warehouse).
+                # Per-line issue availability: pending-issue plus live AVAILABLE stock in the
+                # chosen warehouse (budgeted issuable is budget-driven = pending).
                 information['requisition_line_availability'] = [
                     self._line_issue_availability(l, warehouse_id)
                     for l in lines.select_related('requisition_item')
@@ -164,6 +170,27 @@ class MaterialIssueUtils:
             'available_stock': available,
             'issuable_atp': issuable,
         }
+
+    def _resolve_budgeted_requisition_line(self, issue, item, payload):
+        """Resolve & validate the BUDGETED requisition line an added item belongs to for a
+        from-requisition issue. Prefers an explicit ``requisition_line_id`` (disambiguates the
+        same item on two lines), else matches by item. Raises when the item is not a budgeted
+        line on the issue's requisition."""
+        qs = RequisitionLineItem.objects.filter(
+            requisition_id=issue.requisition_id,
+            requisition_item_type='BUDGETED_BOQ_ITEMS',
+        )
+        req_line_id = payload.get('requisition_line_id')
+        if req_line_id:
+            req_line = qs.filter(pk=req_line_id).first()
+        else:
+            req_line = qs.filter(requisition_item_id=item.pk).first()
+        if req_line is None:
+            raise ValidationError(
+                "This item is not a budgeted item on the issue's requisition. "
+                'From-requisition issues can only add budgeted requisition items.'
+            )
+        return req_line
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
 
@@ -531,12 +558,21 @@ class MaterialIssueUtils:
                     payload['batch_id'] = grn_row['batch_id']
             else:
                 item = Item.objects.get(pk=payload['item_id'])
+            # From-requisition issues may only add BUDGETED (BOQ) requisition items; resolve &
+            # validate the requisition line so the added line is stamped for budget/WIP and
+            # fulfilment resolution. General items are consumed via a free-form issue instead.
+            req_line_for_stamp = None
+            if issue.requisition_id and not issue.source_grn_id:
+                req_line_for_stamp = self._resolve_budgeted_requisition_line(issue, item, payload)
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             line = MaterialIssueLineItem(
                 material_issue=issue,
                 line_no=next_no,
                 item=item,
-                requisition_line_id=payload.get('requisition_line_id'),
+                requisition_line_id=(
+                    req_line_for_stamp.id if req_line_for_stamp
+                    else payload.get('requisition_line_id')
+                ),
                 quantity=base_qty,
                 entered_quantity=entered_qty,
                 entered_uom=entered_uom,

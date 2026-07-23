@@ -220,10 +220,11 @@ class TestDirectCostConsumption(GeneralItemsBase):
         self.assertTrue(WIPEntry.objects.filter(source_object_id=str(issue.pk)).exists())
 
 
-class TestGeneralIssueSeedingCappedByStock(GeneralItemsBase):
+class TestBudgetedOnlyRequisitionSeeding(GeneralItemsBase):
 
-    def test_create_from_requisition_caps_general_line_at_stock(self):
-        # Requisition wants 40; only 15 in stock → the general issue line seeds at 15.
+    def test_create_from_requisition_skips_general_lines(self):
+        # From-requisition issues cover BUDGETED items only. A general-only requisition seeds
+        # no lines — general items are consumed via a free-form issue instead.
         self._seed_available("15.000", "500.000")
         requisition, _req_line = self._make_requisition(qty="40.000", item_type='GENERAL_ITEMS')
 
@@ -231,5 +232,105 @@ class TestGeneralIssueSeedingCappedByStock(GeneralItemsBase):
             requisition, self.company, self.employee,
             warehouse=self.warehouse, project=self.project, cost_center=self.cost_center,
         )
-        line = issue.line_items.get()
-        self.assertEqual(line.quantity, Decimal("15.000"))
+        self.assertEqual(issue.line_items.count(), 0)
+
+
+class TestFreeFormGeneralDirectCost(GeneralItemsBase):
+    """A free-form (no requisition link) project issue of an item that still traces to an OPEN
+    general requisition line for that project keeps Direct-Cost treatment — the path that
+    replaces from-requisition consumption of general items."""
+
+    def _make_freeform_project_issue(self, qty="20.000"):
+        issue = MaterialIssue(
+            company=self.company, warehouse=self.warehouse, status=MaterialIssueStatus.PENDING_APPROVAL,
+            issue_date=TODAY, issued_by=self.employee, created_by=self.employee,
+            last_updated_by=self.employee, project=self.project, cost_center=self.cost_center,
+        )
+        issue.save()
+        MaterialIssueLineItem(
+            material_issue=issue, line_no=1, item=self.item, quantity=Decimal(qty),
+            created_by=self.employee, last_updated_by=self.employee,
+        ).save()
+        return issue
+
+    def test_freeform_general_consumption_posts_direct_cost(self):
+        self._seed_available("100.000", "500.000")
+        # Open general requisition line for this project + item (no link to the issue).
+        self._make_requisition(qty="40.000", item_type='GENERAL_ITEMS')
+        issue = self._make_freeform_project_issue(qty="20.000")
+
+        MaterialIssueService()._execute_issue_cascade(issue, self.employee)
+
+        entry = JournalEntry.objects.filter(external_id=str(issue.pk)).order_by('-id').first()
+        self.assertIsNotNone(entry)
+        dc = JournalLine.objects.filter(entry=entry, account=self.direct_cost_account, debit__gt=0).first()
+        self.assertIsNotNone(dc)
+        self.assertEqual(dc.debit, Decimal("10000.000"))
+        self.assertEqual(dc.subsidiary_entity_type, 'PROJECT')
+        self.assertFalse(JournalLine.objects.filter(
+            entry=entry, account=self.wip_account, debit__gt=0).exists())
+        self.assertFalse(WIPEntry.objects.filter(source_object_id=str(issue.pk)).exists())
+
+    def test_freeform_project_consumption_without_general_req_stays_wip(self):
+        # No matching general requisition line → free-form project consumption stays WIP.
+        self._seed_available("100.000", "500.000")
+        issue = self._make_freeform_project_issue(qty="10.000")
+
+        MaterialIssueService()._execute_issue_cascade(issue, self.employee)
+
+        entry = JournalEntry.objects.filter(external_id=str(issue.pk)).order_by('-id').first()
+        self.assertTrue(JournalLine.objects.filter(
+            entry=entry, account=self.wip_account, debit__gt=0).exists())
+        self.assertFalse(JournalLine.objects.filter(
+            entry=entry, account=self.direct_cost_account, debit__gt=0).exists())
+
+
+class _FakeLookupRequest:
+    """Minimal request stand-in for MaterialIssueLookupUtils — it only reads query_params."""
+
+    def __init__(self, params):
+        self.query_params = params
+
+
+class TestItemLookupStockMode(GeneralItemsBase):
+    """The scalable add-item picker source: stock=true restricts to in-stock items in the
+    warehouse, emits a Category -> Sub-Category -> Item label with ATP, and searches the
+    hierarchy."""
+
+    def _items(self, **params):
+        from inventory_management.material_issue.views.lookup_views import MaterialIssueLookupUtils
+        req = _FakeLookupRequest({'company_id': str(self.company.pk), **params})
+        utils = MaterialIssueLookupUtils(req)
+        utils._require_company = lambda: str(self.company.pk)  # bypass user-access lookup
+        return utils.items()
+
+    def test_stock_mode_returns_in_stock_item_with_hierarchical_label(self):
+        self._seed_available("12.000", "500.000")
+        result = self._items(warehouse=str(self.warehouse.pk), stock='true')
+        rows = result['results']
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row['id'], str(self.item.pk))
+        # "MI Category -> MI Sub -> MI Test Item (12.000 pcs)"
+        self.assertIn('MI Category -> MI Sub -> MI Test Item', row['label'])
+        self.assertIn('12.000', row['label'])
+        self.assertEqual(row['available_to_promise'], '12.000')
+        self.assertEqual(row['item_category'], 'MI Category')
+        self.assertEqual(row['item_sub_category'], 'MI Sub')
+
+    def test_stock_mode_nets_reservations(self):
+        bal = self._seed_available("12.000", "500.000")
+        bal.reserved_quantity = Decimal("2.000")
+        bal.save(update_fields=['reserved_quantity'])
+        row = self._items(warehouse=str(self.warehouse.pk), stock='true')['results'][0]
+        self.assertEqual(row['available_to_promise'], '10.000')
+
+    def test_stock_mode_excludes_items_without_stock(self):
+        # No stock seeded → the item is not offered.
+        result = self._items(warehouse=str(self.warehouse.pk), stock='true')
+        self.assertEqual(result['results'], [])
+
+    def test_search_matches_category_name(self):
+        self._seed_available("5.000", "500.000")
+        result = self._items(warehouse=str(self.warehouse.pk), stock='true', search='MI Category')
+        self.assertEqual(len(result['results']), 1)

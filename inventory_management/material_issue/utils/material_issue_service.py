@@ -102,21 +102,18 @@ class MaterialIssueService:
         issue.save()
 
         idx = 0
-        target_warehouse = warehouse or requisition.from_store
-        for req_line in requisition.line_items.select_related('requisition_item').order_by('line_no'):
+        # From-requisition issues cover only BUDGETED (BOQ) items — they draw against the
+        # project budget. General (non-budget) items are consumed via a free-form issue
+        # instead (they live in inventory once received), so they are not seeded here.
+        budgeted_lines = requisition.line_items.select_related('requisition_item').filter(
+            requisition_item_type='BUDGETED_BOQ_ITEMS'
+        ).order_by('line_no')
+        for req_line in budgeted_lines:
             # Seed only the still-open quantity (requisition − already issued); skip
             # lines that have been fully issued by earlier material issues.
             remaining = req_line.get_pending_issue_quantity()
             if remaining <= _ZERO:
                 continue
-            # General (non-budget) items have no budget to draw ATP from — their issuable
-            # quantity comes from real inventory stock. Cap the seed at what is actually
-            # AVAILABLE in the source warehouse so the line is issuable at approval.
-            if req_line.requisition_item_type == 'GENERAL_ITEMS':
-                available = self._available_stock(req_line.requisition_item_id, target_warehouse)
-                remaining = min(remaining, available)
-                if remaining <= _ZERO:
-                    continue
             idx += 1
             MaterialIssueLineItem(
                 material_issue=issue,
