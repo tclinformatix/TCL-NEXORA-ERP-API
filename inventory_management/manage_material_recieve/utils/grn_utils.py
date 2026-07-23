@@ -157,7 +157,13 @@ class GRNUtils:
                             'requisition_quantity': l.requisition_quantity,
                             'received_quantity': l.received_quantity,
                             'pending_receive': (l.requisition_quantity or _ZERO) - (l.received_quantity or _ZERO),
-                            'default_unit_cost': self._moving_avg_unit_cost(l.requisition_item_id, warehouse_id),
+                            # Default the receipt unit cost from the requisition line's own price
+                            # (the requisitioned rate); fall back to the live moving-average if the
+                            # requisition carries no price. Stays editable in the form.
+                            'default_unit_cost': (
+                                l.unit_price if (l.unit_price or _ZERO) > _ZERO
+                                else self._moving_avg_unit_cost(l.requisition_item_id, warehouse_id)
+                            ),
                         }
                         for l in lines
                     ]
@@ -467,6 +473,9 @@ class GRNUtils:
 
                 unit_cost = ld.get('received_unit_cost')
                 unit_cost = Decimal(str(unit_cost)) if unit_cost not in (None, '') else _ZERO
+                # Default from the requisition line price, then the live moving-average.
+                if unit_cost <= _ZERO:
+                    unit_cost = req_line.unit_price or _ZERO
                 if unit_cost <= _ZERO:
                     unit_cost = self._moving_avg_unit_cost(req_line.requisition_item_id, grn.warehouse_id)
                 if unit_cost <= _ZERO:
