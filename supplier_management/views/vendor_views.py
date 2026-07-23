@@ -45,16 +45,7 @@ class VendorViewSet(viewsets.ViewSet):
     def capability_utils(self):
         return VendorCapabilityUtils(self.request)
 
-    # ---------------------------------------------------------------- vendors
-    # @require_hrm_permission('supplier', 'view')
-    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
-    def utility_information(self, request):
-        try:
-            return Response(self.vendor_utils.utils(), status=STATUS.HTTP_200_OK)
-        except Exception:
-            logger.error("Unexpected error while fetching vendors utils", exc_info=True)
-            return Response({'error': "Unexpected error occurred while fetching vendors utils"},
-                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+    # ---------------------------------------------------------------- vendor
 
     @require_hrm_permission('supplier', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-vendors', permission_classes=[IsAuthenticated])
