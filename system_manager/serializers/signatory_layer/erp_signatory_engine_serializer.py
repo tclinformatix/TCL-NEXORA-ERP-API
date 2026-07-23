@@ -69,12 +69,6 @@ class ERPSignatoryEngineCreateSerializer(serializers.ModelSerializer):
     task_content_type = serializers.PrimaryKeyRelatedField(
         queryset=ContentType.objects.all()
     )
-    # Only meaningful (and required) when task_content_type resolves to the
-    # generic HRMTaskSnapshot model — picks which HRM workflow this engine is
-    # for, since every HRM workflow shares that one ContentType.
-    task_type = serializers.PrimaryKeyRelatedField(
-        queryset=HRMTaskType.objects.all(), required=False, allow_null=True
-    )
 
     class Meta:
         model = ERPSignatoryEngine
