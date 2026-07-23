@@ -352,15 +352,21 @@ class HRMSignatoryOverrideRejectView(HRMSignatoryBaseView):
 
 
 class HRMSignatoryDetailsView(HRMSignatoryBaseView):
-    """GET ?task_type=&hrm_object_id=&employee_id="""
+    """GET ?task_type=&hrm_object_id=&employee_id=&all_false="""
 
     def get(self, request):
         try:
             snapshot = _get_snapshot(request.query_params)
             employee_id = request.query_params.get('employee_id')
             fake_request = _FakeRequest(employee_id) if employee_id else _FakeRequest(None)
+            # Caller can force all can_approve/can_reject/can_override_* flags
+            # to False explicitly (e.g. a read-only display context); falls
+            # back to the old default of "no employee_id -> all false" when
+            # not specified.
+            all_false_param = request.query_params.get('all_false')
+            all_false = (all_false_param.lower() == 'true') if all_false_param is not None else not employee_id
             details = ERPSignatoryApprovalUtils.get_signatory_details(
-                fake_request, snapshot, all_false=not employee_id
+                fake_request, snapshot, all_false=all_false
             )
             content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
             return Response(
