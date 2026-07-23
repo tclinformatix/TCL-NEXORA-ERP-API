@@ -27,6 +27,7 @@ class WebhookService:
         'leave':      ('upsert_leave',     'delete_leave',          'leave'),
         'attendance': ('upsert_attendance', 'delete_attendance',    'attendance'),
         'shift':      ('upsert_shift',     'delete_shift',          'shift'),
+        'hrm_task':   ('upsert_hrm_task',  'delete_hrm_task',       'hrm_task'),
     }
 
     def __init__(self):

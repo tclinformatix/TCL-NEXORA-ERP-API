@@ -1020,6 +1020,20 @@ class ERPSignatoryApprovalUtils:
 
     @staticmethod
     def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id):
+        from hrm_bridge.utils import is_hrm_bridge_content_type, notify_hrm
+        if is_hrm_bridge_content_type(task_content_type):
+            # All HRM-side effects (status update, business logic, notifying
+            # the submitter/approvers) happen in HRM once it receives this —
+            # nothing ERP-local to dispatch to here.
+            from hrm_bridge.models import HRMTaskSnapshot
+            snapshot = HRMTaskSnapshot.objects.filter(pk=task_object_id).first()
+            if snapshot:
+                notify_hrm(
+                    snapshot.task_type.key, snapshot.hrm_object_id,
+                    event='approved', overall_status='Approved',
+                )
+            return
+
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user
         if task_content_type.model == BOQ_BUDGET_VERSION:
@@ -1113,9 +1127,20 @@ class ERPSignatoryApprovalUtils:
 
     @staticmethod
     def post_signatory_reject_business_logic(task_content_type: ContentType,task_object_id):
+        from hrm_bridge.utils import is_hrm_bridge_content_type, notify_hrm
+        if is_hrm_bridge_content_type(task_content_type):
+            from hrm_bridge.models import HRMTaskSnapshot
+            snapshot = HRMTaskSnapshot.objects.filter(pk=task_object_id).first()
+            if snapshot:
+                notify_hrm(
+                    snapshot.task_type.key, snapshot.hrm_object_id,
+                    event='rejected', overall_status='Rejected',
+                )
+            return
+
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user
-        # usually use this for rejection where previously entirely approved, but now rejecting and 
+        # usually use this for rejection where previously entirely approved, but now rejecting and
         # need to do some logic changing after all
         # can add notify user here FIRST
 
@@ -1210,6 +1235,14 @@ class ERPSignatoryApprovalUtils:
 
     @staticmethod
     def get_main_status(task_content_type: ContentType,task_object_id):
+        from hrm_bridge.utils import is_hrm_bridge_content_type
+        if is_hrm_bridge_content_type(task_content_type):
+            # Every HRM workflow shares this ContentType — status is read
+            # straight off the local snapshot (kept current by HRM's
+            # real-time push) instead of a synchronous callback into HRM.
+            from hrm_bridge.models import HRMTaskSnapshot
+            snapshot = HRMTaskSnapshot.objects.filter(pk=task_object_id).first()
+            return snapshot.status if snapshot else 'Unknown'
 
         if task_content_type.model == BOQ_BUDGET_VERSION:
             from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils

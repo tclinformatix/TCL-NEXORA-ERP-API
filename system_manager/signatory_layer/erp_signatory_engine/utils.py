@@ -64,6 +64,8 @@ class ERPSignatoryEngineUtils:
         if static == "true":
             builder.add_serializer("companies",self.user_access_service_utils.get_user_company()[1],CompanyModelSnapshotListSerializer)
         if content_type == "true":
+            # Every registered HRM workflow (salary_advance, etc.) is folded
+            # into this same result set — see add_content_type().
             builder.add_content_type()
 
         return builder.build()
@@ -92,6 +94,8 @@ class ERPSignatoryEngineUtils:
             if filters:
                 if filters.get('task_content_type'):
                     queryset = queryset.filter(Q(task_content_type__id=filters.get('task_content_type')))
+                if filters.get('task_type'):
+                    queryset = queryset.filter(Q(task_type__id=filters.get('task_type')))
                 if filters.get('search'):
                     search_term = filters['search']
                     queryset = queryset.filter(

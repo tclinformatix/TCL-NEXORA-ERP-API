@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 KNOWN_ENTITY_TYPES = {
     'company', 'location', 'employee',
     'skill', 'pay_rate', 'leave', 'attendance', 'shift',
+    'hrm_task',
 }
 
 

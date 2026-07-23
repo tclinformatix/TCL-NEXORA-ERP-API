@@ -64,7 +64,21 @@ class ERPSignatoryEngine(models.Model):
         on_delete=models.CASCADE,
         help_text='The model type this signatory engine applies to.'
     )
-    
+
+    # Only set when task_content_type points at the generic HRMTaskSnapshot —
+    # distinguishes which HRM workflow (salary_advance, etc.) this engine is
+    # for, since all HRM task types share that one ContentType. Left null for
+    # ERP-native task models, which are already fully identified by
+    # task_content_type alone.
+    task_type = models.ForeignKey(
+        'hrm_bridge.HRMTaskType',
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='signatory_engines',
+        help_text='Required when task_content_type is HRMTaskSnapshot; identifies which HRM workflow this engine applies to.'
+    )
+
     name = models.CharField(max_length=255, blank=True)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
@@ -75,6 +89,13 @@ class ERPSignatoryEngine(models.Model):
     
     # Configurable options which can be added for more
     allow_project_manager_first_signatory = models.BooleanField(default=False)
+
+    # If true, the caller's context['line_managers'] / context['department_heads']
+    # (employees it resolved itself — e.g. HRM reading its own reporting
+    # hierarchy, something the engine can't compute) are inserted as their own
+    # layer, same mechanism as allow_project_manager_first_signatory above.
+    allow_line_manager_first_signatory = models.BooleanField(default=False)
+    allow_department_head_first_signatory = models.BooleanField(default=False)
 
     # if true, the project's own ProjectSignatoryLayer chain is inserted
     # (after the project manager, before this engine's own layers)
@@ -93,10 +114,15 @@ class ERPSignatoryEngine(models.Model):
         verbose_name = 'ERP Signatory Engine'
         verbose_name_plural = 'ERP Signatory Engines'
         ordering = ['company', 'task_content_type']
-        unique_together = ['company', 'location', 'task_content_type']
+        # task_type is part of the identity key because every HRM workflow
+        # shares one task_content_type (HRMTaskSnapshot) — without it, two
+        # different HRM engines (e.g. salary_advance vs a future loan_request)
+        # for the same company/location would collide.
+        unique_together = ['company', 'location', 'task_content_type', 'task_type']
 
     def __str__(self):
-        return f"{self.company} - {self.task_content_type.model} Signatory Engine"
+        suffix = f" [{self.task_type.key}]" if self.task_type_id else ""
+        return f"{self.company} - {self.task_content_type.model}{suffix} Signatory Engine"
     
     def get_layers_ordered(self):
         return self.layers.order_by('layer_number')
@@ -107,6 +133,11 @@ class ERPSignatoryEngine(models.Model):
     
     @property
     def task_type_name(self):
+        # HRM engines all share one ContentType (HRMTaskSnapshot), so the
+        # readable name comes from the registered task_type, not the model.
+        if self.task_type_id:
+            return self.task_type.label
+
         model_class = self.task_content_type.model_class()
 
         if model_class:
@@ -659,6 +690,24 @@ class ERPSignatoryApproval(models.Model):
     
     @staticmethod
     def notify_current_layer(task,title,description,model_name):
+        from hrm_bridge.utils import is_hrm_bridge_content_type, notify_hrm, approver_payload
+        from django.contrib.contenttypes.models import ContentType as CT
+        if is_hrm_bridge_content_type(CT.objects.get_for_model(task)):
+            # HRM owns notification delivery for its own workflows — hand it
+            # who's currently pending and let it message them directly,
+            # instead of routing through ERP's per-model link table and
+            # calling back into HRM's notification endpoint.
+            current_approval_layer = ERPSignatoryApproval.get_current_layer_approval(task)
+            pending_approvers = [
+                approver_payload(layer.role_approvers.first())
+                for layer in current_approval_layer
+                if layer.role_approvers.exists()
+            ]
+            notify_hrm(
+                task.task_type.key, task.hrm_object_id,
+                event='layer_advanced', pending_approvers=pending_approvers,
+            )
+            return
 
         hrm_server = HRMServiceClient()
         current_approval_layer = ERPSignatoryApproval.get_current_layer_approval(task)
@@ -779,6 +828,31 @@ class ERPSignatoryApproval(models.Model):
                     )
                     approvals.append(approval)
 
+            # Line Manager — the caller resolves who the current line
+            # manager(s) are itself (e.g. HRM reading its own reporting
+            # hierarchy at request time); the engine only gates whether that
+            # layer is used.
+            line_manager_layer_created = False
+            if engine.allow_line_manager_first_signatory and context.get('line_managers'):
+                sequence += 1
+                for lm in context['line_managers']:
+                    approval = ERPSignatoryApproval._make_approval_row(
+                        content_type, task, None, 'line_manager', sequence, lm
+                    )
+                    approvals.append(approval)
+                    line_manager_layer_created = True
+
+            # Department Head — same idea, one layer down.
+            department_head_layer_created = False
+            if engine.allow_department_head_first_signatory and context.get('department_heads'):
+                sequence += 1
+                for dh in context['department_heads']:
+                    approval = ERPSignatoryApproval._make_approval_row(
+                        content_type, task, None, 'department_head', sequence, dh
+                    )
+                    approvals.append(approval)
+                    department_head_layer_created = True
+
             # Project Signatory — the project's own layer chain, inserted before this
             # engine's own layers. Requires the caller to resolve and pass the Project.
             project_layers_created = False
@@ -802,9 +876,15 @@ class ERPSignatoryApproval(models.Model):
                         approvals.append(approval)
                         project_layers_created = True
 
-            # Engine's own layers — required unless the project signatory chain
-            # already supplied at least one layer.
-            if not engine.layers.exists() and not project_layers_created:
+            # Engine's own layers — required unless the project signatory,
+            # line manager, or department head sections above already
+            # supplied at least one layer.
+            if (
+                not engine.layers.exists()
+                and not project_layers_created
+                and not line_manager_layer_created
+                and not department_head_layer_created
+            ):
                 raise ValidationError("No signatory layers created")
 
             for layer in engine.layers.order_by('layer_number'):
