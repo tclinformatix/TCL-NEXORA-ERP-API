@@ -110,7 +110,6 @@ class _NestedTagsMixin(serializers.Serializer):
 
 
 _VENDOR_WRITE_FIELDS = [
-    'vendor_code',
     'vendor_name',
     'contact_no',
     'email',

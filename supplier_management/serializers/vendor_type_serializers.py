@@ -68,16 +68,7 @@ class VendorTypeDetailSerializer(serializers.ModelSerializer):
 class VendorTypeCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = VendorType
-        fields = ['code', 'name', 'description', 'is_active']
-
-    def validate_code(self, value):
-        company = self.context.get('company')
-        qs = VendorType.objects.filter(code__iexact=value)
-        if company is not None:
-            qs = qs.filter(company=company)
-        if qs.exists():
-            raise serializers.ValidationError("A vendor type with this code already exists.")
-        return value
+        fields = ['name', 'description', 'is_active']
 
 
 class VendorTypeUpdateSerializer(serializers.ModelSerializer):

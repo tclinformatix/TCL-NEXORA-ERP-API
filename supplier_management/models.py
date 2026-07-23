@@ -1,3 +1,4 @@
+import re
 from uuid import uuid4
 from authentication.models import ERPUserModel
 from snapshot.models import CompanyModelSnapShot
@@ -83,6 +84,26 @@ class Vendor(models.Model):
         """Legacy alias — lets `source='supplier.supplier_code'` resolve."""
         return self.vendor_code
 
+    def _generate_vendor_code(self):
+        """Build `{company short name[:3]}-VEN-{seq}`, e.g. `TCL-VEN-001`."""
+        company_part = re.sub(r'[^A-Za-z0-9]', '', self.company.company_short_name or '')[:3].upper() or 'CMP'
+        prefix = f"{company_part}-VEN"
+
+        last_seq = 0
+        existing_codes = Vendor.objects.filter(
+            company=self.company, vendor_code__startswith=f"{prefix}-",
+        ).values_list('vendor_code', flat=True)
+        for code in existing_codes:
+            suffix = code.rsplit('-', 1)[-1]
+            if suffix.isdigit():
+                last_seq = max(last_seq, int(suffix))
+        return f"{prefix}-{last_seq + 1:03d}"
+
+    def save(self, *args, **kwargs):
+        if not self.vendor_code:
+            self.vendor_code = self._generate_vendor_code()
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Vendor: {self.supplier_name}"
 
@@ -137,6 +158,29 @@ class VendorType(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.code})"
+
+    def _generate_code(self):
+        """Build `{company short name[:3]}-{name[:3]}-{seq}`, e.g. `TCL-MAT-001`.
+        The sequence is scoped to the company + name-prefix combination so a
+        collision on the 3-char name slice just continues the count."""
+        company_part = re.sub(r'[^A-Za-z0-9]', '', self.company.company_short_name or '')[:3].upper() or 'CMP'
+        name_part = re.sub(r'[^A-Za-z0-9]', '', self.name or '')[:3].upper() or 'VTP'
+        prefix = f"{company_part}-{name_part}"
+
+        last_seq = 0
+        existing_codes = VendorType.objects.filter(
+            company=self.company, code__startswith=f"{prefix}-",
+        ).values_list('code', flat=True)
+        for code in existing_codes:
+            suffix = code.rsplit('-', 1)[-1]
+            if suffix.isdigit():
+                last_seq = max(last_seq, int(suffix))
+        return f"{prefix}-{last_seq + 1:03d}"
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self._generate_code()
+        super().save(*args, **kwargs)
 
 
 class VendorTypeAttribute(models.Model):
