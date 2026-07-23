@@ -296,47 +296,47 @@ LOGGING = {
         },
         # HTTP request/response logs with automatic rotation
         # Captures all web traffic for performance and usage analysis
-        "requests_file": {
-            "level": "INFO",  # Log all requests (INFO level and above)
-            "class": "logging.handlers.RotatingFileHandler",
-            "filename": LOGS_DIR / "requests.log",
-            "maxBytes": 10 * 1024 * 1024,  # 10MB maximum file size
-            "backupCount": 10,  # Keep 10 backup files (100MB total retention)
-            "formatter": "detailed",  # Use detailed format for analysis
-            "encoding": "utf-8",  # Support international characters
+        'requests_file': {
+            'level': 'INFO',  # Log all requests (INFO level and above)
+            'class': 'system_manager.erp_logger.handlers.SafeRotatingFileHandler',
+            'filename': LOGS_DIR / 'requests.log',
+            'maxBytes': 10 * 1024 * 1024,  # 10MB maximum file size
+            'backupCount': 10,  # Keep 10 backup files (100MB total retention)
+            'formatter': 'detailed',  # Use detailed format for analysis
+            'encoding': 'utf-8',  # Support international characters
         },
         # Error and exception logs with extended retention
         # Critical for debugging and system monitoring
-        "errors_file": {
-            "level": "WARNING",  # Log warnings, errors, and critical messages
-            "class": "logging.handlers.RotatingFileHandler",
-            "filename": LOGS_DIR / "errors.log",
-            "maxBytes": 5 * 1024 * 1024,  # 5MB maximum file size
-            "backupCount": 20,  # Keep 20 backup files (errors are important!)
-            "formatter": "detailed",  # Detailed format for debugging
-            "encoding": "utf-8",
+        'errors_file': {
+            'level': 'WARNING',  # Log warnings, errors, and critical messages
+            'class': 'system_manager.erp_logger.handlers.SafeRotatingFileHandler',
+            'filename': LOGS_DIR / 'errors.log',
+            'maxBytes': 5 * 1024 * 1024,  # 5MB maximum file size
+            'backupCount': 20,  # Keep 20 backup files (errors are important!)
+            'formatter': 'detailed',  # Detailed format for debugging
+            'encoding': 'utf-8',
         },
         # Authentication and security event logs
         # Essential for compliance and security monitoring
-        "auth_file": {
-            "level": "INFO",  # Log all authentication events
-            "class": "logging.handlers.RotatingFileHandler",
-            "filename": LOGS_DIR / "auth.log",
-            "maxBytes": 5 * 1024 * 1024,  # 5MB maximum file size
-            "backupCount": 15,  # Keep 15 backup files for audit trail
-            "formatter": "detailed",  # Detailed format for security analysis
-            "encoding": "utf-8",
+        'auth_file': {
+            'level': 'INFO',  # Log all authentication events
+            'class': 'system_manager.erp_logger.handlers.SafeRotatingFileHandler',
+            'filename': LOGS_DIR / 'auth.log',
+            'maxBytes': 5 * 1024 * 1024,  # 5MB maximum file size
+            'backupCount': 15,  # Keep 15 backup files for audit trail
+            'formatter': 'detailed',  # Detailed format for security analysis
+            'encoding': 'utf-8',
         },
         # General application logs for system events
         # Catches miscellaneous application events and system messages
-        "general_file": {
-            "level": "INFO",  # Log general information and above
-            "class": "logging.handlers.RotatingFileHandler",
-            "filename": LOGS_DIR / "general.log",
-            "maxBytes": 10 * 1024 * 1024,  # 10MB maximum file size
-            "backupCount": 5,  # Keep 5 backup files (moderate retention)
-            "formatter": "detailed",  # Detailed format for analysis
-            "encoding": "utf-8",
+        'general_file': {
+            'level': 'INFO',  # Log general information and above
+            'class': 'system_manager.erp_logger.handlers.SafeRotatingFileHandler',
+            'filename': LOGS_DIR / 'general.log',
+            'maxBytes': 10 * 1024 * 1024,  # 10MB maximum file size
+            'backupCount': 5,  # Keep 5 backup files (moderate retention)
+            'formatter': 'detailed',  # Detailed format for analysis
+            'encoding': 'utf-8',
         },
     },
     # ==========================================================================

@@ -65,6 +65,9 @@ class StockAdjustmentJournalPostingService:
                 f'Stock adjustment {adjustment.adjustment_no} has no positive-value lines.'
             )
 
+        # Warehouse sub-ledger tag for the inventory-account legs (best-effort; never blocks).
+        warehouse_subsidiary = self._get_warehouse_subsidiary(adjustment)
+
         lines_data = []
         for (category, direction), amount in bucket.items():
             if direction == AdjustmentDirection.OUT:
@@ -74,12 +77,14 @@ class StockAdjustmentJournalPostingService:
                                    'debit': amount, 'credit': _ZERO})
                 lines_data.append({'account': category.inventory_account,
                                    'description': f'Relieve inventory {category.name} — {adjustment.adjustment_no}',
-                                   'debit': _ZERO, 'credit': amount})
+                                   'debit': _ZERO, 'credit': amount,
+                                   'subsidiary_entity': warehouse_subsidiary})
             else:
                 # Write-on: Dr inventory / Cr adjustment (gain)
                 lines_data.append({'account': category.inventory_account,
                                    'description': f'Write-on {category.name} — {adjustment.adjustment_no}',
-                                   'debit': amount, 'credit': _ZERO})
+                                   'debit': amount, 'credit': _ZERO,
+                                   'subsidiary_entity': warehouse_subsidiary})
                 lines_data.append({'account': category.adjustment_account,
                                    'description': f'Adjustment gain {category.name} — {adjustment.adjustment_no}',
                                    'debit': _ZERO, 'credit': amount})
@@ -103,16 +108,34 @@ class StockAdjustmentJournalPostingService:
             period=period, currency=currency, narration=narration, reference=reference,
             status='SUBMITTED', external_model_content_type=ct, external_id=str(adjustment.pk),
         )
-        line_objs = [
-            JournalLine(entry=entry, line_no=i, account=ld['account'],
-                        description=ld.get('description', ''),
-                        debit=ld.get('debit', _ZERO), credit=ld.get('credit', _ZERO),
-                        cost_center=cost_center)
-            for i, ld in enumerate(lines_data, start=1)
-        ]
+        line_objs = []
+        for i, ld in enumerate(lines_data, start=1):
+            line = JournalLine(entry=entry, line_no=i, account=ld['account'],
+                               description=ld.get('description', ''),
+                               debit=ld.get('debit', _ZERO), credit=ld.get('credit', _ZERO),
+                               cost_center=cost_center)
+            subsidiary = ld.get('subsidiary_entity')
+            if subsidiary:
+                line.subsidiary_entity = subsidiary
+                line.subsidiary_entity_type = getattr(subsidiary, 'entity_type', '')
+                line.subsidiary_code = getattr(subsidiary, 'code', '')
+                line.subsidiary_name = getattr(subsidiary, 'display_name', '')
+            line_objs.append(line)
         JournalLine.objects.bulk_create(line_objs)
         PostingEngine().post_entry(entry, create=True)
         return entry
+
+    def _get_warehouse_subsidiary(self, adjustment):
+        """Resolve the WAREHOUSE sub-ledger entity for the adjustment's warehouse (best-effort)."""
+        try:
+            from accounting.subsidiary_ledger_management.utils.sub_ledger_resolvers import (
+                ResolversAndValidators,
+            )
+            return ResolversAndValidators().resolve_warehouse_subsidiary(
+                adjustment.company, adjustment.warehouse
+            )
+        except Exception:
+            return None
 
     def _get_journal(self, company):
         from procurement.purchase_payable.models import ProcurementAccountingConfig

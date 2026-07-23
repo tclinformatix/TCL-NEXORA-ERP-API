@@ -88,6 +88,9 @@ class MaterialIssueJournalPostingService:
                 'Cannot post journal entry.'
             )
 
+        # Warehouse sub-ledger tag for the inventory-relief legs (best-effort; never blocks).
+        warehouse_subsidiary = self._get_warehouse_subsidiary(issue)
+
         lines_data = []
         for category, amount in category_amounts.items():
             is_wip = WIPPostingService.is_wip_line(issue, category)
@@ -104,6 +107,8 @@ class MaterialIssueJournalPostingService:
                 'description': f'Relieve inventory {category.name} — {issue.issue_no}',
                 'debit': _ZERO,
                 'credit': amount,
+                # Break the inventory control account down per warehouse in the sub-ledger.
+                'subsidiary_entity': warehouse_subsidiary,
             })
 
         entry = self._build_and_post_entry(
@@ -138,7 +143,7 @@ class MaterialIssueJournalPostingService:
 
         line_objs = []
         for i, ld in enumerate(lines_data, start=1):
-            line_objs.append(JournalLine(
+            line = JournalLine(
                 entry=entry,
                 line_no=i,
                 account=ld['account'],
@@ -146,11 +151,35 @@ class MaterialIssueJournalPostingService:
                 debit=ld.get('debit', _ZERO),
                 credit=ld.get('credit', _ZERO),
                 cost_center=cost_center,
-            ))
+            )
+            subsidiary = ld.get('subsidiary_entity')
+            if subsidiary:
+                line.subsidiary_entity = subsidiary
+                line.subsidiary_entity_type = getattr(subsidiary, 'entity_type', '')
+                line.subsidiary_code = getattr(subsidiary, 'code', '')
+                line.subsidiary_name = getattr(subsidiary, 'display_name', '')
+            line_objs.append(line)
 
         JournalLine.objects.bulk_create(line_objs)
         PostingEngine().post_entry(entry, create=True)
+        # Auto-post: a fully-approved material issue's voucher is finalized to POSTED
+        # (post_entry only assigns the doc-no + flips status for reversals).
+        if entry.status != 'POSTED':
+            entry.status = 'POSTED'
+            entry.save(update_fields=['status'])
         return entry
+
+    def _get_warehouse_subsidiary(self, issue):
+        """Resolve the WAREHOUSE sub-ledger entity for the issue's warehouse (best-effort)."""
+        try:
+            from accounting.subsidiary_ledger_management.utils.sub_ledger_resolvers import (
+                ResolversAndValidators,
+            )
+            return ResolversAndValidators().resolve_warehouse_subsidiary(
+                issue.company, issue.warehouse
+            )
+        except Exception:
+            return None
 
     def _get_journal(self, company):
         """
