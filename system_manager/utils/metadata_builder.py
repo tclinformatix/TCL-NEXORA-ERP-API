@@ -495,6 +495,18 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_vendor_type(self,key="vendor_type"):
+        from supplier_management.models import VendorType
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=VendorType.objects.filter(company__id=self.company_id),
+            values=['id','code','name'],
+            search=self.request.query_params.get('vendor_type_search'),
+            search_fields=['code','name'],
+            limit=20
+        )
+
     def add_team(self,key="team"):
         from project_management.planning_and_forecasting.models import Team
         self.require_company()
@@ -569,15 +581,25 @@ class MetadataBuilder:
 
     def add_content_type(self,key="content_type"):
         from django.contrib.contenttypes.models import ContentType
-        queryset = ContentType.objects.all()
+        from django.db.models import Q
+        from hrm_bridge.models import HRMTaskType
+
+        HRM_BRIDGE_MODEL = 'hrmtasksnapshot'
+        search = self.request.query_params.get("content_type_search")
         model_name = self.request.query_params.get('model_name')
+
+        # The generic HRM bridge ContentType is excluded from the normal list
+        # and expanded below into one row per registered HRM workflow instead
+        # — every workflow shares that one ContentType, so listing it bare
+        # would just show an unusable single "Hrm Task Snapshot" entry.
+        queryset = ContentType.objects.exclude(app_label='hrm_bridge', model=HRM_BRIDGE_MODEL)
         if model_name:
             queryset = queryset.filter(model=model_name)
         self.add_queryset(
             key=key,
             queryset=queryset,
             values=["id","model"],
-            search=self.request.query_params.get("content_type_search"),
+            search=search,
             search_fields=["model","app_label"],
             limit=20
         )
@@ -598,6 +620,35 @@ class MetadataBuilder:
                     row["label"] = model_class._meta.verbose_name.title()
                 else:
                     row["label"] = (row.get("model") or "").replace("_", " ").title()
+                row["task_type_id"] = None
+
+        # Fold every registered HRM workflow into this same flat list — one
+        # call, one dropdown. All these rows share the HRMTaskSnapshot
+        # ContentType id; task_type_id is what actually distinguishes them,
+        # and the create payload sends both (task_content_type + task_type).
+        if not model_name or model_name == HRM_BRIDGE_MODEL:
+            hrm_content_type = ContentType.objects.filter(
+                app_label='hrm_bridge', model=HRM_BRIDGE_MODEL
+            ).first()
+            if hrm_content_type:
+                hrm_task_types = HRMTaskType.objects.filter(is_active=True)
+                if search:
+                    hrm_task_types = hrm_task_types.filter(
+                        Q(key__icontains=search) | Q(label__icontains=search)
+                    )
+                hrm_rows = [
+                    {
+                        "id": hrm_content_type.id,
+                        "model": hrm_content_type.model,
+                        "label": task_type.label,
+                        "task_type_id": task_type.id,
+                    }
+                    for task_type in hrm_task_types
+                ]
+                if hrm_rows:
+                    bucket = self.data.setdefault(key, {"results": [], "count": 0})
+                    bucket["results"].extend(hrm_rows)
+                    bucket["count"] = bucket.get("count", 0) + len(hrm_rows)
 
     def build(self):
         return self.data

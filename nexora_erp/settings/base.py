@@ -56,7 +56,8 @@ INSTALLED_APPS = [
     'authentication',
     'cost_center',
     'snapshot',
-    
+    'hrm_bridge',
+
     'accounting',
     'accounting.bank_management',
     'accounting.cheque_management',

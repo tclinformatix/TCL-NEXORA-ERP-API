@@ -291,6 +291,7 @@ class SyncAuditLog(models.Model):
         ('shift', 'Shift'),
         ('skill', 'Skill'),
         ('pay_rate', 'Pay Rate'),
+        ('hrm_task', 'HRM Task (Signatory Bridge)'),
     )
     
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

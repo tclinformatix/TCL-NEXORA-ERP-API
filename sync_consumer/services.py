@@ -494,6 +494,69 @@ class SyncService:
                               self.upsert_shift, triggered_by, 'Shift', full=full)
 
     # ==================================================================
+    # HRM task (generic signatory bridge)  ->  hrm_bridge.HRMTaskSnapshot
+    #
+    # One route handles every HRM workflow that wants ERP signatories
+    # (salary_advance today, whatever comes next) — which workflow a record
+    # belongs to is carried in data['task_type'], not by a dedicated
+    # upsert_* method per workflow. Adding a new HRM workflow never touches
+    # this file.
+    # ==================================================================
+    def upsert_hrm_task(self, data):
+        from hrm_bridge.models import HRMTaskType, HRMTaskSnapshot, TASK_STATUS_CHOICES
+
+        task_type_key = data.get('task_type')
+        hrm_object_id = data.get('hrm_object_id')
+        if not task_type_key or hrm_object_id is None:
+            raise ValueError("hrm_task payload requires 'task_type' and 'hrm_object_id'")
+
+        with transaction.atomic():
+            task_type, _ = HRMTaskType.objects.get_or_create(
+                key=task_type_key,
+                defaults={'label': task_type_key.replace('_', ' ').title()},
+            )
+
+            company = CompanyModelSnapShot.objects.filter(
+                reference_id=_ref(data.get('company_id')), reference_source='hrm'
+            ).first()
+            if not company:
+                # Company snapshot hasn't landed yet — retry later via the
+                # HRM outbox/drain rather than failing the whole event.
+                return 'skipped'
+
+            submitter = None
+            submitter_id = data.get('submitter_employee_id')
+            if submitter_id:
+                submitter = EmployeeModelSnapshot.objects.filter(employee_id=submitter_id).first()
+
+            valid_statuses = {choice for choice, _ in TASK_STATUS_CHOICES}
+            status_value = data.get('status') or 'pending'
+            if status_value not in valid_statuses:
+                status_value = 'pending'
+
+            _, created = HRMTaskSnapshot.objects.update_or_create(
+                task_type=task_type,
+                hrm_object_id=str(hrm_object_id),
+                defaults={
+                    'company': company,
+                    'submitter': submitter,
+                    'status': status_value,
+                    'payload': data.get('payload') or {},
+                },
+            )
+        return 'created' if created else 'updated'
+
+    def delete_hrm_task(self, data):
+        """HRM tasks are not hard-deleted; a 'deleted' push just marks it cancelled."""
+        from hrm_bridge.models import HRMTaskSnapshot
+        with transaction.atomic():
+            HRMTaskSnapshot.objects.filter(
+                task_type__key=data.get('task_type'),
+                hrm_object_id=str(data.get('hrm_object_id')),
+            ).update(status='cancelled')
+        return 'updated'
+
+    # ==================================================================
     # Full reconciliation
     # ==================================================================
     # Master data (companies/locations/employees) plus the planning entities.
