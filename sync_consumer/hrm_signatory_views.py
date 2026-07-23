@@ -70,6 +70,57 @@ def _get_employee(employee_id):
     return employee
 
 
+def _get_or_create_snapshot(data):
+    """
+    Create-or-update the HRMTaskSnapshot synchronously from this same
+    request, instead of requiring it to already exist. The async hrm_task
+    push (sync_provider's outbox -> ERP webhook, see upsert_hrm_task in
+    sync_consumer/services.py) delivers eventually and is fine for later
+    status updates, but create-approvals/import-approvals can't depend on
+    that having landed first — this is the one guaranteed to be synchronous,
+    so it owns creating the snapshot the approval chain is built on top of.
+    """
+    task_type_key = data.get('task_type')
+    hrm_object_id = data.get('hrm_object_id')
+    if not task_type_key or hrm_object_id is None:
+        raise DjangoValidationError("'task_type' and 'hrm_object_id' are required.")
+
+    task_type, _ = HRMTaskType.objects.get_or_create(
+        key=task_type_key,
+        defaults={'label': task_type_key.replace('_', ' ').title()},
+    )
+
+    company_ref = data.get('company_id')
+    company = None
+    if company_ref:
+        company = CompanyModelSnapShot.objects.filter(
+            reference_id=str(company_ref), reference_source='hrm'
+        ).first()
+    if not company:
+        raise DjangoValidationError(
+            f"No company snapshot found for company_id={company_ref}. "
+            "Has the company synced to ERP yet?"
+        )
+
+    submitter = None
+    if data.get('submitter_employee_id'):
+        submitter = EmployeeModelSnapshot.objects.filter(
+            employee_id=data['submitter_employee_id']
+        ).first()
+
+    snapshot, _ = HRMTaskSnapshot.objects.update_or_create(
+        task_type=task_type,
+        hrm_object_id=str(hrm_object_id),
+        defaults={
+            'company': company,
+            'submitter': submitter,
+            'status': data.get('status') or 'pending',
+            'payload': data.get('payload') or {},
+        },
+    )
+    return snapshot
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class HRMSignatoryBaseView(APIView):
     authentication_classes = [ServiceAuthentication]
@@ -106,63 +157,11 @@ class HRMSignatoryCreateApprovalsView(HRMSignatoryBaseView):
             ) if e is not None
         ]
 
-    @staticmethod
-    def _get_or_create_snapshot(data):
-        """
-        Create-or-update the HRMTaskSnapshot synchronously from this same
-        request, instead of requiring it to already exist. The async
-        hrm_task push (sync_provider's outbox -> ERP webhook, see
-        upsert_hrm_task in sync_consumer/services.py) delivers eventually and
-        is fine for later status updates, but create-approvals can't depend
-        on that having landed first — this call is the one guaranteed to be
-        synchronous, so it owns creating the snapshot HRM's approval chain
-        is about to be built on top of.
-        """
-        task_type_key = data.get('task_type')
-        hrm_object_id = data.get('hrm_object_id')
-        if not task_type_key or hrm_object_id is None:
-            raise DjangoValidationError("'task_type' and 'hrm_object_id' are required.")
-
-        task_type, _ = HRMTaskType.objects.get_or_create(
-            key=task_type_key,
-            defaults={'label': task_type_key.replace('_', ' ').title()},
-        )
-
-        company_ref = data.get('company_id')
-        company = None
-        if company_ref:
-            company = CompanyModelSnapShot.objects.filter(
-                reference_id=str(company_ref), reference_source='hrm'
-            ).first()
-        if not company:
-            raise DjangoValidationError(
-                f"No company snapshot found for company_id={company_ref}. "
-                "Has the company synced to ERP yet?"
-            )
-
-        submitter = None
-        if data.get('submitter_employee_id'):
-            submitter = EmployeeModelSnapshot.objects.filter(
-                employee_id=data['submitter_employee_id']
-            ).first()
-
-        snapshot, _ = HRMTaskSnapshot.objects.update_or_create(
-            task_type=task_type,
-            hrm_object_id=str(hrm_object_id),
-            defaults={
-                'company': company,
-                'submitter': submitter,
-                'status': data.get('status') or 'pending',
-                'payload': data.get('payload') or {},
-            },
-        )
-        return snapshot
-
     @transaction.atomic
     def post(self, request):
         try:
             data = request.data
-            snapshot = self._get_or_create_snapshot(data)
+            snapshot = _get_or_create_snapshot(data)
             content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
 
             engine = ERPSignatoryEngine.objects.filter(
@@ -456,4 +455,95 @@ class HRMSignatoryDeleteApprovalsView(HRMSignatoryBaseView):
             return self._error(e)
         except Exception as e:
             logger.error("HRM delete-approvals failed: %s", e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMSignatoryImportApprovalsView(HRMSignatoryBaseView):
+    """
+    POST {
+        task_type, hrm_object_id, company_id, submitter_employee_id?, status?, payload?,
+        layers: [
+            {
+                "sequence": 1,
+                "role_type": "line_manager" | "department_head" | "signatory" | ...,
+                "approver_employee_ids": [str, ...],
+                "status": "Pending" | "Approved" | "Rejected" | "Bypassed",
+                "action_by_employee_id": str | null,
+                "comments": str,
+                "action_at": ISO datetime string | null
+            },
+            ...
+        ]
+    }
+
+    One-time data-migration entry point: unlike create-approvals (which
+    always builds a fresh Pending chain), this writes each layer's *actual*
+    historical state directly — for backfilling pre-existing local approval
+    records (e.g. HRM's own SalaryAdvanceSignatoryApprovalLayer table) into
+    ERP without pretending they're all newly pending. Refuses if approvals
+    already exist for the task, so it's safe to run repeatedly across a
+    partially-imported dataset without double-importing any single task.
+    """
+
+    @transaction.atomic
+    def post(self, request):
+        try:
+            data = request.data
+            snapshot = _get_or_create_snapshot(data)
+            content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
+
+            if ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type, task_object_id=str(snapshot.pk)
+            ).exists():
+                raise DjangoValidationError("Approvals already exist for this task — not re-importing.")
+
+            layers = data.get('layers') or []
+            if not layers:
+                raise DjangoValidationError("'layers' must be a non-empty list.")
+
+            from django.utils.dateparse import parse_datetime
+
+            created = []
+            for layer in layers:
+                sequence = layer.get('sequence')
+                role_type = layer.get('role_type', 'signatory')
+                layer_status = layer.get('status', 'Pending')
+                approver_ids = layer.get('approver_employee_ids') or []
+                if sequence is None or not approver_ids:
+                    continue
+
+                action_by = None
+                if layer.get('action_by_employee_id'):
+                    action_by = EmployeeModelSnapshot.objects.filter(
+                        employee_id=layer['action_by_employee_id']
+                    ).first()
+                action_at = parse_datetime(layer['action_at']) if layer.get('action_at') else None
+
+                for approver_id in approver_ids:
+                    approver = EmployeeModelSnapshot.objects.filter(employee_id=approver_id).first()
+                    if not approver:
+                        continue
+                    approval = ERPSignatoryApproval._make_approval_row(
+                        content_type, snapshot, None, role_type, sequence, approver, status=layer_status
+                    )
+                    if action_by or action_at or layer.get('comments'):
+                        approval.action_by = action_by
+                        if action_by:
+                            approval.action_by_employee_id = action_by.employee_id
+                            approval.action_by_name = action_by.employee_full_name
+                            approval.action_by_department = action_by.employee_department_name
+                            approval.action_by_designation = action_by.employee_designation_title
+                        approval.action_at = action_at
+                        approval.comments = layer.get('comments', '')
+                        approval.save()
+                    created.append(approval)
+
+            return Response(
+                {'success': True, 'data': ERPSignatoryApprovalListSerializer(created, many=True).data},
+                status=STATUS.HTTP_201_CREATED,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("HRM import-approvals failed: %s", e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

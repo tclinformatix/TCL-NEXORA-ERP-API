@@ -10,12 +10,14 @@ from .hrm_signatory_views import (
     HRMSignatoryHistoryView,
     HRMSignatoryCanActView,
     HRMSignatoryDeleteApprovalsView,
+    HRMSignatoryImportApprovalsView,
 )
 
 urlpatterns = [
     path('webhook/', WebhookReceiverView.as_view(), name='sync-webhook'),
 
     path('hrm-signatory/create-approvals/', HRMSignatoryCreateApprovalsView.as_view(), name='hrm-signatory-create-approvals'),
+    path('hrm-signatory/import-approvals/', HRMSignatoryImportApprovalsView.as_view(), name='hrm-signatory-import-approvals'),
     path('hrm-signatory/approve/', HRMSignatoryApproveView.as_view(), name='hrm-signatory-approve'),
     path('hrm-signatory/reject/', HRMSignatoryRejectView.as_view(), name='hrm-signatory-reject'),
     path('hrm-signatory/override-approve/', HRMSignatoryOverrideApproveView.as_view(), name='hrm-signatory-override-approve'),
