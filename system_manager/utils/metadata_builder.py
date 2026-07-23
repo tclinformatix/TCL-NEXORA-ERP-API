@@ -495,6 +495,18 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_vendor_type(self,key="vendor_type"):
+        from supplier_management.models import VendorType
+        self.require_company()
+        self.add_queryset(
+            key=key,
+            queryset=VendorType.objects.filter(company__id=self.company_id),
+            values=['id','code','name'],
+            search=self.request.query_params.get('vendor_type_search'),
+            search_fields=['code','name'],
+            limit=20
+        )
+
     def add_team(self,key="team"):
         from project_management.planning_and_forecasting.models import Team
         self.require_company()
