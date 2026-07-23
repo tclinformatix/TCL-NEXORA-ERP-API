@@ -47,7 +47,7 @@ class VendorViewSet(viewsets.ViewSet):
 
     # ---------------------------------------------------------------- vendors
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-vendors', permission_classes=[IsAuthenticated])
     def fetch_vendors(self, request):
         try:
@@ -65,7 +65,7 @@ class VendorViewSet(viewsets.ViewSet):
             return Response({'error': "Unexpected error occurred while fetching vendors"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=True, methods=['GET'], url_path='get-vendor', permission_classes=[IsAuthenticated])
     def get_vendor(self, request, pk=None):
         try:
@@ -79,7 +79,7 @@ class VendorViewSet(viewsets.ViewSet):
             return Response({'error': f"Error fetching vendor with ID: {pk}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'create')
+    @require_hrm_permission('vendor', 'create')
     @action(detail=False, methods=['POST'], url_path='create-vendor', permission_classes=[IsAuthenticated])
     def create_vendor(self, request):
         try:
@@ -96,7 +96,7 @@ class VendorViewSet(viewsets.ViewSet):
             return Response({'error': "Unexpected error occurred while creating vendor"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'update')
+    @require_hrm_permission('vendor', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-vendor', permission_classes=[IsAuthenticated])
     def update_vendor(self, request, pk=None):
         try:
@@ -116,7 +116,7 @@ class VendorViewSet(viewsets.ViewSet):
             return Response({'error': "Unexpected error occurred while updating vendor"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'delete')
+    @require_hrm_permission('vendor', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-vendor', permission_classes=[IsAuthenticated])
     def delete_vendor(self, request, pk=None):
         try:
@@ -133,7 +133,7 @@ class VendorViewSet(viewsets.ViewSet):
             return Response({'error': f"Error deleting vendor. {flatten_error(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=False, methods=['GET'], url_path='dropdown', permission_classes=[IsAuthenticated])
     def dropdown(self, request):
         try:
@@ -145,7 +145,7 @@ class VendorViewSet(viewsets.ViewSet):
 
     # ------------------------------------------------------- type assignments
 
-    @require_hrm_permission('supplier', 'update')
+    @require_hrm_permission('vendor', 'update')
     @action(detail=True, methods=['POST'], url_path='assign-type', permission_classes=[IsAuthenticated])
     def assign_type(self, request, pk=None):
         try:
@@ -157,7 +157,7 @@ class VendorViewSet(viewsets.ViewSet):
             logger.error(f"Error assigning vendor type for vendor {pk}", exc_info=True)
             return Response({'error': "Error assigning vendor type"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'update')
+    @require_hrm_permission('vendor', 'update')
     @action(detail=True, methods=['POST'], url_path='remove-type', permission_classes=[IsAuthenticated])
     def remove_type(self, request, pk=None):
         try:
@@ -172,7 +172,7 @@ class VendorViewSet(viewsets.ViewSet):
 
     # ---------------------------------------------------------- capabilities
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=True, methods=['GET'], url_path='capabilities', permission_classes=[IsAuthenticated])
     def get_capabilities(self, request, pk=None):
         try:
@@ -183,7 +183,7 @@ class VendorViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching capabilities for vendor {pk}", exc_info=True)
             return Response({'error': "Error fetching capabilities"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'update')
+    @require_hrm_permission('vendor', 'update')
     @action(detail=True, methods=['POST'], url_path='add-capability', permission_classes=[IsAuthenticated])
     def add_capability(self, request, pk=None):
         try:
@@ -197,7 +197,7 @@ class VendorViewSet(viewsets.ViewSet):
             logger.error(f"Error adding capability for vendor {pk}", exc_info=True)
             return Response({'error': "Error adding capability"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'update')
+    @require_hrm_permission('vendor', 'update')
     @action(detail=True, methods=['POST'], url_path='update-capability', permission_classes=[IsAuthenticated])
     def update_capability(self, request, pk=None):
         try:
@@ -210,7 +210,7 @@ class VendorViewSet(viewsets.ViewSet):
             logger.error(f"Error updating capability for vendor {pk}", exc_info=True)
             return Response({'error': "Error updating capability"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'update')
+    @require_hrm_permission('vendor', 'update')
     @action(detail=True, methods=['POST'], url_path='remove-capability', permission_classes=[IsAuthenticated])
     def remove_capability(self, request, pk=None):
         try:
@@ -225,7 +225,7 @@ class VendorViewSet(viewsets.ViewSet):
 
     # -------------------------------------------------- cross-module dropdowns
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=False, methods=['GET'], url_path='items-dropdown', permission_classes=[IsAuthenticated])
     def items_dropdown(self, request):
         try:
@@ -245,7 +245,7 @@ class VendorViewSet(viewsets.ViewSet):
             logger.error("Error fetching items dropdown", exc_info=True)
             return Response({'error': "Error fetching items dropdown"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=False, methods=['GET'], url_path='capability-match', permission_classes=[IsAuthenticated])
     def capability_match(self, request):
         """Which vendors can deliver these items? `?item_ids=a,b,c`
@@ -267,7 +267,7 @@ class VendorViewSet(viewsets.ViewSet):
             return Response({'error': "Error matching vendor capabilities"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=False, methods=['GET'], url_path='categories-dropdown', permission_classes=[IsAuthenticated])
     def categories_dropdown(self, request):
         try:
@@ -280,7 +280,7 @@ class VendorViewSet(viewsets.ViewSet):
 
     # -------------------------------------------------------------- audit logs
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=True, methods=['GET'], url_path='get-vendor-history', permission_classes=[IsAuthenticated])
     def get_vendor_history(self, request, pk=None):
         try:
@@ -300,7 +300,7 @@ class VendorViewSet(viewsets.ViewSet):
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('supplier', 'view')
+    @require_hrm_permission('vendor', 'view')
     @action(detail=False, methods=['GET'], url_path='get-vendor-model-history', permission_classes=[IsAuthenticated])
     def get_vendor_model_history(self, request):
         try:
