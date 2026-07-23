@@ -450,7 +450,8 @@ class MaterialIssueUtils:
             ).select_related(
                 # The line serializer resolves item, receipt and PO labels — without these
                 # a page of lines would issue several queries per row.
-                'item', 'item__base_uom', 'entered_uom', 'bin', 'batch',
+                'item', 'item__base_uom', 'item__sub_category__category',
+                'entered_uom', 'bin', 'batch',
                 'grn_line__grn', 'purchase_order_line__purchase_order',
             ).prefetch_related(
                 'sources__grn_line__grn',
