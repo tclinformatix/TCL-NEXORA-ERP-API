@@ -834,8 +834,10 @@ class ERPSignatoryApproval(models.Model):
             # layer is used.
             line_manager_layer_created = False
             if engine.allow_line_manager_first_signatory and context.get('line_managers'):
+                print("herer1")
                 sequence += 1
                 for lm in context['line_managers']:
+                    print("herer222")
                     approval = ERPSignatoryApproval._make_approval_row(
                         content_type, task, None, 'line_manager', sequence, lm
                     )
