@@ -58,16 +58,23 @@ class GRNViewSet(viewsets.ViewSet):
         try:
             return GoodsReceiptNote.objects.select_related(
                 'purchase_order__supplier', 'purchase_order__purchaser',
+                'requisition',
                 'warehouse', 'received_by', 'inspected_by',
                 'approved_by', 'rejected_by', 'created_by',
                 'journal_entry', 'purchase_payable',
-            ).prefetch_related('line_items__po_line_item__item').get(pk=pk), None
+            ).prefetch_related(
+                'line_items__po_line_item__item',
+                'line_items__item',
+                'line_items__requisition_line__requisition_item',
+            ).get(pk=pk), None
         except GoodsReceiptNote.DoesNotExist:
             return None, 'Goods Receipt Note not found.'
 
     def _get_line(self, grn, line_id):
         try:
-            return grn.line_items.select_related('po_line_item__item').get(pk=line_id), None
+            return grn.line_items.select_related(
+                'po_line_item__item', 'item', 'requisition_line__requisition_item',
+            ).get(pk=line_id), None
         except GoodsReceiptNoteLineItem.DoesNotExist:
             return None, 'GRN line item not found.'
     
@@ -163,6 +170,13 @@ class GRNViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['POST'], url_path='create',permission_classes=[IsAuthenticated])
     def create_grn(self, request):
         return self.utils.create_grn(request.data)
+
+    @require_hrm_permission('manage-meterials-received', 'create')
+    @action(detail=False, methods=['POST'], url_path='create-from-requisition',
+            permission_classes=[IsAuthenticated])
+    def create_from_requisition(self, request):
+        """Create a DRAFT GRN receiving a requisition's GENERAL items straight into stock."""
+        return self.utils.create_from_requisition(request.data)
 
     # ── Update ────────────────────────────────────────────────────────────────
 

@@ -7,6 +7,7 @@ from .manage_inventory.views import (
 )
 from .warehouse_management.views.warehouse_views import WarehouseViewSet
 from .warehouse_management.views.bin_location_views import BinLocationViewSet
+from .warehouse_management.views.dashboard_views import InventoryDashboardViewSet
 
 app_name = 'inventory_management'
 
@@ -22,6 +23,7 @@ router.register(r'batch', viewset=batch_views.BatchViewSet, basename='batch')
 router.register(r'serial', viewset=serial_views.SerialNumberViewSet, basename='serial')
 router.register(r'warehouse', viewset=WarehouseViewSet, basename='warehouse')
 router.register(r'bin-location', viewset=BinLocationViewSet, basename='bin-location')
+router.register(r'inventory-dashboard', viewset=InventoryDashboardViewSet, basename='inventory-dashboard')
 
 urlpatterns = [
     path('', include(router.urls)),

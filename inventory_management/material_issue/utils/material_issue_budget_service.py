@@ -4,12 +4,20 @@ Material Issue → Budget Consumption Service
 Depletes the project budget when a material issue is approved (and restores it on
 reversal), across BOTH budget layers:
 
-  1. BOQ estimate layer — increments `BOQBudgetingLine.consumption` (quantity) so
-     `BudgetUtils.get_available_budget_quantity` (= planned − consumption) and the
-     requisition over-budget check actually move. Over-budget is **warn only**.
+  1. BOQ estimate layer — increments `BOQBudgetingLine.consumption` (quantity): the ACTUALS
+     figure, surfaced on the BOQ budgeting line serializers, the BOQ item report and admin.
+     Over-budget is **warn only**.
+
+     It does NOT drive `BudgetUtils.get_available_budget_quantity` or the requisition
+     over-budget check — those compute `planned − committed` from requisition quantities
+     (`COMMITTED_REQUISITION_STATUSES`) and never read `consumption`. Consumption is a strict
+     SUBSET of that committed total, because a BOQ line is only ever resolved for an issue
+     line that traces back to a requisition line. Subtracting both would double count the
+     same material.
   2. Planning layer — writes a `BudgetActualLink(source='material_issue')` (value) on
      the matching planning `BudgetLine`, so `BudgetVariance` reflects the spend without
-     a manual GL sync, attributed to its source.
+     a manual GL sync, attributed to its source. Skipped entirely when the project has no
+     planning budget configured (no `BudgetLine` maps to the BOQ line).
 
 The same spend must be counted once in planning variance: `BudgetActualsUtils.sync_actuals`
 excludes MaterialIssue-origin GL journal lines (see A2.4), leaving the `material_issue`
@@ -23,6 +31,7 @@ Stateless service, called from inside MaterialIssueService._execute_issue_cascad
 import logging
 from decimal import Decimal
 
+from inventory_management.material_issue.utils.material_issue_boq_service import resolve_boq_line
 from project_management.budgeting_and_estimation.models import BOQBudgetingLine
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 
@@ -69,13 +78,21 @@ class MaterialIssueBudgetService:
 
     def _resolve_boq_line(self, issue_line):
         """
-        Prefer the BOQ line carried by the fulfilled requisition line; else resolve
-        by (project_work, item) via BudgetUtils. Free-form issues without a
-        requisition line and project_work cannot be budget-resolved → skipped.
+        The BOQ line this issue's cost belongs to.
+
+        Delegates to the shared `resolve_boq_line`, which tries the requisition line's own
+        budget line AND backtracks through `purchase_order_line → tagged_requisition_line`
+        for GRN-sourced issues. This service previously read `requisition_line` only, so an
+        issue whose stamp was missing silently skipped budget consumption while WIP — which
+        already used the shared resolver — still found the BOQ line. The two must agree.
+
+        Falls back to (project_work, item) for requisition lines that carry no budget line.
+        Free-form issues with neither cannot be budget-resolved → skipped.
         """
+        boq_line = resolve_boq_line(issue_line)
+        if boq_line is not None:
+            return boq_line
         req_line = issue_line.requisition_line
-        if req_line is not None and req_line.boq_budgeting_line_id:
-            return req_line.boq_budgeting_line
         if req_line is not None and req_line.project_work_id:
             return BudgetUtils.get_budget_line_for_item(req_line.project_work, issue_line.item)
         return None

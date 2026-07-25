@@ -40,13 +40,19 @@ class WIPPostingService:
     # ── Classifier (shared with the journal service) ──────────────────────────
 
     @staticmethod
-    def is_wip_line(issue, category):
+    def is_wip_line(issue, line):
         """
-        A consumption line capitalizes into WIP when the document is project-tagged
-        and the item category has a WIP account configured; otherwise it expenses to
-        COGS directly. Keeps the GL split and the subledger split in lock-step.
+        A consumption LINE capitalizes into WIP only when it is project-tagged consumption of a
+        BUDGETED (BOQ) item. Non-budget project consumption expenses to Direct Cost, and
+        non-project consumption expenses to COGS — neither capitalizes WIP. Delegates to the
+        shared three-way ``resolve_consumption_treatment`` so the GL split and the subledger
+        split stay in lock-step. (Signature is per-line now: budget membership is a line-level
+        property, not a category-level one.)
         """
-        return bool(getattr(issue, 'project_id', None) and getattr(category, 'wip_account_id', None))
+        from inventory_management.material_issue.utils.material_issue_boq_service import (
+            resolve_consumption_treatment,
+        )
+        return resolve_consumption_treatment(issue, line) == 'WIP'
 
     # ── Capitalize (material-issue approval) ──────────────────────────────────
 
@@ -176,9 +182,9 @@ class WIPPostingService:
             'requisition_line__boq_budgeting_line',
         ).all()
         for line in lines:
-            category = line.item.sub_category.category
-            if not self.is_wip_line(issue, category):
+            if not self.is_wip_line(issue, line):
                 continue
+            category = line.item.sub_category.category
             boq_line = resolve_boq_line(line)
             amounts[(category, boq_line)] += (line.total_cost or _ZERO)
         return amounts

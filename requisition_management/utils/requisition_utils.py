@@ -1098,6 +1098,8 @@ class RequisitionUtils:
             date_from / date_to      – created_at range (YYYY-MM-DD)
             order_status             – line item order status (comma-separated)
             receive_status           – line item receive status (comma-separated)
+            issue_status             – line item store-issue status (comma-separated)
+            transfer_status          – line item store-transfer status (comma-separated)
 
         Returns:
             Queryset of distinct Requisitions ordered by -created_at.
@@ -1188,6 +1190,14 @@ class RequisitionUtils:
                 receive_statuses = [s.strip().upper() for s in params['receive_status'].split(',')]
                 queryset = queryset.filter(line_items__receive_status__in=receive_statuses)
 
+            if params.get('issue_status'):
+                issue_statuses = [s.strip().upper() for s in params['issue_status'].split(',')]
+                queryset = queryset.filter(line_items__issue_status__in=issue_statuses)
+
+            if params.get('transfer_status'):
+                transfer_statuses = [s.strip().upper() for s in params['transfer_status'].split(',')]
+                queryset = queryset.filter(line_items__transfer_status__in=transfer_statuses)
+
             return queryset.distinct().order_by('-created_at', '-requisition_no')
 
         except ValidationError:
@@ -1255,6 +1265,14 @@ class RequisitionUtils:
         if params.get('receive_status'):
             receive_statuses = [s.strip().upper() for s in params['receive_status'].split(',')]
             qs = qs.filter(receive_status__in=receive_statuses)
+
+        if params.get('issue_status'):
+            issue_statuses = [s.strip().upper() for s in params['issue_status'].split(',')]
+            qs = qs.filter(issue_status__in=issue_statuses)
+
+        if params.get('transfer_status'):
+            transfer_statuses = [s.strip().upper() for s in params['transfer_status'].split(',')]
+            qs = qs.filter(transfer_status__in=transfer_statuses)
 
         return qs.exclude(line_total=0)
 

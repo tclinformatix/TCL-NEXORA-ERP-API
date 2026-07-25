@@ -212,12 +212,17 @@ class BOQBudgetingLineUtils:
                     Q(boq_item__sub_category__category__name__icontains = search)
                     )
 
-            # Annotate each line with the total committed (SUBMITTED + APPROVED) requisition qty
+            # Annotate each line with the total committed requisition qty (see
+            # BudgetUtils.COMMITTED_REQUISITION_STATUSES — includes RECIEVED, so a fully
+            # delivered requisition keeps holding its budget).
+            from project_management.budgeting_and_estimation.utils.utils import (
+                COMMITTED_REQUISITION_STATUSES,
+            )
             committed_sq = (
                 RequisitionLineItem.objects
                 .filter(
                     boq_budgeting_line=OuterRef('pk'),
-                    requisition__requisition_status__in=['SUBMITTED', 'APPROVED']
+                    requisition__requisition_status__in=COMMITTED_REQUISITION_STATUSES
                 )
                 .values('boq_budgeting_line')
                 .annotate(total=Sum('requisition_quantity'))
@@ -501,7 +506,10 @@ class BOQBudgetingLineUtils:
         )
 
         data = BOQBudgetingLineDetailSerializer(line).data
-        data['available'] = planned - new_consumption
+        # `available` comes from the serializer (planned − committed). It used to be
+        # overwritten here with planned − consumption, which contradicted the same field on
+        # every other endpoint — consumption is a SUBSET of committed, not an alternative to
+        # it. `over_budget` below is the distinct "consumed more than planned" signal.
         data['over_budget'] = over_budget
         return data
 

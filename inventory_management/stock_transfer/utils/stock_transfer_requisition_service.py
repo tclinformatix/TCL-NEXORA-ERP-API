@@ -1,123 +1,82 @@
 """
 Stock Transfer → Requisition Fulfilment Service
 ===============================================
-Updates the store-transfer (inter-warehouse delivery) fulfilment axis on the demand
-requisition when a stock transfer is approved (and undoes it on reversal). This is the
-DELIVERY axis (`transferred_quantity` / `transfer_status`), distinct from the material-issue
-CONSUMPTION axis (`issued_quantity` / `issue_status`) and from the procurement order/receive
-axis.
+Reflects an approved (or reversed) stock transfer back onto the demand requisition's
+store-transfer fulfilment axis (`transferred_quantity` / `transfer_status`) — the DELIVERY
+axis, distinct from the material-issue CONSUMPTION axis (`issued_quantity` / `issue_status`)
+and from the procurement order/receive axis.
 
 Fulfilment only — it never touches budget/BOQ/WIP. A transfer delivers material into the
 receiving store; actual project consumption + costing still happens at Material Issue, which
 keeps its own requisition/BOQ link. Keeping this on a separate axis is what lets both stay
 correct (no double counting, no lost budget thread).
 
+The arithmetic lives in `requisition_management.utils.fulfilment_sync`, which recomputes every
+axis from the source documents and owns the single APPROVED ↔ RECIEVED header roll-up. This
+service only works out WHICH requisition lines a transfer touches. Recompute (rather than the
+`+= qty` / `-= qty` this used to do) makes approval and reversal idempotent.
+
 Stateless service, called from inside StockTransferService._execute_transfer_cascade /
 .reverse (both already @transaction.atomic) — the same pattern as
 MaterialIssueRequisitionService. No request context here (signatory callback), so progress
 is logged via `logger`.
 
-  apply_transfer(transfer, employee)    → per line with a requisition_line: accumulate
-                                           transferred_quantity, recompute transfer_status,
-                                           then roll the requisition to RECIEVED when every
-                                           line is fully transferred.
-  reverse_transfer(transfer, employee)  → symmetric decrement + roll-back.
+  apply_transfer(transfer, employee)    → recompute the fulfilment of every requisition line
+                                          this transfer delivers, then roll up the header.
+  reverse_transfer(transfer, employee)  → identical; the recompute sees the transfer is no
+                                          longer APPROVED/unreversed and drops it back out.
 """
 
 import logging
-from decimal import Decimal
 
-from requisition_management.models import RequisitionLineItem
+from requisition_management.utils.fulfilment_sync import (
+    recompute_for_lines,
+    recompute_requisition_header_status,
+    resolve_requisition_line_for,
+)
 
 logger = logging.getLogger(__name__)
-
-_ZERO = Decimal('0')
 
 
 class StockTransferRequisitionService:
     """Reflects approved/reversed stock-transfer quantities back onto the requisition."""
 
     def apply_transfer(self, transfer, employee=None):
-        """Add each delivered line's quantity onto its requisition line and roll up status."""
-        touched_requisitions = set()
-        for line in transfer.line_items.select_related('requisition_line').all():
-            req_line = line.requisition_line
-            if req_line is None:
-                continue
-            qty = line.quantity or _ZERO
-            if qty <= _ZERO:
-                continue
-            self._adjust_line(req_line.pk, qty)
-            touched_requisitions.add(req_line.requisition_id)
-
-        for requisition_id in touched_requisitions:
-            self._recompute_requisition_status(requisition_id, employee)
+        """Recompute every requisition line this transfer delivers, then roll up the header."""
+        self._sync(transfer, employee)
 
     def reverse_transfer(self, transfer, employee=None):
-        """Subtract each delivered line's quantity back off its requisition line."""
-        touched_requisitions = set()
-        for line in transfer.line_items.select_related('requisition_line').all():
-            req_line = line.requisition_line
-            if req_line is None:
-                continue
-            qty = line.quantity or _ZERO
-            if qty <= _ZERO:
-                continue
-            self._adjust_line(req_line.pk, -qty)
-            touched_requisitions.add(req_line.requisition_id)
-
-        for requisition_id in touched_requisitions:
-            self._recompute_requisition_status(requisition_id, employee)
+        """Symmetric to apply_transfer — recompute is direction-agnostic."""
+        self._sync(transfer, employee)
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
-    def _adjust_line(self, req_line_pk, delta):
-        """Lock the requisition line, apply the delta, and let save() recompute transfer_status."""
-        req_line = (
-            RequisitionLineItem.objects.select_for_update().get(pk=req_line_pk)
-        )
-        new_transferred = (req_line.transferred_quantity or _ZERO) + delta
-        if new_transferred < _ZERO:
-            new_transferred = _ZERO
-        req_line.transferred_quantity = new_transferred
-        # save() recomputes transfer_status (and the other axes) from the quantities.
-        req_line.save()
-        logger.info(
-            'Requisition line %s transferred_quantity -> %s (%s)',
-            req_line_pk, new_transferred, req_line.transfer_status,
-        )
-
-    def _recompute_requisition_status(self, requisition_id, employee):
-        """
-        Roll the requisition to RECIEVED once every line is fully transferred; revert to
-        APPROVED if a reversal re-opens it. Never touches DRAFT/SUBMITTED/REJECTED.
-        """
-        from requisition_management.models import Requisition
-
-        requisition = (
-            Requisition.objects.select_for_update()
-            .prefetch_related('line_items').get(pk=requisition_id)
-        )
-        lines = list(requisition.line_items.all())
-        if not lines:
+    def _sync(self, transfer, employee):
+        line_pks, requisition_ids = self._touched(transfer)
+        if not line_pks:
             return
 
-        fully_transferred = all(l.transfer_status == 'FULLY_TRANSFERRED' for l in lines)
+        recompute_for_lines(line_pks)
+        for requisition_id in requisition_ids:
+            recompute_requisition_header_status(requisition_id, employee=employee)
 
-        new_status = None
-        if fully_transferred and requisition.requisition_status == 'APPROVED':
-            new_status = 'RECIEVED'
-        elif not fully_transferred and requisition.requisition_status == 'RECIEVED':
-            new_status = 'APPROVED'
+        logger.info(
+            'Stock Transfer %s synced fulfilment for %s requisition line(s).',
+            transfer.transfer_no, len(line_pks),
+        )
 
-        if new_status and new_status != requisition.requisition_status:
-            update_fields = ['requisition_status', 'last_updated_at']
-            requisition.requisition_status = new_status
-            if employee is not None:
-                requisition.last_updated_by = employee
-                update_fields.append('last_updated_by')
-            requisition.save(update_fields=update_fields)
-            logger.info(
-                'Requisition %s status -> %s (store-transfer fulfilment)',
-                requisition.requisition_no, new_status,
-            )
+    def _touched(self, transfer):
+        """
+        The requisition lines this transfer delivers against, resolved through the explicit
+        stamp or — when it is missing — the PO provenance carried by the transfer line.
+        """
+        line_pks, requisition_ids = set(), set()
+        for line in transfer.line_items.select_related(
+            'requisition_line', 'purchase_order_line__tagged_requisition_line',
+        ).all():
+            req_line = resolve_requisition_line_for(line)
+            if req_line is None:
+                continue
+            line_pks.add(req_line.pk)
+            requisition_ids.add(req_line.requisition_id)
+        return line_pks, requisition_ids

@@ -148,6 +148,30 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
             logger.error('PO material-issues pk=%s failed: %s', pk, e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('purchase-order', 'view')
+    @action(detail=True, methods=['GET'], url_path='stock-transfers',
+            permission_classes=[IsAuthenticated])
+    def stock_transfers(self, request, pk=None):
+        """
+        What has been transferred out of the stock received against this PO.
+
+        Stock received on a PO leaves the warehouse either by consumption (material issue) or
+        by inter-warehouse movement — this is the second half of that picture. Gated by
+        `purchase-order` like the material-issues endpoint above, so no `stock-transfer`
+        grants are needed.
+        """
+        from inventory_management.stock_transfer.utils.stock_transfer_movement_query import (
+            transfers_for_purchase_order,
+        )
+        po, error = self._get_po(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            return Response({'data': transfers_for_purchase_order(po)}, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('PO stock-transfers pk=%s failed: %s', pk, e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # ── Create PO ──────────────────────────────────────────────────────
 
     @require_hrm_permission('purchase-order', 'create')

@@ -182,6 +182,32 @@ class RequisitionViewSet(viewsets.ViewSet):
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @require_hrm_permission('requisition-list', 'view')
+    @action(detail=True, methods=['GET'], url_path='purchase-orders',
+            permission_classes=[IsAuthenticated])
+    def purchase_orders(self, request, pk=None):
+        """
+        Purchase orders raised against this requisition, plus per-line procurement progress.
+
+        Resolved through `PurchaseOrderLineItems.tagged_requisition_line` and gated by
+        `requisition-list`, so a requisition viewer needs no `purchase-order` grants
+        (mirrors the material-issues / stock-transfers endpoints above).
+        """
+        from requisition_management.utils.procurement_link import (
+            purchase_orders_for_requisition,
+        )
+        from requisition_management.models import Requisition
+        try:
+            requisition = Requisition.objects.get(pk=pk)
+        except (Requisition.DoesNotExist, DjangoValidationError, ValueError):
+            return Response({'error': 'Requisition not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            return Response({'data': purchase_orders_for_requisition(requisition)},
+                            status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            logger.error('Requisition purchase-orders pk=%s failed: %s', pk, e, exc_info=True)
+            return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=True, methods=['GET'], url_path='get-requisition', permission_classes=[IsAuthenticated])
     def get_requisition_detail(self, request, pk=None):
         """Get detailed information about a specific requisition"""

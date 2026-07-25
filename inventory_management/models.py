@@ -195,6 +195,15 @@ class ItemCategory(models.Model):
         related_name="wip_item_categories"
     )
 
+    # Direct Cost expense account. When a project-tagged material issue consumes a
+    # NON-budget (general) item, the spend is expensed straight to the project here
+    # (Dr Direct Cost / Cr Inventory) with the project tagged as sub-ledger party —
+    # instead of capitalizing to WIP (budgeted BOQ items) or COGS (non-project).
+    direct_cost_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="direct_cost_item_categories"
+    )
+
     is_active = models.BooleanField(default=True)
     category_priority=models.IntegerField(null=False,blank=False,default=0)
 

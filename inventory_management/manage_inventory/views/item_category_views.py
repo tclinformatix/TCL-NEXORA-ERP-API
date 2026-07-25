@@ -142,6 +142,7 @@ class ItemCategoryViewSet(viewsets.ViewSet):
             category = ItemCategory.objects.select_related(
                 'company', 'parent',
                 'inventory_account', 'cogs_account', 'adjustment_account',
+                'wip_account', 'direct_cost_account',
             ).get(id=pk)
             serializer = ItemCategoryDetailSerializer(category)
             return Response(serializer.data, status=STATUS.HTTP_200_OK)
@@ -219,6 +220,8 @@ class ItemCategoryViewSet(viewsets.ViewSet):
                 'inventory_account',
                 'cogs_account',
                 'adjustment_account',
+                'wip_account',
+                'direct_cost_account',
             ).get(id=pk)
             audit_history = get_object_audit_history(
                 obj=category,

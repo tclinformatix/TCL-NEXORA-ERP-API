@@ -172,13 +172,52 @@ class StockTransferUtils:
         Fulfilment view for a requisition detail page: the stock transfers delivering
         against it, plus the per-line transfer fulfilment (requisitioned / transferred /
         status). Mirrors the shape the material-issue consumption panel consumes.
+
+        Sourced from the LINE-level link (`StockTransferLineItem.requisition_line`, or the PO
+        provenance behind it) rather than the `StockTransfer.requisition` header FK alone, so a
+        transfer whose lines serve the requisition is listed even when the header link is
+        absent. The header FK is unioned in for transfers created straight from a requisition.
+
+        DRAFT / PENDING_APPROVAL transfers are included so in-flight work is visible, flagged
+        `counts_towards_fulfilment=False` — only APPROVED, non-reversed transfers move
+        `RequisitionLineItem.transferred_quantity`.
         """
         from requisition_management.models import RequisitionLineItem
+        from requisition_management.utils.fulfilment_sync import (
+            _fulfils_requisition_line, resolve_requisition_line_for,
+        )
+
+        req_lines = list(
+            RequisitionLineItem.objects
+            .filter(requisition_id=requisition_id)
+            .select_related('requisition_item').order_by('line_no')
+        )
+
+        # Which requisition line each transfer line delivers, and how much it moved.
+        served = {}
+        if req_lines:
+            line_filter = Q()
+            for l in req_lines:
+                line_filter |= _fulfils_requisition_line(l.pk)
+            for tl in (
+                StockTransferLineItem.objects
+                .filter(line_filter)
+                .select_related('requisition_line', 'purchase_order_line__tagged_requisition_line')
+            ):
+                req_line = resolve_requisition_line_for(tl)
+                if req_line is None:
+                    continue
+                served.setdefault(tl.stock_transfer_id, []).append({
+                    'requisition_line_no': req_line.line_no,
+                    'quantity': tl.quantity,
+                })
+
         transfers = (
             StockTransfer.objects
-            .filter(requisition_id=requisition_id)
+            .filter(Q(pk__in=served.keys()) | Q(requisition_id=requisition_id))
             .select_related('destination_warehouse', 'source_warehouse')
             .order_by('-created_at')
+            .distinct()
         )
         transfer_rows = [{
             'id': str(t.id),
@@ -189,21 +228,32 @@ class StockTransferUtils:
             'is_reversed': t.is_reversed,
             'source_warehouse_name': getattr(t.source_warehouse, 'name', None),
             'destination_warehouse_name': getattr(t.destination_warehouse, 'name', None),
+            'counts_towards_fulfilment': (
+                t.status == StockTransferStatus.APPROVED and not t.is_reversed
+            ),
+            'served_lines': served.get(t.id, []),
         } for t in transfers]
 
-        line_fulfilment = []
-        for l in (RequisitionLineItem.objects
-                  .filter(requisition_id=requisition_id)
-                  .select_related('requisition_item').order_by('line_no')):
-            line_fulfilment.append({
-                'line_no': l.line_no,
-                'item_name': getattr(l.requisition_item, 'name', None),
-                'item_sku': getattr(l.requisition_item, 'sku', None),
-                'requisition_quantity': l.requisition_quantity,
-                'transferred_quantity': l.transferred_quantity,
-                'transfer_status': l.transfer_status,
-            })
-        return {'transfers': transfer_rows, 'line_fulfilment': line_fulfilment}
+        line_fulfilment = [{
+            'line_no': l.line_no,
+            'item_name': getattr(l.requisition_item, 'name', None),
+            'item_sku': getattr(l.requisition_item, 'sku', None),
+            'requisition_quantity': l.requisition_quantity,
+            'transferred_quantity': l.transferred_quantity,
+            'pending_quantity': l.get_pending_transfer_quantity(),
+            'transfer_status': l.transfer_status,
+            'transfer_status_display': l.get_transfer_status_display(),
+        } for l in req_lines]
+
+        counted = [r for r in transfer_rows if r['counts_towards_fulfilment']]
+        return {
+            'transfers': transfer_rows,
+            'line_fulfilment': line_fulfilment,
+            'totals': {
+                'transfer_count': len(transfer_rows),
+                'counted_transfer_count': len(counted),
+            },
+        }
 
     def _source_warehouse_items(self, warehouse_id):
         """

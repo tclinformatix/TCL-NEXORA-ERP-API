@@ -41,6 +41,14 @@ def _attr(obj, *path, default=''):
 
 class ExportRequisitionUtils:
 
+    # Column headings that carry a grand total. Both the PDF and Excel writers place a total
+    # by looking the key up in `column_names` and SILENTLY skip anything that does not match,
+    # so these must be the exact strings used in the header row — hence the shared constants
+    # rather than repeated literals. (A stale 'Total Price' key is what left the Total Amount
+    # column without a total in both formats.)
+    COL_REQUISITION_QUANTITY = 'Requisition Quantity'
+    COL_UNIT_PRICE = 'Unit Price'
+    COL_TOTAL_AMOUNT = 'Total Amount'
 
     def __init__(self,request):
         self.request = request
@@ -114,9 +122,11 @@ class ExportRequisitionUtils:
 
             second_table_details = {
                 'table_header': self.second_table_header_name,
-                'column_names': ['S/L','Project Work Name.','BOQ Item','Requisition Item','Remarks','Planned Budget Quantity','Requisition Quantity',
+                'column_names': ['S/L','Project Work Name.','BOQ Item','Requisition Item','Remarks','Planned Budget Quantity',
+                                 self.COL_REQUISITION_QUANTITY,
                                  'Total Committed Requisition Quantity (On Requisition Date)','Remaining Quantity from Budget (On Requisition Date)',
-                                 'Available Quantity from Budget (On Current Date)','Unit Price','Total Amount'],
+                                 'Available Quantity from Budget (On Current Date)',
+                                 self.COL_UNIT_PRICE, self.COL_TOTAL_AMOUNT],
                 'table_date': main_data
             }
 
@@ -153,6 +163,20 @@ class ExportRequisitionUtils:
         except Exception:
             raise
 
+    @classmethod
+    def _build_totals(cls, context):
+        """
+        Grand totals for the line-items table, keyed by the exact column heading each one
+        belongs under. Shared by both exporters — they previously carried their own copy of
+        this dict, so a single wrong key broke the PDF and the Excel together.
+        """
+        return {
+            cls.COL_REQUISITION_QUANTITY: _fmt_qty(
+                context.get('grand_total_requisition_budget_quantity')),
+            cls.COL_UNIT_PRICE: _fmt_amount(context.get('grand_total_unit_price')),
+            cls.COL_TOTAL_AMOUNT: _fmt_amount(context.get('grand_total_price')),
+        }
+
     @staticmethod
     def _build_export_file_name(context, requisition_id):
         company_name = context.get('title') or 'Company'
@@ -174,11 +198,7 @@ class ExportRequisitionUtils:
             column_names = context.get('column_names', [])
             line_items = context.get('table_date', [])
             signatory_data = {k: v for k, v in context.items() if isinstance(k, int)}
-            totals = {
-                'Requisition Quantity': _fmt_qty(context.get('grand_total_requisition_budget_quantity')),
-                'Unit Price': _fmt_amount(context.get('grand_total_unit_price')),
-                'Total Price': _fmt_amount(context.get('grand_total_price')),
-            }
+            totals = self._build_totals(context)
 
             pdf_util = RequisitionPDFExportUtil(
                 request=self.request,
@@ -211,11 +231,7 @@ class ExportRequisitionUtils:
             info_data = context.get('table_data', {})
             column_names = context.get('column_names', [])
             line_items = context.get('table_date', [])
-            totals = {
-                'Requisition Quantity': _fmt_qty(context.get('grand_total_requisition_budget_quantity')),
-                'Unit Price': _fmt_amount(context.get('grand_total_unit_price')),
-                'Total Price': _fmt_amount(context.get('grand_total_price')),
-            }
+            totals = self._build_totals(context)
 
             util = RequisitionExcelExportUtil(title=title, sub_header=sub_header)
             util.build(

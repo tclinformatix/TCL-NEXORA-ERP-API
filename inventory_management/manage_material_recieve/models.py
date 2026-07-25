@@ -31,6 +31,15 @@ class LandedCostAllocationMethod(models.TextChoices):
     BY_QUANTITY = 'BY_QUANTITY', 'By quantity (spread header total by received qty)'
 
 
+class GoodsReceiptNoteSource(models.TextChoices):
+    # Standard procurement receipt: goods received against an approved Purchase Order,
+    # into QUARANTINE (QC releases to AVAILABLE), Cr GR-IR clearing → Vendor Bill.
+    PURCHASE_ORDER = 'PURCHASE_ORDER', 'Purchase Order'
+    # Direct receipt of a requisition's GENERAL (non-budget) items into stock with no PO /
+    # supplier / payable — lands straight in AVAILABLE, Cr inventory adjustment (suspense).
+    REQUISITION_GENERAL = 'REQUISITION_GENERAL', 'General Items from Requisition'
+
+
 class GoodsReceiptNote(models.Model):
 
     # Primary Key
@@ -42,15 +51,35 @@ class GoodsReceiptNote(models.Model):
     # GRN Number — auto-generated on first save: {company}-GRN-{YYMMDD}-{serial}
     grn_no = models.CharField(null=False, blank=False, max_length=50, unique=True)
 
-    # Linked PO — one PO can have multiple GRNs (partial deliveries)
+    # What this receipt is sourced from — drives the whole approval cascade (stock target,
+    # voucher shape, PO/payable/requisition wiring). Defaults to PURCHASE_ORDER so every
+    # existing GRN keeps its behaviour byte-for-byte.
+    source_type = models.CharField(
+        max_length=30, null=False, blank=False,
+        choices=GoodsReceiptNoteSource.choices,
+        default=GoodsReceiptNoteSource.PURCHASE_ORDER,
+    )
+
+    # Linked PO — one PO can have multiple GRNs (partial deliveries).
+    # NULL for REQUISITION_GENERAL receipts (no PO).
     purchase_order = models.ForeignKey(
-        PurchaseOrder, null=False, blank=False,
+        PurchaseOrder, null=True, blank=True,
         on_delete=models.PROTECT,
         related_name='goods_receipt_notes',
     )
 
-    # Supplier delivery document
-    challan_no = models.CharField(null=False, blank=False, max_length=50, unique=True)
+    # Linked requisition — set only for REQUISITION_GENERAL receipts (the demand being
+    # fulfilled straight into stock). NULL for PURCHASE_ORDER receipts.
+    requisition = models.ForeignKey(
+        'requisition_management.Requisition', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='goods_receipt_notes',
+    )
+
+    # Supplier delivery document — only meaningful for PO receipts; NULL for
+    # REQUISITION_GENERAL (no supplier challan). Postgres treats NULLs as distinct, so the
+    # unique constraint still guards real challan numbers.
+    challan_no = models.CharField(null=True, blank=True, max_length=50, unique=True)
 
     # Receipt details
     receive_date = models.DateField(null=False, blank=False)
@@ -197,13 +226,29 @@ class GoodsReceiptNote(models.Model):
         indexes = [
             models.Index(fields=['grn_no']),
             models.Index(fields=['status']),
+            models.Index(fields=['source_type']),
             models.Index(fields=['purchase_order']),
+            models.Index(fields=['requisition']),
             models.Index(fields=['receive_date']),
             models.Index(fields=['created_at']),
         ]
 
     def clean(self):
         errors = {}
+
+        # Source invariant — exactly one origin, and its FK must be set.
+        if self.source_type == GoodsReceiptNoteSource.PURCHASE_ORDER:
+            if not self.purchase_order_id:
+                errors['purchase_order'] = 'A purchase order is required for a PO receipt.'
+            if self.requisition_id:
+                errors['requisition'] = 'A PO receipt cannot also reference a requisition.'
+        elif self.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
+            if not self.requisition_id:
+                errors['requisition'] = 'A requisition is required for a general-items receipt.'
+            if self.purchase_order_id:
+                errors['purchase_order'] = (
+                    'A general-items requisition receipt cannot reference a purchase order.'
+                )
 
         # QC inspection is now a separate document performed AFTER GRN approval
         # (receive-to-quarantine), so inspected_by is only meaningful for the
@@ -324,17 +369,44 @@ class GoodsReceiptNoteLineItem(models.Model):
         help_text="Line number within the GRN (auto-managed)"
     )
 
-    # Back-reference to the exact PO line being received — enables accurate fulfillment tracking
+    # Back-reference to the exact PO line being received — enables accurate fulfillment tracking.
+    # NULL for REQUISITION_GENERAL lines (they carry requisition_line instead).
     po_line_item = models.ForeignKey(
-        'procurement.PurchaseOrderLineItems', null=False, blank=False,
+        'procurement.PurchaseOrderLineItems', null=True, blank=True,
         on_delete=models.PROTECT,
         related_name='grn_line_items',
         help_text="The PO line item this GRN line is receiving against",
     )
 
+    # Back-reference to the requisition line being received — set only for
+    # REQUISITION_GENERAL receipts (the general/non-budget demand line).
+    requisition_line = models.ForeignKey(
+        'requisition_management.RequisitionLineItem', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='grn_line_items',
+        help_text="The requisition line this general-items GRN line is receiving against",
+    )
+
+    # Item — denormalised on REQUISITION_GENERAL lines (no PO line to reach it through).
+    # NULL for PO lines, which resolve the item via po_line_item.item.
+    item = models.ForeignKey(
+        'inventory_management.Item', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='grn_line_items',
+        help_text="Item received (set for requisition-general lines; PO lines use po_line_item.item)",
+    )
+
     # Quantity physically received in this delivery
     received_quantity = models.DecimalField(
         max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=False, blank=False, default=0
+    )
+
+    # Valuation cost per unit (base currency) for REQUISITION_GENERAL receipts — there is no
+    # PO price to derive it from. NULL for PO lines (which value at PO price + landed cost).
+    received_unit_cost = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES,
+        null=True, blank=True,
+        help_text="Unit cost (base currency) for a no-PO requisition-general receipt",
     )
 
     # Optional put-away bin within the GRN's warehouse (NULL = warehouse-level default).
@@ -400,6 +472,7 @@ class GoodsReceiptNoteLineItem(models.Model):
         indexes = [
             models.Index(fields=['grn', 'line_no']),
             models.Index(fields=['po_line_item']),
+            models.Index(fields=['requisition_line']),
         ]
 
     def clean(self):
@@ -422,8 +495,45 @@ class GoodsReceiptNoteLineItem(models.Model):
                 'A rejection reason is required when rejected quantity is greater than zero.'
             )
 
+        # Source-line invariant — mirrors the header source_type.
+        grn = self.grn if self.grn_id else None
+        source_type = getattr(grn, 'source_type', GoodsReceiptNoteSource.PURCHASE_ORDER)
+        if source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
+            if not self.requisition_line_id:
+                errors['requisition_line'] = (
+                    'A requisition line is required for a general-items receipt line.'
+                )
+            elif grn is not None and self.requisition_line.requisition_id != grn.requisition_id:
+                errors['requisition_line'] = (
+                    'The requisition line must belong to this receipt\'s requisition.'
+                )
+            elif getattr(self.requisition_line, 'requisition_item_type', None) != 'GENERAL_ITEMS':
+                errors['requisition_line'] = (
+                    'Only GENERAL_ITEMS requisition lines can be received this way.'
+                )
+            if not self.item_id:
+                errors['item'] = 'An item is required for a general-items receipt line.'
+            if (self.received_unit_cost or _ZERO) <= _ZERO:
+                errors['received_unit_cost'] = (
+                    'A positive unit cost is required for a general-items receipt line.'
+                )
+            if self.po_line_item_id:
+                errors['po_line_item'] = (
+                    'A general-items receipt line cannot reference a PO line.'
+                )
+        else:  # PURCHASE_ORDER
+            if not self.po_line_item_id:
+                errors['po_line_item'] = 'A PO line item is required for a PO receipt line.'
+
         if errors:
             raise ValidationError(errors)
+
+    @property
+    def resolved_item(self):
+        """The Item this line receives, whichever source populated it."""
+        if self.po_line_item_id:
+            return self.po_line_item.item
+        return self.item
 
     def save(self, *args, **kwargs):
         self.full_clean()
@@ -437,8 +547,8 @@ class GoodsReceiptNoteLineItem(models.Model):
 
     def __str__(self):
         grn_no = self.grn.grn_no if self.grn_id else 'N/A'
-        item_name = (
-            getattr(self.po_line_item.item, 'name', 'N/A')
-            if self.po_line_item_id else 'N/A'
+        item = self.po_line_item.item if self.po_line_item_id else (
+            self.item if self.item_id else None
         )
+        item_name = getattr(item, 'name', 'N/A')
         return f"Line {self.line_no}: {grn_no} | {item_name} — Received: {self.received_quantity}"

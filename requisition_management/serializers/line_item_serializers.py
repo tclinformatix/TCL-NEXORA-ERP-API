@@ -22,6 +22,12 @@ class LineItemListSerializer(serializers.ModelSerializer):
     item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
     order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
     receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
+    # Store-issue (consumption) and store-transfer (delivery) fulfilment axes — maintained by
+    # requisition_management.utils.fulfilment_sync alongside the order/receive axes above.
+    issue_status_display = serializers.CharField(source='get_issue_status_display', read_only=True)
+    transfer_status_display = serializers.CharField(source='get_transfer_status_display', read_only=True)
+    pending_issue_quantity = serializers.SerializerMethodField()
+    pending_transfer_quantity = serializers.SerializerMethodField()
     boq_planned_quantity = serializers.SerializerMethodField()
     boq_item_name = serializers.SerializerMethodField()
     can_add_to_summary = serializers.SerializerMethodField()
@@ -47,10 +53,20 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'ordered_quantity', 'received_quantity',
             'order_status', 'order_status_display',
             'receive_status', 'receive_status_display',
+            'issued_quantity', 'issue_status', 'issue_status_display',
+            'pending_issue_quantity',
+            'transferred_quantity', 'transfer_status', 'transfer_status_display',
+            'pending_transfer_quantity',
             'requisition_remarks', 'specification',
             'created_at', 'updated_at',
             'can_add_to_summary'
         ]
+
+    def get_pending_issue_quantity(self, obj):
+        return obj.get_pending_issue_quantity()
+
+    def get_pending_transfer_quantity(self, obj):
+        return obj.get_pending_transfer_quantity()
 
     def get_boq_planned_quantity(self, obj):
         if obj.boq_budgeting_line_id:
@@ -143,10 +159,14 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
     item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
     order_status_display = serializers.CharField(source='get_order_status_display', read_only=True)
     receive_status_display = serializers.CharField(source='get_receive_status_display', read_only=True)
-    
+    issue_status_display = serializers.CharField(source='get_issue_status_display', read_only=True)
+    transfer_status_display = serializers.CharField(source='get_transfer_status_display', read_only=True)
+
     # Computed fields
     pending_order_quantity = serializers.SerializerMethodField()
     pending_receive_quantity = serializers.SerializerMethodField()
+    pending_issue_quantity = serializers.SerializerMethodField()
+    pending_transfer_quantity = serializers.SerializerMethodField()
     budget_quantity = serializers.SerializerMethodField()
     projected_remaining_on_approval = serializers.SerializerMethodField()
     remaining_quantity_on_budget = serializers.SerializerMethodField()
@@ -183,6 +203,11 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
             'order_status', 'order_status_display',
             'receive_status', 'receive_status_display',
             'pending_order_quantity', 'pending_receive_quantity',
+            # Store-issue (consumption) and store-transfer (delivery) tracking
+            'issued_quantity', 'issue_status', 'issue_status_display',
+            'pending_issue_quantity',
+            'transferred_quantity', 'transfer_status', 'transfer_status_display',
+            'pending_transfer_quantity',
             # Details
             'requisition_remarks', 'specification',
             # Budget info
@@ -197,6 +222,12 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
 
     def get_pending_receive_quantity(self, obj):
         return obj.get_pending_receive_quantity()
+
+    def get_pending_issue_quantity(self, obj):
+        return obj.get_pending_issue_quantity()
+
+    def get_pending_transfer_quantity(self, obj):
+        return obj.get_pending_transfer_quantity()
 
     def get_budget_quantity(self, obj):
         """Planned quantity from the BOQ budget line (live lookup)."""

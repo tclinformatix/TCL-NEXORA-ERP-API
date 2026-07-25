@@ -125,13 +125,72 @@ class MaterialIssueUtils:
                     ).values('id', 'cost_center_name')
                 )
             if requisition_id:
-                lines = RequisitionLineItem.objects.filter(requisition__id=requisition_id)
+                # From-requisition issues cover BUDGETED (BOQ) items only. General items are
+                # issued free-form (they live in stock once received), so they are not offered
+                # here — keeps the requisition picker aligned with what the seeder creates.
+                lines = RequisitionLineItem.objects.filter(
+                    requisition__id=requisition_id,
+                    requisition_item_type='BUDGETED_BOQ_ITEMS',
+                )
                 information['requisition_lines'] = LineItemListSerializer(lines,many=True).data
+                # Per-line issue availability: pending-issue plus live AVAILABLE stock in the
+                # chosen warehouse (budgeted issuable is budget-driven = pending).
+                information['requisition_line_availability'] = [
+                    self._line_issue_availability(l, warehouse_id)
+                    for l in lines.select_related('requisition_item')
+                ]
             if warehouse_id:
                 information['bin_locations'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
                                                                                warehouse__id=warehouse_id)
                                                 .values('id','code','name'))
         return information
+
+    def _line_issue_availability(self, req_line, warehouse_id):
+        """Issue availability for a requisition line: pending-issue, live AVAILABLE stock in the
+        chosen warehouse, and the issuable ATP (stock-capped for general items)."""
+        from decimal import Decimal
+        from django.db.models import Sum
+        from inventory_management.stock_management.models import WarehouseStockBalance, StockStatus
+
+        _ZERO = Decimal('0')
+        pending = (req_line.requisition_quantity or _ZERO) - (req_line.issued_quantity or _ZERO)
+        available = _ZERO
+        if warehouse_id and req_line.requisition_item_id:
+            available = WarehouseStockBalance.objects.filter(
+                item_id=req_line.requisition_item_id, warehouse_id=warehouse_id,
+                stock_status=StockStatus.AVAILABLE,
+            ).aggregate(q=Sum('quantity'))['q'] or _ZERO
+        is_general = req_line.requisition_item_type == 'GENERAL_ITEMS'
+        issuable = min(pending, available) if is_general else pending
+        return {
+            'requisition_line_id': str(req_line.id),
+            'item_id': str(req_line.requisition_item_id) if req_line.requisition_item_id else None,
+            'requisition_item_type': req_line.requisition_item_type,
+            'pending_issue': pending,
+            'available_stock': available,
+            'issuable_atp': issuable,
+        }
+
+    def _resolve_budgeted_requisition_line(self, issue, item, payload):
+        """Resolve & validate the BUDGETED requisition line an added item belongs to for a
+        from-requisition issue. Prefers an explicit ``requisition_line_id`` (disambiguates the
+        same item on two lines), else matches by item. Raises when the item is not a budgeted
+        line on the issue's requisition."""
+        qs = RequisitionLineItem.objects.filter(
+            requisition_id=issue.requisition_id,
+            requisition_item_type='BUDGETED_BOQ_ITEMS',
+        )
+        req_line_id = payload.get('requisition_line_id')
+        if req_line_id:
+            req_line = qs.filter(pk=req_line_id).first()
+        else:
+            req_line = qs.filter(requisition_item_id=item.pk).first()
+        if req_line is None:
+            raise ValidationError(
+                "This item is not a budgeted item on the issue's requisition. "
+                'From-requisition issues can only add budgeted requisition items.'
+            )
+        return req_line
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
 
@@ -418,7 +477,8 @@ class MaterialIssueUtils:
             ).select_related(
                 # The line serializer resolves item, receipt and PO labels — without these
                 # a page of lines would issue several queries per row.
-                'item', 'item__base_uom', 'entered_uom', 'bin', 'batch',
+                'item', 'item__base_uom', 'item__sub_category__category',
+                'entered_uom', 'bin', 'batch',
                 'grn_line__grn', 'purchase_order_line__purchase_order',
             ).prefetch_related(
                 'sources__grn_line__grn',
@@ -498,12 +558,21 @@ class MaterialIssueUtils:
                     payload['batch_id'] = grn_row['batch_id']
             else:
                 item = Item.objects.get(pk=payload['item_id'])
+            # From-requisition issues may only add BUDGETED (BOQ) requisition items; resolve &
+            # validate the requisition line so the added line is stamped for budget/WIP and
+            # fulfilment resolution. General items are consumed via a free-form issue instead.
+            req_line_for_stamp = None
+            if issue.requisition_id and not issue.source_grn_id:
+                req_line_for_stamp = self._resolve_budgeted_requisition_line(issue, item, payload)
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             line = MaterialIssueLineItem(
                 material_issue=issue,
                 line_no=next_no,
                 item=item,
-                requisition_line_id=payload.get('requisition_line_id'),
+                requisition_line_id=(
+                    req_line_for_stamp.id if req_line_for_stamp
+                    else payload.get('requisition_line_id')
+                ),
                 quantity=base_qty,
                 entered_quantity=entered_qty,
                 entered_uom=entered_uom,

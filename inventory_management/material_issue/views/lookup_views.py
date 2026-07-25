@@ -286,24 +286,91 @@ class MaterialIssueLookupUtils:
         qs = self._apply_id(
             Item.objects.filter(sub_category__category__company__id=company_id))
 
-        # Restrict to items that actually have issuable stock in the chosen warehouse —
-        # otherwise the picker offers items that will fail the availability guard later.
         warehouse = self._param('warehouse', 'warehouse_id')
+        # `stock=true` is the opt-in "add-item" mode: rows carry per-item warehouse ATP,
+        # a Category -> Sub-Category -> Item label, and the metadata (uom, serial flag) the
+        # picker needs to cap quantity and validate serials. Plain callers (e.g. filters)
+        # keep the lightweight "{name} ({sku})" catalogue shape.
+        stock_mode = (self.request.query_params.get('stock') or '').lower() in ('1', 'true', 'yes')
+
+        # Search spans item name/sku AND the category / sub-category names so the picker is
+        # searchable across the whole hierarchy.
+        search = self._search()
+        if search:
+            qs = qs.filter(
+                Q(name__icontains=search)
+                | Q(sku__icontains=search)
+                | Q(sub_category__name__icontains=search)
+                | Q(sub_category__category__name__icontains=search)
+            )
+
+        if stock_mode and warehouse:
+            from decimal import Decimal
+            from django.db.models import Sum, F, Value, DecimalField
+            from django.db.models.functions import Coalesce
+            _dec = DecimalField(max_digits=20, decimal_places=3)
+            # Available-to-promise per item = AVAILABLE on-hand - reservations, as a single
+            # GROUP BY via filtered aggregates (scales without a per-item query). Items with
+            # no free stock in this warehouse drop out (`_avail > 0`).
+            avail_filter = Q(
+                warehouse_stock_balances__warehouse_id=warehouse,
+                warehouse_stock_balances__stock_status='AVAILABLE',
+            )
+            qs = qs.annotate(
+                _onhand=Coalesce(
+                    Sum('warehouse_stock_balances__quantity', filter=avail_filter),
+                    Value(Decimal('0')), output_field=_dec),
+                _reserved=Coalesce(
+                    Sum('warehouse_stock_balances__reserved_quantity', filter=avail_filter),
+                    Value(Decimal('0')), output_field=_dec),
+            ).annotate(
+                _avail=F('_onhand') - F('_reserved'),
+            ).filter(_avail__gt=0).order_by('name').values(
+                'id', 'sku', 'name',
+                'sub_category__name', 'sub_category__category__name',
+                'base_uom__symbol', 'is_serial_tracked', '_avail',
+            )
+            return self._paginate(qs, self._format_stock_item)
+
+        # Catalogue mode (unchanged): if a warehouse is given, still restrict to in-stock items.
         if warehouse:
             qs = qs.filter(
                 warehouse_stock_balances__warehouse_id=warehouse,
                 warehouse_stock_balances__stock_status='AVAILABLE',
                 warehouse_stock_balances__quantity__gt=0,
             ).distinct()
-
-        search = self._search()
-        if search:
-            qs = qs.filter(Q(name__icontains=search) | Q(sku__icontains=search))
         qs = qs.order_by('name').values('id', 'sku', 'name')
         return self._paginate(qs, lambda i: {
             'id': str(i['id']), 'label': f"{i['name']} ({i['sku']})",
             'sku': i['sku'], 'name': i['name'],
         })
+
+    @staticmethod
+    def _format_stock_item(i):
+        """Shape one stock-mode item row: hierarchical label + the metadata the add-item
+        picker drives its ATP cap and serial validation from."""
+        from decimal import Decimal
+        cat = i.get('sub_category__category__name') or ''
+        sub = i.get('sub_category__name') or ''
+        name = i.get('name') or ''
+        uom = i.get('base_uom__symbol') or ''
+        try:
+            avail_str = f"{Decimal(i.get('_avail') or 0):.3f}"
+        except Exception:
+            avail_str = '0.000'
+        hierarchy = ' -> '.join(p for p in (cat, sub, name) if p) or name
+        label = f"{hierarchy} ({avail_str}{(' ' + uom) if uom else ''})"
+        return {
+            'id': str(i['id']),
+            'label': label,
+            'name': name,
+            'sku': i.get('sku'),
+            'item_category': cat,
+            'item_sub_category': sub,
+            'available_to_promise': avail_str,
+            'base_uom_symbol': uom,
+            'is_serial_tracked': bool(i.get('is_serial_tracked')),
+        }
 
     def bins(self):
         from inventory_management.warehouse_management.models import BinLocation

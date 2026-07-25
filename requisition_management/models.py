@@ -468,8 +468,15 @@ class RequisitionLineItem(models.Model):
         if self.ordered_quantity > self.requisition_quantity:
             errors['ordered_quantity'] = 'Ordered quantity cannot exceed requisition quantity.'
 
-        # Validate received quantity
-        if self.received_quantity > self.ordered_quantity:
+        # Validate received quantity.
+        # Budgeted items are received against POs, so received cannot exceed ordered.
+        # General items are received directly against the requisition (no PO — see the
+        # general-items requisition receipt), so their receive ceiling is the requisition
+        # quantity, not the ordered quantity (which stays 0 for them).
+        if self.requisition_item_type == 'GENERAL_ITEMS':
+            if self.received_quantity > self.requisition_quantity:
+                errors['received_quantity'] = 'Received quantity cannot exceed requisition quantity.'
+        elif self.received_quantity > self.ordered_quantity:
             errors['received_quantity'] = 'Received quantity cannot exceed ordered quantity.'
 
         # ── Item-type / budget-linkage invariant ──────────────────────────────

@@ -57,6 +57,25 @@ class ResolversAndValidators:
         except Exception:
             return None
 
+    def resolve_project_subsidiary(self, company, project) -> Optional[SubsidiaryEntity]:
+        """
+        Return the PROJECT SubsidiaryEntity for a project (create-or-get), so cost vouchers can
+        break an expense/asset account down per project. Best-effort: returns None on any failure
+        so it NEVER blocks posting. `company` comes from the document.
+        """
+        if not company or not project:
+            return None
+        try:
+            return self.resolve_subsidiary_entity(
+                company=company,
+                entity_type=SubsidiaryEntityType.PROJECT,
+                obj=project,
+                code=getattr(project, "project_code", "") or "",
+                display_name=getattr(project, "project_name", "") or str(project),
+            )
+        except Exception:
+            return None
+
     def get_account_subledger_policy(self,company, account) -> Optional[AccountSubLedgerPolicy]:
         return AccountSubLedgerPolicy.objects.filter(
             company=company,
