@@ -176,6 +176,7 @@ class InventoryStockLedgerViewSet(viewsets.ViewSet):
             
             qs = InventoryStockLedger.objects.select_related(
                 'item', 'warehouse', 'grn', 'journal_entry',
+                'material_issue', 'stock_transfer', 'stock_adjustment', 'opening_stock',
             ).filter(company__id=company_id).order_by('item', 'warehouse', 'date', 'created_at')
 
 

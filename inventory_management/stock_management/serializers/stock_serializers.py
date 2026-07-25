@@ -34,6 +34,12 @@ class InventoryStockLedgerSerializer(serializers.ModelSerializer):
     movement_type_display = serializers.CharField(source='get_movement_type_display', read_only=True)
     grn_no = serializers.CharField(source='grn.grn_no', read_only=True, default=None)
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+    # Source-document references so the ledger report can deep-link into the
+    # originating document (GRN / issue / transfer / adjustment / opening stock).
+    material_issue_no = serializers.CharField(source='material_issue.issue_no', read_only=True, default=None)
+    stock_transfer_no = serializers.CharField(source='stock_transfer.transfer_no', read_only=True, default=None)
+    stock_adjustment_no = serializers.CharField(source='stock_adjustment.adjustment_no', read_only=True, default=None)
+    opening_stock_no = serializers.CharField(source='opening_stock.opening_no', read_only=True, default=None)
 
     class Meta:
         model = InventoryStockLedger
@@ -48,6 +54,10 @@ class InventoryStockLedgerSerializer(serializers.ModelSerializer):
             'unit_cost', 'total_cost',
             'running_quantity', 'running_value',
             'grn', 'grn_no',
+            'material_issue', 'material_issue_no',
+            'stock_transfer', 'stock_transfer_no',
+            'stock_adjustment', 'stock_adjustment_no',
+            'opening_stock', 'opening_stock_no',
             'journal_entry', 'journal_doc_no',
             'is_reversal', 'reversal_of',
             'created_at',
