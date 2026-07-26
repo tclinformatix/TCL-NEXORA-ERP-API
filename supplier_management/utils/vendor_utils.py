@@ -54,19 +54,6 @@ class VendorUtils:
 
     # ------------------------------------------------------------------ read
 
-    def utils(self):
-        builder = MetadataBuilder(self.request)
-
-        static = self.request.query_params.get("static","false")
-        vendor_type = self.request.query_params.get("vendor_type","false")
-
-        if static == "true":
-            builder.add_serializer("companies",self.user_access_service_utils.get_user_company()[1],CompanyModelSnapshotListSerializer)
-        if vendor_type == "true":
-            builder.add_vendor_type()
-
-        return builder.build()
-
     def _base_queryset(self, company):
         return Vendor.objects.filter(company=company).select_related('company')
 

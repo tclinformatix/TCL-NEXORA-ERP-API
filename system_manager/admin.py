@@ -76,7 +76,7 @@ class ERPSignatoryEngineAdmin(admin.ModelAdmin):
             )
         }),
         ('Signatory Options', {
-            'fields': ('allow_project_manager_first_signatory','allow_project_signatory'),
+            'fields': ('allow_project_manager_first_signatory','allow_project_signatory','allow_line_manager_first_signatory','allow_department_head_first_signatory'),
             'description': 'Configure role-based approval options'
         }),
         ('Task Configuration', {

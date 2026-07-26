@@ -98,14 +98,14 @@ class WorkTypeAdmin(admin.ModelAdmin):
 class WorkBreakdownAdmin(admin.ModelAdmin):
     """Admin for Work Breakdown"""
     
-    list_display = ['pk','code', 'name', 'work_type_name']
+    list_display = ['pk','code', 'name', 'work_type_name','parent']
     list_filter = [('work_type', admin.RelatedOnlyFieldListFilter)]
     search_fields = ['code', 'name', 'work_type__work_type']
     ordering = ['code']
     
     fieldsets = (
         ('Breakdown Information', {
-            'fields': ('work_type', 'code', 'name')
+            'fields': ('parent','work_type', 'code', 'name')
         }),
     )
     

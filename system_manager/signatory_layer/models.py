@@ -609,7 +609,7 @@ class ERPSignatoryApproval(models.Model):
         self.save()
         if previous_status == 'Pending':
             self._auto_approve_same_layer(employee)
-        if self.all_layers_approved() or ERPSignatoryApproval._is_last_layer_signatory(employee,self.task_content_type,self.task_object_id):
+        if self.all_layers_approved() or ERPSignatoryApproval._is_current_approval_last_layer(self):
             ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id)
 
         content_type = self.task_content_type
@@ -834,8 +834,10 @@ class ERPSignatoryApproval(models.Model):
             # layer is used.
             line_manager_layer_created = False
             if engine.allow_line_manager_first_signatory and context.get('line_managers'):
+                print("herer1")
                 sequence += 1
                 for lm in context['line_managers']:
+                    print("herer222")
                     approval = ERPSignatoryApproval._make_approval_row(
                         content_type, task, None, 'line_manager', sequence, lm
                     )
@@ -922,6 +924,22 @@ class ERPSignatoryApproval(models.Model):
             sequence=last_sequence,
             role_approvers__employee_id=employee.employee_id
         ).exists()
+
+    @staticmethod
+    def _is_current_approval_last_layer(approval):
+        """
+        Returns True only if the approval currently being acted upon
+        belongs to the last approval layer for the task.
+        """
+        last_sequence = ERPSignatoryApproval.objects.filter(
+            task_content_type=approval.task_content_type,
+            task_object_id=approval.task_object_id
+        ).order_by('-sequence').values_list('sequence', flat=True).first()
+
+        if last_sequence is None:
+            return False
+
+        return approval.sequence == last_sequence
 
     def _get_last_approval(self):
         return ERPSignatoryApproval.objects.filter(

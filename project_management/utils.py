@@ -100,9 +100,15 @@ def generate_work_breakdown_code(wb_instance: WorkBreakdown) -> str:
     e.g. WBD-EXC-0001
     """
     clean_name = re.sub(r'[^A-Za-z0-9]', '', wb_instance.name)
+    parent_prefix = wb_instance.parent.name if wb_instance.parent else None
+    if parent_prefix:
+        parent_prefix = parent_prefix[:3].upper()
     name_prefix = clean_name[:3].upper() if clean_name else 'WBD'
 
-    base = f"WBD-{name_prefix}"
+    if parent_prefix:
+        base = f"WBD-{parent_prefix}-{name_prefix}"
+    else:
+        base = f"WBD-{name_prefix}"
     prefix_pattern = f"{base}-"
 
     existing_codes = WorkBreakdown.objects.filter(
