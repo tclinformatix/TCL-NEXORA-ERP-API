@@ -48,6 +48,7 @@ class BOQHeaderLineItemsUtils:
         project = self.request.query_params.get("project","false")
         boq_header = self.request.query_params.get("boq_header","false")
         work_type = self.request.query_params.get("work_type","false")
+        work_breakdown = self.request.query_params.get("work_breakdown","false")
         work_breakdown_hierarchy = self.request.query_params.get("work_breakdown_hierarchy","false")
         
         if static == "true":
@@ -62,6 +63,8 @@ class BOQHeaderLineItemsUtils:
             builder.add_work_type()
         if work_breakdown_hierarchy == "true":
             builder.add_work_breakdown_hierarchy()
+        if work_breakdown == "true":
+            builder.add_work_breakdown()
 
         return builder.build()
     
