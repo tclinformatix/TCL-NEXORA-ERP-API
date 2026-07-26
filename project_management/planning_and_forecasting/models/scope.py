@@ -146,11 +146,10 @@ class Deliverable(models.Model):
         else:
             last_number = 0
 
-        return f"{project_code}-{prefix}-{last_number + 1:04d}"
+        return f"{project_code}-{self.deliverable_type[:3].upper()}-{prefix}-{last_number + 1:04d}"
 
     def save(self, *args, **kwargs):
-        if not self.code:
-            self.code = self._generate_code()
+        self.code = self._generate_code()
         super().save(*args, **kwargs)
 
 
