@@ -3,7 +3,7 @@ from django.db import models
 from snapshot.models import EmployeeModelSnapshot
 from project_management.models import Project, ProjectWorks
 from system_manager.utils.model_utils import ModelSettings
-
+import re
 
 class ScopeBaseline(models.Model):
     """
@@ -131,27 +131,26 @@ class Deliverable(models.Model):
         return f"Deliverable: {self.name} ({self.code}) | {self.status}"
 
     def _generate_code(self):
-        prefix = "DLV"
-        project_code = self.project.project_code[:3]
-        last_deliverable = (
-            Deliverable.objects.filter(scope_baseline=self.scope_baseline)
-            .order_by("-created_at")
+        project_code = self.project.project_code[:3].upper()
+        prefix = f"{project_code}-{self.deliverable_type[:3].upper()}-DLV-"
+
+        last = (
+            Deliverable.objects.filter(
+                scope_baseline=self.scope_baseline,
+                deliverable_type=self.deliverable_type,
+                code__startswith=prefix,
+            )
+            .order_by("-code")
             .first()
         )
-        if last_deliverable and last_deliverable.code.startswith(prefix):
-            try:
-                last_number = int(last_deliverable.code.split("-")[-1])
-            except (ValueError, IndexError):
-                last_number = 0
+
+        if last:
+            match = re.search(r"(\d+)$", last.code)
+            last_number = int(match.group(1)) if match else 0
         else:
             last_number = 0
 
-        code = f"{project_code}-{self.deliverable_type[:3].upper()}-{prefix}-{last_number + 1:04d}"
-
-        while Deliverable.objects.filter(code=code).exists():
-            last_number += 1
-
-        return f"{project_code}-{self.deliverable_type[:3].upper()}-{prefix}-{last_number + 1:04d}"
+        return f"{prefix}{last_number + 1:04d}"
 
     def save(self, *args, **kwargs):
         self.code = self._generate_code()
