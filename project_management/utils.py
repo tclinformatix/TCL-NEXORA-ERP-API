@@ -16,7 +16,7 @@ def generate_project_code(project_instance:Project):
     """
     # Get short name or use first 3 chars of project name
     if project_instance.short_name and project_instance.short_name.strip():
-        prefix = project_instance.short_name.strip().upper()[:10]  # Limit to 10 chars
+        prefix = project_instance.short_name.replace(" ", "").upper()[:10]  # Limit to 10 chars
     else:
         # Clean project name and take first 3 characters
         clean_name = re.sub(r'[^A-Za-z0-9]', '', project_instance.project_name)
