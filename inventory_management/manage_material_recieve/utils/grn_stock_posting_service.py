@@ -82,6 +82,72 @@ class GRNStockPostingService:
 
         return ledger_entries
 
+    def post_requisition_receipt(self, grn, employee=None):
+        """
+        Book a REQUISITION_GENERAL receipt straight into AVAILABLE stock (no QC / quarantine).
+        Valued at the per-line received_unit_cost. Returns the created ledger rows.
+        """
+        company = self._requisition_company(grn)
+
+        ledger_entries = []
+        for line in grn.line_items.select_related(
+            'item__sub_category__category', 'requisition_line',
+        ).all():
+            received_qty = line.received_quantity or _ZERO
+            if received_qty <= _ZERO:
+                continue
+
+            unit_cost = line.received_unit_cost or _ZERO
+            ledger, _total = self._movement.apply_in(
+                company=company, item=line.item, warehouse=grn.warehouse,
+                movement_type=StockMovementType.REQUISITION_RECEIPT,
+                stock_status=StockStatus.AVAILABLE, bin=getattr(line, 'bin', None),
+                batch=getattr(line, 'batch', None),
+                date=grn.receive_date, quantity=received_qty, unit_cost=unit_cost,
+                source_links={'grn': grn, 'grn_line': line}, employee=employee,
+            )
+            ledger_entries.append(ledger)
+
+        return ledger_entries
+
+    def post_requisition_receipt_reversal(self, grn, employee=None):
+        """
+        Reverse a REQUISITION_GENERAL receipt: withdraw the received quantity back out of
+        AVAILABLE at its original unit cost. apply_out hard-guards against negative stock, so
+        if the received goods were already consumed the reversal fails cleanly.
+        """
+        original_entries = InventoryStockLedger.objects.filter(
+            grn=grn, is_reversal=False,
+            movement_type=StockMovementType.REQUISITION_RECEIPT,
+        ).select_related('item', 'warehouse', 'grn_line')
+
+        if not original_entries.exists():
+            raise ValidationError(
+                f'No stock ledger entries found for receipt {grn.grn_no}. Cannot reverse.'
+            )
+
+        reversal_entries = []
+        for original in original_entries:
+            reversal, _uc, _tc = self._movement.apply_out(
+                company=original.company, item=original.item, warehouse=original.warehouse,
+                movement_type=StockMovementType.REVERSAL_REQUISITION_RECEIPT,
+                stock_status=StockStatus.AVAILABLE, bin=original.bin, batch=original.batch,
+                date=grn.receive_date, quantity=original.quantity_in,
+                unit_cost=original.unit_cost, recompute_avg=True,
+                is_reversal=True, reversal_of=original,
+                source_links={'grn': grn, 'grn_line': original.grn_line}, employee=employee,
+            )
+            reversal_entries.append(reversal)
+
+        return reversal_entries
+
+    def _requisition_company(self, grn):
+        """Company snapshot for a requisition-general receipt (from the project chain)."""
+        try:
+            return grn.requisition.project.project_type.company
+        except AttributeError:
+            return None
+
     def post_reversal(self, grn, employee=None):
         """
         Reverse stock entries for a previously approved GRN.

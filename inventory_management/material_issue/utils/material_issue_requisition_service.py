@@ -1,117 +1,77 @@
 """
 Material Issue → Requisition Fulfilment Service
 ===============================================
-Updates the store-issue fulfilment axis on the source requisition when a material
-issue is approved (and undoes it on reversal). This is the *consumption* axis
-(`issued_quantity` / `issue_status`), distinct from the procurement order/receive
-axis (`ordered_quantity` / `received_quantity`).
+Reflects an approved (or reversed) material issue back onto the source requisition's
+store-issue fulfilment axis (`issued_quantity` / `issue_status`) — the *consumption* axis,
+distinct from the procurement order/receive axis and from the stock-transfer delivery axis.
+
+The arithmetic itself lives in `requisition_management.utils.fulfilment_sync`, which
+recomputes every axis from the source documents. This service's only job is to work out
+WHICH requisition lines this issue touches and hand them over. Recompute (rather than the
+`+= qty` / `-= qty` this used to do) makes approval and reversal idempotent and lets a
+missed event heal on the next recompute instead of stranding a wrong number forever.
 
 Stateless service, called from inside MaterialIssueService._execute_issue_cascade /
 .reverse (both already @transaction.atomic) — the same pattern as
 MaterialIssueStockService. No request context here (signatory callback), so progress
 is logged via `logger`, consistent with the rest of the cascade.
 
-  apply_issue(issue, employee)    → per line with a requisition_line: accumulate
-                                     issued_quantity, recompute issue_status, then
-                                     roll the parent requisition to RECIEVED when
-                                     every line is fully issued.
-  reverse_issue(issue, employee)  → symmetric decrement + roll-back.
+  apply_issue(issue, employee)    → recompute the fulfilment of every requisition line this
+                                    issue serves, then roll up the requisition header.
+  reverse_issue(issue, employee)  → identical; the recompute sees the issue is no longer
+                                    APPROVED/unreversed and drops its quantity back out.
 """
 
 import logging
-from decimal import Decimal
 
-from requisition_management.models import RequisitionLineItem
+from requisition_management.utils.fulfilment_sync import (
+    recompute_for_lines,
+    recompute_requisition_header_status,
+    resolve_requisition_line_for,
+)
 
 logger = logging.getLogger(__name__)
-
-_ZERO = Decimal('0')
 
 
 class MaterialIssueRequisitionService:
     """Reflects approved/reversed material-issue quantities back onto the requisition."""
 
     def apply_issue(self, issue, employee=None):
-        """Add each fulfilled line's quantity onto its requisition line and roll up status."""
-        touched_requisitions = set()
-        for line in issue.line_items.select_related('requisition_line').all():
-            req_line = line.requisition_line
-            if req_line is None:
-                continue
-            qty = line.quantity or _ZERO
-            if qty <= _ZERO:
-                continue
-            self._adjust_line(req_line.pk, qty)
-            touched_requisitions.add(req_line.requisition_id)
-
-        for requisition_id in touched_requisitions:
-            self._recompute_requisition_status(requisition_id, employee)
+        """Recompute every requisition line this issue fulfils, then roll up the header."""
+        self._sync(issue, employee)
 
     def reverse_issue(self, issue, employee=None):
-        """Subtract each fulfilled line's quantity back off its requisition line."""
-        touched_requisitions = set()
-        for line in issue.line_items.select_related('requisition_line').all():
-            req_line = line.requisition_line
-            if req_line is None:
-                continue
-            qty = line.quantity or _ZERO
-            if qty <= _ZERO:
-                continue
-            self._adjust_line(req_line.pk, -qty)
-            touched_requisitions.add(req_line.requisition_id)
-
-        for requisition_id in touched_requisitions:
-            self._recompute_requisition_status(requisition_id, employee)
+        """Symmetric to apply_issue — recompute is direction-agnostic."""
+        self._sync(issue, employee)
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
-    def _adjust_line(self, req_line_pk, delta):
-        """Lock the requisition line, apply the delta, and let save() recompute issue_status."""
-        req_line = (
-            RequisitionLineItem.objects.select_for_update().get(pk=req_line_pk)
-        )
-        new_issued = (req_line.issued_quantity or _ZERO) + delta
-        if new_issued < _ZERO:
-            new_issued = _ZERO
-        req_line.issued_quantity = new_issued
-        # save() recomputes issue_status (and order/receive status) from the quantities.
-        req_line.save()
-        logger.info(
-            'Requisition line %s issued_quantity -> %s (%s)',
-            req_line_pk, new_issued, req_line.issue_status,
-        )
-
-    def _recompute_requisition_status(self, requisition_id, employee):
-        """
-        Roll the requisition to RECIEVED once every line is fully issued; revert to
-        APPROVED if a reversal re-opens it. Never touches DRAFT/SUBMITTED/REJECTED.
-        """
-        from requisition_management.models import Requisition
-
-        requisition = (
-            Requisition.objects.select_for_update()
-            .prefetch_related('line_items').get(pk=requisition_id)
-        )
-        lines = list(requisition.line_items.all())
-        if not lines:
+    def _sync(self, issue, employee):
+        line_pks, requisition_ids = self._touched(issue)
+        if not line_pks:
             return
 
-        fully_issued = all(l.issue_status == 'FULLY_ISSUED' for l in lines)
+        recompute_for_lines(line_pks)
+        for requisition_id in requisition_ids:
+            recompute_requisition_header_status(requisition_id, employee=employee)
 
-        new_status = None
-        if fully_issued and requisition.requisition_status == 'APPROVED':
-            new_status = 'RECIEVED'
-        elif not fully_issued and requisition.requisition_status == 'RECIEVED':
-            new_status = 'APPROVED'
+        logger.info(
+            'Material Issue %s synced fulfilment for %s requisition line(s).',
+            issue.issue_no, len(line_pks),
+        )
 
-        if new_status and new_status != requisition.requisition_status:
-            update_fields = ['requisition_status', 'last_updated_at']
-            requisition.requisition_status = new_status
-            if employee is not None:
-                requisition.last_updated_by = employee
-                update_fields.append('last_updated_by')
-            requisition.save(update_fields=update_fields)
-            logger.info(
-                'Requisition %s status -> %s (store-issue fulfilment)',
-                requisition.requisition_no, new_status,
-            )
+    def _touched(self, issue):
+        """
+        The requisition lines this issue serves, resolved through the explicit stamp or —
+        when it is missing — the PO provenance the GRN-sourced line already carries.
+        """
+        line_pks, requisition_ids = set(), set()
+        for line in issue.line_items.select_related(
+            'requisition_line', 'purchase_order_line__tagged_requisition_line',
+        ).all():
+            req_line = resolve_requisition_line_for(line)
+            if req_line is None:
+                continue
+            line_pks.add(req_line.pk)
+            requisition_ids.add(req_line.requisition_id)
+        return line_pks, requisition_ids

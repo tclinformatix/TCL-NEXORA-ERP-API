@@ -125,10 +125,14 @@ class GRNApprovalService:
             'purchase_order__supplier',
             'purchase_order__purchaser',
             'purchase_order__purchase_currency',
+            'requisition__project__project_type__company',
+            'requisition__cost_center',
             'warehouse',
             'created_by',
         ).prefetch_related(
             'line_items__po_line_item__item__sub_category__category',
+            'line_items__item__sub_category__category',
+            'line_items__requisition_line',
         ).get(pk=task_object_id)
 
         final_approver = ERPSignatoryApproval.get_final_approver(grn)
@@ -171,7 +175,8 @@ class GRNApprovalService:
 
     @staticmethod
     def _notify_receiver(grn: GoodsReceiptNote, title: str, description: str):
-        notified_by = grn.purchase_order.purchaser or grn.created_by
+        purchaser = grn.purchase_order.purchaser if grn.purchase_order_id else None
+        notified_by = purchaser or grn.created_by
         if not notified_by:
             return
 
@@ -211,9 +216,15 @@ class GRNApprovalService:
         self._validate_reversal_preconditions(grn)
 
         from accounting.journal.posting_engine import PostingEngine
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNoteSource
+
+        is_requisition_receipt = grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL
 
         # A. Reverse stock entries + update balances
-        self._stock_service.post_reversal(grn, employee=reversed_by)
+        if is_requisition_receipt:
+            self._stock_service.post_requisition_receipt_reversal(grn, employee=reversed_by)
+        else:
+            self._stock_service.post_reversal(grn, employee=reversed_by)
 
         # B. Reverse journal entry.
         #    The GRN voucher is created as a DRAFT and only posted later via the normal
@@ -241,10 +252,11 @@ class GRNApprovalService:
                     grn.grn_no, journal_entry.status,
                 )
 
-        # C. Revert PO fulfillment counters
-        self._revert_po_fulfillment(grn)
+        # C. Revert PO fulfillment counters (PO receipts only)
+        if not is_requisition_receipt:
+            self._revert_po_fulfillment(grn)
 
-        # D. Update PurchasePayableRecord
+        # D. Update PurchasePayableRecord (PO receipts only — general receipts have none)
         if grn.purchase_payable_id:
             from procurement.purchase_payable.models import PayableStatus
             grn.purchase_payable.status = PayableStatus.REVERSED
@@ -272,6 +284,10 @@ class GRNApprovalService:
         Atomic execution of all approval side-effects.
         Called from post_approval_logic() after signatory confirmation.
         """
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNoteSource
+        if grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
+            return self._execute_requisition_receipt_cascade(grn, approver_employee)
+
         self._validate_approval_preconditions(grn)
 
         # Pre-compute landed unit costs (used by both stock and journal services)
@@ -314,6 +330,84 @@ class GRNApprovalService:
             getattr(journal_entry, 'doc_no', '?'),
             payable.pk,
         )
+
+    def _execute_requisition_receipt_cascade(self, grn, approver_employee):
+        """
+        Approval cascade for a REQUISITION_GENERAL receipt: stock straight to AVAILABLE +
+        Dr Inventory / Cr adjustment(suspense) voucher. No PO fulfilment, no supplier, no
+        payable. Reflects the received quantity onto the requisition's received axis.
+        """
+        self._validate_requisition_receipt_preconditions(grn)
+
+        # A. Stock ledger + balance update (AVAILABLE)
+        self._stock_service.post_requisition_receipt(grn, employee=approver_employee)
+
+        # B. GL journal (Dr Inventory / Cr adjustment suspense)
+        journal_entry, grn_value_base = self._journal_service.post_requisition_receipt_journal(grn)
+
+        # Link journal entry back to ledger entries
+        self._stock_service.link_journal_to_ledger_entries(grn, journal_entry)
+
+        # C. Finalize GRN (no PO fulfilment, no payable)
+        GoodsReceiptNote.objects.filter(pk=grn.pk).update(
+            status=GoodsReceiptNoteStatus.APPROVED,
+            approved_by=approver_employee,
+            approved_at=timezone.now(),
+            journal_entry=journal_entry,
+            grn_value_base=grn_value_base,
+        )
+        grn.status = GoodsReceiptNoteStatus.APPROVED
+
+        # D. Reflect received quantities onto the requisition lines (after GRN is APPROVED)
+        self._sync_requisition_fulfilment(grn)
+
+        logger.info(
+            'General-items receipt %s approved. Value: %s | Journal: %s',
+            grn.grn_no, grn_value_base, getattr(journal_entry, 'doc_no', '?'),
+        )
+
+    def _validate_requisition_receipt_preconditions(self, grn):
+        """Prechecks for a general-items requisition receipt."""
+        errors = []
+
+        req = grn.requisition
+        if req is None:
+            errors.append('A requisition is required for a general-items receipt.')
+        elif req.requisition_status not in {'APPROVED', 'RECIEVED'}:
+            errors.append(
+                f'Requisition {getattr(req, "requisition_no", "")} must be APPROVED to '
+                f'receive against. Current status: {req.requisition_status}.'
+            )
+
+        has_received = False
+        for line in grn.line_items.select_related(
+            'item__sub_category__category', 'requisition_line',
+        ).all():
+            received = line.received_quantity or _ZERO
+            if received <= _ZERO:
+                continue
+            has_received = True
+            if (line.received_unit_cost or _ZERO) <= _ZERO:
+                errors.append(
+                    f'Line {line.line_no}: a positive unit cost is required for a '
+                    f'general-items receipt.'
+                )
+            category = line.item.sub_category.category if line.item_id else None
+            if category is None or not category.inventory_account_id:
+                errors.append(
+                    f'Line {line.line_no}: item category has no inventory account set.'
+                )
+            elif not category.adjustment_account_id:
+                errors.append(
+                    f'Item category "{category.name}" has no inventory adjustment account set. '
+                    'Configure adjustment_account on the category before approving.'
+                )
+
+        if not has_received:
+            errors.append('Receipt has no line items with received quantity > 0.')
+
+        if errors:
+            raise ValidationError(errors)
 
     def _validate_approval_preconditions(self, grn):
         """All-or-nothing prechecks before running the cascade."""
@@ -368,13 +462,15 @@ class GRNApprovalService:
         if grn.is_reversed:
             errors.append(f'GRN {grn.grn_no} has already been reversed.')
 
+        # PO-billing/closure guard applies only to PO receipts.
         po = grn.purchase_order
-        non_reversible = {'FULLY_BILLED', 'CLOSED'}
-        if po.status in non_reversible:
-            errors.append(
-                f'Cannot reverse GRN: PO {po.po_no} is in {po.get_status_display()} status. '
-                'Reversal is not allowed after billing or closure.'
-            )
+        if po is not None:
+            non_reversible = {'FULLY_BILLED', 'CLOSED'}
+            if po.status in non_reversible:
+                errors.append(
+                    f'Cannot reverse GRN: PO {po.po_no} is in {po.get_status_display()} status. '
+                    'Reversal is not allowed after billing or closure.'
+                )
 
         if errors:
             raise ValidationError(errors)
@@ -442,11 +538,15 @@ class GRNApprovalService:
         the triggering GRN would be miscounted.
         """
         from requisition_management.utils.fulfilment_sync import recompute_for_lines
-        recompute_for_lines(
-            grn.line_items.filter(
-                po_line_item__tagged_requisition_line__isnull=False
-            ).values_list('po_line_item__tagged_requisition_line_id', flat=True)
-        )
+        # PO receipts reach the requisition line through the PO line; general receipts stamp
+        # requisition_line directly. Recompute both sets.
+        po_req_line_ids = grn.line_items.filter(
+            po_line_item__tagged_requisition_line__isnull=False
+        ).values_list('po_line_item__tagged_requisition_line_id', flat=True)
+        direct_req_line_ids = grn.line_items.filter(
+            requisition_line__isnull=False
+        ).values_list('requisition_line_id', flat=True)
+        recompute_for_lines(set(po_req_line_ids) | set(direct_req_line_ids))
 
     def _revert_po_fulfillment(self, grn):
         """Decrement received_quantity on PO lines and revert PO status."""

@@ -5,6 +5,36 @@ from system_manager.signatory_layer.models import ERPSignatoryApproval
 from snapshot.models import EmployeeModelSnapshot
 from decimal import Decimal
 
+
+def _committed_quantity(obj):
+    """
+    Total requisition quantity holding budget against a BOQ budgeting line.
+
+    Single definition shared by the list and detail serializers — they previously computed
+    `available` two different ways (list: planned − committed, detail: planned − consumption)
+    and disagreed about the same record.
+
+    `consumption` is a strict SUBSET of this figure (only requisition-linked issues ever
+    increment it), so `available` subtracts committed ONLY. Subtracting consumption as well
+    would count the same material twice.
+    """
+    # Use the queryset annotation when the list view supplied one (avoids N+1).
+    annotated = getattr(obj, 'committed_quantity', None)
+    if annotated is not None:
+        return annotated or Decimal('0')
+
+    from django.db.models import Sum
+    from requisition_management.models import RequisitionLineItem
+    from project_management.budgeting_and_estimation.utils.utils import (
+        COMMITTED_REQUISITION_STATUSES,
+    )
+    total = RequisitionLineItem.objects.filter(
+        boq_budgeting_line=obj,
+        requisition__requisition_status__in=COMMITTED_REQUISITION_STATUSES,
+    ).aggregate(total=Sum('requisition_quantity'))['total']
+    return total or Decimal('0')
+
+
 ############################## BOQBudgetingLine List Serializer ###############################
 class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
 
@@ -14,6 +44,7 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
     boq_item_sub_category = serializers.SerializerMethodField()
     boq_item_category = serializers.SerializerMethodField()
     committed_quantity = serializers.SerializerMethodField()
+    open_commitment = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
 
 
@@ -22,25 +53,23 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version',
             'boq_item','boq_item_sub_category','boq_item_category','boq_item_type','planned_quantity','planned_rate','planned_cost',
-            'consumption','committed_quantity','available'
+            # consumption = actually issued (a subset of committed);
+            # open_commitment = committed − consumption; available = planned − committed.
+            'consumption','committed_quantity','open_commitment','available'
         ]
 
     def get_committed_quantity(self, obj):
-        # Use queryset annotation when available (avoids N+1 in list views)
-        if hasattr(obj, 'committed_quantity'):
-            return obj.committed_quantity or Decimal('0')
-        from requisition_management.models import RequisitionLineItem
-        from django.db.models import Sum
-        total = RequisitionLineItem.objects.filter(
-            boq_budgeting_line=obj,
-            requisition__requisition_status__in=['SUBMITTED', 'APPROVED']
-        ).aggregate(total=Sum('requisition_quantity'))['total']
-        return total or Decimal('0')
+        return _committed_quantity(obj)
+
+    def get_open_commitment(self, obj):
+        """Committed but not yet consumed — the figure people reach for when they
+        mistakenly subtract consumption on top of committed."""
+        return _committed_quantity(obj) - (obj.consumption or Decimal('0'))
 
     def get_available(self, obj):
-        committed = self.get_committed_quantity(obj)
-        return Decimal(obj.planned_quantity or 0) - committed
-    
+        return Decimal(obj.planned_quantity or 0) - _committed_quantity(obj)
+
+
     def get_boq_item(self,obj):
         if obj.boq_item:
             return ItemListSerializer(obj.boq_item).data
@@ -67,17 +96,29 @@ class BOQBudgetingLineDetailSerializer(serializers.ModelSerializer):
     boq_budgeting_header_version = serializers.CharField(source='version_id.version_no',read_only=True)
     boq_item = serializers.SerializerMethodField()
     unit = serializers.SerializerMethodField()
+    committed_quantity = serializers.SerializerMethodField()
+    open_commitment = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
 
     class Meta:
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version','boq_item','planned_quantity',
-            'unit','planned_rate','planned_cost','consumption','available','boq_item_type'
+            'unit','planned_rate','planned_cost',
+            'consumption','committed_quantity','open_commitment','available','boq_item_type'
         ]
 
-    def get_available(self,obj):
-        return Decimal((obj.planned_quantity or 0) - (obj.consumption or 0))
+    def get_committed_quantity(self, obj):
+        return _committed_quantity(obj)
+
+    def get_open_commitment(self, obj):
+        return _committed_quantity(obj) - (obj.consumption or Decimal('0'))
+
+    def get_available(self, obj):
+        # Was `planned − consumption`, which disagreed with the list serializer and with
+        # BudgetUtils.get_available_budget_quantity for the same record. Availability is
+        # driven by what is COMMITTED; consumption is a subset of that (see _committed_quantity).
+        return Decimal(obj.planned_quantity or 0) - _committed_quantity(obj)
 
     def get_boq_item(self,obj):
         if obj.boq_item:

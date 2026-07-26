@@ -31,6 +31,10 @@ class MaterialIssueLineSourceSerializer(serializers.ModelSerializer):
 class MaterialIssueLineSerializer(serializers.ModelSerializer):
     item_name = serializers.CharField(source='item.name', read_only=True)
     item_sku = serializers.CharField(source='item.sku', read_only=True)
+    item_category = serializers.CharField(
+        source='item.sub_category.category.name', read_only=True, default=None)
+    item_sub_category = serializers.CharField(
+        source='item.sub_category.name', read_only=True, default=None)
     base_uom_symbol = serializers.CharField(source='item.base_uom.symbol', read_only=True)
     entered_uom_symbol = serializers.CharField(source='entered_uom.symbol', read_only=True)
     bin_code = serializers.CharField(source='bin.code', read_only=True)
@@ -52,7 +56,8 @@ class MaterialIssueLineSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaterialIssueLineItem
         fields = [
-            'id', 'line_no', 'item', 'item_name', 'item_sku', 'requisition_line',
+            'id', 'line_no', 'item', 'item_name', 'item_sku',
+            'item_category', 'item_sub_category', 'requisition_line',
             'quantity', 'base_uom_symbol', 'entered_quantity', 'entered_uom', 'entered_uom_symbol',
             'bin', 'bin_code', 'batch', 'batch_number', 'serial_numbers',
             'unit_cost', 'total_cost', 'indicative_unit_cost', 'indicative_total_cost', 'remarks',

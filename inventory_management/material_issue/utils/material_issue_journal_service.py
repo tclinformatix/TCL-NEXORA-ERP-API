@@ -47,17 +47,23 @@ class MaterialIssueJournalPostingService:
         period = self._get_open_period(company, issue.issue_date)
         currency = self._get_base_currency(company)
 
-        from project_management.planning_and_forecasting.wip_feature.utils.wip_posting_service import (
-            WIPPostingService,
+        from inventory_management.material_issue.utils.material_issue_boq_service import (
+            resolve_consumption_treatment,
         )
 
-        # Group consumed value by ItemCategory. The debit leg is WIP for project-tagged
-        # consumption (capitalized as an asset, relieved to COGS later) and COGS otherwise;
-        # the credit leg always relieves inventory.
-        category_amounts = defaultdict(Decimal)
+        # Group consumed value by (ItemCategory, treatment). The debit leg is:
+        #   WIP          → Dr category.wip_account          (budgeted project consumption)
+        #   DIRECT_COST  → Dr category.direct_cost_account  (non-budget project consumption,
+        #                                                    project tagged as sub-ledger party)
+        #   COGS         → Dr category.cogs_account         (non-project consumption)
+        # The credit leg always relieves inventory (aggregated per category).
+        bucket = defaultdict(Decimal)              # (category, treatment) -> amount
+        inventory_by_category = defaultdict(Decimal)
         total_amount = _ZERO
         for line in issue.line_items.select_related(
             'item__sub_category__category',
+            'purchase_order_line__tagged_requisition_line__boq_budgeting_line',
+            'requisition_line__boq_budgeting_line',
         ).all():
             amount = line.total_cost or _ZERO
             if amount <= _ZERO:
@@ -68,18 +74,25 @@ class MaterialIssueJournalPostingService:
                     f'Item category "{category.name}" has no inventory account configured. '
                     f'Set inventory_account on the category before approving material issues.'
                 )
-            if WIPPostingService.is_wip_line(issue, category):
-                if not category.wip_account_id:
-                    raise ValidationError(
-                        f'Item category "{category.name}" has no WIP account configured. '
-                        f'Set wip_account on the category before approving project material issues.'
-                    )
-            elif not category.cogs_account_id:
+            treatment = resolve_consumption_treatment(issue, line)
+            if treatment == 'WIP' and not category.wip_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no WIP account configured. '
+                    f'Set wip_account on the category before approving project material issues.'
+                )
+            if treatment == 'DIRECT_COST' and not category.direct_cost_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no Direct Cost account configured. '
+                    f'Set direct_cost_account on the category before approving non-budget '
+                    f'project material issues.'
+                )
+            if treatment == 'COGS' and not category.cogs_account_id:
                 raise ValidationError(
                     f'Item category "{category.name}" has no COGS account configured. '
                     f'Set cogs_account on the category before approving material issues.'
                 )
-            category_amounts[category] += amount
+            bucket[(category, treatment)] += amount
+            inventory_by_category[category] += amount
             total_amount += amount
 
         if total_amount <= _ZERO:
@@ -90,18 +103,29 @@ class MaterialIssueJournalPostingService:
 
         # Warehouse sub-ledger tag for the inventory-relief legs (best-effort; never blocks).
         warehouse_subsidiary = self._get_warehouse_subsidiary(issue)
+        # Project sub-ledger tag for the Direct-Cost debit legs (best-effort).
+        project_subsidiary = self._get_project_subsidiary(issue)
+
+        _DEBIT_META = {
+            'WIP': ('Capitalize WIP', 'wip_account', None),
+            'DIRECT_COST': ('Direct cost', 'direct_cost_account', 'project'),
+            'COGS': ('Consumption', 'cogs_account', None),
+        }
 
         lines_data = []
-        for category, amount in category_amounts.items():
-            is_wip = WIPPostingService.is_wip_line(issue, category)
-            debit_account = category.wip_account if is_wip else category.cogs_account
-            leg_label = 'Capitalize WIP' if is_wip else 'Consumption'
-            lines_data.append({
-                'account': debit_account,
-                'description': f'{leg_label} {category.name} — {issue.issue_no}',
+        for (category, treatment), amount in bucket.items():
+            label, account_attr, sub = _DEBIT_META[treatment]
+            debit_leg = {
+                'account': getattr(category, account_attr),
+                'description': f'{label} {category.name} — {issue.issue_no}',
                 'debit': amount,
                 'credit': _ZERO,
-            })
+            }
+            if sub == 'project' and project_subsidiary is not None:
+                debit_leg['subsidiary_entity'] = project_subsidiary
+            lines_data.append(debit_leg)
+
+        for category, amount in inventory_by_category.items():
             lines_data.append({
                 'account': category.inventory_account,
                 'description': f'Relieve inventory {category.name} — {issue.issue_no}',
@@ -177,6 +201,22 @@ class MaterialIssueJournalPostingService:
             )
             return ResolversAndValidators().resolve_warehouse_subsidiary(
                 issue.company, issue.warehouse
+            )
+        except Exception:
+            return None
+
+    def _get_project_subsidiary(self, issue):
+        """Resolve the PROJECT sub-ledger entity for the issue's project (best-effort).
+        Used to tag the Direct-Cost debit legs so non-budget project consumption is
+        traceable per project in the sub-ledger."""
+        if not getattr(issue, 'project_id', None):
+            return None
+        try:
+            from accounting.subsidiary_ledger_management.utils.sub_ledger_resolvers import (
+                ResolversAndValidators,
+            )
+            return ResolversAndValidators().resolve_project_subsidiary(
+                issue.company, issue.project
             )
         except Exception:
             return None

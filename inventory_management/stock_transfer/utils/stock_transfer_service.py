@@ -211,14 +211,6 @@ class StockTransferService:
         )
         entry, _ = StockTransferJournalPostingService().post_transfer_journal(transfer)
 
-        # Reflect delivery onto the demand requisition (transferred_quantity / transfer_status;
-        # rolls the requisition to RECIEVED when fully delivered). Fulfilment only — no
-        # budget/WIP posting here (that stays at Material Issue consumption).
-        from inventory_management.stock_transfer.utils.stock_transfer_requisition_service import (
-            StockTransferRequisitionService,
-        )
-        StockTransferRequisitionService().apply_transfer(transfer, employee=approver_employee)
-
         StockTransfer.objects.filter(pk=transfer.pk).update(
             status=StockTransferStatus.APPROVED,
             approved_by=approver_employee,
@@ -227,6 +219,20 @@ class StockTransferService:
             journal_entry=entry,
             last_updated_by=approver_employee,
         )
+
+        # Reflect delivery onto the demand requisition (transferred_quantity / transfer_status;
+        # rolls the requisition to RECIEVED when fully delivered). Fulfilment only — no
+        # budget/WIP posting here (that stays at Material Issue consumption).
+        #
+        # MUST run after the status update above: the service recomputes each requisition line
+        # from its source documents and only APPROVED, unreversed transfers count, so running
+        # it while this transfer is still PENDING_APPROVAL would omit its own quantity. Still
+        # inside the same atomic block.
+        from inventory_management.stock_transfer.utils.stock_transfer_requisition_service import (
+            StockTransferRequisitionService,
+        )
+        StockTransferRequisitionService().apply_transfer(transfer, employee=approver_employee)
+
         logger.info('Stock Transfer %s approved (value %s).', transfer.transfer_no, total_value)
 
     @transaction.atomic
@@ -251,17 +257,21 @@ class StockTransferService:
                 reason=f'Reversal of stock transfer {transfer.transfer_no}: {reason}',
             )
 
-        # Undo the requisition delivery fulfilment (decrement transferred_quantity, revert
-        # the requisition from RECIEVED back to APPROVED if it re-opens).
+        StockTransfer.objects.filter(pk=transfer.pk).update(
+            is_reversed=True,
+            last_updated_by=reversed_by,
+        )
+
+        # Undo the requisition delivery fulfilment (transferred_quantity drops back, and the
+        # requisition reverts from RECIEVED to APPROVED if it re-opens).
+        #
+        # MUST run after the is_reversed update above — the recompute excludes reversed
+        # transfers, so it has to see the flag already set.
         from inventory_management.stock_transfer.utils.stock_transfer_requisition_service import (
             StockTransferRequisitionService,
         )
         StockTransferRequisitionService().reverse_transfer(transfer, employee=reversed_by)
 
-        StockTransfer.objects.filter(pk=transfer.pk).update(
-            is_reversed=True,
-            last_updated_by=reversed_by,
-        )
         logger.info('Stock Transfer %s reversed: %s', transfer.transfer_no, reason)
 
     @staticmethod

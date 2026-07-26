@@ -8,7 +8,8 @@ class GRNListSerializer(serializers.ModelSerializer):
     supplier_name = serializers.CharField(
         source='purchase_order.supplier.supplier_name', read_only=True, default=None
     )
-    po_no = serializers.CharField(source='purchase_order.po_no', read_only=True)
+    po_no = serializers.CharField(source='purchase_order.po_no', read_only=True, default=None)
+    requisition_no = serializers.CharField(source='requisition.requisition_no', read_only=True, default=None)
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     received_by_name = serializers.CharField(source='received_by.full_name', read_only=True, default=None)
     line_count = serializers.SerializerMethodField()
@@ -16,8 +17,9 @@ class GRNListSerializer(serializers.ModelSerializer):
     class Meta:
         model = GoodsReceiptNote
         fields = [
-            'id', 'grn_no', 'status',
+            'id', 'grn_no', 'status', 'source_type',
             'purchase_order', 'po_no',
+            'requisition', 'requisition_no',
             'supplier_name',
             'warehouse', 'warehouse_name',
             'challan_no', 'receive_date',
@@ -40,7 +42,9 @@ class GRNDetailSerializer(serializers.ModelSerializer):
     supplier_id = serializers.UUIDField(
         source='purchase_order.supplier.id', read_only=True, default=None
     )
-    po_no = serializers.CharField(source='purchase_order.po_no', read_only=True)
+    po_no = serializers.CharField(source='purchase_order.po_no', read_only=True, default=None)
+    requisition_no = serializers.CharField(source='requisition.requisition_no', read_only=True, default=None)
+    requisition_project = serializers.CharField(source='requisition.project.project_code', read_only=True, default=None)
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     warehouse_code = serializers.CharField(source='warehouse.code', read_only=True)
 
@@ -77,8 +81,9 @@ class GRNDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = GoodsReceiptNote
         fields = [
-            'id', 'grn_no', 'status', 'status_display',
+            'id', 'grn_no', 'status', 'status_display', 'source_type',
             'purchase_order', 'po_no',
+            'requisition', 'requisition_no', 'requisition_project',
             'supplier_id', 'supplier_name',
             'warehouse', 'warehouse_name', 'warehouse_code',
             'challan_no', 'receive_date',

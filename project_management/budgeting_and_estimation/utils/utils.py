@@ -7,16 +7,37 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+# Requisition statuses whose quantities hold budget.
+#
+# A requisition commits budget from the moment it is submitted and KEEPS holding it once fully
+# delivered (RECIEVED) — the material has been drawn against this budget line, so the commitment
+# has become an actual, not disappeared. Excluding RECIEVED made availability RISE as material
+# was consumed: a 200-unit requisition against a 990 budget showed 790 available while partly
+# issued, then jumped back to 990 the moment it was fully issued.
+#
+# Only DRAFT (not yet a commitment) and REJECTED (never was one) are excluded.
+#
+# Note on double counting: BOQBudgetingLine.consumption is a strict SUBSET of this committed
+# total — MaterialIssueBudgetService only resolves a BOQ line for issue lines that carry a
+# requisition line, so every consumed unit belongs to a requisition already counted here.
+# `available` therefore subtracts committed ONLY. Subtracting consumption as well would count
+# the same material twice.
+COMMITTED_REQUISITION_STATUSES = ('SUBMITTED', 'APPROVED', 'RECIEVED')
+
+
 class BudgetUtils:
     """
     Utility class for budget-related operations in requisitions.
-    
+
     Budget Flow:
     - RequisitionLineItem.project_work -> ProjectWorks
     - BOQHeader.project_work -> same ProjectWorks
     - BOQBudgetingHeader.boq_header -> BOQHeader
     - BOQBudgetingLine.boq_item -> Item (same as requisition_item)
     """
+
+    # Re-exported on the class so callers that already import BudgetUtils get it for free.
+    COMMITTED_REQUISITION_STATUSES = COMMITTED_REQUISITION_STATUSES
 
     @staticmethod
     def get_budget_line_for_item(project_work, item):
@@ -75,8 +96,12 @@ class BudgetUtils:
     def get_available_budget_quantity(project_work, item):
         """
         Calculate available budget quantity for an item in a project work.
-        Available = planned_quantity - consumption
-        
+
+        Available = planned_quantity − committed, where committed is the requisition
+        quantity held across COMMITTED_REQUISITION_STATUSES. NOT planned − consumption:
+        consumption is a subset of committed, so subtracting it too would double count.
+
+
         Args:
             project_work: ProjectWorks instance
             item: Item instance
@@ -263,7 +288,7 @@ class BudgetUtils:
         qs = RequisitionLineItem.objects.filter(
             project_work=project_work,
             requisition_item=item,
-            requisition__requisition_status__in=['SUBMITTED', 'APPROVED']
+            requisition__requisition_status__in=COMMITTED_REQUISITION_STATUSES
         )
         if exclude_pk:
             qs = qs.exclude(pk=exclude_pk)
@@ -296,7 +321,7 @@ class BudgetUtils:
             requisition__project=project,
             requisition_item=item,
             requisition_item_type='GENERAL_ITEMS',
-            requisition__requisition_status__in=['SUBMITTED', 'APPROVED'],
+            requisition__requisition_status__in=COMMITTED_REQUISITION_STATUSES,
         )
         if exclude_pk:
             qs = qs.exclude(pk=exclude_pk)
@@ -305,14 +330,16 @@ class BudgetUtils:
     @staticmethod
     def get_quantity_commitment_breakdown(project_work, item, exclude_pk=None):
         """
-        Return the approved and submitted quantities separately for a given
+        Return the approved, submitted and received quantities separately for a given
         (project_work, item) pair, plus the combined committed total.
 
         Returns:
             dict with keys:
                 approved_quantity  – sum of APPROVED requisition line items
                 submitted_quantity – sum of SUBMITTED (pending approval) items
-                total_committed_quantity – approved + submitted
+                received_quantity  – sum of RECIEVED (fully delivered) items, which still
+                                     hold budget — see COMMITTED_REQUISITION_STATUSES
+                total_committed_quantity – approved + submitted + received
         """
         from django.db.models import Sum
         from requisition_management.models import RequisitionLineItem
@@ -320,7 +347,7 @@ class BudgetUtils:
         qs = RequisitionLineItem.objects.filter(
             project_work=project_work,
             requisition_item=item,
-            requisition__requisition_status__in=['SUBMITTED', 'APPROVED']
+            requisition__requisition_status__in=COMMITTED_REQUISITION_STATUSES
         )
         if exclude_pk:
             qs = qs.exclude(pk=exclude_pk)
@@ -330,14 +357,17 @@ class BudgetUtils:
             .annotate(total=Sum('requisition_quantity'))
         )
 
-        breakdown = {status: Decimal('0') for status in ('SUBMITTED', 'APPROVED')}
+        breakdown = {status: Decimal('0') for status in COMMITTED_REQUISITION_STATUSES}
         for row in rows:
             breakdown[row['requisition__requisition_status']] = row['total'] or Decimal('0')
 
         return {
             'approved_quantity': breakdown['APPROVED'],
             'submitted_quantity': breakdown['SUBMITTED'],
-            'total_committed_quantity': breakdown['APPROVED'] + breakdown['SUBMITTED'],
+            'received_quantity': breakdown['RECIEVED'],
+            'total_committed_quantity': (
+                breakdown['APPROVED'] + breakdown['SUBMITTED'] + breakdown['RECIEVED']
+            ),
         }
 
     @staticmethod
@@ -348,10 +378,11 @@ class BudgetUtils:
         (after the requisition status has been persisted).
 
         Fields written:
-            total_committed_quantity_on_requisition_date  – sum of SUBMITTED +
-                APPROVED req. quantities for this (project_work, item) pair. Self
-                is NOT excluded, so this line is counted only while it is itself
-                SUBMITTED/APPROVED and drops out once DRAFT/REJECTED.
+            total_committed_quantity_on_requisition_date  – sum of committed req.
+                quantities for this (project_work, item) pair, per
+                COMMITTED_REQUISITION_STATUSES. Self is NOT excluded, so this line is
+                counted only while it is itself a live commitment and drops out once
+                DRAFT/REJECTED.
             remaining_quantity_on_requisition_date        – budget_quantity minus
                 the committed total above.
         """
@@ -382,11 +413,12 @@ class BudgetUtils:
 
         if budget_line:
             budget_quantity = budget_line.planned_quantity or Decimal('0')
-            # Committed = SUBMITTED + APPROVED quantities for this (project_work, item).
-            # Do NOT exclude self: because the snapshot is refreshed after each status
-            # transition and get_total_committed_quantity() filters to SUBMITTED/APPROVED,
-            # this line is counted iff it is itself a live commitment. A REJECTED/DRAFT
-            # line therefore self-excludes and frees its own quantity back to remaining.
+            # Committed quantities for this (project_work, item) — see
+            # COMMITTED_REQUISITION_STATUSES. Do NOT exclude self: because the snapshot is
+            # refreshed after each status transition and get_total_committed_quantity()
+            # filters to those statuses, this line is counted iff it is itself a live
+            # commitment. A REJECTED/DRAFT line therefore self-excludes and frees its own
+            # quantity back to remaining.
             total_committed = BudgetUtils.get_total_committed_quantity(
                 line_item.project_work,
                 line_item.requisition_item,

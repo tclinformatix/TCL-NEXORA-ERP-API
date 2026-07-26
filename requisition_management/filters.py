@@ -266,6 +266,8 @@ class RequisitionLineItemFilter:
         - item_type: Filter by item type (comma-separated for multiple)
         - order_status: Filter by order status
         - receive_status: Filter by receive status
+        - issue_status: Filter by store-issue (consumption) status
+        - transfer_status: Filter by store-transfer (delivery) status
         - project_work: Filter by project work ID
         - search: Search in item name, specification, remarks
     """
@@ -299,7 +301,17 @@ class RequisitionLineItemFilter:
         if self.params.get('receive_status'):
             receive_statuses = [s.strip().upper() for s in self.params['receive_status'].split(',')]
             self.queryset = self.queryset.filter(receive_status__in=receive_statuses)
-        
+
+        # Store-issue (consumption) status filter
+        if self.params.get('issue_status'):
+            issue_statuses = [s.strip().upper() for s in self.params['issue_status'].split(',')]
+            self.queryset = self.queryset.filter(issue_status__in=issue_statuses)
+
+        # Store-transfer (delivery) status filter
+        if self.params.get('transfer_status'):
+            transfer_statuses = [s.strip().upper() for s in self.params['transfer_status'].split(',')]
+            self.queryset = self.queryset.filter(transfer_status__in=transfer_statuses)
+
         # Project work filter
         if self.params.get('project_work'):
             self.queryset = self.queryset.filter(project_work__project_work_id=self.params['project_work'])
