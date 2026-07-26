@@ -71,17 +71,22 @@ class WorkBreakdownDetailSerializer(serializers.ModelSerializer):
 
     def get_hierarchy_tree(self, obj):
         def build_tree(node):
-            if node is None:
-                return None
-
             return {
                 "id": node.id,
                 "name": node.name,
                 "code": node.code,
-                "parent": build_tree(node.parent)
+                "children": [
+                    build_tree(child)
+                    for child in node.workbreakdown_set.all().order_by("code")
+                ]
             }
 
-        return build_tree(obj)
+        # Start from the root ancestor
+        root = obj
+        while root.parent:
+            root = root.parent
+
+        return build_tree(root)
 
 class WorkBreakdownCreateSerializer(serializers.ModelSerializer):
     class Meta:

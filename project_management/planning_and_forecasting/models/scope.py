@@ -148,7 +148,7 @@ class Deliverable(models.Model):
 
         code = f"{project_code}-{self.deliverable_type[:3].upper()}-{prefix}-{last_number + 1:04d}"
 
-        while not Deliverable.objects.filter(code=code):
+        while Deliverable.objects.filter(code=code).exists():
             last_number += 1
 
         return f"{project_code}-{self.deliverable_type[:3].upper()}-{prefix}-{last_number + 1:04d}"
