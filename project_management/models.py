@@ -265,9 +265,11 @@ class WorkType(models.Model):
         return f"Work Type: {self.work_type} | Company: {self.company.company_name}"
     
 class WorkBreakdown(models.Model):
+
     work_type=models.ForeignKey(WorkType,null=False,blank=False,on_delete=models.PROTECT)
     name=models.CharField(null=False,blank=False,max_length=100,unique=True)
     code=models.CharField(null=False,blank=True,unique=True,default='')
+    parent = models.ForeignKey('self',on_delete=models.SET_NULL,null=True,blank=True,help_text='Reference to Parent Work Breakdown')
 
     class Meta:
         verbose_name="Work Breakdown"

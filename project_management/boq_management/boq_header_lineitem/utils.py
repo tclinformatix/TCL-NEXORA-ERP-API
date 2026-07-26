@@ -61,7 +61,7 @@ class BOQHeaderLineItemsUtils:
         if work_type == "true":
             builder.add_work_type()
         if work_breakdown == "true":
-            builder.add_work_breakdown()
+            builder.add_work_breakdown_hierarchy()
 
         return builder.build()
     

@@ -233,6 +233,38 @@ class MetadataBuilder:
             limit=20
         )
 
+    def add_work_breakdown_hierarchy(self,key="work_breakdown"):
+        from project_management.models import WorkBreakdown
+        self.require_project()
+        queryset = WorkBreakdown.objects.filter(
+            work_type__project__project_code=self.project_code
+        )
+        work_type_id = self.request.query_params.get("work_type_id")
+        if work_type_id:
+            queryset = queryset.filter(work_type_id=work_type_id)
+        parent_id = self.request.query_params.get("parent_id")
+        if parent_id:
+            queryset = queryset.filter(parent_id=parent_id)
+        else:
+            queryset = queryset.filter(parent__isnull=True)
+        search = self.request.query_params.get("work_breakdown_search")
+        if search:
+            queryset = queryset.filter(
+                Q(code__icontains=search) |
+                Q(name__icontains=search)
+            )
+        queryset = queryset.order_by("name")
+        self.response_data[key] = [
+            {
+                "id": wb.id,
+                "code": wb.code,
+                "name": wb.name,
+                "parent_id": wb.parent_id,
+                "has_children": WorkBreakdown.objects.filter(parent_id=wb.id).exists(),
+            }
+            for wb in queryset
+        ]
+
     def add_work_type(self,key="work_type"):
         from project_management.models import WorkType
         self.require_company()

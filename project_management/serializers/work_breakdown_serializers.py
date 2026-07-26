@@ -7,10 +7,11 @@ class WorkBreakdownListSerializer(serializers.ModelSerializer):
     work_type_id = serializers.IntegerField(source='work_type.id', read_only=True)
     company_name = serializers.CharField(source='work_type.company.company_name', read_only=True)
     project = serializers.SerializerMethodField()
+    parent = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkBreakdown
-        fields = ['id', 'name', 'code', 'work_type_id', 'work_type_name', 'company_name',
+        fields = ['id', 'parent','name', 'code', 'work_type_id', 'work_type_name', 'company_name',
                   'project']
     
     def get_project(self,obj):
@@ -21,14 +22,25 @@ class WorkBreakdownListSerializer(serializers.ModelSerializer):
             }
         return {}
 
+    def get_parent(self,obj):
+        if obj.parent:
+            return {
+                'name':obj.parent.name,
+                'code':obj.parent.code
+            }
+        return {}
+
 
 class WorkBreakdownDetailSerializer(serializers.ModelSerializer):
     work_type = serializers.SerializerMethodField()
     project = serializers.SerializerMethodField()
+    parent = serializers.SerializerMethodField()
+    hierarchy_tree = serializers.SerializerMethodField()
+
 
     class Meta:
         model = WorkBreakdown
-        fields = ['id', 'name', 'code', 'work_type','project']
+        fields = ['id', 'parent','hierarchy_tree','name', 'code', 'work_type','project']
 
     def get_project(self,obj):
         if obj.work_type.project:
@@ -49,6 +61,27 @@ class WorkBreakdownDetailSerializer(serializers.ModelSerializer):
             },
         }
 
+    def get_parent(self,obj):
+        if obj.parent:
+            return {
+                'name':obj.parent.name,
+                'code':obj.parent.code
+            }
+        return {}
+
+    def get_hierarchy_tree(self, obj):
+        def build_tree(node):
+            if node is None:
+                return None
+
+            return {
+                "id": node.id,
+                "name": node.name,
+                "code": node.code,
+                "parent": build_tree(node.parent)
+            }
+
+        return build_tree(obj)
 
 class WorkBreakdownCreateSerializer(serializers.ModelSerializer):
     class Meta:

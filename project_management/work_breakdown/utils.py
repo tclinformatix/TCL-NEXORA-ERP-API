@@ -50,20 +50,31 @@ class WorkBreakdownUtils:
 
     def fetch_work_breakdowns(self):
         try:
-            company_id = self.request.query_params.get('company_id')
+            company_id = self.request.query_params.get("company_id")
             if not company_id:
                 raise ValidationError("Company ID is required")
-            
-            work_type_id = self.request.query_params.get('work_type_id')
-            search = self.request.query_params.get('search', None)
+
+            work_type_id = self.request.query_params.get("work_type_id")
+            parent_id = self.request.query_params.get("parent_id")
+            search = self.request.query_params.get("search")
 
             queryset = WorkBreakdown.objects.filter(
                 work_type__company__id=company_id,
-                work_type__project__project_location__in=self.user_locations
-            ).select_related('work_type', 'work_type__company').order_by('name')
+                # work_type__project__project_location__in=self.user_locations
+            ).select_related(
+                "work_type",
+                "work_type__company",
+                "parent",
+            ).order_by("name")
 
             if work_type_id:
-                queryset = queryset.filter(work_type__id=work_type_id)
+                queryset = queryset.filter(work_type_id=work_type_id)
+
+            # Load only one level
+            if parent_id:
+                queryset = queryset.filter(parent_id=parent_id)
+            else:
+                queryset = queryset.filter(parent__isnull=True)
 
             if search:
                 queryset = queryset.filter(
@@ -72,11 +83,18 @@ class WorkBreakdownUtils:
                     Q(work_type__work_type__icontains=search)
                 )
 
-            paginator = Pagination()
-            page = paginator.paginate_queryset(queryset, self.request)
-            serializer = WorkBreakdownListSerializer(page, many=True)
-            return paginator.get_paginated_response(serializer.data)
+            data = []
+            for wb in queryset:
+                data.append({
+                    "id": wb.id,
+                    "name": wb.name,
+                    "code": wb.code,
+                    "work_type": wb.work_type.work_type,
+                    "parent_id": wb.parent_id,
+                    "has_children": WorkBreakdown.objects.filter(parent=wb).exists(),
+                })
 
+            return data
         except Exception:
             raise
 
