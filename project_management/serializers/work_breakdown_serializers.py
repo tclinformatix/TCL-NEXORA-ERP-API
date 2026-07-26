@@ -86,7 +86,7 @@ class WorkBreakdownDetailSerializer(serializers.ModelSerializer):
 class WorkBreakdownCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkBreakdown
-        fields = ['name', 'work_type']
+        fields = ['parent','name', 'work_type']
 
     def validate_name(self, value):
         if not value or not value.strip():
@@ -99,7 +99,7 @@ class WorkBreakdownCreateSerializer(serializers.ModelSerializer):
 class WorkBreakdownUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkBreakdown
-        fields = ['name', 'work_type']
+        fields = ['parent','name', 'work_type']
 
     def validate_name(self, value):
         if not value or not value.strip():

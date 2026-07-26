@@ -254,7 +254,7 @@ class MetadataBuilder:
                 Q(name__icontains=search)
             )
         queryset = queryset.order_by("name")
-        self.response_data[key] = [
+        self.data[key] = [
             {
                 "id": wb.id,
                 "code": wb.code,
