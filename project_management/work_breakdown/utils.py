@@ -98,6 +98,10 @@ class WorkBreakdownUtils:
                     "work_type": wb.work_type.work_type,
                     "parent_id": wb.parent_id,
                     "has_children": WorkBreakdown.objects.filter(parent=wb).exists(),
+                    "project":{
+                        "project_name":wb.work_type.project.project_name,
+                        "project_code":wb.work_type.project.project_code
+                    }
                 })
 
             return data
