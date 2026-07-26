@@ -229,9 +229,6 @@ class ScopeUtils:
         baseline = self._get_baseline(payload.get('scope_baseline'))
         self._editable_baseline_or_raise(baseline)
         data = dict(payload)
-        if not data.get('code'):
-            seq = baseline.deliverables.count() + 1
-            data['code'] = f"DEL-{str(seq).zfill(3)}"
         serializer = DeliverableSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save(project=baseline.project)
