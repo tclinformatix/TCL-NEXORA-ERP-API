@@ -146,6 +146,11 @@ class Deliverable(models.Model):
         else:
             last_number = 0
 
+        code = f"{project_code}-{self.deliverable_type[:3].upper()}-{prefix}-{last_number + 1:04d}"
+
+        while not Deliverable.objects.filter(code=code):
+            last_number += 1
+
         return f"{project_code}-{self.deliverable_type[:3].upper()}-{prefix}-{last_number + 1:04d}"
 
     def save(self, *args, **kwargs):
