@@ -60,7 +60,7 @@ class WorkBreakdownUtils:
 
             queryset = WorkBreakdown.objects.filter(
                 work_type__company__id=company_id,
-                # work_type__project__project_location__in=self.user_locations
+                work_type__project__project_location__in=self.user_locations
             ).select_related(
                 "work_type",
                 "work_type__company",

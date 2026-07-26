@@ -60,7 +60,7 @@ class WorkTypeUtils:
 
             queryset = WorkType.objects.filter(
                 company__id=company_id,
-                #project__project_location__in=self.user_locations
+                project__project_location__in=self.user_locations
             ).select_related('company').order_by('work_type')
 
             if project_code:
