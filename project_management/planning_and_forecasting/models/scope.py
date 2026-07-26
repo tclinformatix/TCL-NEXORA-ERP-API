@@ -130,6 +130,29 @@ class Deliverable(models.Model):
     def __str__(self):
         return f"Deliverable: {self.name} ({self.code}) | {self.status}"
 
+    def _generate_code(self):
+        prefix = "DLV"
+        project_code = self.project.project_code[:3]
+        last_deliverable = (
+            Deliverable.objects.filter(scope_baseline=self.scope_baseline)
+            .order_by("-created_at")
+            .first()
+        )
+        if last_deliverable and last_deliverable.code.startswith(prefix):
+            try:
+                last_number = int(last_deliverable.code.split("-")[-1])
+            except (ValueError, IndexError):
+                last_number = 0
+        else:
+            last_number = 0
+
+        return f"{project_code}-{prefix}-{last_number + 1:04d}"
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self._generate_code()
+        super().save(*args, **kwargs)
+
 
 class ScopeItem(models.Model):
     """An atomic in/out-of-scope statement; the leaf of scope (may map to WBS)."""
