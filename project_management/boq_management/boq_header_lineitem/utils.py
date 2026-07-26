@@ -48,7 +48,7 @@ class BOQHeaderLineItemsUtils:
         project = self.request.query_params.get("project","false")
         boq_header = self.request.query_params.get("boq_header","false")
         work_type = self.request.query_params.get("work_type","false")
-        work_breakdown = self.request.query_params.get("work_breakdown","false")
+        work_breakdown_hierarchy = self.request.query_params.get("work_breakdown_hierarchy","false")
         
         if static == "true":
             builder.add_serializer("companies",self.user_access_service_utils.get_user_company()[1],CompanyModelSnapshotListSerializer)
@@ -60,7 +60,7 @@ class BOQHeaderLineItemsUtils:
             builder.add_boq_header()
         if work_type == "true":
             builder.add_work_type()
-        if work_breakdown == "true":
+        if work_breakdown_hierarchy == "true":
             builder.add_work_breakdown_hierarchy()
 
         return builder.build()

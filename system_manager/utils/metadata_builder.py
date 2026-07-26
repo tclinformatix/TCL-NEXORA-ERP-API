@@ -247,7 +247,7 @@ class MetadataBuilder:
             queryset = queryset.filter(parent_id=parent_id)
         else:
             queryset = queryset.filter(parent__isnull=True)
-        search = self.request.query_params.get("work_breakdown_search")
+        search = self.request.query_params.get("work_breakdown_hierarchy_search")
         if search:
             queryset = queryset.filter(
                 Q(code__icontains=search) |

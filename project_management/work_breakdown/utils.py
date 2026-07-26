@@ -41,11 +41,14 @@ class WorkBreakdownUtils:
 
         static = self.request.query_params.get("static","false")
         work_type = self.request.query_params.get("work_type","false")
+        work_breakdown_hierarchy = self.request.query_params.get("work_breakdown_hierarchy","false")
         if static == "true":
             builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
         if work_type == "true":
             builder.add_work_type()
-        
+        if work_breakdown_hierarchy == "true":
+            builder.add_work_breakdown_hierarchy()
+
         return builder.build()
 
     def fetch_work_breakdowns(self):
