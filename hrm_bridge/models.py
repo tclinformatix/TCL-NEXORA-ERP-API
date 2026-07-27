@@ -15,6 +15,7 @@ TASK_STATUS_CHOICES = (
     ('approved', 'Approved'),
     ('rejected', 'Rejected'),
     ('cancelled', 'Cancelled'),
+    ('calculated','Calculated')
 )
 
 

@@ -11,6 +11,7 @@ from .hrm_signatory_views import (
     HRMSignatoryCanActView,
     HRMSignatoryDeleteApprovalsView,
     HRMSignatoryImportApprovalsView,
+    HRMSignatoryResetApprovalsView,
 )
 
 urlpatterns = [
@@ -22,6 +23,7 @@ urlpatterns = [
     path('hrm-signatory/reject/', HRMSignatoryRejectView.as_view(), name='hrm-signatory-reject'),
     path('hrm-signatory/override-approve/', HRMSignatoryOverrideApproveView.as_view(), name='hrm-signatory-override-approve'),
     path('hrm-signatory/override-reject/', HRMSignatoryOverrideRejectView.as_view(), name='hrm-signatory-override-reject'),
+    path('hrm-signatory/reset-approvals/', HRMSignatoryResetApprovalsView.as_view(), name='hrm-signatory-reset-approvals'),
     path('hrm-signatory/signatory-details/', HRMSignatoryDetailsView.as_view(), name='hrm-signatory-details'),
     path('hrm-signatory/signatory-history/', HRMSignatoryHistoryView.as_view(), name='hrm-signatory-history'),
     path('hrm-signatory/can-employee-action/', HRMSignatoryCanActView.as_view(), name='hrm-signatory-can-act'),
