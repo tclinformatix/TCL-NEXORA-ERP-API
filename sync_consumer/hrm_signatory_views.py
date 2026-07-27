@@ -345,6 +345,25 @@ class HRMSignatoryOverrideRejectView(HRMSignatoryBaseView):
             logger.error("HRM override-reject failed: %s", e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+class HRMSignatoryCheckExistingLayersView(HRMSignatoryBaseView):
+
+    @transaction.atomic
+    def get(self, request):
+        try:
+            data = request.data
+            _content_type, task = _resolve_task(data)
+            if ERPSignatoryApproval.all_objects.filter(
+                task_content_type=_content_type,
+                task_object_id=str(task.hrm_object_id),
+            ).exists():
+                return Response({'success':True,'exists':"true"},status=STATUS.HTTP_200_OK)
+            return Response({'success': True, 'exists':"false"}, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("HRM reset-approvals failed: %s", e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 class HRMSignatoryResetApprovalsView(HRMSignatoryBaseView):
     """
@@ -362,7 +381,11 @@ class HRMSignatoryResetApprovalsView(HRMSignatoryBaseView):
         try:
             data = request.data
             _content_type, task = _resolve_task(data)
+            title = data.get("title")
+            description = data.get("description")
+            model_name = "hrmtasksnapshot"
             ok, message = ERPSignatoryApproval.reset_all_approvals(task)
+            ERPSignatoryApproval.notify_current_layer(task, title, description, model_name)
             if not ok:
                 raise DjangoValidationError(message)
             return Response({'success': True, 'message': message}, status=STATUS.HTTP_200_OK)
