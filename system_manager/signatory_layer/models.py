@@ -184,6 +184,10 @@ class ERPSignatoryLayer(models.Model):
                     "Layer number cannot be changed after creation."
                 )
 
+            # Layer numbering can no longer change on update, so the
+            # sequential-ordering check below only applies to creation.
+            return
+
         if self.layer_number < 1:
             raise ValidationError("Layer number must be at least 1.")
 

@@ -70,6 +70,31 @@ def _get_employee(employee_id):
     return employee
 
 
+def _resolve_task(data):
+    """
+    Resolve (content_type, task_instance) from task_content_type_id +
+    task_object_id — the same generic identifier pair override-approve/
+    override-reject/reset already use, works for any ERP content type.
+    """
+    task_content_type_id = data.get('task_content_type_id')
+    task_object_id = data.get('task_object_id')
+    if not task_content_type_id or not task_object_id:
+        raise DjangoValidationError("'task_content_type_id' and 'task_object_id' are required.")
+
+    try:
+        content_type = ContentType.objects.get(pk=task_content_type_id)
+    except ContentType.DoesNotExist:
+        raise DjangoValidationError(f"No content type found with id={task_content_type_id}.")
+
+    task_model = content_type.model_class()
+    try:
+        task = task_model.objects.get(pk=task_object_id)
+    except task_model.DoesNotExist:
+        raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
+
+    return content_type, task
+
+
 def _get_or_create_snapshot(data):
     """
     Create-or-update the HRMTaskSnapshot synchronously from this same
@@ -286,22 +311,7 @@ class HRMSignatoryOverrideApproveView(HRMSignatoryBaseView):
     def post(self, request):
         try:
             data = request.data
-            task_content_type_id = data.get('task_content_type_id')
-            task_object_id = data.get('task_object_id')
-            if not task_content_type_id or not task_object_id:
-                raise DjangoValidationError("'task_content_type_id' and 'task_object_id' are required.")
-
-            try:
-                content_type = ContentType.objects.get(pk=task_content_type_id)
-            except ContentType.DoesNotExist:
-                raise DjangoValidationError(f"No content type found with id={task_content_type_id}.")
-
-            task_model = content_type.model_class()
-            try:
-                task = task_model.objects.get(pk=task_object_id)
-            except task_model.DoesNotExist:
-                raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
-
+            _content_type, task = _resolve_task(data)
             employee = _get_employee(data.get('employee_id'))
             approval = ERPSignatoryApproval.override_approve(task, employee, data.get('comments', ''))
             return Response(
@@ -322,22 +332,7 @@ class HRMSignatoryOverrideRejectView(HRMSignatoryBaseView):
     def post(self, request):
         try:
             data = request.data
-            task_content_type_id = data.get('task_content_type_id')
-            task_object_id = data.get('task_object_id')
-            if not task_content_type_id or not task_object_id:
-                raise DjangoValidationError("'task_content_type_id' and 'task_object_id' are required.")
-
-            try:
-                content_type = ContentType.objects.get(pk=task_content_type_id)
-            except ContentType.DoesNotExist:
-                raise DjangoValidationError(f"No content type found with id={task_content_type_id}.")
-
-            task_model = content_type.model_class()
-            try:
-                task = task_model.objects.get(pk=task_object_id)
-            except task_model.DoesNotExist:
-                raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
-
+            _content_type, task = _resolve_task(data)
             employee = _get_employee(data.get('employee_id'))
             approval = ERPSignatoryApproval.override_reject(task, employee, data.get('comments', ''))
             return Response(
@@ -348,6 +343,33 @@ class HRMSignatoryOverrideRejectView(HRMSignatoryBaseView):
             return self._error(e)
         except Exception as e:
             logger.error("HRM override-reject failed: %s", e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMSignatoryResetApprovalsView(HRMSignatoryBaseView):
+    """
+    POST {task_content_type_id, task_object_id}
+
+    For resubmission: starts a fresh approval round (ERPSignatoryApproval.
+    reset_all_approvals) — the current round is marked historical
+    (is_current_round=False, retrievable via signatory-history) and a new
+    Pending round is created with the same layer/sequence/role_approver
+    structure. Generic to any ERP content type, same as override.
+    """
+
+    @transaction.atomic
+    def post(self, request):
+        try:
+            data = request.data
+            _content_type, task = _resolve_task(data)
+            ok, message = ERPSignatoryApproval.reset_all_approvals(task)
+            if not ok:
+                raise DjangoValidationError(message)
+            return Response({'success': True, 'message': message}, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("HRM reset-approvals failed: %s", e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
