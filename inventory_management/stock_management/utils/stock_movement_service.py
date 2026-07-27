@@ -24,6 +24,7 @@ Each lands in THIS module so the six services inherit it unchanged.
 All methods run inside the caller's `@transaction.atomic` block.
 """
 
+import logging
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
@@ -34,6 +35,8 @@ from inventory_management.stock_management.models import (
     StockStatus,
 )
 from inventory_management.stock_management.utils import costing_service
+
+logger = logging.getLogger(__name__)
 
 _SIX = Decimal('0.000001')
 _THREE = Decimal('0.001')
@@ -179,6 +182,23 @@ class StockMovementService:
                 resolved_unit_cost = balance.average_unit_cost or _ZERO
                 total_cost = (qty * resolved_unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
         new_qty = balance.quantity - qty
+        # The clamp keeps a bucket's carried value from going negative, but when
+        # `total_cost` exceeds what the bucket carries the excess is dropped: the ledger
+        # row still records the full `total_cost` while the balance only sheds what it
+        # had. That is real, permanent subledger drift, so it is recorded rather than
+        # silently swallowed — the GL reconciliation's LEDGER_VS_BALANCE bucket reports
+        # it and routes it to a Stock Adjustment. Deliberately not "repaired" here:
+        # inventing value to make two numbers agree is the same sin as a GL plug.
+        if total_cost > balance.total_value:
+            logger.warning(
+                'Inventory value clamp: withdrawal cost %s exceeds carried value %s for '
+                'item=%s warehouse=%s status=%s bin=%s batch=%s movement=%s — %s of value '
+                'dropped from the balance but retained on the ledger row.',
+                total_cost, balance.total_value, getattr(item, 'pk', item),
+                getattr(warehouse, 'pk', warehouse), stock_status,
+                getattr(bin, 'pk', None), getattr(batch, 'pk', None), movement_type,
+                total_cost - balance.total_value,
+            )
         new_value = max(_ZERO, balance.total_value - total_cost)
 
         ledger = self._write_ledger(

@@ -34,5 +34,6 @@ urlpatterns = [
     path('transfer/', include('inventory_management.stock_transfer.urls')),
     path('adjustment/', include('inventory_management.stock_adjustment.urls')),
     path('opening/', include('inventory_management.opening_stock.urls')),
+    path('gl-reconciliation/', include('inventory_management.gl_reconciliation.urls')),
     # WIP read/analytics relocated to project-management/wip/* (Phase 11)
 ]

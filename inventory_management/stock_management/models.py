@@ -31,6 +31,11 @@ class StockMovementType(models.TextChoices):
     MATERIAL_ISSUE_REVERSAL = 'MATERIAL_ISSUE_REVERSAL', 'Material Issue Reversal — Back to Available'
     ADJUSTMENT_IN = 'ADJUSTMENT_IN', 'Adjustment In'
     ADJUSTMENT_OUT = 'ADJUSTMENT_OUT', 'Adjustment Out'
+    # Value-only write-down: reduces the bucket's carried value without moving any
+    # quantity (QC conditional price adjustment). Kept distinct from ADJUSTMENT_OUT so
+    # consumption reporting never mistakes a revaluation for a physical issue, and so
+    # the GL-reconciliation signed-value rule can read the direction off the type.
+    VALUE_ADJUSTMENT_OUT = 'VALUE_ADJUSTMENT_OUT', 'Value Adjustment (write-down, no quantity)'
     OPENING_STOCK = 'OPENING_STOCK', 'Opening Stock'
     # Direct receipt of a requisition's general (non-budget) items into AVAILABLE (no PO, no QC)
     REQUISITION_RECEIPT = 'REQUISITION_RECEIPT', 'General Items Receipt from Requisition'

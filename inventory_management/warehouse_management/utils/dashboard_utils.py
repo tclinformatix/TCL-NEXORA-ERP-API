@@ -176,11 +176,10 @@ class WarehouseDashboardUtils:
         trend = self._movement_trend(ledger_qs)
         recent = self._recent_movements(ledger_qs)
 
-        # GL reconciliation flag (reuse the analytics implementation)
-        try:
-            gl = InventoryAnalyticsUtils(self.request).gl_reconciliation({'company_id': company_id})
-        except Exception:
-            gl = None
+        # GL reconciliation flag. Summary depth only — the dashboard must stay cheap,
+        # so per-document enumeration is skipped; the drill-down lives on the
+        # reconciliation page this block links to.
+        gl = self._gl_reconciliation_summary(company_id)
 
         return {
             'kpis': {
@@ -209,12 +208,74 @@ class WarehouseDashboardUtils:
             'gl_reconciliation': gl,
         }
 
+    def _gl_reconciliation_summary(self, company_id, warehouse_id=None):
+        """
+        The dashboard's reconciliation block.
+
+        Keeps the legacy keys (`subledger_value`, `gl_inventory_value`, `difference`,
+        `reconciled`) so nothing downstream breaks, and adds what actually tells a user
+        whether to act: the unexplained residual, the named biggest cause, and the
+        in-flight reconciliation to open. A gross difference that is fully attributed
+        is a normal month-end position, not an alarm — `reconciled` therefore tracks
+        the residual and the drift, not the raw gap.
+
+        Guarded end to end: a company with no control accounts registered yet must get
+        a quiet dashboard, not a broken one.
+        """
+        try:
+            from inventory_management.gl_reconciliation.models import (
+                MATERIALITY, InventoryGLReconciliation, ReconciliationStatus,
+            )
+            from inventory_management.gl_reconciliation.utils.variance_decomposition_service import (
+                VarianceDecompositionService,
+            )
+
+            result = VarianceDecompositionService().decompose(
+                company_id, warehouse_id=warehouse_id, detailed=False)
+            figures = result['figures']
+
+            open_recon = InventoryGLReconciliation.objects.filter(
+                company__id=company_id,
+                status__in=[ReconciliationStatus.DRAFT, ReconciliationStatus.IN_PROGRESS,
+                            ReconciliationStatus.PENDING_APPROVAL, ReconciliationStatus.REOPENED],
+            ).order_by('-as_of_date').first()
+            last_closed = InventoryGLReconciliation.objects.filter(
+                company__id=company_id, status=ReconciliationStatus.CLOSED,
+            ).order_by('-as_of_date').first()
+
+            top = figures.get('top_bucket')
+            return {
+                # Legacy keys — the existing dashboard component reads these.
+                'subledger_value': figures['ledger_value'],
+                'gl_inventory_value': figures['gl_value'],
+                'difference': figures['gross_variance'],
+                'reconciled': figures['is_reconciled'],
+                # What makes the banner actionable.
+                'residual_variance': figures['residual_variance'],
+                'explained_total': figures['explained_total'],
+                'subledger_drift': figures.get('subledger_drift') or _ZERO,
+                'balance_value': figures.get('balance_value'),
+                'top_bucket': top['bucket'] if top else None,
+                'top_bucket_label': top['label'] if top else None,
+                'top_bucket_amount': top['amount'] if top else None,
+                'control_account_count': figures.get('control_account_count', 0),
+                'open_reconciliation_id': str(open_recon.pk) if open_recon else None,
+                'open_reconciliation_no': open_recon.reconciliation_no if open_recon else None,
+                'open_reconciliation_status': open_recon.status if open_recon else None,
+                'last_closed_period': (
+                    last_closed.period.name if last_closed and last_closed.period_id else None),
+                'last_closed_as_of': str(last_closed.as_of_date) if last_closed else None,
+            }
+        except Exception:
+            return None
+
     def _action_queue(self, company_id, wh_ids):
         """Counts of unapproved documents needing attention. Each block is guarded
         so a missing/renamed status never breaks the whole dashboard."""
         pending = ['DRAFT', 'PENDING_APPROVAL', 'PENDING_INSPECTION']
         counts = {'pending_grn': 0, 'pending_qc': 0, 'pending_transfer': 0,
-                  'pending_adjustment': 0, 'pending_issue': 0}
+                  'pending_adjustment': 0, 'pending_issue': 0,
+                  'open_reconciliations': 0}
         try:
             from inventory_management.manage_material_recieve.models import GoodsReceiptNote
             counts['pending_grn'] = GoodsReceiptNote.objects.filter(
@@ -243,6 +304,17 @@ class WarehouseDashboardUtils:
             from inventory_management.material_issue.models import MaterialIssue
             counts['pending_issue'] = MaterialIssue.objects.filter(
                 company__id=company_id, status__in=pending).count()
+        except Exception:
+            pass
+        try:
+            from inventory_management.gl_reconciliation.models import (
+                InventoryGLReconciliation, ReconciliationStatus,
+            )
+            counts['open_reconciliations'] = InventoryGLReconciliation.objects.filter(
+                company__id=company_id,
+                status__in=[ReconciliationStatus.DRAFT, ReconciliationStatus.IN_PROGRESS,
+                            ReconciliationStatus.PENDING_APPROVAL, ReconciliationStatus.REOPENED],
+            ).count()
         except Exception:
             pass
         return counts
@@ -314,7 +386,68 @@ class WarehouseDashboardUtils:
             'recent_movements': recent,
             'movement_trend': trend,
             'pending_docs': self._warehouse_pending_docs(warehouse_id),
+            'gl_reconciliation': self._warehouse_gl_position(company_id, warehouse_id),
         }
+
+    def _warehouse_gl_position(self, company_id, warehouse_id):
+        """
+        This warehouse's slice of the GL control accounts.
+
+        Only possible because every inventory journal service tags its inventory leg
+        with a WAREHOUSE `SubsidiaryEntity` (`_get_warehouse_subsidiary` in the GRN,
+        Material Issue, Transfer, Adjustment and Opening Stock posting services). A
+        stock transfer posts a reclassification voucher between two warehouse
+        subsidiaries, so the per-warehouse figures are meaningful even though they net
+        to zero at company level.
+
+        Untagged lines are reported rather than dropped — otherwise the warehouse
+        figures would silently stop summing to the company figure.
+        """
+        try:
+            from inventory_management.gl_reconciliation.utils.subledger_valuation_service import (
+                SubledgerValuationService,
+            )
+            valuation = SubledgerValuationService()
+            ledger_value = valuation.ledger_value(company_id, warehouse_id=warehouse_id)
+            balance_value = valuation.balance_value(company_id, warehouse_id=warehouse_id)
+
+            warehouse = Warehouse.objects.filter(pk=warehouse_id).first()
+            gl_value, untagged = _ZERO, _ZERO
+            matched = False
+            for row in valuation.gl_value_by_warehouse(company_id):
+                if row.get('subsidiary_entity_id') is None:
+                    untagged += row['value']
+                    continue
+                if warehouse and self._is_same_warehouse(row, warehouse):
+                    gl_value += row['value']
+                    matched = True
+
+            drift = ledger_value - balance_value
+            variance = ledger_value - gl_value
+            return {
+                'ledger_value': ledger_value,
+                'balance_value': balance_value,
+                'gl_value': gl_value,
+                'gross_variance': variance,
+                'subledger_drift': drift,
+                'has_gl_tag': matched,
+                'untagged_company_value': untagged,
+                'note': ('GL value is this warehouse\'s share of the inventory control '
+                         'accounts, read off the warehouse sub-ledger tag on each posting.'),
+            }
+        except Exception:
+            return None
+
+    @staticmethod
+    def _is_same_warehouse(gl_row, warehouse):
+        """Match a sub-ledger row to a warehouse by code first, then display name."""
+        code = (gl_row.get('subsidiary_code') or '').strip().lower()
+        name = (gl_row.get('subsidiary_name') or '').strip().lower()
+        wh_code = (getattr(warehouse, 'code', '') or '').strip().lower()
+        wh_name = (getattr(warehouse, 'name', '') or '').strip().lower()
+        if code and wh_code and code.endswith(wh_code):
+            return True
+        return bool(name and wh_name and wh_name in name)
 
     def _warehouse_low_stock(self, company_id, warehouse_id):
         from inventory_management.models import Item

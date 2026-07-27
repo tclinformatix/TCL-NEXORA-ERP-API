@@ -123,6 +123,14 @@ class StockAdjustmentJournalPostingService:
             line_objs.append(line)
         JournalLine.objects.bulk_create(line_objs)
         PostingEngine().post_entry(entry, create=True)
+        # Auto-post: an approved adjustment's voucher is finalized to POSTED (post_entry
+        # only assigns the doc-no + flips status for reversals), mirroring the GRN /
+        # material-issue vouchers. Without this the write-on/write-off never reaches the
+        # trial balance while the stock has already moved — so the very document whose
+        # job is to correct inventory value would itself create GL divergence.
+        if entry.status != 'POSTED':
+            entry.status = 'POSTED'
+            entry.save(update_fields=['status'])
         return entry
 
     def _get_warehouse_subsidiary(self, adjustment):

@@ -91,6 +91,7 @@ INSTALLED_APPS = [
     'inventory_management.stock_transfer',
     'inventory_management.stock_adjustment',
     'inventory_management.opening_stock',
+    'inventory_management.gl_reconciliation',
     # WIP subledger relocated to project_management.planning_and_forecasting (Phase 11)
 
     'procurement',
