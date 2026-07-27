@@ -88,7 +88,7 @@ def _resolve_task(data):
 
     task_model = content_type.model_class()
     try:
-        task = task_model.objects.get(pk=task_object_id)
+        task = task_model.objects.get(hrm_object_id=task_object_id)
     except task_model.DoesNotExist:
         raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
 
