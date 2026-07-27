@@ -73,7 +73,10 @@ class WarehouseDashboardUtils:
         ]
 
     def _recent_movements(self, qs, limit=10):
-        rows = qs.select_related('item', 'warehouse').order_by('-date', '-created_at')[:limit]
+        rows = qs.select_related(
+            'item', 'warehouse', 'grn', 'material_issue', 'stock_transfer',
+            'stock_adjustment', 'opening_stock',
+        ).order_by('-date', '-created_at')[:limit]
         out = []
         for m in rows:
             out.append({
@@ -88,6 +91,18 @@ class WarehouseDashboardUtils:
                 'quantity_out': m.quantity_out,
                 'total_cost': m.total_cost,
                 'is_reversal': m.is_reversal,
+                # Source-document references so the movement row can deep-link into
+                # the originating voucher (mirrors InventoryStockLedgerSerializer).
+                'grn': str(m.grn_id) if m.grn_id else None,
+                'grn_no': getattr(m.grn, 'grn_no', None),
+                'material_issue': str(m.material_issue_id) if m.material_issue_id else None,
+                'material_issue_no': getattr(m.material_issue, 'issue_no', None),
+                'stock_transfer': str(m.stock_transfer_id) if m.stock_transfer_id else None,
+                'stock_transfer_no': getattr(m.stock_transfer, 'transfer_no', None),
+                'stock_adjustment': str(m.stock_adjustment_id) if m.stock_adjustment_id else None,
+                'stock_adjustment_no': getattr(m.stock_adjustment, 'adjustment_no', None),
+                'opening_stock': str(m.opening_stock_id) if m.opening_stock_id else None,
+                'opening_stock_no': getattr(m.opening_stock, 'opening_no', None),
             })
         return out
 
