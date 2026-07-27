@@ -387,28 +387,37 @@ class ERPSignatoryApproval(models.Model):
         
         # Check override capability for lower approvals (must approve in ascending order)
         if engine.allow_roles_to_override and self.status == 'Pending':
-            employee_layer = ERPSignatoryLayer.get_employee_layer(employee, engine)
-            if employee_layer and employee_layer.can_override:
-                # Get employee's own approval sequence
-                employee_approval = ERPSignatoryApproval.objects.filter(
+            # An employee can sit in several layers, each independently marked
+            # can_override. Each such layer grants reach down to (but not above)
+            # itself, so we need the nearest override-enabled layer *above*
+            # this row's sequence — not just the employee's single lowest layer.
+            override_layers = ERPSignatoryLayer.objects.filter(
+                engine=engine,
+                can_override=True,
+                signatories__employee_id=employee.employee_id
+            )
+
+            employee_approval = ERPSignatoryApproval.objects.filter(
+                task_content_type=self.task_content_type,
+                task_object_id=self.task_object_id,
+                layer__in=override_layers,
+                role_approvers__employee_id=employee.employee_id,
+                sequence__gt=self.sequence
+            ).order_by('sequence').first()
+
+            if employee_approval:
+                # Must approve in ascending order - only allow if this is the first pending below employee
+                first_pending_below = ERPSignatoryApproval.objects.filter(
                     task_content_type=self.task_content_type,
                     task_object_id=self.task_object_id,
-                    role_approvers__employee_id=employee.employee_id
+                    sequence__lt=employee_approval.sequence,
+                    status='Pending'
                 ).order_by('sequence').first()
-                
-                if employee_approval and self.sequence < employee_approval.sequence:
-                    # Must approve in ascending order - only allow if this is the first pending below employee
-                    first_pending_below = ERPSignatoryApproval.objects.filter(
-                        task_content_type=self.task_content_type,
-                        task_object_id=self.task_object_id,
-                        sequence__lt=employee_approval.sequence,
-                        status='Pending'
-                    ).order_by('sequence').first()
-                    
-                    if first_pending_below and first_pending_below.pk == self.pk:
-                        return True, "Authorized via override permission."
-                    elif first_pending_below:
-                        return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
+
+                if first_pending_below and first_pending_below.pk == self.pk:
+                    return True, "Authorized via override permission."
+                elif first_pending_below:
+                    return False, f"Must approve sequence {first_pending_below.sequence} first before approving this one.\nYou are authorized to approve lower layers."
         
         
         # Normal approval flow
