@@ -78,8 +78,10 @@ def _resolve_task(data):
     """
     task_content_type_id = data.get('task_content_type_id')
     task_object_id = data.get('task_object_id')
-    if not task_content_type_id or not task_object_id:
-        raise DjangoValidationError("'task_content_type_id' and 'task_object_id' are required.")
+
+    task_type = data.get('task_type')
+    if not task_content_type_id or not task_object_id or not task_type:
+        raise DjangoValidationError("'task_content_type_id' and 'task_object_id' and task_type are required.")
 
     try:
         content_type = ContentType.objects.get(pk=task_content_type_id)
@@ -88,7 +90,7 @@ def _resolve_task(data):
 
     task_model = content_type.model_class()
     try:
-        task = task_model.objects.get(task_type__id=task_content_type_id,hrm_object_id=task_object_id)
+        task = task_model.objects.get(task_type__key=task_type,hrm_object_id=task_object_id)
     except task_model.DoesNotExist:
         raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
 
@@ -425,6 +427,7 @@ class HRMSignatoryDetailsView(HRMSignatoryBaseView):
         try:
             snapshot = _get_snapshot(request.query_params)
             employee_id = request.query_params.get('employee_id')
+            task_type = request.query_params.get('task_type')
             fake_request = _FakeRequest(employee_id) if employee_id else _FakeRequest(None)
             # Caller can force all can_approve/can_reject/can_override_* flags
             # to False explicitly (e.g. a read-only display context); falls
@@ -443,6 +446,7 @@ class HRMSignatoryDetailsView(HRMSignatoryBaseView):
                     # endpoints expect as task_content_type_id/task_object_id
                     # — included here so the caller never has to derive them
                     # separately.
+                    'task_type':task_type,
                     'task_content_type_id': content_type.id,
                     'task_object_id': str(snapshot.pk),
                     'data': details,
