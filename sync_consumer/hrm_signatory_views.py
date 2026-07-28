@@ -345,19 +345,37 @@ class HRMSignatoryOverrideRejectView(HRMSignatoryBaseView):
             logger.error("HRM override-reject failed: %s", e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-class HRMSignatoryCheckExistingLayersView(HRMSignatoryBaseView):
+class HRMSignatoryResetApprovalsView(HRMSignatoryBaseView):
+    """
+    POST {task_type, hrm_object_id}
+
+    For resubmission: starts a fresh approval round (ERPSignatoryApproval.
+    reset_all_approvals) — the current round is marked historical
+    (retrievable via signatory-history) and a new Pending round is created
+    with the same layer/sequence/role_approver structure.
+
+    Uses the same (task_type, hrm_object_id) identifiers as create-approvals/
+    approve/reject — not task_content_type_id/task_object_id (those are
+    ERP-internal ids you'd only have *after* a first create-approvals call;
+    for a resubmit HRM already knows task_type + its own object id, same as
+    at creation time).
+
+    On success this fires the same "layer_advanced" notification callback
+    create-approvals uses, so HRM's registered handler (on_layer_advanced)
+    notifies the newly-pending approvers — no title/description needed here,
+    that's the handler's job on the HRM side.
+    """
 
     @transaction.atomic
-    def get(self, request):
+    def post(self, request):
         try:
             data = request.data
-            _content_type, task = _resolve_task(data)
-            if ERPSignatoryApproval.all_objects.filter(
-                task_content_type=_content_type,
-                task_object_id=str(task.hrm_object_id),
-            ).exists():
-                return Response({'success':True,'exists':"true"},status=STATUS.HTTP_200_OK)
-            return Response({'success': True, 'exists':"false"}, status=STATUS.HTTP_200_OK)
+            snapshot = _get_snapshot(data)
+            ok, message = ERPSignatoryApproval.reset_all_approvals(snapshot)
+            if not ok:
+                raise DjangoValidationError(message)
+            ERPSignatoryApproval.notify_current_layer(snapshot, None, None, None)
+            return Response({'success': True, 'message': message}, status=STATUS.HTTP_200_OK)
         except DjangoValidationError as e:
             return self._error(e)
         except Exception as e:
@@ -365,34 +383,38 @@ class HRMSignatoryCheckExistingLayersView(HRMSignatoryBaseView):
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class HRMSignatoryResetApprovalsView(HRMSignatoryBaseView):
+class HRMSignatoryCheckExistingLayersView(HRMSignatoryBaseView):
     """
-    POST {task_content_type_id, task_object_id}
+    GET ?task_type=&hrm_object_id=
 
-    For resubmission: starts a fresh approval round (ERPSignatoryApproval.
-    reset_all_approvals) — the current round is marked historical
-    (is_current_round=False, retrievable via signatory-history) and a new
-    Pending round is created with the same layer/sequence/role_approver
-    structure. Generic to any ERP content type, same as override.
+    {'success': True, 'exists': bool} — unlike other endpoints, a task with
+    no snapshot/approvals yet is a normal answer here (exists=False), not an
+    error. Meant for exactly the create-vs-reset branch on the HRM side:
+    check this first, call create-approvals if False, reset-approvals if True.
     """
 
-    @transaction.atomic
-    def post(self, request):
+    def get(self, request):
         try:
-            data = request.data
-            _content_type, task = _resolve_task(data)
-            title = data.get("title")
-            description = data.get("description")
-            model_name = "hrmtasksnapshot"
-            ok, message = ERPSignatoryApproval.reset_all_approvals(task)
-            ERPSignatoryApproval.notify_current_layer(task, title, description, model_name)
-            if not ok:
-                raise DjangoValidationError(message)
-            return Response({'success': True, 'message': message}, status=STATUS.HTTP_200_OK)
+            task_type_key = request.query_params.get('task_type')
+            hrm_object_id = request.query_params.get('hrm_object_id')
+            if not task_type_key or hrm_object_id is None:
+                raise DjangoValidationError("'task_type' and 'hrm_object_id' are required.")
+
+            snapshot = HRMTaskSnapshot.objects.filter(
+                task_type__key=task_type_key, hrm_object_id=str(hrm_object_id)
+            ).first()
+            if not snapshot:
+                return Response({'success': True, 'exists': False}, status=STATUS.HTTP_200_OK)
+
+            content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
+            exists = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type, task_object_id=str(snapshot.pk)
+            ).exists()
+            return Response({'success': True, 'exists': exists}, status=STATUS.HTTP_200_OK)
         except DjangoValidationError as e:
             return self._error(e)
         except Exception as e:
-            logger.error("HRM reset-approvals failed: %s", e, exc_info=True)
+            logger.error("HRM check-approvals failed: %s", e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
