@@ -370,6 +370,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     lines = JournalLineSerializer(many=True, read_only=True)
     can_submit = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
+    can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
 
@@ -389,7 +390,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'is_system_generated', 'system_source', 'source_document', 'related_documents',
             'reversal_of',
             'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
-            'can_submit','can_resubmit',
+            'can_submit','can_resubmit','can_reverse',
             'lines','signatory_details','signatory_history'
         ]
         read_only_fields = [
@@ -428,5 +429,9 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     def get_can_resubmit(self,obj):
         if obj.can_resubmit:
             return True
+        return False
 
+    def get_can_reverse(self,obj):
+        if obj.status == 'POSTED':
+            return True
         return False
