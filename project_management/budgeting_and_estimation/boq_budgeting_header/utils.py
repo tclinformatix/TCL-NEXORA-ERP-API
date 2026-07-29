@@ -398,8 +398,6 @@ class BOQBudgetingHeaderUtils:
                 return False,"BOQ Budgeting Header has no line items",returned_data
             latest_version.version_status = 'submitted'
             latest_version.save()
-            latest_version.budget_header.status = 'submitted'
-            latest_version.budget_header.save()
 
             content_type = ContentType.objects.get_for_model(previous_version)
             ERPSignatoryApproval.all_objects.filter(
@@ -434,7 +432,7 @@ class BOQBudgetingHeaderUtils:
         """Checks if resubmitting is allowed — latest version must be draft and not the first version"""
         try:
             SystemManager._check_user_company_permission(self.user_companies,boq_budget_version.budget_header.boq_header_line.boq_header.project.project_type.company.pk)
-            if boq_budget_version.version_status == 'draft' and boq_budget_version.version_no > 1 and boq_budget_version.budget_header.status == 'submitted':
+            if boq_budget_version.version_status == 'draft' and boq_budget_version.version_no > 1 and boq_budget_version.budget_header.status == 'draft':
                 return True
             return False
         except ValidationError:
