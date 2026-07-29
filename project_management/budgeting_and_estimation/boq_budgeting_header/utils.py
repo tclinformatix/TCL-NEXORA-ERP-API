@@ -398,8 +398,6 @@ class BOQBudgetingHeaderUtils:
                 return False,"BOQ Budgeting Header has no line items",returned_data
             latest_version.version_status = 'submitted'
             latest_version.save()
-            latest_version.budget_header.status = 'submitted'
-            latest_version.budget_header.save()
 
             content_type = ContentType.objects.get_for_model(previous_version)
             ERPSignatoryApproval.all_objects.filter(
