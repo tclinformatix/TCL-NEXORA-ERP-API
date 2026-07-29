@@ -38,6 +38,39 @@ from typing import List, Dict, Optional, Set
 
 logger = logging.getLogger(__name__)
 
+# Actions whose consequences are irreversible or financial. These must never be
+# authorised from a stale fallback cache entry while HRM is unreachable.
+HIGH_CONSEQUENCE_ACTIONS = frozenset({
+    'delete', 'approve', 'reject', 'post', 'release', 'reverse',
+    'finalize', 'mark-as-pay', 'freeze', 'baseline', 'override',
+})
+
+# How long the locally cached copy of HRM's permission version is trusted.
+# This, not PERMISSION_CACHE_TTL, is the real revocation latency.
+VERSION_CACHE_KEY = 'erp_perm_version'
+VERSION_CACHE_TTL = 30
+
+
+def resolve_hrm_user_id(user):
+    """
+    The identifier HRM should be asked about.
+
+    Call sites used three different ones for the same person —
+    `request.user.username`, `request.user.id` and `user.employee_id` — which
+    produced three separate cache entries and, because HRM only ever resolved
+    usernames, made two of the three deny unconditionally. Everything funnels
+    through here now.
+    """
+    if user is None:
+        return None
+    username = getattr(user, 'username', None)
+    if username:
+        return username
+    employee_id = getattr(user, 'employee_id', None)
+    if employee_id:
+        return employee_id
+    return getattr(user, 'pk', None) or getattr(user, 'id', None)
+
 class PermissionError(Exception):
     """
     Custom exception for permission-related errors
@@ -125,9 +158,63 @@ class HRMPermissionClient:
         """
         key_components = [key_type] + [str(arg) for arg in args]
         key_data = ":".join(key_components)
-        key_hash = hashlib.sha256(key_data.encode('utf-8')).hexdigest()[:16]
-        
-        return f"{key_type}:{key_hash}"
+        # Full digest, not the first 16 hex chars: a collision here returns a
+        # WRONG authorization decision rather than an error.
+        key_hash = hashlib.sha256(key_data.encode('utf-8')).hexdigest()
+
+        # HRM's permission version is embedded so that any change over there
+        # retires every key here. Without it, revocation took up to
+        # PERMISSION_CACHE_TTL (5 min) — or PERMISSION_CACHE_FALLBACK_TTL
+        # (1 hour) if HRM was unreachable — to take effect.
+        return f"{key_type}:v{cls.get_permission_version()}:{key_hash}"
+
+    @classmethod
+    def get_permission_version(cls) -> int:
+        """
+        HRM's global permission version, cached briefly.
+
+        Every cache key embeds this, so when anything changes in HRM the whole
+        local cache is retired at the next version refresh. That bounds
+        revocation latency at VERSION_CACHE_TTL (30s) instead of
+        PERMISSION_CACHE_TTL (5 min), without needing a webhook whose delivery
+        we would have to guarantee.
+        """
+        version = cache.get(VERSION_CACHE_KEY)
+        if version is not None:
+            return version
+
+        response = cls._make_hrm_request('permission-check/version/', {})
+        if response is not None and 'version' in response:
+            version = response['version']
+        else:
+            # HRM unreachable: hold the last known version so existing entries
+            # stay usable, rather than stampeding a full cache miss.
+            version = cache.get(f"{VERSION_CACHE_KEY}:last") or 1
+
+        cache.set(VERSION_CACHE_KEY, version, VERSION_CACHE_TTL)
+        cache.set(f"{VERSION_CACHE_KEY}:last", version, None)
+        return version
+
+    @classmethod
+    def clear_user_cache(cls, user_id) -> None:
+        """
+        Drop cached permission data for one user.
+
+        `permission_manager.utils.clear_user_permission_cache` has always called
+        this, but it did not exist — every call raised AttributeError, so there
+        was no working invalidation path at all.
+        """
+        keys = [
+            cls._get_cache_key(cls.CACHE_PREFIX_USER_PERMISSIONS, user_id, ''),
+            cls._get_cache_key(cls.CACHE_PREFIX_USER_COMPANIES, user_id),
+        ]
+        keys += [f"{key}:fallback" for key in list(keys)]
+        cache.delete_many(keys)
+
+        # Feature-check entries are keyed by (user, feature, action, company) and
+        # cannot be enumerated. Forcing a version refresh retires them instead.
+        cache.delete(VERSION_CACHE_KEY)
+        logger.info("Cleared ERP permission cache for user %s", user_id)
 
     @classmethod
     def _make_hrm_request(cls, endpoint: str, data: dict) -> Optional[dict]:
@@ -238,7 +325,10 @@ class HRMPermissionClient:
         # Build cache key
         cache_key = cls._get_cache_key(
             cls.CACHE_PREFIX_FEATURE_CHECK,
-            user_id, feature, action, company_id or '', location_id or ''
+            # location_id is deliberately not part of the key: HRM's
+            # check-permission handler never reads it, so including it just
+            # multiplied identical decisions across locations.
+            user_id, feature, action, company_id or ''
         )
         # Check cache first
         if use_cache:
@@ -277,7 +367,16 @@ class HRMPermissionClient:
             logger.info(f"Permission check result: {has_permission} for {feature}.{action} (user: {user_id})")
             return has_permission
         else:
-            # HRM service unavailable - try fallback cache
+            # HRM service unavailable - try fallback cache.
+            # Never let a stale entry authorise an irreversible or financial
+            # action: if HRM is down we cannot know it wasn't just revoked.
+            if action in HIGH_CONSEQUENCE_ACTIONS:
+                logger.error(
+                    f"Refusing high-consequence action from fallback cache: "
+                    f"{feature}.{action} (user: {user_id}); HRM unavailable"
+                )
+                return False
+
             fallback_result = cache.get(f"{cache_key}:fallback")
             if fallback_result is not None:
                 logger.warning(f"Using fallback cache for permission check: {feature}.{action} (user: {user_id})")
@@ -419,7 +518,11 @@ class HRMPermissionClient:
             # Cache the result (longer TTL since this changes less frequently)
             cache_ttl = getattr(settings, 'PERMISSION_CACHE_TTL', 300) * 2
             cache.set(cache_key, user_ids, cache_ttl)
-            
+            # The fallback key was read below but never written, so every outage
+            # returned an empty approver list instead of the last known one.
+            fallback_ttl = getattr(settings, 'PERMISSION_CACHE_FALLBACK_TTL', 3600)
+            cache.set(f"{cache_key}:fallback", user_ids, fallback_ttl)
+
             logger.info(f"Found {len(user_ids)} users with {feature}.{action}")
             return user_ids
         else:

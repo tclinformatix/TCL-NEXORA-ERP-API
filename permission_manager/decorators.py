@@ -33,7 +33,8 @@ Error Response Format:
 """
 from functools import wraps
 from django.http import JsonResponse
-from .client import HRMPermissionClient
+from .client import HRMPermissionClient, resolve_hrm_user_id
+from .registry import register_requirement
 import logging
 
 logger = logging.getLogger(__name__)
@@ -106,6 +107,9 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
         - Fails closed if HRM unavailable and no cache
     """
     def decorator(view_func):
+        register_requirement(feature, action,
+                             source=f"{view_func.__module__}.{getattr(view_func, '__qualname__', view_func.__name__)}")
+
         @wraps(view_func)
         def wrapper(*args, **kwargs):
             # Get request object - handle both function views and class-based views
@@ -171,7 +175,7 @@ def require_hrm_permission(feature, action, company_field=None, location_field=N
             # Step 3: Check permission with HRM
             try:
                 has_permission = HRMPermissionClient.check_user_permission(
-                    user_id=request.user.username,
+                    user_id=resolve_hrm_user_id(request.user),
                     feature=feature,
                     action=action,
                     company_id=company_id,
@@ -258,6 +262,9 @@ def require_feature_access(feature, company_field=None):
     """
     
     def decorator(view_func):
+        register_requirement(feature, 'view',
+                             source=f"{view_func.__module__}.{getattr(view_func, '__qualname__', view_func.__name__)}")
+
         @wraps(view_func)
         def wrapper(*args, **kwargs):
             request = args[0] if args else kwargs.get('request')
@@ -291,7 +298,7 @@ def require_feature_access(feature, company_field=None):
             # Get user permissions
             try:
                 permissions = HRMPermissionClient.get_user_permissions(
-                    user_id=request.user.employee_id,
+                    user_id=resolve_hrm_user_id(request.user),
                     company_id=company_id
                 )
                 
@@ -350,6 +357,10 @@ def require_any_permission(permission_list):
     """
     
     def decorator(view_func):
+        source = f"{view_func.__module__}.{getattr(view_func, '__qualname__', view_func.__name__)}"
+        for _feature, _action in permission_list:
+            register_requirement(_feature, _action, source=source)
+
         @wraps(view_func)
         def wrapper(*args, **kwargs):
             request = args[0] if args else kwargs.get('request')
@@ -374,7 +385,7 @@ def require_any_permission(permission_list):
             for feature, action in permission_list:
                 try:
                     if HRMPermissionClient.check_user_permission(
-                        user_id=request.user.employee_id,
+                        user_id=resolve_hrm_user_id(request.user),
                         feature=feature,
                         action=action
                     ):
@@ -426,6 +437,10 @@ def require_all_permissions(permission_list):
     """
     
     def decorator(view_func):
+        source = f"{view_func.__module__}.{getattr(view_func, '__qualname__', view_func.__name__)}"
+        for _feature, _action in permission_list:
+            register_requirement(_feature, _action, source=source)
+
         @wraps(view_func)
         def wrapper(*args, **kwargs):
             request = args[0] if args else kwargs.get('request')
@@ -450,7 +465,7 @@ def require_all_permissions(permission_list):
             for feature, action in permission_list:
                 try:
                     if not HRMPermissionClient.check_user_permission(
-                        user_id=request.user.employee_id,
+                        user_id=resolve_hrm_user_id(request.user),
                         feature=feature,
                         action=action
                     ):

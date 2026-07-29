@@ -30,7 +30,7 @@ Usage:
 """
 
 from typing import List, Dict, Optional, Tuple, Set
-from .client import HRMPermissionClient
+from .client import HRMPermissionClient, resolve_hrm_user_id
 import logging
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ def has_permission(
     
     try:
         return HRMPermissionClient.check_user_permission(
-            user_id=user.employee_id,
+            user_id=resolve_hrm_user_id(user),
             feature=feature,
             action=action,
             company_id=company_id,
@@ -134,7 +134,7 @@ def get_user_permissions(
     
     try:
         return HRMPermissionClient.get_user_permissions(
-            user_id=user.employee_id,
+            user_id=resolve_hrm_user_id(user),
             company_id=company_id,
             use_cache=use_cache
         )
@@ -185,7 +185,7 @@ def check_multiple_permissions(
     for feature, action in permissions:
         try:
             result = HRMPermissionClient.check_user_permission(
-                user_id=user.employee_id,
+                user_id=resolve_hrm_user_id(user),
                 feature=feature,
                 action=action,
                 company_id=company_id
@@ -273,7 +273,7 @@ def get_user_companies_and_locations(
     
     try:
         return HRMPermissionClient.get_user_companies_and_locations(
-            user_id=user.employee_id,
+            user_id=resolve_hrm_user_id(user),
             use_cache=use_cache
         )
     except Exception as e:

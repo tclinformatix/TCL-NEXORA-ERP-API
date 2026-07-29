@@ -205,7 +205,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    @require_hrm_permission('item-sub-category', 'auidit-view-model')
+    @require_hrm_permission('item-sub-category', 'audit-view-model')
     @action(detail=False, methods=["GET"], url_path="get-item-subcategory-model-history", permission_classes=[IsAuthenticated])
     def get_item_subcategory_model_history(self, request):
         try:
