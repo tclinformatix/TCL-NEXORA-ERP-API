@@ -432,7 +432,7 @@ class BOQBudgetingHeaderUtils:
         """Checks if resubmitting is allowed — latest version must be draft and not the first version"""
         try:
             SystemManager._check_user_company_permission(self.user_companies,boq_budget_version.budget_header.boq_header_line.boq_header.project.project_type.company.pk)
-            if boq_budget_version.version_status == 'draft' and boq_budget_version.version_no > 1:
+            if boq_budget_version.version_status == 'draft' and boq_budget_version.version_no > 1 and boq_budget_version.budget_header.status == 'draft':
                 return True
             return False
         except ValidationError:
