@@ -407,7 +407,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         return resolve_related_documents(obj)
 
     def get_can_submit(self,obj):
-        if obj.status.lower() == 'draft':
+        if obj.status.lower() == 'draft' and not obj.can_resubmit:
             return True
         return False
     
@@ -426,12 +426,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         return ERPSignatoryApprovalUtils.get_signatory_history(request,obj)
     
     def get_can_resubmit(self,obj):
-        try:
-            if obj.status.lower() in ['submitted','resubmitted','posted','reversed','archived']: 
-                return False
-            elif obj.can_resubmit:
-                return True
-            else:
-                return False
-        except ContentType.DoesNotExist:
-            return False
+        if obj.can_resubmit:
+            return True
+
+        return False
