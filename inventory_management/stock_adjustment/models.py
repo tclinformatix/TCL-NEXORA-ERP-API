@@ -22,6 +22,38 @@ class AdjustmentDirection(models.TextChoices):
     OUT = 'OUT', 'Write-off (decrease stock)'
 
 
+class StockAdjustmentReason(models.TextChoices):
+    """
+    Structured "why" behind an adjustment. Fixed codes (not per-company config) so that
+    GL mapping and loss reporting stay comparable across companies.
+    """
+    THEFT = 'THEFT', 'Theft / Pilferage'
+    DAMAGE = 'DAMAGE', 'Damage in Storage / Handling'
+    EXPIRY = 'EXPIRY', 'Expired'
+    SPOILAGE = 'SPOILAGE', 'Spoilage / Deterioration'
+    SHRINKAGE = 'SHRINKAGE', 'Shrinkage / Evaporation'
+    OBSOLESCENCE = 'OBSOLESCENCE', 'Obsolete / Written Down'
+    COUNT_VARIANCE = 'COUNT_VARIANCE', 'Physical Count Variance'
+    FOUND_STOCK = 'FOUND_STOCK', 'Found / Unrecorded Stock'
+    REVALUATION = 'REVALUATION', 'Cost Revaluation'
+    OTHER = 'OTHER', 'Other'
+
+
+# Reasons that may only ever take stock OUT — a "theft" document that also writes stock
+# on is an accounting nonsense, so the lifecycle guard splits them.
+LOSS_REASONS = frozenset({
+    StockAdjustmentReason.THEFT,
+    StockAdjustmentReason.DAMAGE,
+    StockAdjustmentReason.EXPIRY,
+    StockAdjustmentReason.SPOILAGE,
+    StockAdjustmentReason.SHRINKAGE,
+    StockAdjustmentReason.OBSOLESCENCE,
+})
+# Reasons that may only ever bring stock IN.
+GAIN_REASONS = frozenset({StockAdjustmentReason.FOUND_STOCK})
+# Everything else (count variance, revaluation, other) legitimately mixes directions.
+
+
 class StockAdjustment(models.Model):
     """
     Manual correction of on-hand AVAILABLE stock (damage, loss, found stock,
@@ -62,9 +94,16 @@ class StockAdjustment(models.Model):
     )
 
     adjustment_date = models.DateField(null=False, blank=False)
+    reason_code = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=StockAdjustmentReason.choices, default=StockAdjustmentReason.OTHER,
+        db_index=True,
+        help_text='Structured loss/gain category. Drives GL routing and loss reporting; '
+                  'the free-text narrative lives in `reason`.',
+    )
     reason = models.TextField(
         null=False, blank=False,
-        help_text='Why the adjustment is being made (damage, loss, count variance, …).',
+        help_text='Narrative detail — the structured category is `reason_code`.',
     )
 
     approved_by = models.ForeignKey(
@@ -118,7 +157,13 @@ class StockAdjustment(models.Model):
             models.Index(fields=['company', 'status']),
             models.Index(fields=['warehouse']),
             models.Index(fields=['adjustment_date']),
+            # Loss/shrinkage reporting axis: value lost per reason, per company, per period.
+            models.Index(fields=['company', 'reason_code']),
         ]
+
+    @property
+    def is_loss_reason(self):
+        return self.reason_code in LOSS_REASONS
 
     def clean(self):
         errors = {}
@@ -240,6 +285,63 @@ class StockAdjustmentLineItem(models.Model):
 
     def __str__(self):
         return f"Line {self.line_no}: {self.get_direction_display()} {self.quantity}"
+
+
+class StockAdjustmentReasonAccount(models.Model):
+    """
+    Per-company GL routing for a stock-adjustment reason code.
+
+    When a mapping exists, the adjustment's gain/loss leg posts to `gl_account` instead of
+    ItemCategory.adjustment_account — so Finance sees "Inventory Loss — Theft" separately
+    from "Inventory Loss — Damage" in the trial balance. Unmapped reasons fall back to
+    ItemCategory.adjustment_account, which is exactly today's behaviour, so nothing breaks
+    for a company that never configures this.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_adjustment_reason_accounts',
+    )
+    reason_code = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=StockAdjustmentReason.choices,
+    )
+    gl_account = models.ForeignKey(
+        'accounting.Account', null=False, blank=False,
+        on_delete=models.PROTECT, related_name='stock_adjustment_reason_maps',
+        help_text='Gain/loss account this reason posts to (replaces the item category '
+                  'adjustment account for adjustments carrying this reason).',
+    )
+    is_active = models.BooleanField(
+        default=True,
+        help_text='Inactive mappings are ignored — the item category account is used instead.',
+    )
+
+    created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='created_stock_adjustment_reason_accounts',
+    )
+    last_updated_at = models.DateTimeField(null=False, blank=False, auto_now=True)
+    last_updated_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='updated_stock_adjustment_reason_accounts',
+    )
+
+    class Meta:
+        app_label = 'stock_adjustment'
+        verbose_name = 'Stock Adjustment Reason Account'
+        verbose_name_plural = 'Stock Adjustment Reason Accounts'
+        ordering = ['company', 'reason_code']
+        unique_together = [['company', 'reason_code']]
+        indexes = [
+            models.Index(fields=['company', 'reason_code', 'is_active']),
+        ]
+
+    def __str__(self):
+        return f"{self.get_reason_code_display()} → {self.gl_account}"
 
 
 class PhysicalCount(models.Model):

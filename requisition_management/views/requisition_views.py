@@ -255,7 +255,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    require_hrm_permission('requisition', 'create')
+    @require_hrm_permission('requisition', 'create')
     @action(detail=False, methods=['POST'], url_path='create-requisition', permission_classes=[IsAuthenticated])
     def create_requisition(self, request):
         """Create a new requisition (in DRAFT status)"""
@@ -473,7 +473,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
-    require_hrm_permission('requisition', 'audit-view-model')
+    @require_hrm_permission('requisition', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_model_history(self,request):
         try:

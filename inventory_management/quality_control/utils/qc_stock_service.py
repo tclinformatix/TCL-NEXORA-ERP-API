@@ -84,7 +84,8 @@ class QCStockDispositionService:
         """
         Reduce the AVAILABLE balance VALUE (not quantity) by `amount` for a
         conditional price adjustment, keeping the stock subledger in step with
-        the GL credit to inventory. Writes a value-only ADJUSTMENT_OUT row.
+        the GL credit to inventory. Writes a value-only VALUE_ADJUSTMENT_OUT row
+        (quantity_in == quantity_out == 0; the whole movement is `total_cost`).
 
         Returns the value adjusted.
         """
@@ -104,7 +105,7 @@ class QCStockDispositionService:
             if available.quantity > _ZERO else _ZERO
         )
         self._write_ledger(
-            company=company, movement_type=StockMovementType.ADJUSTMENT_OUT,
+            company=company, movement_type=StockMovementType.VALUE_ADJUSTMENT_OUT,
             stock_status=StockStatus.AVAILABLE, item=item, warehouse=warehouse,
             date=grn.receive_date, quantity_in=_ZERO, quantity_out=_ZERO,
             unit_cost=_ZERO, total_cost=amount,

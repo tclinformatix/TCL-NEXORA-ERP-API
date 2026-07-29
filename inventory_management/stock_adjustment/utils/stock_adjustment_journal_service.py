@@ -4,8 +4,15 @@ Stock Adjustment Journal Posting Service
 Posts the GL journal when a stock adjustment is approved. Per item category and
 direction, every line tagged with the document cost_center:
 
-  Write-off (OUT):  Dr ItemCategory.adjustment_account  / Cr ItemCategory.inventory_account
-  Write-on  (IN):   Dr ItemCategory.inventory_account   / Cr ItemCategory.adjustment_account
+  Write-off (OUT):  Dr <gain/loss account>            / Cr ItemCategory.inventory_account
+  Write-on  (IN):   Dr ItemCategory.inventory_account / Cr <gain/loss account>
+
+The gain/loss account is resolved from the adjustment's reason_code:
+
+  1. StockAdjustmentReasonAccount(company, reason_code) — e.g. THEFT → "Inventory Loss —
+     Theft", so Finance sees loss categories separately in the trial balance.
+  2. ItemCategory.adjustment_account — the fallback, and the only behaviour that existed
+     before reason codes. A company that maps nothing posts exactly as it always did.
 
 Mirrors the _build_and_post_entry pattern of MaterialIssueJournalPostingService.
 """
@@ -20,6 +27,9 @@ from accounting.models import JournalEntry, JournalLine, FiscalPeriod
 from accounting.journal.posting_engine import PostingEngine
 
 from inventory_management.stock_adjustment.models import AdjustmentDirection
+from inventory_management.stock_adjustment.utils.reason_account_resolver import (
+    ReasonAccountResolver,
+)
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -40,7 +50,11 @@ class StockAdjustmentJournalPostingService:
         period = self._get_open_period(company, adjustment.adjustment_date)
         currency = self._get_base_currency(company)
 
-        # (category, direction) → amount
+        # The gain/loss account is reason-driven and document-wide; the resolver caches it.
+        resolver = ReasonAccountResolver()
+        reason_label = adjustment.get_reason_code_display()
+
+        # (category, direction, gain_loss_account) → amount
         bucket = defaultdict(Decimal)
         net_value = _ZERO
         for line in adjustment.line_items.select_related('item__sub_category__category').all():
@@ -48,16 +62,20 @@ class StockAdjustmentJournalPostingService:
             if amount <= _ZERO:
                 continue
             category = line.item.sub_category.category
-            if not category.adjustment_account_id:
+            gain_loss_account = resolver.effective_account(
+                company, adjustment.reason_code, category,
+            )
+            if not gain_loss_account:
                 raise ValidationError(
-                    f'Item category "{category.name}" has no adjustment account configured. '
-                    f'Set adjustment_account on the category before approving adjustments.'
+                    f'No gain/loss account could be resolved for reason "{reason_label}" and '
+                    f'item category "{category.name}". Either map the reason to an account '
+                    f'(Adjustment Reason Accounts) or set adjustment_account on the category.'
                 )
             if not category.inventory_account_id:
                 raise ValidationError(
                     f'Item category "{category.name}" has no inventory account configured.'
                 )
-            bucket[(category, line.direction)] += amount
+            bucket[(category, line.direction, gain_loss_account)] += amount
             net_value += amount if line.direction == AdjustmentDirection.IN else -amount
 
         if not bucket:
@@ -69,24 +87,24 @@ class StockAdjustmentJournalPostingService:
         warehouse_subsidiary = self._get_warehouse_subsidiary(adjustment)
 
         lines_data = []
-        for (category, direction), amount in bucket.items():
+        for (category, direction, gain_loss_account), amount in bucket.items():
             if direction == AdjustmentDirection.OUT:
-                # Write-off: Dr adjustment (loss) / Cr inventory
-                lines_data.append({'account': category.adjustment_account,
-                                   'description': f'Write-off {category.name} — {adjustment.adjustment_no}',
+                # Write-off: Dr loss (reason-routed) / Cr inventory
+                lines_data.append({'account': gain_loss_account,
+                                   'description': f'Write-off {category.name} ({reason_label}) — {adjustment.adjustment_no}',
                                    'debit': amount, 'credit': _ZERO})
                 lines_data.append({'account': category.inventory_account,
                                    'description': f'Relieve inventory {category.name} — {adjustment.adjustment_no}',
                                    'debit': _ZERO, 'credit': amount,
                                    'subsidiary_entity': warehouse_subsidiary})
             else:
-                # Write-on: Dr inventory / Cr adjustment (gain)
+                # Write-on: Dr inventory / Cr gain (reason-routed)
                 lines_data.append({'account': category.inventory_account,
                                    'description': f'Write-on {category.name} — {adjustment.adjustment_no}',
                                    'debit': amount, 'credit': _ZERO,
                                    'subsidiary_entity': warehouse_subsidiary})
-                lines_data.append({'account': category.adjustment_account,
-                                   'description': f'Adjustment gain {category.name} — {adjustment.adjustment_no}',
+                lines_data.append({'account': gain_loss_account,
+                                   'description': f'Adjustment gain {category.name} ({reason_label}) — {adjustment.adjustment_no}',
                                    'debit': _ZERO, 'credit': amount})
 
         entry = self._build_and_post_entry(
@@ -123,6 +141,14 @@ class StockAdjustmentJournalPostingService:
             line_objs.append(line)
         JournalLine.objects.bulk_create(line_objs)
         PostingEngine().post_entry(entry, create=True)
+        # Auto-post: an approved adjustment's voucher is finalized to POSTED (post_entry
+        # only assigns the doc-no + flips status for reversals), mirroring the GRN /
+        # material-issue vouchers. Without this the write-on/write-off never reaches the
+        # trial balance while the stock has already moved — so the very document whose
+        # job is to correct inventory value would itself create GL divergence.
+        if entry.status != 'POSTED':
+            entry.status = 'POSTED'
+            entry.save(update_fields=['status'])
         return entry
 
     def _get_warehouse_subsidiary(self, adjustment):

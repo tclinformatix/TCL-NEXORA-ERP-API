@@ -4,8 +4,11 @@ from django.utils.html import format_html
 from .models import (
     StockAdjustment,
     StockAdjustmentLineItem,
+    StockAdjustmentReasonAccount,
     PhysicalCount,
     PhysicalCountLineItem,
+    LOSS_REASONS,
+    GAIN_REASONS,
 )
 
 
@@ -40,10 +43,10 @@ class StockAdjustmentLineItemInline(admin.TabularInline):
 class StockAdjustmentAdmin(admin.ModelAdmin):
     list_display = (
         'adjustment_no', 'company_name', 'warehouse_name',
-        'status_badge', 'adjustment_date', 'adjustment_value_base',
+        'status_badge', 'reason_badge', 'adjustment_date', 'adjustment_value_base',
         'is_reversed', 'created_at',
     )
-    list_filter = ('status', 'is_reversed', 'adjustment_date', 'warehouse')
+    list_filter = ('status', 'reason_code', 'is_reversed', 'adjustment_date', 'warehouse')
     search_fields = ('adjustment_no', 'reason', 'remarks')
     date_hierarchy = 'adjustment_date'
     ordering = ('-created_at',)
@@ -66,7 +69,7 @@ class StockAdjustmentAdmin(admin.ModelAdmin):
             'fields': ('adjustment_no', 'company', 'warehouse', 'cost_center', 'physical_count'),
         }),
         ('Details', {
-            'fields': ('status', 'adjustment_date', 'reason', 'remarks'),
+            'fields': ('status', 'adjustment_date', 'reason_code', 'reason', 'remarks'),
         }),
         ('Financials', {
             'fields': ('adjustment_value_base', 'journal_entry'),
@@ -124,6 +127,44 @@ class StockAdjustmentAdmin(admin.ModelAdmin):
         )
     status_badge.short_description = 'Status'
     status_badge.admin_order_field = 'status'
+
+    def reason_badge(self, obj):
+        if obj.reason_code in LOSS_REASONS:
+            colour = '#dc3545'      # loss — red
+        elif obj.reason_code in GAIN_REASONS:
+            colour = '#198754'      # gain — green
+        else:
+            colour = '#6c757d'      # neutral (count variance / revaluation / other)
+        return format_html(
+            '<span style="background:{};color:#fff;padding:2px 8px;border-radius:4px;font-size:11px">{}</span>',
+            colour, obj.get_reason_code_display(),
+        )
+    reason_badge.short_description = 'Reason'
+    reason_badge.admin_order_field = 'reason_code'
+
+
+# ---------------------------------------------------------------------------
+# Reason → GL account mapping
+# ---------------------------------------------------------------------------
+
+@admin.register(StockAdjustmentReasonAccount)
+class StockAdjustmentReasonAccountAdmin(admin.ModelAdmin):
+    list_display = ('reason_code', 'company_name', 'gl_account', 'is_active', 'last_updated_at')
+    list_filter = ('reason_code', 'is_active', 'company')
+    ordering = ('company', 'reason_code')
+
+    raw_id_fields = ('company', 'gl_account', 'created_by', 'last_updated_by')
+    readonly_fields = ('created_at', 'last_updated_at')
+
+    list_select_related = ('company', 'gl_account')
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('company', 'gl_account')
+
+    def company_name(self, obj):
+        return obj.company.company_name if obj.company else '-'
+    company_name.short_description = 'Company'
+    company_name.admin_order_field = 'company__company_name'
 
 
 # ---------------------------------------------------------------------------

@@ -57,6 +57,10 @@ INSTALLED_APPS = [
     'cost_center',
     'snapshot',
     'hrm_bridge',
+    # Registered so `manage.py export_permission_registry` is discoverable. The
+    # app is module-only (no models, migrations dir is empty), so this adds no
+    # tables — it was previously imported directly without ever being installed.
+    'permission_manager',
 
     'accounting',
     'accounting.bank_management',
@@ -91,6 +95,7 @@ INSTALLED_APPS = [
     'inventory_management.stock_transfer',
     'inventory_management.stock_adjustment',
     'inventory_management.opening_stock',
+    'inventory_management.gl_reconciliation',
     # WIP subledger relocated to project_management.planning_and_forecasting (Phase 11)
 
     'procurement',

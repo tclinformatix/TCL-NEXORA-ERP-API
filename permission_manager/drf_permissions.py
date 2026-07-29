@@ -24,7 +24,7 @@ Usage in ViewSets:
 
 from rest_framework import permissions
 from rest_framework.exceptions import PermissionDenied
-from .client import HRMPermissionClient
+from .client import HRMPermissionClient, resolve_hrm_user_id
 import logging
 
 logger = logging.getLogger(__name__)
@@ -177,7 +177,7 @@ class HRMFeaturePermission(permissions.BasePermission):
         # Check permission
         try:
             has_perm = HRMPermissionClient.check_user_permission(
-                user_id=request.user.id,
+                user_id=resolve_hrm_user_id(request.user),
                 feature=feature,
                 action=hrm_action,
                 company_id=company_id,
@@ -297,7 +297,7 @@ class HRMCustomPermission(permissions.BasePermission):
         # Check permission
         try:
             has_perm = HRMPermissionClient.check_user_permission(
-                user_id=request.user.id,
+                user_id=resolve_hrm_user_id(request.user),
                 feature=feature,
                 action=hrm_action,
                 company_id=company_id,
@@ -378,7 +378,7 @@ class HRMCompanyPermission(permissions.BasePermission):
         # Check permission
         try:
             has_perm = HRMPermissionClient.check_user_permission(
-                user_id=request.user.id,
+                user_id=resolve_hrm_user_id(request.user),
                 feature=feature,
                 action=hrm_action,
                 company_id=company_id
@@ -445,7 +445,7 @@ class HRMReadOnlyPermission(permissions.BasePermission):
         # Check permission
         try:
             return HRMPermissionClient.check_user_permission(
-                user_id=request.user.id,
+                user_id=resolve_hrm_user_id(request.user),
                 feature=feature,
                 action=hrm_action
             )

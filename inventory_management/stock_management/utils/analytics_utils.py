@@ -18,6 +18,7 @@ from django.core.paginator import Paginator
 from django.db.models import Sum, F, DecimalField, Value, Q
 from django.db.models.functions import Coalesce
 
+from inventory_management.gl_reconciliation.utils.constants import BALANCE_STATUSES
 from inventory_management.stock_management.models import (
     InventoryStockLedger, WarehouseStockBalance, StockStatus, StockMovementType,
 )
@@ -26,7 +27,9 @@ from inventory_management.warehouse_management.models import Warehouse
 
 _ZERO = Decimal('0')
 
-# Movement types that represent outbound consumption (for ABC)
+# Movement types that represent outbound consumption (for ABC). VALUE_ADJUSTMENT_OUT is
+# deliberately excluded — it is a revaluation carrying no quantity, so counting it would
+# inflate consumption value against zero consumed units.
 _CONSUMPTION_TYPES = [
     StockMovementType.MATERIAL_ISSUE_OUT,
     StockMovementType.ADJUSTMENT_OUT,
@@ -233,8 +236,15 @@ class InventoryAnalyticsUtils:
         gl_value = _ZERO
         if account_ids:
             from accounting.models import JournalLine
+            # Only POSTED/REVERSED lines carry a GL balance — the same rule every other
+            # balance in the system uses (BankAccountService, AccountBalanceUtils,
+            # subsidiary_report_utils). A REVERSED entry stays in the ledger offset by its
+            # POSTED mirror, so both are counted and net to zero; DRAFT/SUBMITTED are not
+            # balances yet. Without this filter the figure below disagrees with the trial
+            # balance for the same account and date.
             agg = JournalLine.objects.filter(
                 account_id__in=account_ids, entry__company__id=company_id,
+                entry__status__in=BALANCE_STATUSES,
             ).aggregate(
                 debit=Coalesce(Sum('debit'), Value(_ZERO)),
                 credit=Coalesce(Sum('credit'), Value(_ZERO)),
@@ -248,7 +258,8 @@ class InventoryAnalyticsUtils:
             'difference': difference,
             'reconciled': abs(difference) < Decimal('0.01'),
             'inventory_account_count': len(account_ids),
-            'note': ('GL value sums all journal lines on the categories\' inventory_accounts for the '
-                     'company. Differences can arise from non-inventory postings to those accounts or '
-                     'unposted entries.'),
+            'note': ('GL value sums POSTED/REVERSED journal lines on the categories\' inventory_accounts '
+                     'for the company. Differences can arise from non-inventory postings to those '
+                     'accounts, from stock that moved without a voucher, or from subledger drift. Open '
+                     'Inventory GL Reconciliation for the itemised breakdown.'),
         }

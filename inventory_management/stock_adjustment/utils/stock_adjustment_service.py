@@ -23,7 +23,8 @@ from django.utils.text import capfirst
 from accounting.journal.posting_engine import PostingEngine
 
 from inventory_management.stock_adjustment.models import (
-    StockAdjustment, StockAdjustmentStatus,
+    StockAdjustment, StockAdjustmentStatus, AdjustmentDirection,
+    LOSS_REASONS, GAIN_REASONS,
 )
 from inventory_management.stock_adjustment.utils.stock_adjustment_stock_service import (
     StockAdjustmentStockService,
@@ -59,6 +60,7 @@ class StockAdjustmentService:
             raise ValidationError('Stock adjustment must have at least one line with quantity > 0.')
         if not adjustment.cost_center_id:
             raise ValidationError('A cost center is required before submitting for approval.')
+        self._validate_reason_direction(adjustment)
 
         from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 
@@ -83,6 +85,36 @@ class StockAdjustmentService:
                 task_content_type=content_type, company__reference_id=company_ref_id,
             )
             ERPSignatoryApproval.create_approvals_for_task(adjustment, engine, {})
+
+    @staticmethod
+    def _validate_reason_direction(adjustment):
+        """
+        A loss reason (theft, damage, expiry, …) may only take stock OUT, and FOUND_STOCK
+        may only bring it IN — a single document that both writes stock off as "stolen" and
+        writes other stock on is not a defensible record, and it would post both legs of the
+        journal to the same loss account. COUNT_VARIANCE / REVALUATION / OTHER are exempt:
+        a physical count legitimately produces overs and shorts together.
+
+        Runs at submit (not in Model.clean) because the header row is saved before its lines
+        exist, so clean() cannot see directions.
+        """
+        directions = set(
+            adjustment.line_items.values_list('direction', flat=True).distinct()
+        )
+        reason_label = adjustment.get_reason_code_display()
+
+        if adjustment.reason_code in LOSS_REASONS and AdjustmentDirection.IN in directions:
+            raise ValidationError(
+                f'A loss adjustment ("{reason_label}") cannot write stock on. Remove the '
+                f'write-on (IN) lines, or move them to a separate adjustment with a '
+                f'reason of "Found / Unrecorded Stock" or "Physical Count Variance".'
+            )
+        if adjustment.reason_code in GAIN_REASONS and AdjustmentDirection.OUT in directions:
+            raise ValidationError(
+                f'A stock-gain adjustment ("{reason_label}") cannot write stock off. Remove '
+                f'the write-off (OUT) lines, or move them to a separate adjustment with the '
+                f'reason that explains the loss.'
+            )
 
     @staticmethod
     @transaction.atomic
