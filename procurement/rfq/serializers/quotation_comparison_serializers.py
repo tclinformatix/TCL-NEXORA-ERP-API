@@ -142,8 +142,8 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
         source='last_updated_by.employee_full_name', read_only=True, allow_null=True
     )
     can_submit = serializers.SerializerMethodField()
-    can_redraft = serializers.SerializerMethodField()
-    can_resubmit = serializers.SerializerMethodField()
+    can_re_draft = serializers.SerializerMethodField()
+    can_re_submit = serializers.SerializerMethodField()
     compared_quotations_info = serializers.SerializerMethodField()
     requisition = serializers.CharField(source='rfq.raised_requisition_for_po.requisition_no.pk',read_only=True)
     requisition_no = serializers.CharField(source='rfq.raised_requisition_for_po.requisition_no.requisition_no',read_only=True)
@@ -162,7 +162,7 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
             'requisition_no','po',
             'approved_at', 'approved_by', 'approved_by_name',
             'rejected_at', 'rejected_by', 'rejected_by_name',
-            'can_submit','can_redraft','can_resubmit',
+            'can_submit','can_re_draft','can_re_submit',
             'last_updated_by', 'last_updated_by_name',
             'signatory_details','signatory_history',
         ]
@@ -176,12 +176,12 @@ class ComparisonDetailSerializer(ComparisonListSerializer):
             return True
         return False
     
-    def get_can_redraft(self,obj):
+    def get_can_re_draft(self,obj):
         if obj.comparison_status == QuotationComparisonStatus.REJECTED:
             return True
         return False
     
-    def get_can_resubmit(self,obj):
+    def get_can_re_submit(self,obj):
         if obj.comparison_status == QuotationComparisonStatus.DRAFT:
             return True
         return False
