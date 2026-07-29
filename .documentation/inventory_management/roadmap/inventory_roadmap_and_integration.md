@@ -50,6 +50,7 @@ flowchart LR
 | **Inter-Warehouse Transfer** | ✅ two-leg AVAILABLE move (value-neutral, no GL); signatory-approved + reversible | [stock_transfer](../stock_transfer/stock_transfer_workflow.md) |
 | **Stock Adjustment & Physical Count** | ✅ write-on/off + count variance; GL via `adjustment_account`, cost-center tagged | [stock_adjustment](../stock_adjustment/stock_adjustment_workflow.md) |
 | **Opening Stock load** | ✅ go-live load into AVAILABLE + balancing equity journal; idempotent | [opening_stock](../opening_stock/opening_stock_workflow.md) |
+| **Inventory ↔ GL Reconciliation** | ✅ three-way tie-out (ledger→balance→GL), 9-bucket variance decomposition, control-account registry, signatory-approved period sign-off, route-to-document remediation (never a plug) | [gl_reconciliation](../gl_reconciliation/gl_reconciliation_workflow.md) |
 
 ---
 
@@ -175,6 +176,13 @@ flags all point here.
 - ✅ **Inventory valuation report + GL reconciliation** — **SHIPPED 2026-06-22**: valuation, aging,
   ABC, and `Σ subledger = inventory GL accounts` reconciliation under `stock/analytics/`. See
   [stock_analytics](../stock_management/stock_analytics.md).
+  **Superseded 2026-07-27** by the full reconciliation control in
+  [gl_reconciliation](../gl_reconciliation/gl_reconciliation_workflow.md). The analytics endpoint
+  remains as a quick indicator but now filters `POSTED/REVERSED` like every other GL balance —
+  it previously counted DRAFT and SUBMITTED entries, so its figure disagreed with the trial
+  balance. That fix, plus forcing the Stock Adjustment and Opening Stock vouchers to POSTED,
+  is Phase 0 of the reconciliation build; run
+  `python manage.py repair_inventory_gl_baseline --apply` once per environment.
 - **FIFO** costing engine — ✅ **SHIPPED 2026-06-22**: `StockCostLayer` + `costing_service` strategy
   (FIFO consumes oldest layers, weighted-average unchanged) inside the shared `apply_in`/`apply_out`,
   so all six services inherit it; effective method = `valuation_method_override` else category. Stored

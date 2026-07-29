@@ -94,6 +94,14 @@ class OpeningStockJournalPostingService:
             line_objs.append(line)
         JournalLine.objects.bulk_create(line_objs)
         PostingEngine().post_entry(entry, create=True)
+        # Auto-post: an approved opening-stock load's voucher is finalized to POSTED
+        # (post_entry only assigns the doc-no + flips status for reversals), mirroring
+        # the GRN / material-issue vouchers. Without this the opening balance never
+        # reaches the trial balance while the stock is already on hand — the subledger
+        # and the GL would diverge by the whole opening value.
+        if entry.status != 'POSTED':
+            entry.status = 'POSTED'
+            entry.save(update_fields=['status'])
         return entry
 
     def _get_warehouse_subsidiary(self, opening):

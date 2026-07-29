@@ -31,6 +31,7 @@ MATERIAL_ISSUE                 = 'materialissue'
 STOCK_TRANSFER                 = 'stocktransfer'
 STOCK_ADJUSTMENT               = 'stockadjustment'
 OPENING_STOCK                  = 'openingstock'
+INVENTORY_GL_RECONCILIATION    = 'inventoryglreconciliation'
 PROCUREMENT_DEBIT_NOTE         = 'procurementdebitnote'
 VENDOR_BILL                    = 'vendorbill'
 SUPPLIER_QUOTATION_COMPARISON  = 'supplierquotationcomparison'
@@ -1073,6 +1074,11 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == OPENING_STOCK:
             from inventory_management.opening_stock.utils.opening_stock_service import OpeningStockService
             OpeningStockService.post_approval_logic(task_object_id)
+        elif task_content_type.model == INVENTORY_GL_RECONCILIATION:
+            from inventory_management.gl_reconciliation.utils.inventory_reconciliation_service import (
+                InventoryReconciliationService,
+            )
+            InventoryReconciliationService.post_approval_logic(task_object_id)
         elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
             from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
             DebitNoteService.post_approval_logic(task_object_id)
@@ -1181,6 +1187,11 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == OPENING_STOCK:
             from inventory_management.opening_stock.utils.opening_stock_service import OpeningStockService
             OpeningStockService.post_rejection_logic(task_object_id)
+        elif task_content_type.model == INVENTORY_GL_RECONCILIATION:
+            from inventory_management.gl_reconciliation.utils.inventory_reconciliation_service import (
+                InventoryReconciliationService,
+            )
+            InventoryReconciliationService.post_rejection_logic(task_object_id)
         elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
             from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
             DebitNoteService.post_rejection_logic(task_object_id)
@@ -1280,6 +1291,11 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == OPENING_STOCK:
             from inventory_management.opening_stock.utils.opening_stock_service import OpeningStockService
             return OpeningStockService.get_main_status(task_object_id)
+        elif task_content_type.model == INVENTORY_GL_RECONCILIATION:
+            from inventory_management.gl_reconciliation.utils.inventory_reconciliation_service import (
+                InventoryReconciliationService,
+            )
+            return InventoryReconciliationService.get_main_status(task_object_id)
         elif task_content_type.model == PROCUREMENT_DEBIT_NOTE:
             from procurement.purchase_debit_note.utils.debit_note_service import DebitNoteService
             return DebitNoteService.get_main_status(task_object_id)

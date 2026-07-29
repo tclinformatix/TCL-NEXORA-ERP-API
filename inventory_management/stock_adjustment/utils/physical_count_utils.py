@@ -27,6 +27,7 @@ from inventory_management.stock_management.models import WarehouseStockBalance, 
 from inventory_management.stock_adjustment.models import (
     PhysicalCount, PhysicalCountLineItem,
     StockAdjustment, StockAdjustmentLineItem, StockAdjustmentStatus, AdjustmentDirection,
+    StockAdjustmentReason,
 )
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from audit.mixins import AuditLogMixin
@@ -228,6 +229,7 @@ class PhysicalCountUtils:
                 cost_center_id=payload.get('cost_center_id'),
                 physical_count=count, status=StockAdjustmentStatus.DRAFT,
                 adjustment_date=payload.get('adjustment_date') or timezone.now().date(),
+                reason_code=StockAdjustmentReason.COUNT_VARIANCE,
                 reason=f'Physical count variance — {count.count_no}',
                 created_by=employee, last_updated_by=employee,
             )

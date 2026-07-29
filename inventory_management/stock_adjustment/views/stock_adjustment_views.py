@@ -58,10 +58,14 @@ class StockAdjustmentViewSet(viewsets.ViewSet):
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
                 'is_reversed': request.query_params.get('is_reversed'),
+                'reason_code': request.query_params.get('reason_code'),
+                'is_loss': request.query_params.get('is_loss'),
                 'search': request.query_params.get('search'),
             }.items() if v is not None}
             if 'is_reversed' in params:
                 params['is_reversed'] = params['is_reversed'].lower() == 'true'
+            if 'is_loss' in params:
+                params['is_loss'] = params['is_loss'].lower() == 'true'
             queryset = self.utils.fetch_adjustments(params)
             page = self.paginator.paginate_queryset(queryset, request)
             if page is not None:

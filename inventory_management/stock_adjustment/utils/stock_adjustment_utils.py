@@ -23,6 +23,7 @@ from system_manager.error_flattener import flatten_error
 
 from inventory_management.stock_adjustment.models import (
     StockAdjustment, StockAdjustmentLineItem, StockAdjustmentStatus, AdjustmentDirection,
+    StockAdjustmentReason, LOSS_REASONS, GAIN_REASONS,
     PhysicalCount
 )
 from inventory_management.warehouse_management.models import BinLocation
@@ -82,6 +83,10 @@ class StockAdjustmentUtils:
             'companies': CompanyModelSnapshotListSerializer(self.user_companies,many=True).data,
             'stock_adjustment_status': dict(StockAdjustmentStatus.choices),
             'adjustment_direction': dict(AdjustmentDirection.choices),
+            'stock_adjustment_reason': dict(StockAdjustmentReason.choices),
+            # Direction constraints the UI can enforce before the API does.
+            'loss_reasons': sorted(str(r) for r in LOSS_REASONS),
+            'gain_reasons': sorted(str(r) for r in GAIN_REASONS),
         }
         company_id = self.request.query_params.get('company_id')
         warehouse_id = self.request.query_params.get('warehouse_id')
@@ -123,6 +128,14 @@ class StockAdjustmentUtils:
             qs = qs.filter(adjustment_date__lte=params['date_to'])
         if params.get('is_reversed') is not None:
             qs = qs.filter(is_reversed=params['is_reversed'])
+        if params.get('reason_code'):
+            # Accepts a single code or a comma-separated list (multi-select filters).
+            codes = [c.strip() for c in str(params['reason_code']).split(',') if c.strip()]
+            if codes:
+                qs = qs.filter(reason_code__in=codes)
+        if params.get('is_loss') is not None:
+            qs = (qs.filter(reason_code__in=LOSS_REASONS) if params['is_loss']
+                  else qs.exclude(reason_code__in=LOSS_REASONS))
         if params.get('search'):
             qs = qs.filter(Q(adjustment_no__icontains=params['search']) |
                            Q(status__icontains=params['search']))
@@ -153,6 +166,13 @@ class StockAdjustmentUtils:
         if not company:
             return Response({'error': 'Could not resolve company for the current user.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
+        reason_code = payload.get('reason_code')
+        if not reason_code:
+            return Response({'error': 'reason_code is required.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        if reason_code not in StockAdjustmentReason.values:
+            return Response({'error': f'Unknown reason_code "{reason_code}".'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
         try:
             adjustment = StockAdjustment(
                 company=company,
@@ -160,6 +180,7 @@ class StockAdjustmentUtils:
                 cost_center_id=payload.get('cost_center_id'),
                 status=StockAdjustmentStatus.DRAFT,
                 adjustment_date=payload.get('adjustment_date') or timezone.now().date(),
+                reason_code=reason_code,
                 reason=payload['reason'],
                 remarks=payload.get('remarks'),
                 created_by=employee, last_updated_by=employee,
@@ -196,7 +217,10 @@ class StockAdjustmentUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         old_data = StockAdjustmentDetailSerializer(adjustment,context={'request':self.request}).data
         employee = self._get_employee()
-        for field in ('adjustment_date', 'reason', 'remarks'):
+        if 'reason_code' in payload and payload['reason_code'] not in StockAdjustmentReason.values:
+            return Response({'error': f'Unknown reason_code "{payload["reason_code"]}".'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        for field in ('adjustment_date', 'reason_code', 'reason', 'remarks'):
             if field in payload:
                 setattr(adjustment, field, payload[field])
         if 'cost_center_id' in payload:
