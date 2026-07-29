@@ -512,7 +512,7 @@ class BOQBudgetingHeaderUtils:
             boq_budget_version.save()
 
             boq_budget_header = boq_budget_version.budget_header
-            boq_budget_header.status = 'rejected'
+            boq_budget_header.status = 'draft'
             boq_budget_header.save()
 
             existing_newer_draft = BOQBudgetVersion.objects.filter(
