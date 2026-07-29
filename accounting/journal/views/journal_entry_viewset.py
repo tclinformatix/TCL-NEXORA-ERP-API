@@ -216,6 +216,44 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error': f"Error updating journal entry: {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @require_hrm_permission('voucher-management', 'delete')
+    @action(detail=True, methods=['DELETE'], url_path='delete-journal-entry', permission_classes=[IsAuthenticated])
+    def delete_journal_entry(self, request, pk=None):
+        try:
+            # Use select_related to optimize database queries
+            journal_entry = JournalEntry.objects.select_related(
+                'company', 'journal', 'period', 'currency'
+            ).get(id=pk)
+            
+            # Pass to utils function
+            is_updated, message = self.journal_entry_utils.archive_journal_entry(
+                entry=journal_entry,
+            )
+            
+            if is_updated:
+                return Response(
+                    {'message': message},
+                    status=STATUS.HTTP_200_OK
+                )
+            
+            return Response(
+                {'error': message},
+                status=STATUS.HTTP_400_BAD_REQUEST
+            )
+            
+        except JournalEntry.DoesNotExist:
+            return Response(
+                {'error': f"Journal entry not found with ID: {pk}"},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error deleteing journal entry with ID: {pk}. {message}", exc_info=True)
+            return Response(
+                {'error': f"Error deleteing journal entry: {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
         
     @require_hrm_permission('voucher-management', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='fetch-journal-entry-history',permission_classes=[IsAuthenticated])

@@ -149,7 +149,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('budget-items', 'submit')
+    @require_hrm_permission('budget-management', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-for-approval', permission_classes=[IsAuthenticated])
     def submit_for_approval(self,request,pk=None):
         """Post for approval for a BOQ Budgeting Header"""
@@ -183,7 +183,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('budget-items', 'resubmit')
+    @require_hrm_permission('budget-management', 'resubmit')
     @action(detail=True, methods=['POST'], url_path='resubmit-approval', permission_classes=[IsAuthenticated])
     def resubmit_for_approval(self,request,pk=None):
         """Resubmit for approval for a BOQ Budgeting Header only if previous one is approved or rejected"""
@@ -223,7 +223,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-    @require_hrm_permission('budget-items', 'submit')
+    @require_hrm_permission('budget-management', 'submit')
     @action(detail=True, methods=['POST'], url_path='resubmit-after-approved', permission_classes=[IsAuthenticated])
     def resubmit_after_approved(self, request, pk=None):
         """Create a new draft version from a fully approved budget for revision"""

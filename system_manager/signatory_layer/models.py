@@ -1188,6 +1188,7 @@ class ERPSignatoryApproval(models.Model):
         
     @staticmethod
     def reset_all_approvals(task):
+        from django.utils import timezone
         try:
             content_type = ContentType.objects.get_for_model(task)
             current_approvals = ERPSignatoryApproval.objects.filter(
@@ -1210,7 +1211,9 @@ class ERPSignatoryApproval(models.Model):
 
             current_approvals.update(is_current_round=False)
 
+            now = timezone.now()
             for old, role_approvers in approval_snapshots:
+                is_submitter_layer = old.role_type == 'submitter'
                 new_approval = ERPSignatoryApproval(
                     task_content_type=old.task_content_type,
                     task_object_id=old.task_object_id,
@@ -1222,12 +1225,31 @@ class ERPSignatoryApproval(models.Model):
                     approver_company=old.approver_company,
                     approver_department=old.approver_department,
                     approver_designation=old.approver_designation,
-                    status='Pending',
-                    comments='',
+                    status='Approved' if is_submitter_layer else 'Pending',
+                    comments='Auto-approved on resubmission.' if is_submitter_layer else '',
                     meta_data={},
                     submission_round=new_round,
                     is_current_round=True,
                 )
+                if is_submitter_layer:
+                    new_approval.action_by = old.action_by
+                    new_approval.action_by_employee_id = old.action_by_employee_id
+                    new_approval.action_by_name = old.action_by_name
+                    new_approval.action_by_department = old.action_by_department
+                    new_approval.action_by_designation = old.action_by_designation
+                    new_approval.action_at = now
+                    new_approval.meta_data = {
+                        now.isoformat(): {
+                            'employee_id': old.action_by_employee_id,
+                            'employee_name': old.action_by_name,
+                            'layer_previous_status': 'Pending',
+                            'layer_new_status': 'Approved',
+                            'role_type': 'submitter',
+                            'layer_number': old.sequence,
+                            'comment': 'Auto-approved on resubmission.',
+                            'auto': 'Auto-approved on resubmission.',
+                        }
+                    }
                 new_approval.save()
                 new_approval.role_approvers.set(role_approvers)
 
