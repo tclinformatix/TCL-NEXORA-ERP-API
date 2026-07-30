@@ -4,6 +4,7 @@ Material Issue Service
 Orchestrates the material-issue lifecycle and the consumption cascade that runs on
 approval. Mirrors GRNApprovalService / QCInspectionService (signatory-driven).
 
+  create_freeform()          → a DRAFT issue with explicitly listed lines (no source doc)
   create_from_requisition()  → seed a DRAFT issue + lines from an APPROVED requisition
   submit_for_approval()      → DRAFT → PENDING_APPROVAL (creates ERPSignatoryApproval)
   post_approval_logic()      → static signatory callback → _execute_issue_cascade()
@@ -69,6 +70,90 @@ class MaterialIssueService:
             WIPPostingService,
         )
         self._wip_service = WIPPostingService()
+
+    # ── Free-form creation ─────────────────────────────────────────────────────
+
+    @transaction.atomic
+    def create_freeform(self, company, employee, payload):
+        """
+        A DRAFT issue whose lines are stated outright, with no source document.
+
+        This is how general (non-budget) items are consumed: once received they are
+        ordinary stock, so there is nothing to trace back to. Lines are therefore
+        validated against the item and the warehouse only — UoM conversion, bin
+        ownership, batch resolution and serial counts — with the real availability
+        check deferred to the reservation soft-commit at submit and the hard check
+        in `StockMovementService.apply_out`, exactly as the screen does it.
+
+        Payload:
+            warehouse_id (required), project_code, cost_center_id, requisition_id,
+            issue_date, purpose, remarks,
+            lines: [{item_id, quantity | entered_quantity + entered_uom_id,
+                     requisition_line_id?, bin_id?, batch_id? | batch_number?,
+                     serial_numbers?, remarks?}]
+
+        Raises `ValidationError`; a raise rolls the whole issue back rather than
+        leaving a header with some of its lines.
+        """
+        from inventory_management.models import Item
+        from inventory_management.stock_management.utils.batch_service import resolve_line_batch
+        from inventory_management.stock_management.utils.bin_resolver import resolve_bin
+        from inventory_management.stock_management.utils.serial_service import (
+            validate_line_serials,
+        )
+        from inventory_management.stock_management.utils.uom_resolver import (
+            resolve_line_quantity,
+        )
+        from inventory_management.warehouse_management.models import Warehouse
+
+        if company is None:
+            raise ValidationError('A company is required to raise a material issue.')
+
+        warehouse_id = payload.get('warehouse_id')
+        warehouse = Warehouse.objects.filter(pk=warehouse_id).first()
+        if warehouse is None:
+            raise ValidationError('Warehouse not found.')
+
+        issue = MaterialIssue(
+            company=company,
+            warehouse=warehouse,
+            project_id=payload.get('project_code'),
+            cost_center_id=payload.get('cost_center_id'),
+            requisition_id=payload.get('requisition_id'),
+            status=MaterialIssueStatus.DRAFT,
+            issue_date=payload.get('issue_date') or timezone.now().date(),
+            issued_by=employee,
+            purpose=payload.get('purpose'),
+            remarks=payload.get('remarks'),
+            created_by=employee,
+            last_updated_by=employee,
+        )
+        issue.save()
+
+        for idx, line in enumerate(payload.get('lines') or [], start=1):
+            item = Item.objects.filter(pk=line.get('item_id')).first()
+            if item is None:
+                raise ValidationError(f'Line {idx}: item not found.')
+            base_qty, entered_qty, entered_uom = resolve_line_quantity(item, line)
+            MaterialIssueLineItem(
+                material_issue=issue,
+                line_no=idx,
+                item=item,
+                requisition_line_id=line.get('requisition_line_id'),
+                quantity=base_qty,
+                entered_quantity=entered_qty,
+                entered_uom=entered_uom,
+                bin=resolve_bin(warehouse, line.get('bin_id')),
+                batch=resolve_line_batch(item, line),
+                serial_numbers=validate_line_serials(
+                    item, base_qty, line.get('serial_numbers'),
+                ),
+                remarks=line.get('remarks'),
+                created_by=employee,
+                last_updated_by=employee,
+            ).save()
+
+        return issue
 
     # ── Creation from requisition ──────────────────────────────────────────────
 

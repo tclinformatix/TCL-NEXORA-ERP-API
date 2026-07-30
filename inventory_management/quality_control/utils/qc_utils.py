@@ -6,7 +6,6 @@ Lifecycle actions delegate to QCInspectionService.
 """
 
 import logging
-from decimal import Decimal
 
 from django.db import transaction
 from django.core.exceptions import ValidationError
@@ -21,7 +20,7 @@ from system_manager.error_flattener import flatten_error
 
 from inventory_management.manage_material_recieve.models import GoodsReceiptNote
 from inventory_management.quality_control.models import (
-    QCInspection, QCInspectionLine, QCInspectionStatus, QCInspectionType,
+    QCInspection, QCInspectionStatus, QCInspectionType,
     QCLineDisposition,QCChecklistResultChoice
 )
 from inventory_management.quality_control.utils.qc_inspection_service import (
@@ -33,8 +32,6 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from django.db.models import Q
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
-
-_ZERO = Decimal('0')
 
 
 class QCUtils:
@@ -129,9 +126,17 @@ class QCUtils:
             return Response({'error': 'grn_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
         try:
+            # Both source chains are walked when the QC is seeded (company from
+            # the PO's purchaser *or* the requisition's project; item from the PO
+            # line *or* the line's own item), so both are fetched up front.
             grn = GoodsReceiptNote.objects.select_related(
-                'purchase_order__purchaser', 'warehouse',
-            ).prefetch_related('line_items__po_line_item__item').get(pk=grn_id)
+                'purchase_order__purchaser',
+                'purchase_order__requisition__requisition_no__project__project_type__company',
+                'requisition__project__project_type__company',
+                'warehouse',
+            ).prefetch_related(
+                'line_items__po_line_item__item', 'line_items__item',
+            ).get(pk=grn_id)
         except GoodsReceiptNote.DoesNotExist:
             return Response({'error': 'Goods Receipt Note not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
@@ -157,7 +162,11 @@ class QCUtils:
     @transaction.atomic
     def record_inspection_result(self, qc, payload):
         """
-        Record per-line accepted/rejected quantities and dispositions on a DRAFT QC.
+        HTTP shape around `QCInspectionService.record_line_results`.
+
+        The rules live in the service so bulk upload of inspection results applies
+        exactly the same ones; this adds the company-permission check, the audit
+        entry and the status codes.
 
         Payload:
             inspection_type     (FULL | SAMPLING, optional)
@@ -167,54 +176,10 @@ class QCUtils:
                      price_adjustment, remarks}]
         """
         SystemManager._check_user_company_permission(self.user_companies,qc.company.id)
-        if qc.status != QCInspectionStatus.DRAFT:
-            return Response({
-                'error': f'Only DRAFT QC inspections can be edited. Status: {qc.get_status_display()}.'
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
         employee = self._get_employee()
-        lines_data = payload.get('lines', [])
-        if not lines_data:
-            return Response({'error': 'Inspection data for at least one line is required.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
 
         try:
-            for ld in lines_data:
-                line_id = ld.get('line_id')
-                try:
-                    line = QCInspectionLine.objects.get(pk=line_id, qc=qc)
-                except QCInspectionLine.DoesNotExist:
-                    return Response({'error': f'Line {line_id} not found in this QC inspection.'},
-                                    status=STATUS.HTTP_404_NOT_FOUND)
-
-                if 'inspected_quantity' in ld:
-                    line.inspected_quantity = Decimal(str(ld['inspected_quantity']))
-                if 'accepted_quantity' in ld:
-                    line.accepted_quantity = Decimal(str(ld['accepted_quantity']))
-                if 'rejected_quantity' in ld:
-                    line.rejected_quantity = Decimal(str(ld['rejected_quantity']))
-                if ld.get('disposition'):
-                    line.disposition = ld['disposition']
-                if 'defect_reason' in ld:
-                    line.defect_reason = ld['defect_reason']
-                if 'price_adjustment' in ld:
-                    line.price_adjustment = Decimal(str(ld['price_adjustment']))
-                if 'remarks' in ld:
-                    line.remarks = ld['remarks']
-                line.last_updated_by = employee
-                line.save()
-
-            updates = {'last_updated_by': employee}
-            if payload.get('inspection_type'):
-                updates['inspection_type'] = payload['inspection_type']
-            if 'overall_remarks' in payload:
-                updates['overall_remarks'] = payload['overall_remarks']
-            inspected_by_id = payload.get('inspected_by_id')
-            updates['inspected_by'] = (
-                EmployeeModelSnapshot.objects.filter(pk=inspected_by_id).first()
-                if inspected_by_id else employee
-            )
-            QCInspection.objects.filter(pk=qc.pk).update(**updates)
+            updated = self._service.record_line_results(qc, payload, employee)
             AuditLogMixin().log_action(
                 request=self.request,
                 action='UPDATE',
@@ -223,7 +188,7 @@ class QCUtils:
                     'qc_no': qc.qc_no,
                     'grn_no': qc.grn.grn_no if qc.grn else None,
                     'inspection_type': payload.get('inspection_type'),
-                    'updated_lines': len(lines_data),
+                    'updated_lines': updated,
                 },
             )
             return Response({'message': f'QC Inspection {qc.qc_no} updated.'})
