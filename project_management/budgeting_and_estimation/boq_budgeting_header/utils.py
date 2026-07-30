@@ -407,9 +407,9 @@ class BOQBudgetingHeaderUtils:
 
             ERPSignatoryApproval.reset_all_approvals(latest_version)
 
-            if not BOQBudgetVersion.objects.filter(budget_header=latest_version.budget_header).count() > 1:
-                latest_version.budget_header.status = 'submitted'
-                latest_version.budget_header.save()
+            # if not BOQBudgetVersion.objects.filter(budget_header=latest_version.budget_header).count() > 1:
+            latest_version.budget_header.status = 'submitted'
+            latest_version.budget_header.save()
 
             model_name = capfirst(content_type.model_class()._meta.verbose_name)
             title = f"Approval Required for {model_name}."
