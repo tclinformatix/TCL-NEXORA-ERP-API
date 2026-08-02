@@ -47,6 +47,15 @@ INT_FORMAT = '#,##0'
 PERCENT_FORMAT = '#,##0.0"%"'
 DATE_FORMAT = 'dd mmm yyyy'
 
+# Freezing a row freezes *everything* above it, and Excel always gives the frozen
+# band the height it asks for. If that band is taller than the window there is no
+# scrollable pane left and the whole sheet reads as locked. Heights are in points
+# (the unit openpyxl row heights use); the budget is roughly a third of a modest
+# window, so the pinned band always leaves the sheet usable.
+DEFAULT_ROW_HEIGHT = 15.0
+FREEZE_HEIGHT_BUDGET = 160.0
+TITLE_BAND_ROWS = 2
+
 
 class InventoryReportExcelExportUtil(RequisitionExcelExportUtil):
     """Renders a section spec to a formula-wired .xlsx served as a download."""
@@ -563,8 +572,33 @@ class InventoryReportExcelExportUtil(RequisitionExcelExportUtil):
         # Filterable, scrollable detail — the table people actually work in.
         self.ws.auto_filter.ref = (
             f'A{header_row}:{get_column_letter(total_cols)}{last_row}')
-        self.ws.freeze_panes = self.ws.cell(row=first_row, column=1)
+        self._freeze_header(header_row, first_row)
         self._apply_column_widths(columns, serial)
+
+    def _rows_height(self, last_row):
+        """Height in points of rows 1..``last_row``, honouring the heights we set."""
+        dimensions = self.ws.row_dimensions
+        total = 0.0
+        for row in range(1, last_row + 1):
+            dimension = dimensions.get(row)
+            height = getattr(dimension, 'height', None) if dimension is not None else None
+            total += float(height) if height else DEFAULT_ROW_HEIGHT
+        return total
+
+    def _freeze_header(self, header_row, first_row):
+        """
+        Pin the detail header when it can be pinned cheaply, the title otherwise.
+
+        The detail table sits below the cards, the parameters and every breakdown,
+        and freezing its first data row freezes that entire band with it. On any
+        report with a few breakdown rows the band is taller than the Excel window,
+        so the frozen pane swallows the viewport and the sheet cannot be scrolled
+        at all. Pin the detail header only while the band above it stays inside
+        :data:`FREEZE_HEIGHT_BUDGET`; past that, pin the title band alone — two
+        rows, always safe — and let the sheet move.
+        """
+        fits = self._rows_height(header_row) <= FREEZE_HEIGHT_BUDGET
+        self.ws.freeze_panes = f'A{first_row if fits else TITLE_BAND_ROWS + 1}'
 
     @staticmethod
     def _expand_row_formula(template, letters, row, first_row, last_row):
