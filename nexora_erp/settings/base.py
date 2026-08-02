@@ -57,6 +57,9 @@ INSTALLED_APPS = [
     'cost_center',
     'snapshot',
     'hrm_bridge',
+    # Generic bulk upload / bulk submit engine. Module-agnostic: features plug in
+    # by registering a BulkUploadSpec (see bulk_operations/spec.py).
+    'bulk_operations',
     # Registered so `manage.py export_permission_registry` is discoverable. The
     # app is module-only (no models, migrations dir is empty), so this adds no
     # tables — it was previously imported directly without ever being installed.
@@ -263,6 +266,20 @@ USE_TZ = True
 
 # Celery Configuration
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
+
+
+# Bulk Operations
+# How bulk upload/submit jobs get off the request thread. Deliberately NOT a hard
+# Celery dependency: nothing in this repo supervises a worker, so 'auto' uses one
+# when it answers a ping and otherwise runs the job in a bounded in-process
+# thread pool. Either way the request returns 202 immediately and the job row
+# carries live progress. Pin to 'celery' once a worker is supervised; 'eager'
+# runs inline and is what the tests use.
+#   auto (default) | celery | thread | eager
+BULK_OPERATIONS_EXECUTOR = os.environ.get('BULK_OPERATIONS_EXECUTOR', 'auto')
+BULK_OPERATIONS_THREAD_WORKERS = int(
+    os.environ.get('BULK_OPERATIONS_THREAD_WORKERS', '3')
+)
 
 
 # Default primary key field type

@@ -5,6 +5,14 @@ from .manage_inventory.views import (
     uom_views, uom_conversion_views, item_category_views, item_subcategory_views,
     item_views, item_analytics, batch_views, serial_views
 )
+from .manage_inventory.bulk_upload.views.uom_bulk_views import UomBulkUploadViewSet
+from .manage_inventory.bulk_upload.views.item_category_bulk_views import (
+    ItemCategoryBulkUploadViewSet,
+)
+from .manage_inventory.bulk_upload.views.item_subcategory_bulk_views import (
+    ItemSubCategoryBulkUploadViewSet,
+)
+from .manage_inventory.bulk_upload.views.item_bulk_views import ItemBulkUploadViewSet
 from .warehouse_management.views.warehouse_views import WarehouseViewSet
 from .warehouse_management.views.bin_location_views import BinLocationViewSet
 from .warehouse_management.views.dashboard_views import InventoryDashboardViewSet
@@ -12,6 +20,16 @@ from .warehouse_management.views.dashboard_views import InventoryDashboardViewSe
 app_name = 'inventory_management'
 
 router = DefaultRouter()
+
+# Bulk-upload prefixes MUST be registered BEFORE their base prefix, or the router
+# resolves "bulk" as a {pk} and every bulk route 404s. Same trap as
+# `material_issue/urls.py`, where `lookups` has to come first.
+router.register(r'uom/bulk', viewset=UomBulkUploadViewSet, basename='uom-bulk')
+router.register(r'item-category/bulk', viewset=ItemCategoryBulkUploadViewSet,
+                basename='item-category-bulk')
+router.register(r'item-subcategory/bulk', viewset=ItemSubCategoryBulkUploadViewSet,
+                basename='item-subcategory-bulk')
+router.register(r'item/bulk', viewset=ItemBulkUploadViewSet, basename='item-bulk')
 
 router.register(r'uom', viewset=uom_views.UnitOfMeasureViewSet, basename='uom')
 router.register(r'uom-conversion', viewset=uom_conversion_views.UoMConversionViewSet, basename='uom-conversion')

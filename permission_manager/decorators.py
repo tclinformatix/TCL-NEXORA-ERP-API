@@ -380,18 +380,28 @@ def require_any_permission(permission_list):
                     'code': 'AUTHENTICATION_REQUIRED'
                 }, status=401)
             
-            # Check each permission
+            # Check each permission. Unscoped, exactly like require_hrm_permission
+            # without `company_field` — the two must agree, or an endpoint reachable
+            # under one decorator is refused under the other.
             has_any_permission = False
             for feature, action in permission_list:
                 try:
                     if HRMPermissionClient.check_user_permission(
                         user_id=resolve_hrm_user_id(request.user),
                         feature=feature,
-                        action=action
+                        action=action,
+                        company_id=None,
                     ):
                         has_any_permission = True
                         break
                 except Exception:
+                    # Carry on to the next candidate — one unanswerable check must
+                    # not veto the others. But say so: swallowing this silently is
+                    # what let a TypeError here deny every caller unnoticed.
+                    logger.exception(
+                        'Permission check raised for %s.%s; treating as no',
+                        feature, action,
+                    )
                     continue
             
             if not has_any_permission:

@@ -32,5 +32,7 @@ urlpatterns = [
     path('api/procurement/', include('procurement.urls')),
     path('api/supplier-management/', include('supplier_management.urls')),
     path('api/vendor-management/', include('supplier_management.urls_vendor')),
+    # NOTE: `bulk_operations` is an engine, not a route. Each module mounts its own
+    # `<entity>/bulk` viewset in its own urls.py so permissions stay per-feature.
 
 ]
