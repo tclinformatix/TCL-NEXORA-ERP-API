@@ -66,10 +66,13 @@ class ItemBulkUploadSpec(BulkUploadSpec):
             help_text='Only sub-categories of the chosen category are offered.',
         ),
         ColumnSpec(
+            # Blank means the value beside it did not resolve — see the same
+            # column on `item_subcategory`. Column A of the reference sheet is the
+            # dropdown label, C is the name.
             'sub_category_name_display', 'Sub-Category Name (auto)', computed=True,
             width=24,
             formula=(
-                f"=IFERROR(VLOOKUP(B{{row}},'{SUBCATEGORY_SHEET}'!$A:$B,2,FALSE),\"\")"
+                f"=IFERROR(VLOOKUP(B{{row}},'{SUBCATEGORY_SHEET}'!$A:$C,3,FALSE),\"\")"
             ),
         ),
         ColumnSpec('name', 'Name', KIND_TEXT, required=True, width=32),

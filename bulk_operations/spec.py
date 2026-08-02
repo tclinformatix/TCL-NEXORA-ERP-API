@@ -30,6 +30,17 @@ KIND_LOOKUP = 'lookup'
 TRUTHY = {'1', 'true', 't', 'yes', 'y', 'on'}
 FALSY = {'0', 'false', 'f', 'no', 'n', 'off'}
 
+#: What separates a code from its name in a dropdown value — `1201 — Inventory`.
+#:
+#: A dropdown of bare codes is unusable: nobody knows which GL account `1201` is,
+#: and Excel's type-ahead can only match text it is showing. So every lookup
+#: dropdown offers `code<SEP>name`, and `KIND_LOOKUP` strips it back to the code
+#: on the way in. A spaced em dash is the separator because no code in the system
+#: contains one, and because splitting always takes the text before the **first**
+#: occurrence — some reference *names* do contain it (`load_po_lines` builds
+#: `'SKU — Item name (remaining 3)'`), and only the leading split is unambiguous.
+LOOKUP_LABEL_SEPARATOR = ' — '
+
 
 @dataclass
 class ColumnSpec:
@@ -134,7 +145,13 @@ class ColumnSpec:
             )
 
         if self.kind == KIND_LOOKUP:
-            return str(value).strip()
+            # Accept both what the dropdown inserts (`1201 — Inventory`) and a
+            # bare code somebody typed or pasted. Every resolver downstream
+            # matches on the code alone, so this is the only place that has to
+            # know labels exist.
+            token = str(value).strip()
+            head, separator, _tail = token.partition(LOOKUP_LABEL_SEPARATOR)
+            return head.strip() if separator else token
 
         return value
 
@@ -158,6 +175,33 @@ class ReferenceSpec:
     #: When this reference backs a dependent dropdown, the key in each row that
     #: identifies its parent (e.g. 'category_code' on a sub-category row).
     parent_field: Optional[str] = None
+
+    @property
+    def value_field(self):
+        """The row key holding the code — by convention the first column."""
+        return self.columns[0]
+
+    def label_for(self, row):
+        """
+        What the dropdown shows and what the cell ends up holding.
+
+        `code — name`, or just the code when there is no name worth adding. See
+        `LOOKUP_LABEL_SEPARATOR` for why this is not merely cosmetic.
+        """
+        code = str(row.get(self.value_field) or '').strip()
+        name = str(row.get('name') or '').strip() if 'name' in self.columns else ''
+        if not name or name == code:
+            return code
+        return f'{code}{LOOKUP_LABEL_SEPARATOR}{name}'
+
+    def label_map(self, rows):
+        """`{lowercased code: label}` — how a parent code becomes a parent label."""
+        result = {}
+        for row in rows:
+            code = str(row.get(self.value_field) or '').strip()
+            if code:
+                result.setdefault(code.lower(), self.label_for(row))
+        return result
 
 
 @dataclass

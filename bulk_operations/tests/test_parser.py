@@ -16,15 +16,19 @@ from django.test import TestCase
 
 from bulk_operations.constants import UploadFormat
 from bulk_operations.engine.parser import ParseError, parse_upload
-from bulk_operations.spec import SpecContext
+from bulk_operations.spec import LOOKUP_LABEL_SEPARATOR, SpecContext
 from bulk_operations.templates_engine import build_template
 from bulk_operations.templates_engine.csv_builder import DATA_MEMBER_SUFFIX
-from bulk_operations.templates_engine.xlsx_builder import DATA_START_ROW
+from bulk_operations.templates_engine.xlsx_builder import (
+    DATA_START_ROW,
+    REFERENCE_VALUE_HEADER,
+)
 
 from .support import (
     BulkTestMixin,
     DocumentTestSpec,
     FlatTestSpec,
+    TwoColumnTestSpec,
     csv_payload,
     json_payload,
     make_company,
@@ -34,6 +38,7 @@ from .support import (
 
 FLAT = FlatTestSpec()
 DOCUMENT = DocumentTestSpec()
+NARROW = TwoColumnTestSpec()
 
 ROWS = [
     {'name': 'Kilogram', 'symbol': 'KG', 'size': 5, 'weight': '1.250',
@@ -44,7 +49,9 @@ ROWS = [
 
 
 class ParserRoundTripTests(BulkTestMixin, TestCase):
-    bulk_test_specs = (FLAT, DOCUMENT)
+    #: NARROW is registered alongside the others on purpose: "which template is
+    #: this really?" is answered against the whole registry.
+    bulk_test_specs = (FLAT, DOCUMENT, NARROW)
 
     def setUp(self):
         self.company = make_company()
@@ -248,6 +255,83 @@ class ParserRoundTripTests(BulkTestMixin, TestCase):
         with self.assertRaises(ParseError):
             parse_upload(FLAT, io.BytesIO(b''), 'pdf')
 
+    # ── Header detection ─────────────────────────────────────────────────────
+    #
+    # The production bug these cover: five UOM uploads in a row failed with
+    # "could not find the header row. Do not delete or rename the header row" —
+    # while the file was untouched and simply belonged to another feature.
+
+    def test_uploading_another_features_template_names_that_template(self):
+        payload = xlsx_payload(FLAT, self.ctx, ROWS)
+
+        with self.assertRaises(ParseError) as caught:
+            parse_upload(NARROW, io.BytesIO(payload), UploadFormat.XLSX)
+
+        message = str(caught.exception)
+        self.assertIn(FLAT.label, message)
+        self.assertIn(NARROW.label, message)
+        self.assertNotIn('delete or rename', message)
+
+    def test_a_single_renamed_header_does_not_fail_the_whole_job(self):
+        """
+        A two-column spec used to need *both* headers to recognise its own file.
+
+        Renaming one is a per-column problem, and the user must be told which
+        column — not sent looking for a header row that is right where they left
+        it.
+        """
+        from openpyxl import load_workbook
+
+        payload = xlsx_payload(NARROW, self.ctx, [{'name': 'Metre', 'symbol': 'M'}])
+        workbook = load_workbook(io.BytesIO(payload))
+        sheet = workbook.worksheets[0]
+        sheet.protection.sheet = False
+        sheet.cell(row=4, column=2, value='Short Form')
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+
+        with self.assertRaises(ParseError) as caught:
+            parse_upload(NARROW, io.BytesIO(buffer.getvalue()), UploadFormat.XLSX)
+        self.assertIn('Symbol', str(caught.exception))
+
+    def test_an_optional_column_can_be_renamed_and_the_rest_still_imports(self):
+        from openpyxl import load_workbook
+
+        payload = xlsx_payload(FLAT, self.ctx, ROWS)
+        workbook = load_workbook(io.BytesIO(payload))
+        sheet = workbook.worksheets[0]
+        sheet.protection.sheet = False
+        sheet.cell(row=4, column=3, value='How Big')     # 'Size', optional
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+
+        parsed = parse_upload(FLAT, io.BytesIO(buffer.getvalue()), UploadFormat.XLSX)
+        self.assertEqual(parsed[0].values['name'], 'Kilogram')
+        self.assertNotIn('size', parsed[0].values)
+
+    def test_a_row_inserted_above_the_header_does_not_shift_the_data(self):
+        """Data is read from the header we found, not from the template's row 5."""
+        from openpyxl import load_workbook
+
+        payload = xlsx_payload(FLAT, self.ctx, ROWS)
+        workbook = load_workbook(io.BytesIO(payload))
+        sheet = workbook.worksheets[0]
+        sheet.protection.sheet = False
+        sheet.insert_rows(1)
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+
+        parsed = parse_upload(FLAT, io.BytesIO(buffer.getvalue()), UploadFormat.XLSX)
+        self.assertEqual([r.values['name'] for r in parsed], ['Kilogram', 'Pieces'])
+        # And the row numbers still name the rows as the user now sees them.
+        self.assertEqual(parsed[0].row_number, DATA_START_ROW + 1)
+
+    def test_csv_missing_a_required_column_names_it(self):
+        payload = b'Name,Grade\r\nKilogram,A\r\n'
+        with self.assertRaises(ParseError) as caught:
+            parse_upload(FLAT, io.BytesIO(payload), UploadFormat.CSV)
+        self.assertIn('Symbol', str(caught.exception))
+
     # ── Document-shaped templates ────────────────────────────────────────────
 
     def test_document_template_round_trips_all_three_formats(self):
@@ -321,3 +405,105 @@ class TemplateBuildTests(BulkTestMixin, TestCase):
         sheet = load_workbook(io.BytesIO(payload)).worksheets[0]
         formulas = [dv.formula1 for dv in sheet.data_validations.dataValidation]
         self.assertIn('"A,B"', formulas)
+
+    # ── Searchable dropdowns ─────────────────────────────────────────────────
+    #
+    # A dropdown of bare codes cannot be searched by name, in any Excel: the
+    # type-ahead only matches what the list is showing.
+
+    def test_dropdown_offers_code_and_name_not_just_the_code(self):
+        from openpyxl import load_workbook
+
+        payload, _ = build_template(FLAT, self.ctx, UploadFormat.XLSX)
+        workbook = load_workbook(io.BytesIO(payload))
+        sheet = workbook['Ref - Symbols']
+
+        self.assertEqual(sheet['A1'].value, REFERENCE_VALUE_HEADER)
+        labels = [row[0] for row in sheet.iter_rows(min_row=2, max_col=1,
+                                                    values_only=True)]
+        self.assertIn(f'KG{LOOKUP_LABEL_SEPARATOR}Kilogram', labels)
+        # The code is still there, one column across, for anyone who wants it.
+        self.assertEqual(sheet['B2'].value, 'KG')
+
+        name = next(
+            n for n in workbook.defined_names if n.endswith('SYMBOLS')
+        )
+        self.assertIn('$A$2:$A$', workbook.defined_names[name].attr_text)
+
+    def test_reference_sheets_stay_locked_but_can_still_be_filtered(self):
+        """Filtering is how a name is found in an Excel without dropdown search."""
+        from openpyxl import load_workbook
+
+        payload, _ = build_template(FLAT, self.ctx, UploadFormat.XLSX)
+        sheet = load_workbook(io.BytesIO(payload))['Ref - Symbols']
+
+        self.assertTrue(sheet.protection.sheet)
+        self.assertFalse(sheet.protection.autoFilter)
+        self.assertFalse(sheet.protection.sort)
+        self.assertIsNotNone(sheet.auto_filter.ref)
+        self.assertEqual(sheet.freeze_panes, 'A2')
+
+    def test_a_picked_label_coerces_back_to_its_bare_code(self):
+        column = FLAT.column('symbol')
+        self.assertEqual(
+            column.coerce(f'KG{LOOKUP_LABEL_SEPARATOR}Kilogram'), 'KG',
+        )
+        # A name that itself contains the separator must not confuse the split.
+        self.assertEqual(
+            column.coerce(f'KG{LOOKUP_LABEL_SEPARATOR}Kilo{LOOKUP_LABEL_SEPARATOR}gram'),
+            'KG',
+        )
+        # And a bare code typed by hand still works.
+        self.assertEqual(column.coerce('KG'), 'KG')
+
+    def test_dependency_map_keys_on_the_parent_dropdowns_own_label(self):
+        """
+        The parent cell holds a label, so the map has to match labels.
+
+        Keying the map on bare codes would leave every dependent dropdown empty —
+        `MATCH` would look for "MASS — Mass" in a column of "MASS".
+        """
+        from openpyxl import load_workbook
+
+        payload, _ = build_template(FLAT, self.ctx, UploadFormat.XLSX)
+        workbook = load_workbook(io.BytesIO(payload))
+        map_sheet = workbook[
+            next(n for n in workbook.sheetnames if n.lower().startswith('map '))
+        ]
+
+        parents = {row[0] for row in map_sheet.iter_rows(min_row=2, max_col=1,
+                                                         values_only=True)}
+        self.assertIn(f'MASS{LOOKUP_LABEL_SEPARATOR}Mass', parents)
+
+        # The invariant, not just one example: every parent the map knows about
+        # must be a value the parent column's own dropdown can produce.
+        offered = {
+            row[0] for row in workbook['Ref - Families'].iter_rows(
+                min_row=2, max_col=1, values_only=True,
+            )
+        }
+        self.assertEqual(parents - offered, set())
+
+        children = [row[0] for row in map_sheet.iter_rows(min_row=2, min_col=2,
+                                                          max_col=2, values_only=True)]
+        self.assertIn(f'MASS-1{LOOKUP_LABEL_SEPARATOR}Gram', children)
+
+    def test_csv_reference_file_leads_with_the_pasteable_value(self):
+        payload, _ = build_template(FLAT, self.ctx, UploadFormat.CSV)
+        archive = zipfile.ZipFile(io.BytesIO(payload))
+        member = next(
+            n for n in archive.namelist() if n.endswith('reference-symbols.csv')
+        )
+        text = archive.read(member).decode('utf-8-sig')
+
+        self.assertTrue(text.startswith(REFERENCE_VALUE_HEADER))
+        self.assertIn(f'KG{LOOKUP_LABEL_SEPARATOR}Kilogram', text)
+
+    def test_json_references_carry_the_same_label(self):
+        payload, _ = build_template(FLAT, self.ctx, UploadFormat.JSON)
+        document = json.loads(payload.decode('utf-8'))
+        symbols = document['references']['symbols']
+
+        self.assertEqual(symbols[0]['label'],
+                         f'KG{LOOKUP_LABEL_SEPARATOR}Kilogram')
+        self.assertEqual(symbols[0]['code'], 'KG')

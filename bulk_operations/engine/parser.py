@@ -10,6 +10,14 @@ Two rules the rest of the engine depends on:
 * **Columns are matched by header, not position.** Users reorder and hide columns.
   Matching on a normalised header also lets us silently drop the display-only
   helper columns the Excel template adds.
+
+* **The header row is found by scoring, not by position.** Every candidate row is
+  scored against the spec and the best one wins, because the alternative — "first
+  row to clear a threshold" — made a two-column spec (UOM) fail the whole job
+  when a single header was renamed, and told the user to stop editing a header
+  they had not touched. A file that matches some *other* registered spec better is
+  named as such, since uploading last week's template to the wrong screen is by
+  far the most common way to get here.
 """
 import csv
 import io
@@ -20,9 +28,18 @@ from dataclasses import dataclass, field
 
 from ..constants import MAX_ROWS, UploadFormat
 from ..templates_engine.csv_builder import DATA_MEMBER_SUFFIX
-from ..templates_engine.xlsx_builder import DATA_START_ROW, HEADER_ROW
+from ..templates_engine.xlsx_builder import HEADER_ROW
 
 _NON_ALNUM = re.compile(r'[^a-z0-9]+')
+
+#: How far past the template's own header row to look before giving up. Generous
+#: because a user who inserted a logo or a note above the grid should still get
+#: their file imported.
+HEADER_SCAN_ROWS = HEADER_ROW + 10
+
+#: How much better another spec has to score before we call this the wrong
+#: template. One shared column name ("Name") is coincidence; two is a pattern.
+WRONG_TEMPLATE_MARGIN = 2
 
 
 class ParseError(Exception):
@@ -66,6 +83,171 @@ def _is_blank(values):
     )
 
 
+# ── Header row detection ─────────────────────────────────────────────────────
+
+def _score(row, lookup):
+    """How many distinct columns of `lookup` this row's cells name."""
+    return len({
+        lookup[token]
+        for token in (_normalise_header(cell) for cell in row)
+        if token in lookup
+    })
+
+
+def _best_header_row(candidates, lookup):
+    """
+    `(index, row, score)` of the best-scoring candidate, or `(None, None, 0)`.
+
+    `candidates` is a list of `(index, row)`. Ties go to the earliest row, which
+    is what keeps the real header winning over a data row that happens to repeat
+    it. Scoring every candidate rather than stopping at the first "good enough"
+    one is what lets the header sit anywhere in the scan window.
+    """
+    best_index, best_row, best_score = None, None, 0
+    for index, row in candidates:
+        score = _score(row, lookup)
+        if score > best_score:
+            best_index, best_row, best_score = index, row, score
+    return best_index, best_row, best_score
+
+
+def _found_headers(row):
+    """The non-empty header texts of a row, for an error message."""
+    seen = []
+    for cell in row or ():
+        text = str(cell if cell is not None else '').strip()
+        if text and text not in seen:
+            seen.append(text)
+    return seen
+
+
+def _better_matching_spec(candidates, spec):
+    """
+    The registered spec these rows look like instead, and by how much.
+
+    Returns `(other_spec, score)` or `(None, 0)`. Used only to write a better
+    error message — never to change which spec is imported.
+    """
+    from ..registry import all_specs
+
+    best_spec, best_score = None, 0
+    for other in all_specs().values():
+        if other.key == spec.key:
+            continue
+        _index, _row, score = _best_header_row(candidates, _header_lookup(other))
+        if score > best_score:
+            best_spec, best_score = other, score
+    return best_spec, best_score
+
+
+def _detect_header(candidates, spec, lookup):
+    """
+    `(index, row)` of the header, or raise a `ParseError` that says why not.
+
+    `candidates` is `[(1-based index, row), ...]` covering the leading rows of the
+    file. One match is enough — a spec with two columns must not lose the whole
+    job because one header was renamed; that missing column is reported by
+    `_build_mapping` (required) or simply left unset (optional).
+    """
+    index, row, score = _best_header_row(candidates, lookup)
+
+    if row is not None:
+        # A complete template of ours can never lose this comparison: its headers
+        # are, by construction, exactly our columns, so our own score is maximal
+        # and any other spec can only match the subset it shares. The margin only
+        # bites when the file really is somebody else's template — or when so much
+        # of ours was deleted that guessing would do more harm than asking.
+        other, other_score = _better_matching_spec(candidates, spec)
+        if other is None or other_score - score < WRONG_TEMPLATE_MARGIN:
+            return index, row
+
+    raise _no_header_error(candidates, spec, score)
+
+
+def _no_header_error(candidates, spec, our_score):
+    """
+    The message for a file whose header row we could not use.
+
+    Naming the template the file *is* matters more than anything else here: the
+    overwhelmingly common cause is a template downloaded from another screen, and
+    the old wording ("do not rename the header row") sent people looking for a
+    problem that was not in their file.
+    """
+    expected = ', '.join(
+        column.header for column in spec.columns if column.is_input
+    )
+
+    # Nothing scored, so quote the widest row we saw — that is the row the user
+    # thinks is their header, and seeing it echoed back is how they recognise
+    # which file they actually picked.
+    found = []
+    for _index, candidate in candidates:
+        texts = _found_headers(candidate)
+        if len(texts) > len(found):
+            found = texts
+
+    other, other_score = _better_matching_spec(candidates, spec)
+    if other is not None and other_score > our_score:
+        lead = (
+            f'This file does not match the {spec.label} template — it looks like '
+            f'the {other.label} template. Download the {spec.label} template and '
+            f'fill that one in.'
+        )
+    else:
+        lead = (
+            f'Could not find the header row of the {spec.label} template. Do not '
+            f'delete or rename the header row of the downloaded template.'
+        )
+
+    detail = f' Expected columns: {expected}.'
+    if found:
+        detail += f' This file has: {", ".join(found[:12])}.'
+    return ParseError(lead + detail)
+
+
+def _build_mapping(header_row, spec, lookup, computed, candidates=()):
+    """
+    Position → column key, and a check that every required column is present.
+
+    A required column missing from the file is a *file*-level problem: without it
+    every single row would fail with the same message, which buries the one thing
+    the user needs to know. When some other registered spec matches the file
+    better, say so — "add back Category Code, Base UoM, …" is unhelpful advice
+    for someone who simply picked last week's download from the wrong screen.
+    """
+    mapping = {}
+    for index, cell in enumerate(header_row):
+        token = _normalise_header(cell)
+        if not token or token in computed:
+            continue
+        key = lookup.get(token)
+        if key is not None and key not in mapping.values():
+            mapping[index] = key
+
+    if not mapping:
+        raise ParseError(
+            'None of the columns in this file match the template. Please '
+            'download a fresh template and fill that in.'
+        )
+
+    missing = [
+        column.header
+        for column in spec.columns
+        if column.is_input and column.required and column.key not in mapping.values()
+    ]
+    if missing:
+        message = (
+            f'This file is missing the required column(s): {", ".join(missing)}. '
+            f'Add them back with exactly the header text from the downloaded '
+            f'{spec.label} template, or download a fresh template.'
+        )
+        other, other_score = _better_matching_spec(candidates, spec)
+        if other is not None and other_score > len(set(mapping.values())):
+            message += f' This file looks like the {other.label} template.'
+        raise ParseError(message)
+    return mapping
+
+
 def parse_upload(spec, file_obj, upload_format):
     """
     Read an uploaded file into `[ParsedRow, ...]`.
@@ -103,44 +285,26 @@ def _parse_xlsx(spec, file_obj):
         lookup = _header_lookup(spec)
         computed = _computed_headers(spec)
 
-        header_row = None
-        for row in sheet.iter_rows(
-            min_row=1, max_row=HEADER_ROW + 5, values_only=True,
-        ):
-            if row is None:
-                continue
-            matches = sum(
-                1 for cell in row if _normalise_header(cell) in lookup
+        candidates = [
+            (index, row)
+            for index, row in enumerate(
+                sheet.iter_rows(min_row=1, max_row=HEADER_SCAN_ROWS, values_only=True),
+                start=1,
             )
-            if matches >= max(1, min(2, len(lookup))):
-                header_row = row
-                break
+            if row is not None
+        ]
 
-        if header_row is None:
-            raise ParseError(
-                'Could not find the header row. Do not delete or rename the '
-                'header row of the downloaded template.'
-            )
+        header_index, header_row = _detect_header(candidates, spec, lookup)
+        mapping = _build_mapping(header_row, spec, lookup, computed, candidates)
 
-        # position -> column key, skipping unknown and display-only columns
-        mapping = {}
-        for index, cell in enumerate(header_row):
-            token = _normalise_header(cell)
-            if not token or token in computed:
-                continue
-            key = lookup.get(token)
-            if key is not None:
-                mapping[index] = key
-
-        if not mapping:
-            raise ParseError(
-                'None of the columns in this file match the template. Please '
-                'download a fresh template and fill that in.'
-            )
+        # Data starts on the row after the header we actually found, not on the
+        # template's nominal row 5 — a file with an inserted row above the grid
+        # would otherwise read every value one row out.
+        data_start = header_index + 1
 
         rows = []
         for offset, raw in enumerate(
-            sheet.iter_rows(min_row=DATA_START_ROW, values_only=True)
+            sheet.iter_rows(min_row=data_start, values_only=True)
         ):
             if raw is None:
                 continue
@@ -150,7 +314,7 @@ def _parse_xlsx(spec, file_obj):
             }
             if _is_blank(values):
                 continue
-            rows.append(ParsedRow(row_number=DATA_START_ROW + offset, values=values))
+            rows.append(ParsedRow(row_number=data_start + offset, values=values))
             if len(rows) > MAX_ROWS:
                 raise ParseError(
                     f'This file has more than {MAX_ROWS:,} rows. Please split it '
@@ -212,27 +376,20 @@ def _parse_csv(spec, file_obj):
     except Exception:
         dialect = csv.excel
 
-    reader = csv.reader(io.StringIO(text, newline=''), dialect)
+    all_rows = list(csv.reader(io.StringIO(text, newline=''), dialect))
     lookup = _header_lookup(spec)
     computed = _computed_headers(spec)
 
-    mapping = None
+    # A CSV has no fixed header position, so the whole file is fair game — but
+    # only the leading rows can plausibly be a header, and scoring every row of a
+    # 20,000-row file to find that out would be wasteful.
+    candidates = list(enumerate(all_rows[:HEADER_SCAN_ROWS], start=1))
+    header_index, header_row = _detect_header(candidates, spec, lookup)
+    mapping = _build_mapping(header_row, spec, lookup, computed, candidates)
+
     rows = []
     data_index = 0
-    for raw in reader:
-        if mapping is None:
-            matches = sum(1 for cell in raw if _normalise_header(cell) in lookup)
-            if matches >= max(1, min(2, len(lookup))):
-                mapping = {}
-                for index, cell in enumerate(raw):
-                    token = _normalise_header(cell)
-                    if not token or token in computed:
-                        continue
-                    key = lookup.get(token)
-                    if key is not None:
-                        mapping[index] = key
-            continue
-
+    for raw in all_rows[header_index:]:
         values = {
             key: raw[index] if index < len(raw) else None
             for index, key in mapping.items()
@@ -246,12 +403,6 @@ def _parse_csv(spec, file_obj):
                 f'This file has more than {MAX_ROWS:,} rows. Please split it into '
                 f'smaller uploads.'
             )
-
-    if mapping is None:
-        raise ParseError(
-            'Could not find a header row matching the template. Keep the header '
-            'row from the downloaded CSV.'
-        )
     return rows
 
 

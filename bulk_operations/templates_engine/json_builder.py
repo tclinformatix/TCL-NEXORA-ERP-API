@@ -34,6 +34,12 @@ def _column_schema(spec, column):
         entry['enum'] = [str(choice) for choice in column.choices]
     if column.reference:
         entry['reference'] = column.reference
+        reference = spec.reference(column.reference)
+        entry['accepts'] = (
+            f'Either the "{reference.value_field}" or the "label" of an entry in '
+            f'references.{column.reference}.'
+            if reference else 'A code from the matching reference list.'
+        )
     if column.depends_on:
         entry['depends_on'] = column.depends_on
         parent = spec.column(column.depends_on)
@@ -81,8 +87,12 @@ def build_json_template(spec, ctx):
         fields = list(reference.columns)
         if reference.parent_field and reference.parent_field not in fields:
             fields.append(reference.parent_field)
+        # `label` is what the Excel and CSV templates put in the cell. Emitting it
+        # here too means one value is copy-pasteable between all three formats.
         references[reference.key] = [
-            {name: row.get(name) for name in fields} for row in rows
+            dict({'label': reference.label_for(row)},
+                 **{name: row.get(name) for name in fields})
+            for row in rows
         ]
 
     prepopulated = spec.prepopulate(ctx) or []
