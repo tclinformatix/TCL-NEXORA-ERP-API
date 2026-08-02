@@ -19,6 +19,7 @@ from django.utils.timezone import localtime, now
 
 from ..spec import KIND_CHOICE
 from ..utils.filenames import company_short_label, sanitize_token
+from .xlsx_builder import REFERENCE_VALUE_HEADER
 
 #: The data member inside the zip. `parser` matches on the `-data.csv` suffix, so
 #: this name can change without breaking round-trips.
@@ -48,7 +49,9 @@ def _readme_text(spec, ctx, reference_rows):
         '-' * 60,
         f'1. Edit only the "*{DATA_MEMBER_SUFFIX}" file. Keep the header row exactly as it is.',
         '2. One row per record. Do not add, remove or reorder columns.',
-        '3. Use the codes listed in the "reference-*.csv" files for code columns.',
+        f'3. For code columns, copy the "{REFERENCE_VALUE_HEADER}" cell from the '
+        f'matching "reference-*.csv" file. Those files list every valid value '
+        f'with its name, so you can search them by name. A bare code works too.',
         '4. Upload either this whole .zip or just the edited data .csv file.',
         '',
     ]
@@ -89,7 +92,7 @@ def _readme_text(spec, ctx, reference_rows):
             lines.append(f'    Allowed: {", ".join(str(c) for c in column.choices)}')
         if column.reference:
             member = f'reference-{sanitize_token(column.reference).lower()}.csv'
-            hint = f'    Use a code from {member}'
+            hint = f'    Use a value from {member} (code, or "code — name")'
             if column.depends_on:
                 parent = spec.column(column.depends_on)
                 parent_header = parent.header if parent else column.depends_on
@@ -129,8 +132,16 @@ def build_csv_template(spec, ctx):
         columns = list(reference.columns)
         if reference.parent_field and reference.parent_field not in columns:
             columns.append(reference.parent_field)
-        payload = [[name.replace('_', ' ').title() for name in columns]]
-        payload.extend([[row.get(name) for name in columns] for row in rows])
+        # Column one is the same `code — name` label the Excel dropdown offers, so
+        # a CSV author can search this file by name and paste one cell across.
+        payload = [
+            [REFERENCE_VALUE_HEADER]
+            + [name.replace('_', ' ').title() for name in columns]
+        ]
+        payload.extend([
+            [reference.label_for(row)] + [row.get(name) for name in columns]
+            for row in rows
+        ])
         reference_rows[reference.key] = {
             'member': member,
             'title': reference.title,

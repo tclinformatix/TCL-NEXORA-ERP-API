@@ -12,7 +12,13 @@ Three techniques matter:
    precedent in this codebase, `accounting/journal/util_funcs/journal_entry_line_utils.py`.
 
 2. **Reference sheets + defined names** driving `DataValidation(type='list')`, so
-   a code column is a dropdown of that company's real codes.
+   a code column is a dropdown of that company's real values. The dropdown lists
+   `code — name` labels, never bare codes: nobody can pick a GL account from a
+   column of numbers, and Excel's dropdown type-ahead can only match text it is
+   displaying. Reference sheets stay locked but keep their AutoFilter enabled, so
+   even an Excel without dropdown search can filter the list by name and copy the
+   value back. `ColumnSpec.coerce` strips the label to the code on the way in, so
+   nothing downstream of the parser knows this happens.
 
 3. **Dependent dropdowns** — pick a category and the sub-category dropdown shows
    only that category's children. Implemented with a sorted two-column map sheet
@@ -53,6 +59,10 @@ DATA_START_ROW = 5
 DATA_END_ROW = 1000
 
 TEMPLATE_SHEET = 'Template'
+
+#: Column A of every reference sheet — the label a dropdown offers. Named on the
+#: sheet so it is obvious which of the three columns to copy.
+REFERENCE_VALUE_HEADER = 'Value to paste'
 
 #: Bounded range for reference/map lookups. Full-column refs work but make Excel
 #: re-evaluate every dropdown far more than necessary.
@@ -126,7 +136,7 @@ def build_xlsx_template(spec, ctx):
     reference_data = _write_reference_sheets(workbook, spec, ctx, used_titles)
     _apply_validations(workbook, sheet, spec, columns, reference_data, used_titles)
 
-    _write_rows(sheet, columns, spec.prepopulate(ctx) or [])
+    _write_rows(sheet, columns, spec.prepopulate(ctx) or [], reference_data)
     _write_computed_formulas(sheet, columns)
 
     sheet.freeze_panes = f'A{DATA_START_ROW}'
@@ -170,6 +180,12 @@ def _write_header_block(sheet, spec, ctx, width):
         'Fill one row per record, starting on row 5.',
         'Columns with a dropdown must use a value from the list.',
     ]
+    if spec.references:
+        lines.append(
+            'Dropdowns show "code — name": start typing any part of either to '
+            'filter the list, or open a "Ref - …" sheet and use its filter arrows '
+            'to search, then copy the "Value to paste" column'
+        )
     lines.append(
         'Colour key — green: required · grey: optional · '
         'blue: pre-filled, do not edit · yellow: auto-filled reference'
@@ -239,10 +255,20 @@ def _prepare_data_area(sheet, columns):
 
 def _write_reference_sheets(workbook, spec, ctx, used_titles):
     """
-    Write one locked sheet per reference list.
+    Write one locked, filterable sheet per reference list.
 
-    Returns `{reference_key: {'sheet', 'name', 'rows', 'count'}}` for the
-    validation pass.
+    Column A is the **label** (`code — name`) — the value the dropdown offers and
+    the value the cell ends up holding. The reference's own declared columns
+    follow from B, so a user who wants the bare code can still see it.
+
+    The sheet is protected but its AutoFilter and sort are left enabled, which is
+    what makes a long list searchable in *every* Excel version: filter `Name`
+    contains "inventory", copy the label from column A. (Excel for Microsoft 365
+    also filters the dropdown itself as you type, which is why the label carries
+    the name at all.)
+
+    Returns `{reference_key: {'sheet', 'name', 'rows', 'labels', 'count'}}` for
+    the validation pass.
     """
     result = {}
     for reference in spec.references:
@@ -256,23 +282,34 @@ def _write_reference_sheets(workbook, spec, ctx, used_titles):
         title = _safe_sheet_title(reference.title, used_titles)
         sheet = workbook.create_sheet(title=title)
 
-        for col_index, field_name in enumerate(reference.columns, start=1):
+        headings = [REFERENCE_VALUE_HEADER] + [
+            field_name.replace('_', ' ').title()
+            for field_name in reference.columns
+        ]
+        for col_index, heading in enumerate(headings, start=1):
             cell = sheet.cell(row=1, column=col_index)
-            cell.value = field_name.replace('_', ' ').title()
+            cell.value = heading
             cell.font = BOLD
             cell.fill = FILL_OPTIONAL
             sheet.column_dimensions[get_column_letter(col_index)].width = (
-                22 if col_index == 1 else 34
+                44 if col_index == 1 else (22 if col_index == 2 else 34)
             )
 
         for row_index, row in enumerate(rows, start=2):
-            for col_index, field_name in enumerate(reference.columns, start=1):
+            sheet.cell(row=row_index, column=1).value = reference.label_for(row)
+            for offset, field_name in enumerate(reference.columns, start=2):
                 value = row.get(field_name)
-                sheet.cell(row=row_index, column=col_index).value = (
+                sheet.cell(row=row_index, column=offset).value = (
                     '' if value is None else str(value)
                 )
 
+        last_column = get_column_letter(len(headings))
+        sheet.auto_filter.ref = f'A1:{last_column}{max(len(rows) + 1, 2)}'
+        sheet.freeze_panes = 'A2'
         sheet.protection.sheet = True
+        # Locked against edits, but still searchable — see the docstring.
+        sheet.protection.autoFilter = False
+        sheet.protection.sort = False
         sheet.protection.enable()
 
         name = _defined_name(spec.key, reference.key)
@@ -288,29 +325,37 @@ def _write_reference_sheets(workbook, spec, ctx, used_titles):
             'sheet': title,
             'name': name,
             'rows': rows,
+            'labels': reference.label_map(rows),
             'count': len(rows),
             'reference': reference,
         }
     return result
 
 
-def _write_dependency_map(workbook, spec, reference_info, used_titles):
+def _write_dependency_map(workbook, spec, reference_info, parent_info, used_titles):
     """
     A sorted two-column (parent, child) sheet backing a dependent dropdown.
+
+    Both columns hold **labels**, not codes: the formula matches column A against
+    whatever the parent cell contains, and that cell was filled from the parent's
+    own dropdown — which offers labels. `parent_info` is the parent column's
+    reference data, and is what translates this reference's stored parent *code*
+    into the label the user will actually be looking at.
 
     Sorting by parent is load-bearing: the OFFSET/MATCH/COUNTIF formula assumes
     every parent's children are contiguous.
     """
     reference = reference_info['reference']
     parent_field = reference.parent_field
-    value_field = reference.columns[0]
+    parent_labels = (parent_info or {}).get('labels') or {}
 
     pairs = []
     for row in reference_info['rows']:
         parent = row.get(parent_field)
-        child = row.get(value_field)
+        child = reference.label_for(row)
         if parent and child:
-            pairs.append((str(parent), str(child)))
+            parent = str(parent).strip()
+            pairs.append((parent_labels.get(parent.lower(), parent), child))
     if not pairs:
         return None
 
@@ -352,7 +397,13 @@ def _apply_validations(workbook, sheet, spec, columns, reference_data, used_titl
             info = reference_data.get(column.reference)
             parent_letter = letters.get(column.depends_on)
             if info and parent_letter and info['reference'].parent_field:
-                mapping = _write_dependency_map(workbook, spec, info, used_titles)
+                parent_column = spec.column(column.depends_on)
+                parent_info = reference_data.get(
+                    parent_column.reference if parent_column else None
+                )
+                mapping = _write_dependency_map(
+                    workbook, spec, info, parent_info, used_titles,
+                )
                 if mapping:
                     quoted = f"'{mapping['sheet']}'"
                     parent_cell = f'${parent_letter}{DATA_START_ROW}'
@@ -388,8 +439,10 @@ def _apply_validations(workbook, sheet, spec, columns, reference_data, used_titl
                 )
                 validation.errorTitle = 'Not a known value'
                 validation.error = (
-                    f'Pick a {column.header} from the dropdown. '
-                    f'See the "{info["sheet"]}" sheet for the full list.'
+                    f'Pick a {column.header} from the dropdown — it lists every '
+                    f'valid code with its name. To search, open the '
+                    f'"{info["sheet"]}" sheet, filter it, and copy the '
+                    f'"{REFERENCE_VALUE_HEADER}" column.'
                 )
 
         elif column.kind == KIND_CHOICE and column.choices:
@@ -456,8 +509,24 @@ def _choice_sheet_validation(workbook, spec, column, used_titles):
 
 # ── Row data ─────────────────────────────────────────────────────────────────
 
-def _write_rows(sheet, columns, rows):
-    """Write pre-populated rows (QC ships every uninspected GRN line this way)."""
+def _as_label(column, value, reference_data):
+    """A lookup column's code → the label its dropdown offers. Anything else, as-is."""
+    if not column.reference or value in (None, ''):
+        return value
+    info = (reference_data or {}).get(column.reference)
+    if not info:
+        return value
+    return info['labels'].get(str(value).strip().lower(), value)
+
+
+def _write_rows(sheet, columns, rows, reference_data=None):
+    """
+    Write pre-populated rows (QC ships every uninspected GRN line this way).
+
+    A pre-filled lookup value arrives as a bare code, but the column's dropdown
+    now offers labels — writing the code straight in would leave every
+    pre-filled cell looking like it violates its own validation.
+    """
     for offset, row in enumerate(rows):
         excel_row = DATA_START_ROW + offset
         if excel_row > DATA_END_ROW:
@@ -467,7 +536,7 @@ def _write_rows(sheet, columns, rows):
                 continue
             if column.key not in row:
                 continue
-            value = row.get(column.key)
+            value = _as_label(column, row.get(column.key), reference_data)
             cell = sheet.cell(row=excel_row, column=index)
             cell.value = value
             if column.locked:

@@ -189,6 +189,36 @@ class DocumentTestSpec(BulkUploadSpec):
         return obj.name
 
 
+class TwoColumnTestSpec(BulkUploadSpec):
+    """
+    The narrowest spec the engine allows, mirroring the real `uom` spec.
+
+    It exists because a two-column spec is the worst case for header detection:
+    there is almost nothing to recognise, so any rule that needs "enough" matching
+    headers fails here first. That is exactly what happened in production — the
+    whole job died with "could not find the header row" when the file was simply
+    another feature's template.
+    """
+
+    key = 'test-narrow'
+    feature = 'test-bulk-feature'
+    label = 'Test Narrow Widget'
+    description = 'Engine test spec — two columns, like unit of measure.'
+
+    columns = (
+        ColumnSpec(key='name', header='Name', required=True),
+        ColumnSpec(key='symbol', header='Symbol', required=True),
+    )
+
+    def commit_row(self, ctx, normalized):
+        obj = UnitOfMeasure.objects.create(
+            company=ctx.company,
+            name=normalized['name'],
+            symbol=normalized['symbol'],
+        )
+        return obj, obj.symbol
+
+
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 
 def make_company(short_name='TCL', name='Test Company Ltd'):

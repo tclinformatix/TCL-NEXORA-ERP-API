@@ -47,9 +47,14 @@ class ItemSubCategoryBulkUploadSpec(BulkUploadSpec):
             help_text='Pick an existing category.',
         ),
         ColumnSpec(
+            # The dropdown value already reads "IC-001 — Electrical", so this is no
+            # longer about revealing the name: it stays because it goes blank when
+            # the code beside it does not resolve, which is the one signal a typed
+            # or pasted value gives you before upload. Column C of the reference
+            # sheet is the name — A is the label the dropdown inserts.
             'category_name_display', 'Category Name (auto)', computed=True, width=26,
             formula=(
-                f"=IFERROR(VLOOKUP(A{{row}},'{CATEGORY_SHEET}'!$A:$B,2,FALSE),\"\")"
+                f"=IFERROR(VLOOKUP(A{{row}},'{CATEGORY_SHEET}'!$A:$C,3,FALSE),\"\")"
             ),
         ),
         ColumnSpec('name', 'Name', KIND_TEXT, required=True, width=30),
