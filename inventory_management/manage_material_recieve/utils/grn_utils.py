@@ -177,7 +177,7 @@ class GRNUtils:
     def fetch_grns(self, params):
         """
         Return filtered GRN queryset.
-        Params: status, purchase_order, warehouse, date_from, date_to, is_reversed
+        Params: status, purchase_order, requisition, warehouse, date_from, date_to, is_reversed
         """
         company_id = params.get('company_id')
         if not company_id:
@@ -199,6 +199,8 @@ class GRNUtils:
             qs = qs.filter(source_type=params['source_type'])
         if params.get('purchase_order'):
             qs = qs.filter(purchase_order_id=params['purchase_order'])
+        if params.get('requisition'):
+            qs = qs.filter(requisition_id=params['requisition'])
         if params.get('warehouse'):
             qs = qs.filter(warehouse_id=params['warehouse'])
         if params.get('date_from'):
