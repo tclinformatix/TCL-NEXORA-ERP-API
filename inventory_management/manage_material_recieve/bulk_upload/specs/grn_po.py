@@ -117,7 +117,7 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
 
         # ── per line ──
         ColumnSpec(
-            'po_line_no', 'PO Line No', KIND_INT, required=True, reference='po_lines',
+            'po_line_no', 'PO Line No', KIND_LOOKUP, required=True, reference='po_lines',
             depends_on='po_no', width=13,
             help_text='The line number on the PO. Pick the PO first.',
         ),
