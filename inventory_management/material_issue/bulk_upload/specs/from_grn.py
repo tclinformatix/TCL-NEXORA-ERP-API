@@ -107,7 +107,7 @@ class MaterialIssueGrnBulkUploadSpec(BulkUploadSpec):
 
         # ── per line ──
         ColumnSpec(
-            'grn_line_no', 'GRN Line', KIND_INT, required=True, reference='grn_lines',
+            'grn_line_no', 'GRN Line', KIND_LOOKUP, required=True, reference='grn_lines',
             depends_on='grn_no', width=12,
             help_text='Pick the GRN first. The receipt\'s own line number.',
         ),
@@ -259,7 +259,13 @@ class MaterialIssueGrnBulkUploadSpec(BulkUploadSpec):
             errors.add('GRN Line is required.', 'grn_line_no')
             return None
 
-        feed_row = feed.get(int(line_no))
+        try:
+            line_no = int(str(line_no).strip())
+        except (TypeError, ValueError):
+            errors.add(f'"{line_no}" is not a valid GRN line number.', 'grn_line_no')
+            return None
+
+        feed_row = feed.get(line_no)
         if feed_row is None:
             available = ', '.join(str(n) for n in sorted(feed)) or 'none'
             errors.add(
