@@ -11,8 +11,19 @@ from reportlab.platypus import Image
 from sync_consumer.utils import HRMServiceClient
 from django.core.exceptions import ValidationError
 from django.conf import settings
+from django.core.cache import cache
 from django.http import HttpResponse
 from django.utils.timezone import localtime
+
+# The logo is fetched from the HRM microservice (up to a 30s timeout) plus a
+# second image download (10s) on every render — caching the resolved bytes turns
+# a ~40s worst-case network round trip per PDF into one per company per day.
+COMPANY_LOGO_CACHE_PREFIX = 'pdf_company_logo:'
+COMPANY_LOGO_CACHE_TIMEOUT = 60 * 60 * 24  # 24h — logos change rarely
+# Short TTL for "this company has no logo" so that case doesn't retry the full
+# HRM round trip on every single render either, but recovers reasonably fast if
+# a logo is uploaded shortly after.
+COMPANY_LOGO_NEGATIVE_CACHE_TIMEOUT = 60 * 5
 
 
 class RequisitionPDFExportUtil:
@@ -226,35 +237,67 @@ class RequisitionPDFExportUtil:
         
     def _get_company_logo(self, width=50, height=50):
         company_reference_id = self.company_reference_id
+        cache_key = f'{COMPANY_LOGO_CACHE_PREFIX}{company_reference_id}'
+
+        # Redis is not configured with IGNORE_EXCEPTIONS, so a cache outage would
+        # otherwise raise here — the logo is a nice-to-have on the printed page,
+        # never worth failing (or even slowing down beyond the direct fetch) the
+        # whole PDF render over.
+        try:
+            cached_bytes = cache.get(cache_key)
+        except Exception:
+            cached_bytes = None
+
+        if cached_bytes is not None:
+            if not cached_bytes:
+                return ''
+            logo = Image(BytesIO(cached_bytes), width=width, height=height)
+            logo.hAlign = 'LEFT'
+            return logo
+
+        image_bytes = self._fetch_company_logo_bytes(company_reference_id)
+        try:
+            cache.set(
+                cache_key,
+                image_bytes or b'',
+                COMPANY_LOGO_CACHE_TIMEOUT if image_bytes else COMPANY_LOGO_NEGATIVE_CACHE_TIMEOUT,
+            )
+        except Exception:
+            pass
+        if not image_bytes:
+            return ''
+
+        logo = Image(BytesIO(image_bytes), width=width, height=height)
+        logo.hAlign = 'LEFT'
+        return logo
+
+    def _fetch_company_logo_bytes(self, company_reference_id):
+        """Resolves the company's logo image bytes from the HRM service, uncached."""
         api_endpoint = f'sync_provider/companies/image/?company_reference_id={company_reference_id}'
         response = self.hrm_service_client.get(api_endpoint)
-        
+
         if not response:
-            return ''
-        
+            return None
+
         try:
             data = response.json()
             if not data.get('success') or not data.get('data'):
-                return ''
-            
+                return None
+
             company_data = data['data'][0] if data['data'] else None
             if not company_data:
-                return ''
-            
+                return None
+
             logo_url = company_data.get('logo_url') or company_data.get('big_logo_url') or company_data.get('small_logo_url')
             if not logo_url:
-                return ''
-            
+                return None
+
             image_response = requests.get(logo_url, timeout=10)
             image_response.raise_for_status()
-            image_buffer = BytesIO(image_response.content)
-            
-            logo = Image(image_buffer, width=width, height=height)
-            logo.hAlign = 'LEFT'
-            return logo
-        
-        except Exception as e:
-            return ''
+            return image_response.content
+
+        except Exception:
+            return None
 
     def _build_table_data(self, data_dict, include_serial=True, total_columns=None):
         if not data_dict:
