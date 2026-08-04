@@ -549,6 +549,9 @@ def get_model_class_history(model_class, start_date=None, end_date=None, search=
     """
     
     # Get all logs for this model type
+    start_date = request.query_params.get("start_date")
+    end_date = request.query_params.get("end_date")
+    search = request.query_params.get("search")
     queryset = CRUDLog.objects.for_model(model_class)
     
     # Apply date filters if provided
