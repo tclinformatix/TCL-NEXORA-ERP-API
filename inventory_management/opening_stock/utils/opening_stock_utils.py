@@ -36,6 +36,7 @@ from system_manager.utils.pagination_utils import Pagination
 from inventory_management.warehouse_management.models import Warehouse, BinLocation
 from accounting.models import Account,CompanyAccountingConfig
 from cost_center.models import CostCenter
+from project_management.models import Project
 from inventory_management.models import Item, UnitOfMeasure, Batch
 from inventory_management.opening_stock.serializers.opening_stock_serializers import (
     OpeningStockDetailSerializer
@@ -81,20 +82,25 @@ class OpeningStockUtils:
                 'companies':CompanyModelSnapshotListSerializer(self.user_companies,many=True).data}
         
         company_id = self.request.query_params.get('company_id')
-        cost_center_id = self.request.query_params.get('cost_center_id')
+        project_code = self.request.query_params.get('project_code')
         ware_house_id = self.request.query_params.get('warehouse_id')
         item_id = self.request.query_params.get('item_id')
         if company_id:
             info['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'symbol', 'name'))
             info['item'] = list(Item.objects.filter(company__id=company_id).values('id', 'sku', 'name'))
+            # Cost center is an independent GL-tagging field on the opening entry — it does
+            # not gate which warehouses are selectable (that's driven by project below).
             info['cost_centers'] = list(CostCenter.objects.filter(
-                cost_center_project__project_type__company__id=company_id
+                company__id=company_id
             ).values('id', 'cost_center_name'))
+            info['projects'] = list(Project.objects.filter(
+                project_type__company__id=company_id
+            ).values('project_code', 'project_name'))
             info['accounts'] = self._get_account_list(company_id)
-            if cost_center_id:
+            if project_code:
                 info['warehouses'] = list(Warehouse.objects.filter(
                     project__project_type__company__id=company_id,
-                    cost_center__id=cost_center_id
+                    project__project_code=project_code
                 ).values('id', 'code', 'name'))
             if ware_house_id:
                 info['bins'] = list(BinLocation.objects.filter(
@@ -114,7 +120,7 @@ class OpeningStockUtils:
             config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
             if config:
                 if config.coa_type == 'SINGLE':
-                    return list(Account.objects.filter(company__id=company_id,coa_entity_type__isnull=True).values('id','code','name'))
+                    return list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
                 else:
                     return list(Account.objects.filter(company__id=company_id).values('id','code','name'))
             else:
@@ -131,12 +137,14 @@ class OpeningStockUtils:
         ).filter(company__id=company_id).order_by('-created_at')
         if params.get('status'):
             qs = qs.filter(status=params['status'])
+        if params.get('project'):
+            qs = qs.filter(warehouse__project__project_code=params['project'])
         if params.get('warehouse'):
             qs = qs.filter(warehouse_id=params['warehouse'])
         if params.get('is_reversed') is not None:
             qs = qs.filter(is_reversed=params['is_reversed'])
         if params.get('search'):
-            qs = qs.filter(Q(opening_no__icontains=params[' ']))
+            qs = qs.filter(Q(opening_no__icontains=params['search']))
         return qs
 
     def get_opening(self, pk):
