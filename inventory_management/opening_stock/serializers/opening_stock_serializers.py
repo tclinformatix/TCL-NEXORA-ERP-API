@@ -41,6 +41,8 @@ class OpeningStockDetailSerializer(serializers.ModelSerializer):
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     warehouse_code = serializers.CharField(source='warehouse.code',read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
+    warehouse_project = serializers.SerializerMethodField()
+    warehouse_project_name = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
@@ -50,13 +52,20 @@ class OpeningStockDetailSerializer(serializers.ModelSerializer):
         model = OpeningStock
         fields = [
             'id', 'opening_no', 'company', 'status', 'status_display',
-            'warehouse', 'warehouse_name','warehouse_code', 'cost_center', 'cost_center_name', 'equity_account',
+            'warehouse', 'warehouse_name','warehouse_code', 'warehouse_project', 'warehouse_project_name',
+            'cost_center', 'cost_center_name', 'equity_account',
             'opening_date',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'journal_entry', 'opening_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
             'can_submit', 'can_reverse','signatory_details', 'signatory_history',
         ]
+
+    def get_warehouse_project(self, obj):
+        return obj.warehouse.project_id if obj.warehouse_id and obj.warehouse.project_id else None
+
+    def get_warehouse_project_name(self, obj):
+        return obj.warehouse.project.project_name if obj.warehouse_id and obj.warehouse.project_id else None
 
     def get_can_reverse(self,obj):
         if obj.status == OpeningStockStatus.APPROVED:
