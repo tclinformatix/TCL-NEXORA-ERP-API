@@ -15,7 +15,7 @@ from django.core.exceptions import ValidationError
 from inventory_management.reports.base.document_receipt_pdf_export_utils import Markup
 from inventory_management.reports.base.text_safety import pdf_safe
 from inventory_management.stock_adjustment.models import AdjustmentDirection, StockAdjustment
-from requisition_management.reports.requisition.utils import _attr, _fmt_amount, _fmt_qty
+from requisition_management.reports.requisition.utils import _attr, _fmt_amount, _fmt_employee, _fmt_qty
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from .pdf_export_utils import StockAdjustmentReceiptPDFExportUtil
@@ -212,15 +212,15 @@ class StockAdjustmentReceiptExportUtils:
         if adjustment.physical_count_id:
             info['physical_count_no'] = _attr(adjustment, 'physical_count', 'count_no')
 
-        info['created_by'] = _attr(adjustment, 'created_by', 'employee_full_name')
+        info['created_by'] = _fmt_employee(adjustment.created_by)
         info['created_at'] = (adjustment.created_at.strftime('%d-%m-%Y')
                               if adjustment.created_at else '')
 
         if adjustment.approved_at:
-            info['approved_by'] = _attr(adjustment, 'approved_by', 'employee_full_name')
+            info['approved_by'] = _fmt_employee(adjustment.approved_by)
             info['approved_at'] = adjustment.approved_at.strftime('%d-%m-%Y %I:%M %p')
         if adjustment.rejected_at:
-            info['rejected_by'] = _attr(adjustment, 'rejected_by', 'employee_full_name')
+            info['rejected_by'] = _fmt_employee(adjustment.rejected_by)
             info['rejected_at'] = adjustment.rejected_at.strftime('%d-%m-%Y %I:%M %p')
 
         if adjustment.journal_entry_id:

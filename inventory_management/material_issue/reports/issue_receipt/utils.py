@@ -14,7 +14,7 @@ from django.core.exceptions import ValidationError
 from inventory_management.material_issue.models import MaterialIssue
 from inventory_management.reports.base.document_receipt_pdf_export_utils import Markup
 from inventory_management.reports.base.text_safety import pdf_safe
-from requisition_management.reports.requisition.utils import _attr, _fmt_amount, _fmt_qty
+from requisition_management.reports.requisition.utils import _attr, _fmt_amount, _fmt_employee, _fmt_qty
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from .pdf_export_utils import MaterialIssueReceiptPDFExportUtil
@@ -230,15 +230,15 @@ class MaterialIssueReceiptExportUtils:
         if issue.purchase_order_id:
             info['purchase_order_no'] = _attr(issue, 'purchase_order', 'po_no')
 
-        info['issued_by'] = _attr(issue, 'issued_by', 'employee_full_name')
-        info['created_by'] = _attr(issue, 'created_by', 'employee_full_name')
+        info['issued_by'] = _fmt_employee(issue.issued_by)
+        info['created_by'] = _fmt_employee(issue.created_by)
         info['created_at'] = issue.created_at.strftime('%d-%m-%Y') if issue.created_at else ''
 
         if issue.approved_at:
-            info['approved_by'] = _attr(issue, 'approved_by', 'employee_full_name')
+            info['approved_by'] = _fmt_employee(issue.approved_by)
             info['approved_at'] = issue.approved_at.strftime('%d-%m-%Y %I:%M %p')
         if issue.rejected_at:
-            info['rejected_by'] = _attr(issue, 'rejected_by', 'employee_full_name')
+            info['rejected_by'] = _fmt_employee(issue.rejected_by)
             info['rejected_at'] = issue.rejected_at.strftime('%d-%m-%Y %I:%M %p')
 
         if issue.journal_entry_id:

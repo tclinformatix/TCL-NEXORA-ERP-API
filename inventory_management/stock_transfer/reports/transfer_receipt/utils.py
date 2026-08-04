@@ -15,7 +15,7 @@ from django.core.exceptions import ValidationError
 from inventory_management.reports.base.document_receipt_pdf_export_utils import Markup
 from inventory_management.reports.base.text_safety import pdf_safe
 from inventory_management.stock_transfer.models import StockTransfer
-from requisition_management.reports.requisition.utils import _attr, _fmt_amount, _fmt_qty
+from requisition_management.reports.requisition.utils import _attr, _fmt_amount, _fmt_employee, _fmt_qty
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from .pdf_export_utils import StockTransferReceiptPDFExportUtil
@@ -214,18 +214,18 @@ class StockTransferReceiptExportUtils:
         if transfer.is_reversed:
             info['reversed'] = 'YES'
 
-        info['transferred_by'] = _attr(transfer, 'transferred_by', 'employee_full_name')
+        info['transferred_by'] = _fmt_employee(transfer.transferred_by)
         if transfer.requisition_id:
             info['requisition_no'] = _attr(transfer, 'requisition', 'requisition_no')
 
-        info['created_by'] = _attr(transfer, 'created_by', 'employee_full_name')
+        info['created_by'] = _fmt_employee(transfer.created_by)
         info['created_at'] = transfer.created_at.strftime('%d-%m-%Y') if transfer.created_at else ''
 
         if transfer.approved_at:
-            info['approved_by'] = _attr(transfer, 'approved_by', 'employee_full_name')
+            info['approved_by'] = _fmt_employee(transfer.approved_by)
             info['approved_at'] = transfer.approved_at.strftime('%d-%m-%Y %I:%M %p')
         if transfer.rejected_at:
-            info['rejected_by'] = _attr(transfer, 'rejected_by', 'employee_full_name')
+            info['rejected_by'] = _fmt_employee(transfer.rejected_by)
             info['rejected_at'] = transfer.rejected_at.strftime('%d-%m-%Y %I:%M %p')
 
         if transfer.journal_entry_id:

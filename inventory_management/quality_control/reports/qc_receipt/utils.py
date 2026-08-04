@@ -16,7 +16,7 @@ from django.core.exceptions import ValidationError
 from inventory_management.quality_control.models import QCInspection
 from inventory_management.reports.base.document_receipt_pdf_export_utils import Markup
 from inventory_management.reports.base.text_safety import pdf_safe
-from requisition_management.reports.requisition.utils import _attr, _fmt_qty
+from requisition_management.reports.requisition.utils import _attr, _fmt_employee, _fmt_qty
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from .pdf_export_utils import QCReceiptPDFExportUtil
@@ -220,17 +220,17 @@ class QCReceiptExportUtils:
             'supplier': _attr(qc, 'grn', 'purchase_order', 'supplier', 'supplier_name'),
         }
 
-        info['inspected_by'] = _attr(qc, 'inspected_by', 'employee_full_name')
+        info['inspected_by'] = _fmt_employee(qc.inspected_by)
         info['inspected_at'] = qc.inspected_at.strftime('%d-%m-%Y %I:%M %p') if qc.inspected_at else ''
 
-        info['created_by'] = _attr(qc, 'created_by', 'employee_full_name')
+        info['created_by'] = _fmt_employee(qc.created_by)
         info['created_at'] = qc.created_at.strftime('%d-%m-%Y') if qc.created_at else ''
 
         if qc.approved_at:
-            info['approved_by'] = _attr(qc, 'approved_by', 'employee_full_name')
+            info['approved_by'] = _fmt_employee(qc.approved_by)
             info['approved_at'] = qc.approved_at.strftime('%d-%m-%Y %I:%M %p')
         if qc.rejected_at:
-            info['rejected_by'] = _attr(qc, 'rejected_by', 'employee_full_name')
+            info['rejected_by'] = _fmt_employee(qc.rejected_by)
             info['rejected_at'] = qc.rejected_at.strftime('%d-%m-%Y %I:%M %p')
 
         if qc.rejection_reason:
