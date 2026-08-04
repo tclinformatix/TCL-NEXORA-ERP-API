@@ -1,9 +1,9 @@
+import calendar
 from django.contrib.contenttypes.models import ContentType
 from .models import CRUDLog
-from collections import defaultdict
 from django.utils.timezone import localtime
 from django.db.models import Q
-from system_manager.utils.pagination_utils import Pagination
+from django.db.models.functions import ExtractYear, ExtractMonth, ExtractDay
 
 class UserTypeHandler:
     """
@@ -497,200 +497,215 @@ def get_object_audit_history(obj, identifier_fields, label=None):
     return response_data
 
 
-def get_model_class_history(model_class, start_date=None, end_date=None, search=None, request=None):
+def _build_history_entry(log_entry):
     """
-    Get audit history for ALL instances of a model organized hierarchically
-    by Year > Month > Date > Time
+    Build the JSON-serialisable representation of a single CRUDLog entry.
+    """
+    timestamp = localtime(log_entry.timestamp)
+
+    changes_made = []
+    if log_entry.changes:
+        for field_name, change_data in log_entry.changes.items():
+            if isinstance(change_data, dict):
+                old_value = change_data.get('old', 'N/A')
+                new_value = change_data.get('new', 'N/A')
+            else:
+                old_value = 'N/A'
+                new_value = change_data
+
+            changes_made.append({
+                "field": field_name,
+                "field_name": _format_field_name(field_name),
+                "old_value": str(old_value),
+                "new_value": str(new_value),
+                "display": _format_change_display(field_name, old_value, new_value)
+            })
+
+    entry = {
+        "id": str(log_entry.id),
+        "object_id": log_entry.object_id,
+        "object_display": log_entry.object_display_name,
+        "time": timestamp.strftime("%H:%M:%S"),
+        "timestamp": timestamp.isoformat(),
+        "action": log_entry.action,
+        "action_display": log_entry.get_action_display(),
+        "performed_by": log_entry.user_display_name,
+        "user_type": log_entry.get_user_type_display_verbose(),
+        "ip_address": log_entry.ip_address or "Unknown",
+        "changes_made": changes_made,
+        "changes_count": len(changes_made),
+        "operation": log_entry.operation,
+    }
+
+    if log_entry.action == 'CREATE':
+        entry["summary"] = f"Created {log_entry.object_display_name}"
+    elif log_entry.action == 'DELETE':
+        entry["summary"] = f"Deleted {log_entry.object_display_name}"
+    elif log_entry.action == 'UPDATE':
+        if changes_made:
+            changed_fields = [c['field_name'] for c in changes_made]
+            if len(changed_fields) == 1:
+                entry["summary"] = f"Updated {changed_fields[0]} for {log_entry.object_display_name}"
+            else:
+                entry["summary"] = f"Updated {len(changed_fields)} fields for {log_entry.object_display_name}"
+        else:
+            entry["summary"] = f"Updated {log_entry.object_display_name}"
+    else:
+        entry["summary"] = f"{log_entry.get_action_display()} {log_entry.object_display_name}"
+
+    return entry
+
+
+def get_model_class_history(model_class, request):
+    """
+    Drill-down audit history for ALL instances of a model, navigated one
+    level at a time via query params on `request` instead of page-number
+    pagination:
+
+        1. No `year`               -> years that have audit records, newest first.
+        2. `year`                  -> months (January -> December) in that year
+                                       that have audit records.
+        3. `year` + `month`        -> dates (1 -> end of month) in that month
+                                       that have audit records.
+        4. `year` + `month` + `date` -> the actual audit log entries for that date.
+
+    `search` (optional, any level) filters the underlying log entries by
+    object/user/action/operation/ip/changes before the drill-down is applied.
 
     Args:
         model_class: Django model class (e.g., FiscalYear, CompanyModelSnapShot)
-        start_date: Optional start date filter
-        end_date: Optional end date filter
-        request: Optional DRF request. When provided, the underlying log
-            entries are paginated (using system_manager.utils.pagination_utils.Pagination)
-            before the hierarchy is built, and the response is wrapped in a
-            pagination envelope (count/total_pages/current_page/next/previous/results).
-            When omitted, behavior is unchanged (full, unpaginated response).
+        request: DRF request supplying query_params (search, year, month, date).
 
     Returns:
-        Dictionary organized by year > month > date with all changes for that model
-        
-    Example Output:
-        {
-            "model_name": "Fiscal Year",
-            "total_changes": 50,
-            "total_instances_affected": 10,
-            "history": {
-                "2025": {
-                    "September": {
-                        "19": [
-                            {
-                                "time": "14:30:45",
-                                "timestamp": "2025-09-19T14:30:45",
-                                "action": "CREATE",
-                                "object_display": "FY 2024-2025",
-                                "object_id": "123",
-                                "performed_by": "John Doe (EMP001)",
-                                "changes_made": [...],
-                                "summary": "Created FY 2024-2025"
-                            },
-                            {
-                                "time": "15:45:20",
-                                "action": "UPDATE",
-                                "object_display": "FY 2023-2024",
-                                "performed_by": "Jane Smith (EMP002)",
-                                "summary": "Updated Is Active"
-                            }
-                        ]
-                    }
-                }
-            }
-        }
+        Dictionary shaped according to the drill-down level reached, always
+        including "model_name", "model_type" and "level".
     """
-    
-    # Get all logs for this model type
-    start_date = request.query_params.get("start_date")
-    end_date = request.query_params.get("end_date")
-    search = request.query_params.get("search")
+    query_params = request.query_params
+    search = query_params.get("search")
+    start_date = query_params.get("start_date")
+    end_date = query_params.get("end_date")
+    year = query_params.get("year")
+    month = query_params.get("month")
+    date = query_params.get("date")
+
+    model_name = model_class._meta.verbose_name.title()
+    model_type = model_class._meta.model_name
+
     queryset = CRUDLog.objects.for_model(model_class)
-    
-    # Apply date filters if provided
+
+    # Inclusive of both endpoints, compared on the local calendar date so
+    # end_date covers the whole day regardless of time-of-day.
     if start_date:
-        queryset = queryset.filter(timestamp__gte=start_date)
+        queryset = queryset.filter(timestamp__date__gte=start_date)
     if end_date:
-        queryset = queryset.filter(timestamp__lte=end_date)
+        queryset = queryset.filter(timestamp__date__lte=end_date)
 
     if search:
         search = search.strip()
         queryset = queryset.filter(
-            Q(object_display_name__icontains=search)  |  
-            Q(user_display_name__icontains=search)    | 
+            Q(object_display_name__icontains=search)  |
+            Q(user_display_name__icontains=search)    |
             Q(action__icontains=search)               |
-            Q(operation__icontains=search)            | 
-            Q(ip_address__icontains=search)           | 
-            Q(changes__icontains=search)                
+            Q(operation__icontains=search)            |
+            Q(ip_address__icontains=search)            |
+            Q(changes__icontains=search)
         )
-    
-    queryset = queryset.order_by('-timestamp')
 
     if not queryset.exists():
-        empty_response = {
-            "model_name": model_class._meta.verbose_name.title(),
-            "model_type": model_class._meta.model_name,
+        return {
+            "model_name": model_name,
+            "model_type": model_type,
+            "level": "year",
+            "years": [],
+            "message": "No history available for this model",
+        }
+
+    # Level 1: no year given -> years with records, most recent first.
+    if not year:
+        years = (
+            queryset
+            .annotate(year=ExtractYear('timestamp'))
+            .order_by('-year')
+            .values_list('year', flat=True)
+            .distinct()
+        )
+        return {
+            "model_name": model_name,
+            "model_type": model_type,
+            "level": "year",
+            "years": [str(y) for y in years],
+        }
+
+    queryset = queryset.filter(timestamp__year=year)
+
+    # Level 2: year given, no month -> months with records, Jan -> Dec.
+    if not month:
+        months = (
+            queryset
+            .annotate(month=ExtractMonth('timestamp'))
+            .order_by('month')
+            .values_list('month', flat=True)
+            .distinct()
+        )
+        return {
+            "model_name": model_name,
+            "model_type": model_type,
+            "level": "month",
+            "year": year,
+            "months": [
+                {"month": m, "month_name": calendar.month_name[m]}
+                for m in months
+            ],
+        }
+
+    queryset = queryset.filter(timestamp__month=month)
+
+    # Level 3: year + month given, no date -> dates with records, 1 -> end of month.
+    if not date:
+        dates = (
+            queryset
+            .annotate(date=ExtractDay('timestamp'))
+            .order_by('date')
+            .values_list('date', flat=True)
+            .distinct()
+        )
+        return {
+            "model_name": model_name,
+            "model_type": model_type,
+            "level": "date",
+            "year": year,
+            "month": month,
+            "month_name": calendar.month_name[int(month)],
+            "dates": list(dates),
+        }
+
+    # Level 4: year + month + date given -> the actual audit entries for that date.
+    queryset = queryset.filter(timestamp__day=date).order_by('-timestamp')
+
+    if not queryset.exists():
+        return {
+            "model_name": model_name,
+            "model_type": model_type,
+            "level": "audit",
+            "year": year,
+            "month": month,
+            "date": date,
             "total_changes": 0,
             "total_instances_affected": 0,
-            "history": {},
-            "message": "No history available for this model"
-        }
-        if request is not None:
-            paginator = Pagination()
-            paginator.paginate_queryset(queryset, request)
-            return paginator.get_paginated_response(empty_response)
-        return empty_response
-
-    def _build_entry(log_entry):
-        timestamp = localtime(log_entry.timestamp)
-
-        # Extract date components
-        year = str(timestamp.year)
-        month = timestamp.strftime("%B")  # Full month name (e.g., "September")
-        day = str(timestamp.day).zfill(2)  # Zero-padded day (e.g., "09")
-        time_str = timestamp.strftime("%H:%M:%S")
-
-        # Format changes
-        changes_made = []
-        if log_entry.changes:
-            for field_name, change_data in log_entry.changes.items():
-                if isinstance(change_data, dict):
-                    old_value = change_data.get('old', 'N/A')
-                    new_value = change_data.get('new', 'N/A')
-                else:
-                    old_value = 'N/A'
-                    new_value = change_data
-
-                change_item = {
-                    "field": field_name,
-                    "field_name": _format_field_name(field_name),
-                    "old_value": str(old_value),
-                    "new_value": str(new_value),
-                    "display": _format_change_display(field_name, old_value, new_value)
-                }
-                changes_made.append(change_item)
-
-        # Create entry
-        entry = {
-            "id": str(log_entry.id),
-            "object_id": log_entry.object_id,
-            "object_display": log_entry.object_display_name,
-            "time": time_str,
-            "timestamp": timestamp.isoformat(),
-            "action": log_entry.action,
-            "action_display": log_entry.get_action_display(),
-            "performed_by": log_entry.user_display_name,
-            "user_type": log_entry.get_user_type_display_verbose(),
-            "ip_address": log_entry.ip_address or "Unknown",
-            "changes_made": changes_made,
-            "changes_count": len(changes_made),
-            "operation": log_entry.operation,
+            "history": [],
+            "message": "No history available for this date",
         }
 
-        # Create summary
-        if log_entry.action == 'CREATE':
-            entry["summary"] = f"Created {log_entry.object_display_name}"
-        elif log_entry.action == 'DELETE':
-            entry["summary"] = f"Deleted {log_entry.object_display_name}"
-        elif log_entry.action == 'UPDATE':
-            if changes_made:
-                changed_fields = [c['field_name'] for c in changes_made]
-                if len(changed_fields) == 1:
-                    entry["summary"] = f"Updated {changed_fields[0]} for {log_entry.object_display_name}"
-                else:
-                    entry["summary"] = f"Updated {len(changed_fields)} fields for {log_entry.object_display_name}"
-            else:
-                entry["summary"] = f"Updated {log_entry.object_display_name}"
-        else:
-            entry["summary"] = f"{log_entry.get_action_display()} {log_entry.object_display_name}"
+    affected_instances = {log_entry.object_id for log_entry in queryset}
 
-        return year, month, day, entry
-
-    # Organize by year > month > date
-    hierarchical_history = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-
-    if request is not None:
-        # Paginate the underlying log entries first, then build the hierarchy
-        # only from the current page, so large audit trails don't have to be
-        # loaded/iterated in full on every request.
-        paginator = Pagination()
-        page_entries = paginator.paginate_queryset(queryset, request)
-
-        for log_entry in page_entries:
-            year, month, day, entry = _build_entry(log_entry)
-            hierarchical_history[year][month][day].append(entry)
-
-        response = {
-            "model_name": model_class._meta.verbose_name.title(),
-            "model_type": model_class._meta.model_name,
-            "total_changes": paginator.page.paginator.count,
-            "total_instances_affected": queryset.values('object_id').distinct().count(),
-            "history": dict(hierarchical_history),
-        }
-
-        return paginator.get_paginated_response(response)
-
-    # No request provided: preserve original, fully materialized behavior.
-    affected_instances = set()
-
-    for log_entry in queryset:
-        affected_instances.add(log_entry.object_id)
-        year, month, day, entry = _build_entry(log_entry)
-        hierarchical_history[year][month][day].append(entry)
-
-    response = {
-        "model_name": model_class._meta.verbose_name.title(),
-        "model_type": model_class._meta.model_name,
+    return {
+        "model_name": model_name,
+        "model_type": model_type,
+        "level": "audit",
+        "year": year,
+        "month": month,
+        "date": date,
         "total_changes": queryset.count(),
         "total_instances_affected": len(affected_instances),
-        "history": dict(hierarchical_history),
+        "history": [_build_history_entry(log_entry) for log_entry in queryset],
     }
-
-    return response
