@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 from django.core.exceptions import ValidationError
 from snapshot.models import *
 import uuid
@@ -49,9 +49,15 @@ class Project(models.Model):
             raise ValidationError({'project_value': 'Project value must be greater than 0.'})
     
     def save(self, *args, **kwargs):
-        # Auto-generate project_code if empty
+        # Auto-generate project_code if empty. The whole save runs inside one
+        # transaction so the row lock generate_project_code() takes is held
+        # until this INSERT actually lands — see project_management/utils.py.
         if not self.project_code:
-            self.project_code = self.generate_project_code()
+            with transaction.atomic():
+                self.project_code = self.generate_project_code()
+                self.full_clean()
+                super().save(*args, **kwargs)
+            return
         self.full_clean()
         super().save(*args, **kwargs)
     
@@ -237,9 +243,14 @@ class ProjectWorks(models.Model):
                 })
     
     def save(self, *args, **kwargs):
-        # Auto-generate project_work_id if empty
+        # Auto-generate project_work_id if empty — see Project.save() for why
+        # this holds one transaction across code generation and the INSERT.
         if not self.project_work_id:
-            self.project_work_id = self.generate_work_id()
+            with transaction.atomic():
+                self.project_work_id = self.generate_work_id()
+                self.full_clean()
+                super().save(*args, **kwargs)
+            return
         self.full_clean()
         super().save(*args, **kwargs)
     
@@ -255,28 +266,40 @@ class ProjectWorks(models.Model):
 class WorkType(models.Model):
     company=models.ForeignKey(CompanyModelSnapShot,null=False,blank=False,on_delete=models.PROTECT)
     project = models.ForeignKey(Project,null=True,blank=True,on_delete=models.PROTECT)
-    work_type=models.CharField(null=False,blank=False,unique=True)
-    
+    # Uniqueness is scoped, not global — a work type name may repeat across
+    # companies/projects. Was a global unique=True while the serializer only
+    # checked per (company, project), so a second company using the same name
+    # passed validation and then died on IntegrityError.
+    work_type=models.CharField(null=False,blank=False)
+
     class Meta:
         verbose_name="Work Type"
         verbose_name_plural="Work Types"
-    
+        unique_together = [['company', 'project', 'work_type']]
+
     def __str__(self):
         return f"Work Type: {self.work_type} | Company: {self.company.company_name}"
-    
+
 class WorkBreakdown(models.Model):
 
     work_type=models.ForeignKey(WorkType,null=False,blank=False,on_delete=models.PROTECT)
-    name=models.CharField(null=False,blank=False,max_length=100,unique=True)
+    # Scoped to its work type, not global — see WorkType.work_type above for why.
+    name=models.CharField(null=False,blank=False,max_length=100)
     code=models.CharField(null=False,blank=True,unique=True,default='')
     parent = models.ForeignKey('self',on_delete=models.SET_NULL,null=True,blank=True,help_text='Reference to Parent Work Breakdown')
 
     class Meta:
         verbose_name="Work Breakdown"
+        unique_together = [['work_type', 'name']]
 
     def save(self, *args, **kwargs):
+        # See Project.save() for why code generation and the INSERT share one
+        # transaction.
         if not self.code:
-            self.code = self.generate_code()
+            with transaction.atomic():
+                self.code = self.generate_code()
+                super().save(*args, **kwargs)
+            return
         super().save(*args, **kwargs)
 
     def generate_code(self):

@@ -76,6 +76,14 @@ class ColumnSpec:
     number_format: Optional[str] = None
     default: Any = None
 
+    #: For a column of a sectioned ("master") spec only: draw this dropdown's
+    #: values from an *earlier* section's column, given as
+    #: `(section_key, column_key)` — the values the user typed there, not a
+    #: company data lookup. This is what lets the Budget Items sheet offer the
+    #: Item Refs the user invented on the BOQ Items sheet. See
+    #: `templates_engine/xlsx_builder.py`'s sectioned validation pass.
+    cross_sheet_source: Optional[tuple] = None
+
     @property
     def is_input(self):
         """Columns the parser should read back from an uploaded file."""
@@ -205,6 +213,57 @@ class ReferenceSpec:
 
 
 @dataclass
+class SectionSpec:
+    """
+    One worksheet of a multi-sheet ("sectioned") spec.
+
+    A sectioned spec is a `BulkUploadSpec` whose data spans several worksheets
+    that reference each other by a key the user invents — a "master" template
+    where sheet 1 is Works, sheet 2 is BOQ Items naming a Work, sheet 3 is
+    Budget Items naming a BOQ Item. See `BulkUploadSpec.sections`,
+    `cross_validate_sections`, and `commit_document_sections`.
+    """
+
+    key: str                       # 'works' — matches this section's sheet/member
+    title: str                     # 'Works' — the worksheet title shown to the user
+    columns: tuple = ()
+
+    #: References used only by this section's dropdowns. A reference shared by
+    #: several sections belongs on the owning spec's `references` instead —
+    #: see `BulkUploadSpec.all_references`.
+    references: tuple = ()
+
+    #: Column in this section holding the document key that groups its rows
+    #: with the matching rows of every other section into one document.
+    document_key_column: Optional[str] = None
+
+    #: Tuples of column keys that must not repeat within this section's sheet.
+    unique_within_file: tuple = ()
+
+    #: Instructional lines specific to this sheet, appended after the spec's own.
+    instructions: tuple = ()
+
+    #: What one row of this section is called, for error messages.
+    noun: str = 'row'
+
+    @property
+    def input_columns(self):
+        return tuple(c for c in self.columns if c.is_input)
+
+    def column(self, key):
+        for candidate in self.columns:
+            if candidate.key == key:
+                return candidate
+        return None
+
+    def reference(self, key):
+        for candidate in self.references:
+            if candidate.key == key:
+                return candidate
+        return None
+
+
+@dataclass
 class SpecContext:
     """
     What a spec gets instead of an HTTP request.
@@ -279,6 +338,12 @@ class BulkUploadSpec:
     columns: tuple = ()
     references: tuple = ()
 
+    #: Sections making this a multi-sheet ("master") spec. When set, `columns`
+    #: and `document_key_column` on the spec itself are unused — each
+    #: `SectionSpec` carries its own. See `is_sectioned`, `section()`,
+    #: `section_columns()`, `all_references`.
+    sections: tuple = ()
+
     #: Set to a column key to make this spec document-shaped: consecutive rows
     #: sharing that value collapse into one document.
     document_key_column: Optional[str] = None
@@ -312,7 +377,15 @@ class BulkUploadSpec:
     # ── Introspection helpers ────────────────────────────────────────────────
 
     @property
+    def is_sectioned(self):
+        return bool(self.sections)
+
+    @property
     def is_document_shaped(self):
+        if self.is_sectioned:
+            # A sectioned spec's sections are, by construction, always grouped
+            # into one document per key — see `commit_document_sections`.
+            return any(section.document_key_column for section in self.sections)
         return bool(self.document_key_column)
 
     @property
@@ -331,6 +404,27 @@ class BulkUploadSpec:
                 return candidate
         return None
 
+    def section(self, key):
+        for candidate in self.sections:
+            if candidate.key == key:
+                return candidate
+        return None
+
+    def section_columns(self, section_key):
+        section = self.section(section_key)
+        return section.columns if section else ()
+
+    @property
+    def all_references(self):
+        """Every reference this spec uses, spec-level plus every section's."""
+        seen = {}
+        for reference in self.references:
+            seen[reference.key] = reference
+        for section in self.sections:
+            for reference in section.references:
+                seen.setdefault(reference.key, reference)
+        return tuple(seen.values())
+
     # ── Template hooks ───────────────────────────────────────────────────────
 
     def prepopulate(self, ctx):
@@ -340,6 +434,10 @@ class BulkUploadSpec:
         Return a list of `{column_key: value}` dicts. QC uses this to ship every
         uninspected GRN line so the user only fills in results; most specs
         return nothing.
+
+        For a sectioned spec, return `{section_key: [{column_key: value}, ...]}`
+        instead — one list per sheet that needs starting data. A section with
+        nothing to prepopulate can be omitted from the dict entirely.
         """
         return []
 
@@ -416,6 +514,56 @@ class BulkUploadSpec:
                             column_key,
                         )
 
+    # ── Sectioned (multi-sheet) hooks ────────────────────────────────────────
+
+    def validate_section_row(self, ctx, section_key, row, errors):
+        """
+        Check one already-coerced row of one section of a sectioned spec.
+
+        Defaults to `validate_row`, so a spec whose sections share validation
+        logic can ignore `section_key` entirely. Override when a section needs
+        its own rules — most sectioned specs do, since each sheet has different
+        columns.
+        """
+        return self.validate_row(ctx, row, errors)
+
+    def cross_validate_sections(self, ctx, rows_by_section):
+        """
+        Whole-file checks for a sectioned spec, after every row of every
+        section has been validated individually.
+
+        `rows_by_section` is `{section_key: [(row_number, normalized, errors), ...]}`.
+        The base implementation enforces each section's own `unique_within_file`.
+        Override and call `super()` to add rules that span sections — e.g. every
+        Work Key referenced on the BOQ Items sheet must exist on the Works sheet.
+        """
+        for section in self.sections:
+            self._check_unique_within_file_for_section(
+                section, rows_by_section.get(section.key, []),
+            )
+
+    def _check_unique_within_file_for_section(self, section, rows):
+        for keys in section.unique_within_file:
+            seen = {}
+            for row_number, normalized, errors in rows:
+                signature = tuple(
+                    str(normalized.get(k) or '').strip().lower() for k in keys
+                )
+                if not any(signature):
+                    continue
+                if signature in seen:
+                    label = ', '.join(
+                        section.column(k).header if section.column(k) else k
+                        for k in keys
+                    )
+                    errors.add(
+                        f'Duplicate {label} — same value as row {seen[signature]} '
+                        f'in the "{section.title}" sheet.',
+                        keys[0],
+                    )
+                else:
+                    seen[signature] = row_number
+
     # ── Commit hooks ─────────────────────────────────────────────────────────
 
     def commit_row(self, ctx, normalized):
@@ -440,6 +588,21 @@ class BulkUploadSpec:
         """
         raise NotImplementedError(
             f'{type(self).__name__} must implement commit_document().'
+        )
+
+    def commit_document_sections(self, ctx, document_key, rows_by_section):
+        """
+        Create one document from a sectioned spec's rows across every section.
+
+        `rows_by_section` is `{section_key: [normalized_row, ...]}`, each list
+        in the order its rows appeared on that section's sheet. Return
+        `(object, label)`. Runs inside its own transaction, so raising rolls
+        back everything the whole document touched — the master template's
+        "a Work and everything under it commits as one unit" guarantee.
+        Sectioned specs must implement this.
+        """
+        raise NotImplementedError(
+            f'{type(self).__name__} must implement commit_document_sections().'
         )
 
     # ── Bulk submit hook ─────────────────────────────────────────────────────

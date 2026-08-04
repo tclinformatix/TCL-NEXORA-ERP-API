@@ -5,6 +5,10 @@ from system_manager.signatory_layer.models import ERPSignatoryApproval
 from snapshot.models import EmployeeModelSnapshot
 from decimal import Decimal
 
+#: How far a supplied Planned Cost may drift from Planned Quantity x Planned Rate
+#: before it is treated as a real mismatch rather than rounding noise.
+PLANNED_COST_TOLERANCE = Decimal('0.005')
+
 
 def _committed_quantity(obj):
     """
@@ -140,6 +144,13 @@ class BOQBudgetingLineDetailSerializer(serializers.ModelSerializer):
     
 ############################## BOQBudgetingLine Create Serializer ###############################
 class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
+    # Not required on input: `validate()` derives it from
+    # Planned Quantity x Planned Rate when the caller leaves it blank, and
+    # cross-checks it otherwise.
+    planned_cost = serializers.DecimalField(
+        max_digits=18, decimal_places=3, required=False, allow_null=True,
+    )
+
     class Meta:
         model = BOQBudgetingLine
         fields = [
@@ -147,7 +158,7 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
             'planned_quantity','unit','planned_rate','planned_cost',
             'consumption','boq_item_type'
         ]
-    
+
     def validate_boq_budgeting_header(self,value):
         """Validate header """
         if not value:
@@ -191,12 +202,10 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
         return value
     
     def validate_planned_cost(self,value):
-        if not value:
-            raise serializers.ValidationError("Planning Cost is required")
-        if value < 0:
+        if value is not None and value < 0:
             raise serializers.ValidationError("Planning Cost cannot be negative")
         return value
-    
+
     def validate(self, attrs):
         boq_budgeting_header = attrs.get('boq_budgeting_header')
         version_id = attrs.get('version_id')
@@ -215,17 +224,36 @@ class BOQBudgetingLineCreateSerializer(serializers.ModelSerializer):
                 'boq_item': 'This item already exists in the BOQ budgeting header.'
             })
 
+        planned_quantity = attrs.get('planned_quantity')
+        planned_rate = attrs.get('planned_rate')
+        planned_cost = attrs.get('planned_cost')
+        if planned_quantity is not None and planned_rate is not None:
+            expected = (planned_quantity * planned_rate).quantize(Decimal('0.001'))
+            if planned_cost is None:
+                attrs['planned_cost'] = expected
+            elif abs(planned_cost - expected) > PLANNED_COST_TOLERANCE:
+                raise serializers.ValidationError({
+                    'planned_cost': (
+                        f"Planned Cost ({planned_cost}) does not match Planned "
+                        f"Quantity x Planned Rate ({expected})."
+                    )
+                })
+
         return attrs
 
 ############################## BOQBudgetingLine Update Serializer ###############################
 class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
+    planned_cost = serializers.DecimalField(
+        max_digits=18, decimal_places=3, required=False, allow_null=True,
+    )
+
     class Meta:
         model = BOQBudgetingLine
         fields = [
             'boq_item','planned_quantity','unit','planned_rate','planned_cost','version_id',
             'boq_item_type'
         ]
-    
+
     def validate_boq_item(self,value):
         """Validate BOQ item"""
         if not value:
@@ -257,9 +285,7 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
         return value
     
     def validate_planned_cost(self,value):
-        if not value:
-            raise serializers.ValidationError("Planning Cost is required")
-        if value < 0:
+        if value is not None and value < 0:
             raise serializers.ValidationError("Planning Cost cannot be negative")
         return value
 
@@ -267,6 +293,27 @@ class BOQBudgetingLineUpdateSerializer(serializers.ModelSerializer):
         from django.contrib.contenttypes.models import ContentType
 
         instance = getattr(self, 'instance', None)
+
+        planned_quantity = attrs.get(
+            'planned_quantity', getattr(instance, 'planned_quantity', None),
+        )
+        planned_rate = attrs.get('planned_rate', getattr(instance, 'planned_rate', None))
+        if planned_quantity is not None and planned_rate is not None:
+            expected = (planned_quantity * planned_rate).quantize(Decimal('0.001'))
+            # Only cross-check a cost the caller actually sent this request —
+            # see BOQHeaderLineItemsUpdateSerializer.validate() for why falling
+            # back to the stored value would reject an ordinary
+            # quantity/rate-only edit.
+            if 'planned_cost' in attrs and attrs['planned_cost'] is not None:
+                if abs(attrs['planned_cost'] - expected) > PLANNED_COST_TOLERANCE:
+                    raise serializers.ValidationError({
+                        'planned_cost': (
+                            f"Planned Cost ({attrs['planned_cost']}) does not match "
+                            f"Planned Quantity x Planned Rate ({expected})."
+                        )
+                    })
+            else:
+                attrs['planned_cost'] = expected
 
         # boq_item = attrs.get('boq_item')
         # if boq_item and instance:

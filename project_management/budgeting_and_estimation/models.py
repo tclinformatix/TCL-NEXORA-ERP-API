@@ -129,7 +129,8 @@ class BOQBudgetingLine(models.Model):
     unit=models.ForeignKey(UnitOfMeasure,null=False,on_delete=models.PROTECT)
     planned_rate=models.DecimalField(null=False,blank=False,decimal_places=ModelSettings.DECIMAL_PLACES,max_digits=ModelSettings.DECIMAL_MAX_DIGIT)
     
-    # TODO: planned_cost Auto calculation and auto update on change
+    # Derived from planned_quantity x planned_rate when not supplied — see
+    # BOQBudgetingLineCreateSerializer.validate() / ...UpdateSerializer.validate().
     planned_cost=models.DecimalField(null=False,blank=False,decimal_places=ModelSettings.DECIMAL_PLACES,max_digits=ModelSettings.DECIMAL_MAX_DIGIT)
     
     consumption=models.DecimalField(null=False,blank=False,decimal_places=ModelSettings.DECIMAL_PLACES,max_digits=ModelSettings.DECIMAL_MAX_DIGIT)
