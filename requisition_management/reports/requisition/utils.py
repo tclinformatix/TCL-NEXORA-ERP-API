@@ -39,6 +39,21 @@ def _attr(obj, *path, default=''):
     return default if obj is None else obj
 
 
+def _fmt_employee(employee):
+    """``<full name> (<employee id>)`` — the house convention for crediting a
+    document action (created/approved/rejected/submitted by...) to a specific
+    person, already used across the codebase (``audit/utils.py``,
+    ``requisition_by`` below, purchase order's purchaser/delivery contact,
+    signatory overrides, etc). Blank when there is no employee to credit, not a
+    bare ``' ()'``.
+    """
+    name = _attr(employee, 'employee_full_name')
+    if not name:
+        return ''
+    emp_id = _attr(employee, 'employee_id')
+    return f'{name} ({emp_id})' if emp_id else name
+
+
 class ExportRequisitionUtils:
 
     # Column headings that carry a grand total. Both the PDF and Excel writers place a total

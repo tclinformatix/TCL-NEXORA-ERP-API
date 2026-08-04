@@ -32,7 +32,7 @@ from inventory_management.manage_material_recieve.utils.grn_stock_posting_servic
 )
 from inventory_management.quality_control.models import QCInspection, QCInspectionStatus
 from inventory_management.reports.base.text_safety import pdf_safe
-from requisition_management.reports.requisition.utils import _attr, _fmt_amount, _fmt_qty
+from requisition_management.reports.requisition.utils import _attr, _fmt_amount, _fmt_employee, _fmt_qty
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 from .pdf_export_utils import GRNReceiptPDFExportUtil, Markup
@@ -488,8 +488,8 @@ class GRNReceiptExportUtils:
         warehouse_name = _attr(grn, 'warehouse', 'name')
         info['warehouse'] = (f'{warehouse_name} ({warehouse_code})'
                              if warehouse_code else warehouse_name)
-        info['received_by'] = _attr(grn, 'received_by', 'employee_full_name')
-        info['created_by'] = _attr(grn, 'created_by', 'employee_full_name')
+        info['received_by'] = _fmt_employee(grn.received_by)
+        info['created_by'] = _fmt_employee(grn.created_by)
         info['created_at'] = grn.created_at.strftime('%d-%m-%Y') if grn.created_at else ''
 
         if not is_general:
@@ -501,10 +501,10 @@ class GRNReceiptExportUtils:
             info['cost_allocation'] = grn.get_landed_cost_allocation_method_display() or ''
 
         if grn.approved_at:
-            info['approved_by'] = _attr(grn, 'approved_by', 'employee_full_name')
+            info['approved_by'] = _fmt_employee(grn.approved_by)
             info['approved_at'] = grn.approved_at.strftime('%d-%m-%Y %I:%M %p')
         if grn.rejected_at:
-            info['rejected_by'] = _attr(grn, 'rejected_by', 'employee_full_name')
+            info['rejected_by'] = _fmt_employee(grn.rejected_by)
             info['rejected_at'] = grn.rejected_at.strftime('%d-%m-%Y %I:%M %p')
 
         if grn.journal_entry_id:
