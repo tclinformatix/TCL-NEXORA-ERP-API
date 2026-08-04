@@ -22,6 +22,9 @@ GROUPS = [
     {'key': 'analysis', 'label': 'Analysis & Financial',
      'description': 'Classification, efficiency and the tie-out to the general ledger.',
      'icon': 'solar:chart-square-broken'},
+    {'key': 'masters', 'label': 'Masters & Setup',
+     'description': 'Reference data configured for the company: units of measure, item catalogue and storage locations.',
+     'icon': 'solar:widget-broken'},
 ]
 
 # Reusable filter descriptors. ``source`` names a key in the utils payload.
@@ -66,6 +69,8 @@ FILTER_DEFINITIONS = {
     'reservation_status': {'key': 'reservation_status', 'label': 'Reservation Status',
                            'type': 'select', 'source': 'reservation_statuses',
                            'placeholder': 'Active only'},
+    'search_name': {'key': 'search_name', 'label': 'Search', 'type': 'text',
+                    'placeholder': 'Name or code'},
 }
 
 PERIOD = ['date_from', 'date_to']
@@ -308,6 +313,74 @@ REPORTS = [
         'icon': 'solar:scale-broken',
         'orientation': 'portrait',
         'filters': ['as_of_date', 'warehouse'],
+    },
+
+    # ── Group E — Masters & Setup ───────────────────────────────────────────
+    {
+        'slug': 'uom',
+        'group': 'masters',
+        'title': 'Units of Measure',
+        'subtitle': 'What quantities are measured in',
+        'description': ('Every unit of measure configured for the company, how it is used across '
+                        'the item catalogue, and the conversion rules defined between units.'),
+        'icon': 'solar:ruler-broken',
+        'orientation': 'portrait',
+        'filters': ['search_name'],
+    },
+    {
+        'slug': 'item-category',
+        'group': 'masters',
+        'title': 'Item Categories',
+        'subtitle': 'Top-level classification',
+        'description': ('Every item category configured for the company, its place in the parent/'
+                        'child hierarchy, valuation method and GL account wiring.'),
+        'icon': 'solar:folder-broken',
+        'orientation': 'portrait',
+        'filters': ['search_name'],
+    },
+    {
+        'slug': 'item-subcategory',
+        'group': 'masters',
+        'title': 'Item Sub-Categories',
+        'subtitle': 'Second-level classification',
+        'description': ('Every item sub-category configured for the company and the parent category '
+                        'it belongs to, with the number of items catalogued under each.'),
+        'icon': 'solar:folder-open-broken',
+        'orientation': 'portrait',
+        'filters': ['category', 'search_name'],
+    },
+    {
+        'slug': 'item-master',
+        'group': 'masters',
+        'title': 'Item Catalogue',
+        'subtitle': 'The full item master',
+        'description': ('Every item catalogued for the company — classification, units of measure, '
+                        'tracking flags, stock policy and physical attributes.'),
+        'icon': 'solar:box-minimalistic-broken',
+        'orientation': 'portrait',
+        'filters': ['category', 'search'],
+    },
+    {
+        'slug': 'warehouse',
+        'group': 'masters',
+        'title': 'Warehouses',
+        'subtitle': 'Storage locations',
+        'description': ('Every warehouse configured for the company, its type, the project or cost '
+                        'centre it belongs to, and how many bins it has.'),
+        'icon': 'solar:warehouse-broken',
+        'orientation': 'portrait',
+        'filters': ['search_name'],
+    },
+    {
+        'slug': 'bin',
+        'group': 'masters',
+        'title': 'Bin Locations',
+        'subtitle': 'Where stock sits within a warehouse',
+        'description': ('Every bin location configured for the company, grouped by the warehouse '
+                        'that holds it.'),
+        'icon': 'solar:box-broken',
+        'orientation': 'portrait',
+        'filters': ['warehouse', 'search_name'],
     },
 ]
 
