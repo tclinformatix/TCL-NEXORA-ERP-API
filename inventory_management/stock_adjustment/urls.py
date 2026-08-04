@@ -6,10 +6,17 @@ from inventory_management.stock_adjustment.views.physical_count_views import Phy
 from inventory_management.stock_adjustment.views.reason_account_views import (
     StockAdjustmentReasonAccountViewSet,
 )
+from inventory_management.stock_adjustment.reports.adjustment_receipt.views import (
+    StockAdjustmentReceiptExportViewSet,
+)
 
 app_name = 'stock_adjustment'
 
 router = DefaultRouter()
+# A sibling prefix, not `stock-adjustment/export` — that would be resolved as
+# `stock-adjustment/{pk}` by the router instead (same trap GRN's urls.py documents).
+router.register(r'stock-adjustment-export', viewset=StockAdjustmentReceiptExportViewSet,
+                basename='stock-adjustment-export')
 router.register(r'stock-adjustment', viewset=StockAdjustmentViewSet, basename='stock-adjustment')
 router.register(r'physical-count', viewset=PhysicalCountViewSet, basename='physical-count')
 router.register(r'reason-account', viewset=StockAdjustmentReasonAccountViewSet,
