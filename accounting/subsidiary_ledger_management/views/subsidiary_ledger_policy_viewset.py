@@ -50,7 +50,7 @@ class AccountSubLedgerPolicyViewSet(viewsets.ViewSet):
     def model_history(self, request):
         """Change log for the AccountSubLedgerPolicy model (all records)."""
         try:
-            return Response(get_model_class_history(AccountSubLedgerPolicy), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=AccountSubLedgerPolicy,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error("Error fetching subledger policy model history", exc_info=True)
             return Response(

@@ -273,7 +273,7 @@ class ProjectWorksViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-project-works-model-history', permission_classes=[IsAuthenticated])
     def get_project_works_model_history(self,request):
         try:
-            project_works_model_history = get_model_class_history(ProjectWorks)
+            project_works_model_history = get_model_class_history(model_class=ProjectWorks,request=request)
             return Response(project_works_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

@@ -187,7 +187,7 @@ class FiscalYearViewSet(BaseViewSet):
     @action(detail=False,methods=['GET'],url_path='get-fiscal-year-model-history', permission_classes=[IsAuthenticated])
     def get_fiscal_year_model_history(self,request):
         try:
-            fiscal_year_model_history = get_model_class_history(FiscalYear)
+            fiscal_year_model_history = get_model_class_history(model_class=FiscalYear,request=request)
             return Response(fiscal_year_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

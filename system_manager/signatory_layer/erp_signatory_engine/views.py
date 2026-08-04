@@ -218,7 +218,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-erp-signatory-engine-model-history', permission_classes=[IsAuthenticated])
     def get_erp_signatory_engine_model_history(self,request):
         try:
-            erp_signatory_model_history = get_model_class_history(ERPSignatoryEngine)
+            erp_signatory_model_history = get_model_class_history(model_class=ERPSignatoryEngine,request=request)
             return Response(erp_signatory_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

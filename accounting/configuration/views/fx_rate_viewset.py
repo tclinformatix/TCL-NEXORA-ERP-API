@@ -202,7 +202,7 @@ class FxRateViewset(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-fxrate-model-history', permission_classes=[IsAuthenticated])
     def get_fx_rate_model_history(self,request):
         try:
-            fx_rate_model_history = get_model_class_history(FxRate)
+            fx_rate_model_history = get_model_class_history(model_class=FxRate,request=request)
             return Response(fx_rate_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

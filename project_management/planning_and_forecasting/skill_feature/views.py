@@ -120,7 +120,7 @@ class SkillViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-skill-model-history', permission_classes=[IsAuthenticated])
     def get_skill_model_history(self, request):
         try:
-            return Response(get_model_class_history(Skill), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Skill,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching skill model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

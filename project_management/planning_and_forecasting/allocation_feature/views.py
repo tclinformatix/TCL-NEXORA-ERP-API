@@ -135,7 +135,7 @@ class AssignmentViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-assignment-model-history', permission_classes=[IsAuthenticated])
     def get_assignment_model_history(self, request):
         try:
-            return Response(get_model_class_history(ResourceAssignment), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ResourceAssignment,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching assignment model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

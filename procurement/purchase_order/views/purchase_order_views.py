@@ -304,7 +304,7 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-po-model-history', permission_classes=[IsAuthenticated])
     def get_po_model_history(self,request):
         try:
-            po_model_history = get_model_class_history(PurchaseOrder)
+            po_model_history = get_model_class_history(model_class=PurchaseOrder,request=request)
             return Response(po_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

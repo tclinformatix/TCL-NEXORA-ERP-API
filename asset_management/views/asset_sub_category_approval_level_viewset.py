@@ -104,7 +104,7 @@ class AssetSubCategoryApprovalLevelViewset(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-approval-level-model-history', permission_classes=[IsAuthenticated])
     def get_approval_level_model_history(self,request):
         try:
-            approval_level_model_history = get_model_class_history(AssetSubCategoryApprovalLevel)
+            approval_level_model_history = get_model_class_history(model_class=AssetSubCategoryApprovalLevel,request=request)
             return Response(approval_level_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

@@ -282,7 +282,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-requisition-raised-for-po-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_raised_for_po_model_history(self,request):
         try:
-            model_history = get_model_class_history(RequisitionRaisedForPO)
+            model_history = get_model_class_history(model_class=RequisitionRaisedForPO,request=request)
             return Response(model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

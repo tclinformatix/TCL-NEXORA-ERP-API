@@ -119,7 +119,7 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-warehouse-stock-balance-model-history', permission_classes=[IsAuthenticated])
     def get_warehouse_stock_balance_model_history(self, request):
         try:
-            return Response(get_model_class_history(WarehouseStockBalance), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=WarehouseStockBalance,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Physical Count Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

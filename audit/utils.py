@@ -3,6 +3,7 @@ from .models import CRUDLog
 from collections import defaultdict
 from django.utils.timezone import localtime
 from django.db.models import Q
+from system_manager.utils.pagination_utils import Pagination
 
 class UserTypeHandler:
     """
@@ -496,16 +497,21 @@ def get_object_audit_history(obj, identifier_fields, label=None):
     return response_data
 
 
-def get_model_class_history(model_class, start_date=None, end_date=None, search=None):
+def get_model_class_history(model_class, start_date=None, end_date=None, search=None, request=None):
     """
     Get audit history for ALL instances of a model organized hierarchically
     by Year > Month > Date > Time
-    
+
     Args:
         model_class: Django model class (e.g., FiscalYear, CompanyModelSnapShot)
         start_date: Optional start date filter
         end_date: Optional end date filter
-        
+        request: Optional DRF request. When provided, the underlying log
+            entries are paginated (using system_manager.utils.pagination_utils.Pagination)
+            before the hierarchy is built, and the response is wrapped in a
+            pagination envelope (count/total_pages/current_page/next/previous/results).
+            When omitted, behavior is unchanged (full, unpaginated response).
+
     Returns:
         Dictionary organized by year > month > date with all changes for that model
         
@@ -563,9 +569,9 @@ def get_model_class_history(model_class, start_date=None, end_date=None, search=
         )
     
     queryset = queryset.order_by('-timestamp')
-    
+
     if not queryset.exists():
-        return {
+        empty_response = {
             "model_name": model_class._meta.verbose_name.title(),
             "model_type": model_class._meta.model_name,
             "total_changes": 0,
@@ -573,25 +579,21 @@ def get_model_class_history(model_class, start_date=None, end_date=None, search=
             "history": {},
             "message": "No history available for this model"
         }
-    
-    # Organize by year > month > date
-    hierarchical_history = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-    
-    # Track unique instances
-    affected_instances = set()
-    
-    for log_entry in queryset:
+        if request is not None:
+            paginator = Pagination()
+            paginator.paginate_queryset(queryset, request)
+            return paginator.get_paginated_response(empty_response)
+        return empty_response
+
+    def _build_entry(log_entry):
         timestamp = localtime(log_entry.timestamp)
-        
-        # Track affected instance
-        affected_instances.add(log_entry.object_id)
-        
+
         # Extract date components
         year = str(timestamp.year)
         month = timestamp.strftime("%B")  # Full month name (e.g., "September")
         day = str(timestamp.day).zfill(2)  # Zero-padded day (e.g., "09")
         time_str = timestamp.strftime("%H:%M:%S")
-        
+
         # Format changes
         changes_made = []
         if log_entry.changes:
@@ -602,7 +604,7 @@ def get_model_class_history(model_class, start_date=None, end_date=None, search=
                 else:
                     old_value = 'N/A'
                     new_value = change_data
-                
+
                 change_item = {
                     "field": field_name,
                     "field_name": _format_field_name(field_name),
@@ -611,7 +613,7 @@ def get_model_class_history(model_class, start_date=None, end_date=None, search=
                     "display": _format_change_display(field_name, old_value, new_value)
                 }
                 changes_made.append(change_item)
-        
+
         # Create entry
         entry = {
             "id": str(log_entry.id),
@@ -628,7 +630,7 @@ def get_model_class_history(model_class, start_date=None, end_date=None, search=
             "changes_count": len(changes_made),
             "operation": log_entry.operation,
         }
-        
+
         # Create summary
         if log_entry.action == 'CREATE':
             entry["summary"] = f"Created {log_entry.object_display_name}"
@@ -645,11 +647,41 @@ def get_model_class_history(model_class, start_date=None, end_date=None, search=
                 entry["summary"] = f"Updated {log_entry.object_display_name}"
         else:
             entry["summary"] = f"{log_entry.get_action_display()} {log_entry.object_display_name}"
-        
-        # Add to hierarchical structure
+
+        return year, month, day, entry
+
+    # Organize by year > month > date
+    hierarchical_history = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+
+    if request is not None:
+        # Paginate the underlying log entries first, then build the hierarchy
+        # only from the current page, so large audit trails don't have to be
+        # loaded/iterated in full on every request.
+        paginator = Pagination()
+        page_entries = paginator.paginate_queryset(queryset, request)
+
+        for log_entry in page_entries:
+            year, month, day, entry = _build_entry(log_entry)
+            hierarchical_history[year][month][day].append(entry)
+
+        response = {
+            "model_name": model_class._meta.verbose_name.title(),
+            "model_type": model_class._meta.model_name,
+            "total_changes": paginator.page.paginator.count,
+            "total_instances_affected": queryset.values('object_id').distinct().count(),
+            "history": dict(hierarchical_history),
+        }
+
+        return paginator.get_paginated_response(response)
+
+    # No request provided: preserve original, fully materialized behavior.
+    affected_instances = set()
+
+    for log_entry in queryset:
+        affected_instances.add(log_entry.object_id)
+        year, month, day, entry = _build_entry(log_entry)
         hierarchical_history[year][month][day].append(entry)
-    
-    # Build response
+
     response = {
         "model_name": model_class._meta.verbose_name.title(),
         "model_type": model_class._meta.model_name,
@@ -657,5 +689,5 @@ def get_model_class_history(model_class, start_date=None, end_date=None, search=
         "total_instances_affected": len(affected_instances),
         "history": dict(hierarchical_history),
     }
-    
+
     return response

@@ -158,7 +158,7 @@ class RevenueRecognitionViewSet(viewsets.ViewSet):
     def get_run_model_history(self, request):
         try:
             search = request.query_params.get('search')
-            return Response(get_model_class_history(RevenueRecognitionRun, search=search), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=RevenueRecognitionRun, search=search,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching POC model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

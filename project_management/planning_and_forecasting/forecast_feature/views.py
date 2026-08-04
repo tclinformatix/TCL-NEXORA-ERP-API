@@ -219,7 +219,7 @@ class ScheduleForecastViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-analysis-model-history', permission_classes=[IsAuthenticated])
     def get_analysis_model_history(self, request):
         try:
-            return Response(get_model_class_history(ScheduleAnalysis), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ScheduleAnalysis,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching analysis model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -314,7 +314,7 @@ class DelayEventViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-delay-event-model-history', permission_classes=[IsAuthenticated])
     def get_delay_event_model_history(self, request):
         try:
-            return Response(get_model_class_history(DelayEvent), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=DelayEvent,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching delay-event model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

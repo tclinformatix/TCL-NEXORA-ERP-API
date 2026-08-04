@@ -184,7 +184,7 @@ class FiscalPeriodViewSet(BaseViewSet):
     @action(detail=False,methods=['GET'],url_path='get-fiscal-period-model-history', permission_classes=[IsAuthenticated])
     def get_fiscal_period_model_history(self,request):
         try:
-            fiscal_period_model_history = get_model_class_history(FiscalPeriod)
+            fiscal_period_model_history = get_model_class_history(model_class=FiscalPeriod,request=request)
             return Response(fiscal_period_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

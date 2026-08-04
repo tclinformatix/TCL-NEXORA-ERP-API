@@ -161,7 +161,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-baseline-model-history', permission_classes=[IsAuthenticated])
     def get_baseline_model_history(self, request):
         try:
-            return Response(get_model_class_history(ScopeBaseline), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ScopeBaseline,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching scope baseline model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -232,7 +232,7 @@ class DeliverableViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-deliverable-model-history', permission_classes=[IsAuthenticated])
     def get_deliverable_model_history(self, request):
         try:
-            return Response(get_model_class_history(Deliverable), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Deliverable,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Deliverable model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -303,7 +303,7 @@ class ScopeItemViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-scope-item-model-history', permission_classes=[IsAuthenticated])
     def get_scope_item_model_history(self, request):
         try:
-            return Response(get_model_class_history(ScopeItem), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ScopeItem,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Scope item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -405,7 +405,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-change-request-model-history', permission_classes=[IsAuthenticated])
     def get_change_request_model_history(self, request):
         try:
-            return Response(get_model_class_history(ScopeChangeRequest), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ScopeChangeRequest,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching CR model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

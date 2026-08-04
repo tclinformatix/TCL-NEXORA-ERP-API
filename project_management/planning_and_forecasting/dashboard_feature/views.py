@@ -290,7 +290,7 @@ class DashboardDefinitionViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-dashboard-model-history', permission_classes=[IsAuthenticated])
     def get_dashboard_model_history(self, request):
         try:
-            return Response(get_model_class_history(DashboardDefinition), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=DashboardDefinition,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching dashboard model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -385,7 +385,7 @@ class KPIThresholdConfigViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-threshold-model-history', permission_classes=[IsAuthenticated])
     def get_threshold_model_history(self, request):
         try:
-            return Response(get_model_class_history(KPIThresholdConfig), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=KPIThresholdConfig,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching threshold model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

@@ -105,7 +105,7 @@ class AssetWorkLogViewset(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="get-asset-work-log-model-history", permission_classes=[IsAuthenticated])
     def get_asset_work_log_model_history(self, request):
         try:
-            model_history = get_model_class_history(AssetWorkLog)
+            model_history = get_model_class_history(model_class=AssetWorkLog,request=request)
             return Response(model_history, status=status.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

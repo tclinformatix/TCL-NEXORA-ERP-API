@@ -142,7 +142,7 @@ class JournalViewset(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-journal-model-history', permission_classes=[IsAuthenticated])
     def get_journal_model_history(self, request):
         try:
-            history = get_model_class_history(Journal)
+            history = get_model_class_history(model_class=Journal,request=request)
             return Response(history, status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

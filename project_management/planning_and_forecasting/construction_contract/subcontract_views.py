@@ -166,7 +166,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
     def get_line_model_history(self, request):
         try:
-            return Response(get_model_class_history(SubcontractBOQLine, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=SubcontractBOQLine, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _err("Error fetching line model history.", e)
@@ -197,7 +197,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-package-model-history', permission_classes=[IsAuthenticated])
     def get_package_model_history(self, request):
         try:
-            return Response(get_model_class_history(SubcontractPackage, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=SubcontractPackage, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _err("Error fetching package model history.", e)
@@ -299,7 +299,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-work-order-model-history', permission_classes=[IsAuthenticated])
     def get_work_order_model_history(self, request):
         try:
-            return Response(get_model_class_history(WorkOrder, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=WorkOrder, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _err("Error fetching work order model history.", e)
@@ -389,7 +389,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-record-model-history', permission_classes=[IsAuthenticated])
     def get_record_model_history(self, request):
         try:
-            return Response(get_model_class_history(MaterialIssueToSubcontractor, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=MaterialIssueToSubcontractor, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _err("Error fetching material-to-SC model history.", e)

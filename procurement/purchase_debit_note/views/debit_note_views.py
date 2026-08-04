@@ -136,7 +136,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="get-debit-note-model-history", permission_classes=[IsAuthenticated])
     def get_debit_note_model_history(self, request):
         try:
-            history = get_model_class_history(ProcurementDebitNote)
+            history = get_model_class_history(model_class=ProcurementDebitNote,request=request)
             return Response(history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)
@@ -175,7 +175,7 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
     def get_line_model_history(self, request):
         try:
-            return Response(get_model_class_history(ProcurementDebitNoteLineItem), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ProcurementDebitNoteLineItem,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Procurement Debit Note Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

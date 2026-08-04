@@ -116,7 +116,7 @@ class RiskMatrixConfigViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-config-model-history', permission_classes=[IsAuthenticated])
     def get_config_model_history(self, request):
         try:
-            return Response(get_model_class_history(RiskMatrixConfig), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=RiskMatrixConfig,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching config model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -203,7 +203,7 @@ class RiskCategoryViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-category-model-history', permission_classes=[IsAuthenticated])
     def get_category_model_history(self, request):
         try:
-            return Response(get_model_class_history(RiskCategory), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=RiskCategory,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching category model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -376,7 +376,7 @@ class RiskViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-risk-model-history', permission_classes=[IsAuthenticated])
     def get_risk_model_history(self, request):
         try:
-            return Response(get_model_class_history(Risk), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Risk,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching risk model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -489,7 +489,7 @@ class RiskResponseViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-response-model-history', permission_classes=[IsAuthenticated])
     def get_response_model_history(self, request):
         try:
-            return Response(get_model_class_history(RiskResponse), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=RiskResponse,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching response model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -629,7 +629,7 @@ class IssueViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-issue-model-history', permission_classes=[IsAuthenticated])
     def get_issue_model_history(self, request):
         try:
-            return Response(get_model_class_history(Issue), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Issue,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching issue model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -732,7 +732,7 @@ class _ScopedLogViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-item-model-history', permission_classes=[IsAuthenticated])
     def get_item_model_history(self, request):
         try:
-            return Response(get_model_class_history(self.model), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(self.model,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching {self.noun} model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -913,7 +913,7 @@ class LessonLearnedViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-lesson-model-history', permission_classes=[IsAuthenticated])
     def get_lesson_model_history(self, request):
         try:
-            return Response(get_model_class_history(LessonLearned), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=LessonLearned,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching lesson model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

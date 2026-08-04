@@ -160,7 +160,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-vendor-type-model-history', permission_classes=[IsAuthenticated])
     def get_vendor_type_model_history(self, request):
         try:
-            return Response(get_model_class_history(VendorType), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=VendorType,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching vendor type model history: {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"},

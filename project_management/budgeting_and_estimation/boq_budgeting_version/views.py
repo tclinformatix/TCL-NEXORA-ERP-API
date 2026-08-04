@@ -210,7 +210,7 @@ class BOQBudgetVersionViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-boq-budget-version-model-history', permission_classes=[IsAuthenticated])
     def get_boq_budget_version_model_history(self,request):
         try:
-            boq_budget_version_model_history = get_model_class_history(BOQBudgetVersion)
+            boq_budget_version_model_history = get_model_class_history(model_class=BOQBudgetVersion,request=request)
             return Response(boq_budget_version_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

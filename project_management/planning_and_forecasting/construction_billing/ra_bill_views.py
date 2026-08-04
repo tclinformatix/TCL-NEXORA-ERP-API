@@ -146,7 +146,7 @@ class SubcontractorRABillViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-ra-bill-model-history', permission_classes=[IsAuthenticated])
     def get_ra_bill_model_history(self, request):
         try:
-            return Response(get_model_class_history(SubcontractorRABill, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=SubcontractorRABill, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching RA bill model history. {flatten_error(e)}", exc_info=True)

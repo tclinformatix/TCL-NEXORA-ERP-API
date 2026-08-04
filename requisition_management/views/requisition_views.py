@@ -477,7 +477,7 @@ class RequisitionViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_model_history(self,request):
         try:
-            requisition_model_history = get_model_class_history(Requisition)
+            requisition_model_history = get_model_class_history(model_class=Requisition,request=request)
             return Response(requisition_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

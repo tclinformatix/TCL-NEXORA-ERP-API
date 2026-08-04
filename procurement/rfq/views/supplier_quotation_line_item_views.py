@@ -118,7 +118,7 @@ class SupplierQuotationLineItemViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-supplier-quotation-line-item-model-history', permission_classes=[IsAuthenticated])
     def get_supplier_quotation_line_item_model_history(self,request):
         try:
-            model_history = get_model_class_history(SupplierQuotationLineItems)
+            model_history = get_model_class_history(model_class=SupplierQuotationLineItems,request=request)
             return Response(model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

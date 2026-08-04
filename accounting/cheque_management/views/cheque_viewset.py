@@ -196,7 +196,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-cheque-book-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(ChequeBook)
+            model_history = get_model_class_history(model_class=ChequeBook,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)
@@ -527,7 +527,7 @@ class ChequeViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-cheque-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(Cheque)
+            model_history = get_model_class_history(model_class=Cheque,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)
@@ -647,7 +647,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-deposit-slip-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(DepositSlip)
+            model_history = get_model_class_history(model_class=DepositSlip,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

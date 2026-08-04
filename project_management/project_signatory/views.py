@@ -264,7 +264,7 @@ class ProjectSignatoryLayerViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-project-signatory-layer-model-history', permission_classes=[IsAuthenticated])
     def get_project_signatory_layer_model_history(self, request):
         try:
-            model_history = get_model_class_history(ProjectSignatoryLayer)
+            model_history = get_model_class_history(model_class=ProjectSignatoryLayer,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

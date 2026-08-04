@@ -228,7 +228,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-company-accounting-configuration-model-history', permission_classes=[IsAuthenticated])
     def get_company_accounting_configuration_model_history(self,request):
         try:
-            company_accounting_configuration_model_history = get_model_class_history(CompanyAccountingConfig)
+            company_accounting_configuration_model_history = get_model_class_history(model_class=CompanyAccountingConfig,request=request)
             return Response(company_accounting_configuration_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

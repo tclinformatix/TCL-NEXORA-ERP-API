@@ -171,7 +171,7 @@ class WorkTypeViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-work-type-model-history', permission_classes=[IsAuthenticated])
     def get_work_type_model_history(self, request):
         try:
-            model_history = get_model_class_history(WorkType)
+            model_history = get_model_class_history(model_class=WorkType,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

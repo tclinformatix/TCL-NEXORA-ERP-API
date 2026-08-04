@@ -165,7 +165,7 @@ class CashManagementViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-cash-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(RestrictedCashTag)
+            model_history = get_model_class_history(model_class=RestrictedCashTag,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

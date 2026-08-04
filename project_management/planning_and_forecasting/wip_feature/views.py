@@ -295,7 +295,7 @@ class WIPViewSet(viewsets.ViewSet):
     def get_relief_model_history(self, request):
         try:
             search = request.query_params.get('search')
-            return Response(get_model_class_history(WIPReliefDocument, search=search), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=WIPReliefDocument, search=search,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('WIP relief model history failed', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -316,7 +316,7 @@ class WIPViewSet(viewsets.ViewSet):
     def get_relief_line_model_history(self, request):
         try:
             search = request.query_params.get('search')
-            return Response(get_model_class_history(WIPReliefLine, search=search), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=WIPReliefLine, search=search,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('WIP relief line model history failed', exc_info=True)
             return Response({'error': f'Unexpected error. {flatten_error(e)}'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
