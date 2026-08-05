@@ -24,6 +24,7 @@ class RequisitionExportViewSet(viewsets.ViewSet):
     def export_requisition_utils(self):
         return ExportRequisitionUtils(self.request)
     
+    @require_hrm_permission('requisition', 'export')
     @action(detail=False, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
     def export_requisition_pdf(self, request):
         try:
@@ -39,6 +40,7 @@ class RequisitionExportViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('requisition', 'export')
     @action(detail=False, methods=['GET'], url_path='excel', permission_classes=[IsAuthenticated])
     def export_requisition_excel(self, request):
         try:
