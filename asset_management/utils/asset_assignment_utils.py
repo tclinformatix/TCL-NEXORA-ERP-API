@@ -64,7 +64,8 @@ class AssetAssignmentUtils:
     def _get_assets(self,company_id):
         try:
             data = []
-            assets = Asset.objects.filter(company__id=company_id,status__in=[AssetStatus.ACTIVE,AssetStatus.IDLE]).order_by('-created_at')
+            assets = Asset.objects.filter(company__id=company_id,status__in=[AssetStatus.ACTIVE,AssetStatus.IDLE],
+                                          current_location__in=self.user_locations).order_by('-created_at')
             for item in assets:
                 data.append({
                     'asset_pk':item.pk,
@@ -78,15 +79,20 @@ class AssetAssignmentUtils:
     
     def _get_approved_asset_requests(self,company_id):
         try:  
-            approved_asset_requests = AssetRequest.objects.filter(company__id=company_id,status=AssetRequestStatus.APPROVED).order_by('-created_at')
+            approved_asset_requests = AssetRequest.objects.filter(company__id=company_id,status=AssetRequestStatus.APPROVED,
+                                                                  asset__current_location__in=self.user_locations).order_by('-created_at')
             return AssetRequestListSerializer(approved_asset_requests,many=True).data
         except Exception:
             raise
 
+    def fetch_user_location_ids(self):
+        return [loc.reference_id for loc in self.user_locations]
+
     def _get_locations(self,company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
-            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                             reference_id__in=self.fetch_user_location_ids())
             return LocationModelSnapshotListSerializer(locations,many=True).data
         except Exception:
             raise
@@ -94,7 +100,8 @@ class AssetAssignmentUtils:
     def _get_projects(self,company_id):
         try:
             data = []
-            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            projects = Project.objects.filter(project_type__company__id=company_id,
+                                              project_location__in=self.user_locations).order_by('-created_at')
             for item in projects:
                 data.append({
                     'project_code':item.project_code,
@@ -107,7 +114,9 @@ class AssetAssignmentUtils:
     def _get_employee_list(self,company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                             employee_status='Active',
+                                                             working_location_id__in=self.fetch_user_location_ids())
             return EmployeeModelSnapshotListSerializer(employees,many=True).data
         except Exception:
             raise

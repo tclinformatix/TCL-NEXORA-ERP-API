@@ -120,7 +120,9 @@ class AssetUtils:
     def _get_employee(self,company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
-            employee_list = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            employee_list = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                                 employee_status='Active',
+                                                                 working_location_id=self.fetch_user_location_ids())
             return EmployeeModelSnapshotListSerializer(employee_list,many=True).data
         except Exception:
             raise
@@ -128,7 +130,8 @@ class AssetUtils:
     def _get_projects(self,company_id):
         try:
             data = []
-            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            projects = Project.objects.filter(project_type__company__id=company_id,
+                                              project_location__in=self.user_locations).order_by('-created_at')
             for item in projects:
                 data.append({
                     'code':item.project_code,
@@ -137,12 +140,15 @@ class AssetUtils:
             return data
         except Exception:
             raise
-    
+
+    def fetch_user_location_ids(self):
+        return [loc.reference_id for loc in self.user_locations]
 
     def _get_locations(self,company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
-            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            locations = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                             reference_id__in=self.fetch_user_location_ids())
             return LocationModelSnapshotListSerializer(locations,many=True).data
         except Exception:
             raise

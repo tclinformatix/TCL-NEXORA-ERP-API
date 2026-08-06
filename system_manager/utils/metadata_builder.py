@@ -88,7 +88,8 @@ class MetadataBuilder:
         self.require_company()
         self.add_queryset(
             key=key,
-            queryset=CostCenter.objects.filter(company__id=self.company_id),
+            queryset=CostCenter.objects.filter(company__id=self.company_id,
+                                               cost_center_project__project_location__in=self.user_locations),
             values=["id","cost_center_name"],
             search=self.request.query_params.get("cost_center_search"),
             search_fields=["cost_center_name"],

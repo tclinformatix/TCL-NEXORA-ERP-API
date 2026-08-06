@@ -31,6 +31,7 @@ class AssetFuelLogUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -56,7 +57,8 @@ class AssetFuelLogUtils:
         try:
             asset = Asset.objects.filter(
                 company__id=company_id,
-                requires_fuel_log=True
+                requires_fuel_log=True,
+                current_location__in=self.user_locations
             ).order_by('-created_at')
             return AssetListSerializer(asset, many=True).data
         except Exception:
