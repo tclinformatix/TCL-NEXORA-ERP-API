@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from requisition_management.reports.requisition_summary.top_sheet.utils import ExportDailySiteRequisitionSummaryTopSheetUtils
 import logging
@@ -18,6 +19,7 @@ class TopSheetExportViewSet(viewsets.ViewSet):
     def export_utils(self):
         return ExportDailySiteRequisitionSummaryTopSheetUtils(self.request)
 
+    @require_hrm_permission('top-sheet', 'export')
     @action(detail=False, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
     def export_top_sheet_pdf(self, request):
         try:
@@ -34,6 +36,7 @@ class TopSheetExportViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @require_hrm_permission('top-sheet', 'export')
     @action(detail=False, methods=['GET'], url_path='excel', permission_classes=[IsAuthenticated])
     def export_top_sheet_excel(self, request):
         try:

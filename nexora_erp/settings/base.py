@@ -64,6 +64,10 @@ INSTALLED_APPS = [
     # app is module-only (no models, migrations dir is empty), so this adds no
     # tables — it was previously imported directly without ever being installed.
     'permission_manager',
+    # Domain-neutral section-spec report engine (PDF/Excel/preview renderers)
+    # shared by inventory_management and requisition_management. Module-only,
+    # no models — registered so Django's app registry resolves it consistently.
+    'report_engine',
 
     'accounting',
     'accounting.bank_management',
